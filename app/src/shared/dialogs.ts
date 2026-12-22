@@ -1,18 +1,30 @@
 import { batch, signal } from "nsh";
+import type { AgentKind } from "../store/types";
 
 export type SettingsPage =
   | "general"
-  | "providers"
-  | "source-control"
-  | "diffs"
-  | "browser"
+  | "appearance"
   | "chat"
-  | "workspaces"
-  | "usage"
   | "shortcuts"
-  | "environment"
-  | "sharing"
+  | "agents"
+  | "permissions"
+  | "browser"
+  | "usage"
+  | "projects"
+  | "git"
+  | "diffs"
+  | "worktrees"
+  | "machines"
   | "about";
+
+export type SettingsSubpage =
+  | { kind: "addAgent"; driver?: AgentKind }
+  | { kind: "agent"; id: string; action?: "signIn" | "new" }
+  | { kind: "agentCommand"; id: string }
+  | { kind: "browserProfiles" }
+  | { kind: "project"; envId: string; projectId: string }
+  | { kind: "cleanupRules" }
+  | { kind: "worktreeList"; path?: string };
 
 const drawer = signal(false);
 const searchDialog = signal(false);
@@ -37,37 +49,27 @@ export function openUsageSettings(section: "limits" | "tokens") {
   });
 }
 
-const worktreeFocus = signal<string | true | null>(null);
+const subpage = signal<SettingsSubpage | null>(null);
 
-export const showWorktreeSettingsFirst = () => worktreeFocus() !== null;
-
-export const focusedWorktree = () => {
-  const focused = worktreeFocus();
-  return typeof focused === "string" ? focused : null;
-};
+export const settingsSubpage = () => subpage();
+export const setSettingsSubpage = (next: SettingsSubpage | null) => subpage.set(next);
 
 export const setSettingsOpen = (open: boolean) => {
-  if (!open) {
-    worktreeFocus.set(null);
-    usageFocus.set(null);
-  }
+  if (!open) usageFocus.set(null);
   settingsDialog.set(open);
 };
 
-export function focusWorktreeSettings(path?: string) {
-  openSettings("workspaces");
-  worktreeFocus.set(path ?? true);
-}
-
 export const settingsPage = () => settingsSection();
 
-export function openSettings(page?: SettingsPage) {
-  usageFocus.set(null);
-  if (page) settingsSection.set(page);
+export function openSettings(page?: SettingsPage, next: SettingsSubpage | null = null) {
+  if (page) setSettingsPage(page, next);
   settingsDialog.set(true);
 }
 
-export function setSettingsPage(page: SettingsPage) {
-  usageFocus.set(null);
-  settingsSection.set(page);
+export function setSettingsPage(page: SettingsPage, next: SettingsSubpage | null = null) {
+  batch(() => {
+    usageFocus.set(null);
+    subpage.set(next);
+    settingsSection.set(page);
+  });
 }

@@ -85,8 +85,8 @@ test("a long submenu value shrinks while the label and chevron stay inside the r
   await app.press("id:value-menu");
   await app.waitFor("id:value-long");
   const row = box(app, "id:value-long");
-  const label = box(app, "id:value-long >> text:Default provider");
-  expect(label.width).toBe(box(app, "id:value-short >> text:Default provider").width);
+  const label = box(app, "id:value-long >> text:Default agent");
+  expect(label.width).toBe(box(app, "id:value-short >> text:Default agent").width);
   const value = box(app, "id:value-long >> text:An extremely long provider name that would never fit inside any menu row at all");
   expect(value.x).toBeGreaterThan(label.x + label.width);
   expect(value.x - (label.x + label.width)).toBeGreaterThanOrEqual(16);

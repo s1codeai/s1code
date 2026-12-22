@@ -17,7 +17,7 @@ import { VirtualRows } from "../../ui/VirtualRows";
 import { LineMark, Txt } from "../../ui/Txt";
 import { formatAge, joinDots, tn } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
-import { openSourceControlSettings } from "../settings/SettingsView";
+import { openGitSettings } from "../settings/navigation";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { clearedFilter, FilterChips, FilterMenu } from "./Controls";
 import { ForgeChecks } from "./ForgeChecks";
@@ -81,7 +81,7 @@ const emptyDetail: Record<EmptyKind, (scope: ReviewScope, query: string) => stri
 };
 
 function showSignIn() {
-  openSourceControlSettings();
+  openGitSettings();
 }
 
 function EmptyList(props: {

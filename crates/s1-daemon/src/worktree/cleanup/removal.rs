@@ -105,7 +105,7 @@ async fn repair_deleted_files(path: &Path) {
 
 impl Engine {
     pub(crate) async fn offer_worktree_after_delete(&self, path: &Path) -> Result<bool, RpcError> {
-        if self.settings().worktree_cleanup.worktree_on_delete
+        if self.settings().worktree_cleanup.deletes_with_thread()
             || is_symlink(path)
             || !self.is_managed_checkout(path)
         {

@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { nextFrame } from "../../lib/timers";
 import { loadPullRequestDiff, loadPullRequestFilesViewed, pullRequestSetFilesViewed } from "../../store/forge";
-import { settingsIn } from "../../store/session";
 import type { FileViewedState, PullRequestFileView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
@@ -14,7 +13,8 @@ import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { fieldFocus } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
-import { tree, wrapLines, ignoreWhitespace } from "../workbench/diff";
+import { diffPrefs } from "../../shared/diffPrefs";
+import { tree } from "../workbench/diff";
 import { DiffFileList, fileSelectionRecord, patchFiles, useDiffFiles, type DiffNote, type FileSelection } from "../workbench/DiffFiles";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "../workbench/DiffOptions";
 import { isTestPath } from "./diffLines";
@@ -224,10 +224,9 @@ export function PullRequestCode(props: CodeProps) {
     </View>
   </If>;
   const narrow = () => props.width < widePane;
-  const envId = () => props.envId;
-  const { mode, commands: layout } = diffLayout(envId, narrow, () => false);
+  const { mode, commands: layout } = diffLayout(narrow, () => false);
   const { items, tree: treeCommand } = diffOptions({
-    envId, empty: () => !files().length, allClosed: view.allClosed, closeAll: (all) => folds.set({ all, paths: new Map() }),
+    empty: () => !files().length, allClosed: view.allClosed, closeAll: (all) => folds.set({ all, paths: new Map() }),
   });
   const options = [...items, {
     id: "pr-hide-tests", label: () => t("review.hideTests"), selected: () => hideTests(), run: () => hideTests.update((value) => !value),
@@ -267,8 +266,8 @@ export function PullRequestCode(props: CodeProps) {
         <View class="pt-2"><Button size="small" variant="outline" label={t("forge.retry")} onPress={() => scoped.refetch()} /></View>
       </If>
     </PanelNote>}>
-      <DiffFileList testID="pr-changes" state={view} split={mode() === "split"} wrap={wrapLines(props.envId)} ignoreWhitespace={ignoreWhitespace(props.envId)}
-        colorScheme={settingsIn(props.envId).diff.colorScheme} selection={anchor()} bottomInset={props.bottomInset}
+      <DiffFileList testID="pr-changes" state={view} split={mode() === "split"} wrap={diffPrefs().wrapLines} ignoreWhitespace={diffPrefs().ignoreWhitespace}
+        colorScheme={diffPrefs().colorScheme} selection={anchor()} bottomInset={props.bottomInset}
         onSelection={(range) => { if (canComment()) anchor.set(range); }} addLabel={canComment() ? t("review.addLineComment") : undefined}
         notes={(path) => notes().get(path) ?? []} trailing={(file) => checkbox(file.path)}
         tree={{ shown: tree().tree, overlay: narrow(), toggle: treeCommand.run }} />

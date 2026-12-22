@@ -13,7 +13,7 @@ export type TextFieldProps = {
   multiline?: boolean;
   masked?: boolean;
   disabled?: boolean;
-  width?: "full" | "medium" | "small";
+  width?: "full" | "medium" | "small" | "tiny";
   variant?: "box" | "bare";
   testID?: string;
   submitOnly?: boolean;
@@ -21,10 +21,15 @@ export type TextFieldProps = {
   failure?: FailureSlot;
   onCommit?: (value: string) => void;
   onEdit?: (value: string) => void;
+  onDraft?: (value: string | null) => void;
 };
 
 export function TextField(props: TextFieldProps) {
   const draft = signal<string | null>(null);
+  const type = (value: string | null) => {
+    draft.set(value);
+    props.onDraft?.(value);
+  };
   const failure = props.failure ?? failureSlot();
   const submitBehavior = () => {
     if (props.multiline) return "newline";
@@ -32,7 +37,7 @@ export function TextField(props: TextFieldProps) {
   };
   const commit = (submit = false) => {
     const next = submit && props.submitOnly ? (draft() ?? props.value) : draft();
-    draft.set(null);
+    type(null);
     if (next !== null && (next !== props.value || (submit && props.submitOnly)) && (submit || !props.submitOnly)) pressing(failure, () => props.onCommit?.(next));
   };
   return (
@@ -53,7 +58,7 @@ export function TextField(props: TextFieldProps) {
       onChange={({ value }) => {
         failure.clear();
         if (props.onEdit) props.onEdit(value);
-        else draft.set(value);
+        else type(value);
       }}
       onSubmit={() => commit(true)}
       onBlur={() => commit()}
@@ -68,6 +73,7 @@ export function TextField(props: TextFieldProps) {
         "text-[13px]": props.mono !== true,
         "w-[260px]": props.width === undefined || props.width === "medium",
         "w-[150px]": props.width === "small",
+        "w-[64px]": props.width === "tiny",
         "flex-1": props.width === "full",
         "opacity-50": props.disabled === true,
       }}

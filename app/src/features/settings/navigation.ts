@@ -1,7 +1,9 @@
 import { effect, signal, type ViewRef } from "nsh";
 import { revealAndFocus } from "../../lib/input";
-import { settingsTarget, setProjectSettingsTarget, setSettingsTarget } from "../environments/target";
-import { setSettingsOpen, setSettingsPage, type SettingsPage } from "../../shared/dialogs";
+import { setSettingsTarget } from "../environments/target";
+import {
+  setSettingsOpen, setSettingsPage, setSettingsSubpage, settingsSubpage, type SettingsPage, type SettingsSubpage,
+} from "../../shared/dialogs";
 import type { SettingEntry } from "./rows";
 
 export const query = signal("");
@@ -16,34 +18,59 @@ export function updateSearch(value: string) {
   query.set(value);
 }
 
-export function openSetting(page: SettingsPage, row?: string, from?: string) {
+export function openSetting(page: SettingsPage, row?: string, from?: string, subpage: SettingsSubpage | null = null) {
   if (from) origin = { id: from, query: row ? query() : "" };
   returnFocus.set(null);
   narrowNav.set(false);
   targetRow.set(row ?? null);
   query.set("");
-  setSettingsPage(page);
+  setSettingsPage(page, subpage);
 }
 
 export function openSettingEntry(page: SettingsPage, entry: SettingEntry, from?: string) {
-  if ((page === "workspaces" || page === "source-control" || page === "browser") && !entry.projectScoped) setSettingsTarget(settingsTarget());
-  entry.open?.();
-  openSetting(page, entry.id, from);
+  openSetting(page, entry.id, from, entry.subpage);
 }
 
-export function openSharing(envId: string) {
+export function openSubpage(next: SettingsSubpage | null) {
+  targetRow.set(null);
+  setSettingsSubpage(next);
+}
+
+const parents: Record<SettingsSubpage["kind"], (subpage: SettingsSubpage) => SettingsSubpage | null> = {
+  addAgent: (subpage) => subpage.kind === "addAgent" && subpage.driver ? { kind: "addAgent" } : null,
+  agent: () => null,
+  agentCommand: (subpage) => subpage.kind === "agentCommand" ? { kind: "agent", id: subpage.id } : null,
+  browserProfiles: () => null,
+  project: () => null,
+  cleanupRules: () => null,
+  worktreeList: () => null,
+};
+
+export function leaveSubpage(): boolean {
+  const current = settingsSubpage();
+  if (!current) return false;
+  openSubpage(parents[current.kind](current));
+  return true;
+}
+
+export function openMachine(envId: string) {
   setSettingsTarget(envId);
-  openSetting("sharing");
+  openSetting("machines");
   setSettingsOpen(true);
 }
 
-export function openRepositorySettings(envId: string, projectId: string) {
-  setProjectSettingsTarget(envId, projectId);
-  openSetting("source-control", "settings.repository.scope");
+export function openProjectSettings(envId: string, projectId: string) {
+  openSetting("projects", undefined, undefined, { kind: "project", envId, projectId });
+  setSettingsOpen(true);
+}
+
+export function openGitSettings() {
+  openSetting("git");
   setSettingsOpen(true);
 }
 
 export function backToSettingsNav() {
+  if (leaveSubpage()) return;
   targetRow.set(null);
   query.set(origin?.query ?? "");
   returnFocus.set(origin?.id ?? null);

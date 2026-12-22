@@ -57,7 +57,7 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string; host
       selectable
       document={routeLinks(messageDocument(props.parts), props.hostLinks)}
       class={`text-fg-1 ${bodyText()}`}
-      classes={{ ...markdownParts, root: "text-fg-1", paragraph: "text-fg-1" }}
+      classes={{ ...markdownParts(), root: "text-fg-1", paragraph: "text-fg-1" }}
       onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)}
       renderCustom={(node) => node.name === HOST_LINK && props.hostLinks && node.attributes?.url
         ? props.hostLinks.render(node.attributes.url, node.text ?? node.attributes.url) : (

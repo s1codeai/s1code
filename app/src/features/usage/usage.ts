@@ -206,6 +206,11 @@ export function limitRows(limits: LimitsView | null | undefined, now: number): L
   return limitGroups(limits, now).flatMap((group) => group.windows);
 }
 
+export function tightestLimit(limits: LimitsView | null | undefined, now: number): (LimitRow & { used: number }) | undefined {
+  const known = limitRows(limits, now).flatMap((row) => row.used === null ? [] : [{ ...row, used: row.used ?? 0 }]);
+  return known.reduce<(LimitRow & { used: number }) | undefined>((tightest, row) => !tightest || row.used > tightest.used ? row : tightest, undefined);
+}
+
 function sessionLabel(minutes?: number) {
   if (!minutes) return t("usage.window.session");
   if (minutes % 1440 === 0) return t("usage.window.days", { n: minutes / 1440 });

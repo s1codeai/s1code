@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { startPeer } from "./daemon";
-import { openEnvironments, pairInSettings } from "./pairing";
+import { openMachines, pairInSettings } from "./pairing";
 import { clickAndWaitForHistory } from "./scenarios";
 
 test("strained remote machines share one warning beside Settings and hide together", async ({ page }) => {
@@ -30,9 +30,8 @@ test("strained remote machines share one warning beside Settings and hide togeth
     await expect(warning).toHaveCount(0);
 
     await page.reload();
-    await openEnvironments(page);
-    await page.getByTestId("env-show-list").click();
-    await expect(page.getByTestId(/^env-remote-status-/)).toHaveText([/^Connected · /, /^Connected · /]);
+    await openMachines(page);
+      await expect(page.getByTestId(/^env-map-wire-[0-9a-f-]+-up$/)).toHaveCount(2);
     await page.getByTestId("settings-back").click();
     await expect(page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
     await expect(warning).toHaveCount(0);

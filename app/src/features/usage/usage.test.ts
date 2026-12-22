@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { TurnView, UsageBucketView, UsageStatus, UsageView } from "../../store/types";
 import { lostMachines, usageMachineNote, usageNote, usageProblem, type UsageReading } from "./reading";
-import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, modelLimitRows, modelSpeed, percent, periodTotal, ranOn, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
+import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, modelLimitRows, modelSpeed, percent, periodTotal, ranOn, resetsIn, shareOf, speedOf, summarize, tightestLimit, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
 
 const turn = (streamTokens: number | null, streamMs: number | null, modelId: string | null = null): TurnView =>
   ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens: 5_000, streamTokens, streamMs, modelId, checkpointFiles: null }) as TurnView;
@@ -103,6 +103,16 @@ test("an expired limit stays unknown until the next snapshot", () => {
     { kind: "weekly", scope: "Fable", used: 93, resetsAt: 500 },
   ]);
   expect(limitRows(null, 100)).toEqual([]);
+});
+
+test("the tightest limit is the fullest window that is still known", () => {
+  const limits: Parameters<typeof tightestLimit>[0] = { plan: "max", updatedAt: 0, windows: [
+    { kind: "fiveHour", scope: null, usedPercent: 40, resetsAt: 200 },
+    { kind: "weekly", scope: null, usedPercent: 73, resetsAt: 900 },
+  ] };
+  expect(tightestLimit(limits, 100)?.kind).toBe("weekly");
+  expect(tightestLimit(limits, 950)).toBeUndefined();
+  expect(tightestLimit(null, 100)).toBeUndefined();
 });
 
 test("each model group keeps its own session and weekly limits", () => {

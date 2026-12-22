@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, type Snapshot } from "./checkout";
 import { call } from "./daemon";
-import { pickScenario } from "./scenarios";
+import { clickAndWaitForHistory, pickScenario } from "./scenarios";
 
 async function openWorktrees(page: Page) {
   await page.getByTestId("nav-search").click();
@@ -13,44 +13,45 @@ async function openWorktrees(page: Page) {
   await page.getByRole("option", { name: "Worktrees", exact: true }).click();
 }
 
-test("Worktrees is reachable from search and a retention switch saves the days it shows", async ({ page }) => {
+test("Worktrees is reachable from search and a cleanup rule keeps the days it shows", async ({ page }) => {
   await page.goto("/");
   await openWorktrees(page);
-
-  await expect(page.getByTestId("settings-managed-worktrees")).toBeVisible();
-  await expect(page.getByTestId("worktrees-location")).toBeVisible();
-  await expect(page.getByTestId("worktree-storage-overview")).toBeVisible();
-  await expect(page.getByTestId("worktree-cleanup-run")).toBeDisabled();
-  const retention = page.getByTestId("worktree-cleanup-enable-inactive");
-  const days = page.getByTestId("worktree-cleanup-after-days");
-  const daysInput = days.locator("input");
-  await expect(days).toHaveCount(0);
-  await retention.click();
-  await expect(daysInput).toHaveValue("8");
+  const id = (key: string) => page.getByTestId(key);
+  await expect(id("settings-managed-worktrees")).toBeVisible();
+  await expect(id("worktree-storage-overview")).toBeVisible();
+  await id("settings-subpage-back").click();
+  await expect(id("worktrees-location")).toBeVisible();
+  await expect(id("worktree-cleanup-auto")).toBeChecked();
+  const unused = id("worktree-cleanup-after-days");
+  const openRules = async () => {
+    await id("nav-settings").click();
+    await id("settings-nav-worktrees").click();
+    await id("worktree-cleanup-rules").click();
+  };
+  const choose = async (value: string, label: string) => {
+    await unused.click();
+    await clickAndWaitForHistory(id(`worktree-cleanup-after-days-${value}`));
+    await expect(unused).toHaveText(label);
+  };
+  await id("worktree-cleanup-rules").click();
+  await expect(unused).toHaveText("Never");
+  await choose("90", "After 90 days");
   await page.reload();
-  await openWorktrees(page);
-  await expect(daysInput).toHaveValue("8");
-  await daysInput.fill("90");
-  await daysInput.press("Enter");
-  await page.getByTestId("settings-back").click();
-  await openWorktrees(page);
-  await expect(daysInput).toHaveValue("90");
+  await openRules();
+  await expect(unused).toHaveText("After 90 days");
+  await choose("never", "Never");
   await page.reload();
-  await openWorktrees(page);
-  await expect(daysInput).toHaveValue("90");
-  await retention.click();
-  await expect(days).toHaveCount(0);
-  await page.reload();
-  await openWorktrees(page);
-  await expect(retention).toBeVisible();
-  await expect(days).toHaveCount(0);
-
-  const advanced = page.getByTestId("worktree-cleanup-advanced");
-  await advanced.click();
-  await expect(page.getByText("Delete worktrees of done chats", { exact: true })).toBeVisible();
+  await openRules();
+  await expect(unused).toHaveText("Never");
 });
 
 test("cancelling worktree removal after deleting its thread preserves the checkout", async ({ page, baseURL }, testInfo) => {
+  const origin = baseURL ?? "";
+  const settings = await call<{ worktree_cleanup: object }>(origin, "settings.get");
+  const rules = settings.result?.worktree_cleanup;
+  const setAutomatic = async (auto: boolean) =>
+    expect((await call(origin, "settings.update", { worktree_cleanup: { ...rules, auto } })).ok).toBe(true);
+  await setAutomatic(false);
   await page.goto("/");
   const title = "Preserve this worktree after deletion";
   await page.getByTestId("nav-new").click();
@@ -81,6 +82,7 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   const managed = await call<{ worktrees: { path: string }[] }>(baseURL ?? "", "worktree.list");
   expect(managed.result?.worktrees.map((entry) => entry.path)).toContain(path);
   expect(existsSync(path)).toBe(true);
+  await setAutomatic(true);
 });
 
 test("the new chat strip switches the checkout branch and the Worktree toggle picks a base from searchable refs", async ({ page }) => {

@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import { Editor as BaseEditor, type EditorRef, type EditorSelection } from "nsh/base";
 import { watch } from "../lib/reactive";
 import { dropScroll, keptView } from "../lib/scroll";
+import { codeMetrics } from "./appearance";
 
 export type CodeViewProps = {
   text: string;
@@ -19,8 +20,10 @@ export type CodeViewProps = {
 };
 
 export function CodeView(props: CodeViewProps) {
-  const fontSize = () => props.inline === "body" ? 13 : 12;
-  const lineHeight = () => props.inline === "small" ? 18 : 20;
+  const metrics = () => {
+    if (props.enlarged) return codeMetrics(16, 24);
+    return codeMetrics(props.inline === "body" ? 13 : 12, props.inline === "small" ? 18 : 20);
+  };
   const editor = signal<EditorRef | null>(null);
   const scrolled = keptView(() => props.place, editor);
   watch(() => [editor(), props.line] as const, ([view, line]) => {
@@ -41,8 +44,8 @@ export function CodeView(props: CodeViewProps) {
       readOnly
       lineNumbers={props.lineNumbers !== false}
       softWrap={props.wrap}
-      fontSize={props.enlarged ? 16 : fontSize()}
-      lineHeight={props.enlarged ? 24 : lineHeight()}
+      fontSize={metrics().fontSize}
+      lineHeight={metrics().lineHeight}
       minRows={props.inline ? 1 : undefined}
       folding={!props.inline}
       activeLine={!props.inline}

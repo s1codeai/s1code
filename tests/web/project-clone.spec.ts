@@ -1,14 +1,19 @@
 import { expect, test } from "@playwright/test";
+import { call } from "./daemon";
 
-test("clones a project through the command palette with the configured destination layout", async ({ page }) => {
+async function sandboxRepository(origin: string) {
+  const snapshot = await call<{ projects: { workspace_root: string }[] }>(origin, "env.subscribe");
+  const root = snapshot.result?.projects.find((project) => project.workspace_root.endsWith("/repo"))?.workspace_root;
+  if (!root) throw new Error("Missing sandbox repository path");
+  return root;
+}
+
+test("clones a project through the command palette with the configured destination layout", async ({ page, baseURL }) => {
+  const repository = await sandboxRepository(baseURL ?? "");
   await page.goto("/");
   const id = (key: string) => page.getByTestId(key);
   await id("nav-settings").click();
-  await id("settings-nav-workspaces").click();
-  const source = id("settings-page-workspaces").getByText(/\/repo$/).first();
-  await expect(source).toBeVisible();
-  const repository = await source.textContent();
-  if (!repository) throw new Error("Missing sandbox repository path");
+  await id("settings-nav-projects").click();
   const base = repository.slice(0, -"/repo".length);
   const baseSetting = id("setting-clone-base").getByRole("textbox");
   await baseSetting.fill(base);
@@ -46,8 +51,8 @@ test("clones a project through the command palette with the configured destinati
   await expect(id("new-worktree-toggle").filter({ visible: true }).last()).toBeVisible();
 });
 
-test("a GitHub clone the app cannot read points to the install page from the new chat", async ({ page, context }) => {
-  let repository = "";
+test("a GitHub clone the app cannot read points to the install page from the new chat", async ({ page, context, baseURL }) => {
+  const repository = await sandboxRepository(baseURL ?? "");
   await context.route("https://github.com/**", (route) => route.fulfill({ contentType: "text/html", body: "" }));
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
@@ -63,15 +68,6 @@ test("a GitHub clone the app cannot read points to the install page from the new
   });
   await page.goto("/");
   const id = (key: string) => page.getByTestId(key);
-  await id("nav-settings").click();
-  await id("settings-nav-workspaces").click();
-  const source = id("settings-page-workspaces").getByText(/\/repo$/).first();
-  await expect(source).toBeVisible();
-  repository = (await source.textContent()) ?? "";
-  if (!repository) throw new Error("Missing sandbox repository path");
-  await id("settings-back").click();
-  await expect(id("settings")).toBeHidden();
-
   await id("nav-search").click();
   await id("search-command").getByRole("textbox").fill("clone repository");
   await id("search-dialog").getByText("Clone repository", { exact: true }).click();

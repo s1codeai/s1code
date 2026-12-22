@@ -6,9 +6,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.setColorScheme("light");
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.press("id:nav-settings");
-    await app.press("id:settings-nav-workspaces");
+    await app.press("id:settings-nav-projects");
     await app.waitFor("id:setting-clone-base");
-    await app.waitFor("id:settings-page-workspaces >> text:repo");
+    await app.waitFor("id:settings-page-projects >> text:repo");
     const source = app.texts().find((text) => text.startsWith("/") && text.endsWith("/repo"));
     if (!source) throw new Error("Missing sandbox repository path");
     const base = source.slice(0, -"/repo".length);

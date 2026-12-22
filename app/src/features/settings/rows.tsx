@@ -1,15 +1,19 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { translate } from "../../i18n/locale";
+import type { SettingsSubpage } from "../../shared/dialogs";
 import { persist } from "../../shared/feedback";
 import type { ActionResult } from "../../store/types";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
+import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
 import { focusOnRequest, targetRow } from "./navigation";
 import { targetFocus } from "../../ui/styles";
+import { Txt } from "../../ui/Txt";
 
 export type SettingsLocale = "en" | "zh-CN";
 
@@ -18,22 +22,20 @@ export type SettingEntry = {
   label: (locale?: SettingsLocale) => string;
   context?: string;
   terms: (locale: SettingsLocale) => string[];
-  projectScoped?: boolean;
-  open?: () => void;
+  subpage?: SettingsSubpage;
 };
 
 type SettingAlias = string | ((locale: SettingsLocale) => string);
 
 export function settingText(
   key: string,
-  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; projectScoped?: boolean; open?: () => void } = {},
+  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage } = {},
 ): SettingEntry {
   return {
     id: options.scope ? `${key}-${options.scope}` : key,
     label: (locale) => options.label ?? translate(key, locale ? { ...options.args, locale } : options.args),
     context: options.context,
-    projectScoped: options.projectScoped,
-    open: options.open,
+    subpage: options.subpage,
     terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => typeof alias === "string" ? translate(alias, { locale }) : alias(locale)), ...(options.keywords ?? [])],
   };
 }
@@ -45,7 +47,6 @@ type RowReset = { visible: boolean; disabled?: boolean; save: () => Saving };
 export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable"> & {
   entry: SettingEntry;
   title?: string;
-  effect?: string;
   reset?: RowReset;
 }) {
   const ref = focusOnRequest(() => props.entry.id, targetRow);
@@ -62,7 +63,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
         ref(next);
       }}
       focusable={targetRow() === props.entry.id || props.reset !== undefined}
-      description={props.effect ?? props.description}
+      description={props.description}
     >
       {props.children || props.reset?.visible ? (
         <>
@@ -90,11 +91,11 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
   );
 }
 
-type ControlRow = { entry: SettingEntry; label?: string; description?: string; status?: Status | null; effect?: string; reset?: RowReset; disabled?: boolean };
+type ControlRow = { entry: SettingEntry; title?: string; label?: string; description?: string; status?: Status | null; disabled?: boolean };
 
 export function SwitchRow(props: ControlRow & { testID: string; checked: boolean; save: (checked: boolean) => Saving }) {
   return (
-    <Row entry={props.entry} description={props.description} status={props.status} effect={props.effect} reset={props.reset}>
+    <Row entry={props.entry} title={props.title} description={props.description} status={props.status}>
       <Switch
         testID={props.testID}
         label={props.label ?? props.entry.label()}
@@ -106,13 +107,9 @@ export function SwitchRow(props: ControlRow & { testID: string; checked: boolean
   );
 }
 
-export function inheritedOption<V extends string>(value: V, inherited: string): SelectOption<V> {
-  return { value, label: t("settings.scope.useDefault"), detail: inherited, short: t("settings.scope.defaultValue", { value: inherited }) };
-}
-
-export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; save: (value: V) => Saving }) {
+export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; body?: JSX.Element; save: (value: V) => Saving }) {
   return (
-    <Row entry={props.entry} description={props.description} status={props.status} effect={props.effect} reset={props.reset}>
+    <Row entry={props.entry} title={props.title} description={props.description} status={props.status} body={props.body}>
       <Select
         testID={props.testID}
         disabled={props.disabled}
@@ -120,6 +117,23 @@ export function SelectRow<V extends string>(props: ControlRow & { testID: string
         value={props.value}
         options={props.options}
         onChange={(value) => persist(props.save(value))}
+      />
+    </Row>
+  );
+}
+
+export function SegmentedRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SegmentedOption<V>[]; body?: JSX.Element; save: (value: V) => Saving }) {
+  return (
+    <Row entry={props.entry} title={props.title} description={props.description} status={props.status} body={props.body}>
+      <Segmented
+        testID={props.testID}
+        disabled={props.disabled}
+        label={props.label ?? props.entry.label()}
+        value={props.value}
+        options={props.options.map((option) => ({ ...option, testID: option.testID ?? `${props.testID}-${option.value}` }))}
+        onChange={(value) => {
+          if (value !== props.value) persist(props.save(value));
+        }}
       />
     </Row>
   );
@@ -141,3 +155,23 @@ export function Target(props: { entry: SettingEntry; shrink?: boolean; children:
   );
 }
 
+
+export function LinkRow(props: { entry: SettingEntry; description?: string; detail?: string; status?: Status | null; leading?: JSX.Element; testID?: string; disabled?: boolean; onPress: () => void; children?: JSX.Element }) {
+  const ref = focusOnRequest(() => props.entry.id, targetRow);
+  return (
+    <SettingRow
+      testID={props.testID ?? `settings-row-${props.entry.id}`}
+      title={props.entry.label()}
+      description={props.description}
+      status={props.status}
+      leading={props.leading}
+      disabled={props.disabled}
+      rowRef={ref}
+      onPress={props.onPress}
+    >
+      {props.children}
+      <If when={props.detail}>{(text) => <Txt size="small" tone="3" lines={1}>{text()}</Txt>}</If>
+      <Icon name="chevron-right" size={14} tone="4" />
+    </SettingRow>
+  );
+}

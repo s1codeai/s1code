@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import { LOCAL, settingsIn } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, DiffSettingsView, FollowUp, ModelSelectionView, RegistryAgentView, ThreadView } from "./types";
+import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, RegistryAgentView, ThreadView } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
@@ -42,25 +42,6 @@ export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolea
 
 export const updateSettingsIn = (envId: string, patch: Record<string, unknown>) => Client.updateSettings(envId, JSON.stringify(patch));
 export const updateSettings = (patch: Record<string, unknown>) => updateSettingsIn(LOCAL, patch);
-
-const diffColorSchemes: Record<DiffSettingsView["colorScheme"], string> = {
-  redGreen: "red-green",
-  blueOrange: "blue-orange",
-};
-
-export function saveDiffSettings(envId: string, patch: Partial<DiffSettingsView>) {
-  return updateSettingsIn(envId, {
-    diff: {
-      layout: patch.layout,
-      color_scheme: patch.colorScheme && diffColorSchemes[patch.colorScheme],
-      ignore_whitespace: patch.ignoreWhitespace,
-      files_collapsed: patch.filesCollapsed,
-      wrap_lines: patch.wrapLines,
-      pull_request_links_open_in_app: patch.pullRequestLinksOpenInApp,
-      proactive_panels: patch.proactivePanels,
-    },
-  });
-}
 
 export const saveProjectAutoPull = (projectId: string, enabled: boolean | null, envId: string) =>
   updateSettingsIn(envId, { project_auto_pull: { project_id: projectId, enabled } });
@@ -125,7 +106,6 @@ export function saveProvider(
 export const removeProvider = (instanceId: string, envId: string) =>
   updateSettingsIn(envId, { provider_instance_mutation: { operation: "remove", instance_id: instanceId } });
 export const refreshProvider = (instanceId: string, envId: string) => Client.refreshProvider(envId, instanceId);
-export const providerLogin = (instanceId: string, envId: string) => Client.providerLogin(envId, instanceId);
 export const providerUsesRegistryAgent = (agentId: string, envId: string) => settingsIn(envId).agents.some((instance) => instance.registryAgentId === agentId);
 
 export const acpRegistrySearch = (query: string, envId: string) => Client.acpRegistrySearchIn(envId, query);

@@ -3,7 +3,8 @@ import { connect } from "node:net";
 import { once } from "node:events";
 import { framedSession } from "../connect/session.mjs";
 import { startPeer } from "./daemon";
-import { pairFromEnvironments, pairInSettings } from "./pairing";
+import { openMachines, pairFromMachines, pairInSettings } from "./pairing";
+import { clickAndWaitForHistory } from "./scenarios";
 import { holdUsage } from "./usage";
 
 test("read-only connections explain browser access without suggesting another update", async ({ page }) => {
@@ -12,11 +13,8 @@ test("read-only connections explain browser access without suggesting another up
   try {
     await page.goto("/");
     await id("nav-settings").click();
-    await id("settings-nav-environment").click();
-    await pairFromEnvironments(page, peer.invitation("orchestration:read").href);
-    await id("settings-nav-sharing").click();
-    await id("sharing-target").click();
-    await page.getByTestId(/^sharing-target-(?!local$)/).click();
+    await id("settings-nav-machines").click();
+    await pairFromMachines(page, peer.invitation("orchestration:read").href);
     await expect(page.getByTestId(/^env-permissions-/)).toContainText("Read only");
     await expect(id("sharing-no-access")).toBeVisible();
     await expect(id("sharing-create")).toHaveCount(0);
@@ -54,23 +52,22 @@ test("remote access separates browsing, settings changes and device administrati
     const scopes = ["orchestration:read", "access:read", "preview:forward"];
     await page.goto("/");
     await id("nav-settings").click();
-    await id("settings-nav-environment").click();
-    await pairFromEnvironments(page, peer.invitation(...scopes).href);
-    await id("env-show-list").click();
-    const row = page.getByTestId(/^env-remote-toggle-/);
-    const envId = (await row.getAttribute("data-testid"))!.slice("env-remote-toggle-".length);
-    await row.click();
-    await expect(id(`env-remote-body-${envId}`)).toContainText("Custom");
-    await id(`env-permissions-${envId}`).click();
-    await expect(id(`env-remote-body-${envId}`)).toContainText(/Port forwarding\s*Allowed/);
-    await expect(id(`env-remote-body-${envId}`)).toContainText(/Change settings\s*Not granted/);
-    const enabled = id(`env-remote-switch-${envId}`);
-    await enabled.click();
-    await expect(id(`env-remote-body-${envId}`)).toContainText("Connect to see permissions");
-    await enabled.click();
-    await expect(id(`env-permissions-${envId}`)).toContainText("Custom");
+    await id("settings-nav-machines").click();
+    await pairFromMachines(page, peer.invitation(...scopes).href);
+    const card = page.getByTestId(/^env-map-node-[0-9a-f]{8}-/);
+    const envId = (await card.getAttribute("data-testid"))!.slice("env-map-node-".length);
+    const permissions = id(`env-permissions-${envId}`);
+    const details = id("env-map-details");
+    await expect(permissions).toContainText("Custom");
+    await permissions.click();
+    await expect(details).toContainText(/Port forwarding\s*Allowed/);
+    await expect(details).toContainText(/Change settings\s*Not granted/);
     await id(`env-remote-menu-${envId}`).click();
-    await id(`env-remote-sharing-${envId}`).click();
+    await clickAndWaitForHistory(id(`env-remote-switch-${envId}`));
+    await expect(id(`env-remote-status-${envId}`)).toHaveText("Off");
+    await expect(permissions).toHaveCount(0);
+    await id(`env-remote-switch-${envId}`).click();
+    await expect(permissions).toContainText("Custom");
     await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
     await expect(id("sharing-machine")).toHaveCount(0);
     await expect(id("sharing-create")).toHaveCount(0);
@@ -79,12 +76,12 @@ test("remote access separates browsing, settings changes and device administrati
     await expect(id("setting-browser-access")).toBeDisabled();
     await expect(id("settings-page-browser")).toContainText("This connection doesn't have browser access.");
     await id("settings-nav-chat").click();
-    await expect(id("setting-follow-up")).toBeDisabled();
-    await id("settings-nav-providers").click();
-    await expect(id("provider-add")).toBeDisabled();
+    await expect(id("setting-follow-up-queue")).toBeDisabled();
+    await id("settings-nav-agents").click();
+    await expect(page.getByTestId(/^provider-toggle-/).first()).toHaveAttribute("aria-disabled", "true");
     await id("providers-target").click();
     await id("providers-target-local").click();
-    await expect(id("provider-add")).toBeEnabled();
+    await expect(page.getByTestId(/^provider-toggle-/).first()).not.toHaveAttribute("aria-disabled", "true");
     await id("settings-nav-browser").click();
     await expect(id("setting-browser-access")).toBeEnabled();
   } finally {
@@ -92,56 +89,56 @@ test("remote access separates browsing, settings changes and device administrati
   }
 });
 
-test("remote environments can be renamed, switched off and shared from Settings", async ({ page }) => {
+test("a remote machine can be renamed, pinned, switched off and shared from Machines", async ({ page }) => {
   const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
   try {
     await page.goto("/");
-    await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Environments", exact: true }).click();
-    await pairFromEnvironments(page, peer.invitation().href);
-    await page.getByTestId("env-show-list").click();
-
-    const status = page.getByTestId(/^env-remote-status-/);
+    await openMachines(page);
+    await pairFromMachines(page, peer.invitation().href);
+    await expect(id("add-machine")).toHaveCount(0);
+    const card = page.getByTestId(/^env-map-node-[0-9a-f]{8}-/);
+    const envId = (await card.getAttribute("data-testid"))!.slice("env-map-node-".length);
+    const status = id(`env-remote-status-${envId}`);
+    await expect(card).toHaveAttribute("aria-selected", "true");
     await expect(status).toHaveText(/^Connected · /);
-    const row = page.getByTestId(/^env-remote-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    const envId = (await row.getAttribute("data-testid"))!.replace("env-remote-", "");
+    await expect(id(`env-map-wire-${envId}-up`)).toHaveCount(1);
+    await expect(id(`env-remote-body-${envId}`)).toContainText("In use");
 
-    await page.getByTestId(`env-remote-toggle-${envId}`).click();
-    await expect(page.getByTestId(`env-remote-body-${envId}`)).toContainText("In use");
+    await id(`env-remote-rename-${envId}`).click();
+    await id("env-rename-input").locator("input").fill("Build box");
+    await id("env-rename-save").click();
+    await expect(id("env-rename-dialog")).toBeHidden();
+    await expect(card).toContainText("Build box");
+    await expect(id(`env-remote-${envId}`)).toContainText("Build box");
 
-    await page.getByTestId(`env-remote-menu-${envId}`).click();
-    await page.getByTestId(`env-remote-rename-${envId}`).click();
-    await page.getByTestId("env-rename-input").locator("input").fill("Build box");
-    await page.getByTestId("env-rename-save").click();
-    await expect(page.getByTestId("env-rename-dialog")).toBeHidden();
-    await expect(row).toContainText("Build box");
+    const menu = id(`env-remote-menu-${envId}`);
+    const pin = id(`env-remote-pin-${envId}`);
+    await menu.click();
+    await expect(pin).toHaveText("Pin");
+    await clickAndWaitForHistory(pin);
+    await menu.click();
+    await expect(pin).toHaveText("Unpin");
+    await clickAndWaitForHistory(pin);
 
-    await page.getByTestId(`env-remote-menu-${envId}`).click();
-    await page.getByTestId(`env-remote-pin-${envId}`).click();
-    await expect(page.getByTestId("env-pinned-group")).toContainText("Build box");
-    await page.getByTestId(`env-remote-menu-${envId}`).click();
-    await page.getByTestId(`env-remote-pin-${envId}`).click();
-    await expect(page.getByTestId("env-pinned-group")).toHaveCount(0);
-
-    await page.getByTestId(`env-remote-switch-${envId}`).click();
+    await menu.click();
+    await clickAndWaitForHistory(id(`env-remote-switch-${envId}`));
     await expect(status).toHaveText("Off");
-    await page.getByTestId(`env-remote-switch-${envId}`).click();
+    await expect(id(`env-map-wire-${envId}-off`)).toHaveCount(1);
+    await id(`env-remote-switch-${envId}`).click();
     await expect(status).toHaveText(/^Connected · /);
 
-    await page.getByTestId("settings-nav-sharing").click();
-    await page.getByTestId("sharing-target").click();
-    await page.getByRole("menuitemradio", { name: "Build box" }).click();
-    await expect(page.getByTestId("sharing-clients")).toContainText("Browser fixture (this device)");
-    await expect(page.getByTestId(`env-permissions-${envId}`)).toContainText("Standard");
+    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+    await expect(id(`env-permissions-${envId}`)).toContainText("Standard");
     await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
-    await page.getByTestId("sharing-create").click();
-    await page.getByTestId("sharing-label").locator("input").fill("Phone");
-    await page.getByTestId("sharing-create-link").click();
+    await id("sharing-create").click();
+    await id("sharing-label").locator("input").fill("Phone");
+    await id("sharing-create-link").click();
     const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Phone" });
     await expect(pending).toHaveCount(1);
-    await expect(page.getByTestId("sharing-issued")).toContainText("Each link works once");
-    await expect(page.getByTestId("sharing-issued-endpoint").first()).toBeVisible();
-    await page.getByTestId("sharing-create-close").click();
+    await expect(id("sharing-issued")).toContainText("Each link works once");
+    await expect(id("sharing-issued-endpoint").first()).toBeVisible();
+    await id("sharing-create-close").click();
     await pending.getByRole("button", { name: "Revoke" }).click();
     await expect(pending).toHaveCount(0);
   } finally {
@@ -157,10 +154,10 @@ test("usage opens on the machine picked elsewhere and keeps its totals until a d
     await page.clock.install();
     await page.goto("/");
     await id("nav-settings").click();
-    await id("settings-nav-environment").click();
-    await pairFromEnvironments(page, peer.invitation().href);
+    await id("settings-nav-machines").click();
+    await pairFromMachines(page, peer.invitation().href);
 
-    await id("settings-nav-providers").click();
+    await id("settings-nav-agents").click();
     await id("providers-target").click();
     const choice = page.getByTestId(/^providers-target-(?!local$)/);
     const name = (await choice.innerText()).trim();
@@ -192,7 +189,7 @@ test("usage opens on the machine picked elsewhere and keeps its totals until a d
     await expect(id("usage-note")).toHaveText(`Not counted: ${name}`);
     await expect(id("usage-summary-today")).toContainText("13M");
 
-    await id("settings-nav-providers").click();
+    await id("settings-nav-agents").click();
     await id("providers-target").click();
     await id("providers-target-local").click();
     await id("settings-nav-usage").click();
@@ -234,9 +231,8 @@ test("the sidebar prepares all environments and About activates the same update 
     });
     await page.goto("/");
     await id("nav-settings").click();
-    await id("settings-nav-environment").click();
-    await pairFromEnvironments(page, peer.invitation().href);
-    await id("env-show-list").click();
+    await id("settings-nav-machines").click();
+    await pairFromMachines(page, peer.invitation().href);
     await expect(page.getByTestId(/^env-remote-status-/)).toHaveText(/^Connected · /);
     await id("settings-nav-about").click();
     await expect(id("about-app-update-available")).toBeVisible();
@@ -253,16 +249,18 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(id("updates-notice-start")).toBeEnabled();
     await page.keyboard.press("Escape");
     await expect(notice).toBeHidden();
-    await id("settings-nav-providers").click();
+    await id("settings-nav-agents").click();
     const remoteAgent = page.getByTestId(/^update-agent-(?!local-|start-).+-fake$/);
-    await expect(id("update-agent-local-fake")).toContainText("1.0.0 → 1.1.0");
+    await id("providers-target").click();
+    await id("providers-target-local").click();
+    await expect(id("agent-update-fake")).toHaveText("View updates");
     await expect(remoteAgent).toContainText("Fake Agent · ");
     await expect(id("agents-update-all")).toBeEnabled();
     await page.getByTestId(/^update-agent-start-(?!local-).+-fake$/).click();
     await expect(remoteAgent).toHaveCount(0);
-    await expect(id("update-agent-local-fake")).toBeVisible();
+    await expect(id("agent-update-fake")).toBeVisible();
     await expect(id("agents-update-all")).toHaveCount(0);
-    await id("settings-nav-environment").click();
+    await id("settings-nav-machines").click();
     await expect(id("environments-update-all")).toHaveText("Update all");
     await id("settings-back").click();
     await id("sidebar-updates").click();

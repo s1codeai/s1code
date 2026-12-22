@@ -50,6 +50,25 @@ async fn is_unmerged(root: &Path, head: &str, base: &str) -> Option<bool> {
         })
 }
 
+async fn has_own_commits(root: &Path, head: &str, base: &str) -> bool {
+    let Ok(steps) = repo::git(
+        root,
+        &[
+            "rev-list",
+            "--count",
+            "--first-parent",
+            &format!("{head}..{base}"),
+        ],
+    )
+    .await
+    else {
+        return false;
+    };
+    repo::resolve_commit(root, &format!("{base}~{}", steps.trim()))
+        .await
+        .is_ok_and(|mainline| mainline != head)
+}
+
 pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
     let path = path.to_owned();
@@ -205,7 +224,7 @@ impl Engine {
     ) -> Result<Inspection, RpcError> {
         let mut inspection = Inspection {
             worktree: unchecked_entry(path, candidate),
-            same_head: false,
+            merged: false,
             identity: None,
         };
         match self
@@ -250,14 +269,13 @@ impl Engine {
         let (head, base) = self
             .compare_with_base(path, root, &mut inspection.worktree)
             .await?;
-        inspection.same_head = head == base;
+        let by_pull_request = candidate.merged_as(&head);
         inspection.worktree.unmerged = is_unmerged(root, &head, &base).await;
-        if intent.non_force()
-            && inspection.worktree.unmerged == Some(true)
-            && candidate.merged_as(&head)
-        {
+        if inspection.worktree.unmerged == Some(true) && by_pull_request {
             inspection.worktree.unmerged = Some(false);
         }
+        inspection.merged = inspection.worktree.unmerged == Some(false)
+            && (by_pull_request || has_own_commits(root, &head, &base).await);
         self.content_check(path, &admin, candidate, intent, rules, inspection)
             .await?;
         Ok(CheckoutIdentity {
@@ -415,7 +433,7 @@ impl Engine {
         use WorktreeProtection::*;
         let unmerged = inspection.worktree.unmerged;
         if matches!(intent, RemovalIntent::Sweep)
-            && rule_cause(candidate, inspection.same_head, unmerged, &rules).is_none()
+            && rule_cause(candidate, inspection.merged, unmerged, &rules).is_none()
         {
             return stop(NoRule);
         }

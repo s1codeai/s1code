@@ -38,7 +38,7 @@ const copy = {
   copyPrLink: "Copy PR link",
   defaultMergeCommit: "Default · Squash and merge",
   defaultPermissions: "Default permissions",
-  defaultProvider: "Default provider",
+  defaultAgent: "Default agent",
   done: "Done",
   fake: "Fake",
   first: "First",
@@ -90,10 +90,10 @@ mount(() => (
           <MenuItem label={copy.second} testID="plain-second" />
         </Menu>
         <Menu label={copy.workspace} trigger={<Trigger label={copy.workspace} testID="value-menu" />}>
-          <SubMenu label={copy.defaultProvider} icon="agent" value={copy.longValue} testID="value-long">
+          <SubMenu label={copy.defaultAgent} icon="agent" value={copy.longValue} testID="value-long">
             <MenuItem label={copy.fake} />
           </SubMenu>
-          <SubMenu label={copy.defaultProvider} icon="agent" value={copy.fake} testID="value-short">
+          <SubMenu label={copy.defaultAgent} icon="agent" value={copy.fake} testID="value-short">
             <MenuItem label={copy.fake} />
           </SubMenu>
         </Menu>

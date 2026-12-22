@@ -40,29 +40,31 @@ async function startFromAbout(app: App) {
   expect(app.shows("id:confirm-dialog")).toBe(false);
 }
 
-test("provider updates live on the Providers page and never raise the sidebar button", async () => {
+test("agent updates live on the Agents page and never raise the sidebar button", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: { locale: "en" } });
   await app.waitFor("id:nav-settings", { timeout: 20000 });
   await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-providers >> text:1", { timeout: 20000 });
+  await app.waitFor("id:settings-nav-agents >> text:1", { timeout: 20000 });
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-check-updates >> text:Check for updates");
   expect(app.shows("id:about-app-update-available")).toBe(false);
   expect(app.texts()).toContain("Channel switching is available in the installed desktop app.");
-  await app.press("id:settings-nav-providers");
-  await app.waitFor("id:update-agent-local-fake");
-  expect(app.texts()).toContain("Update available: 1.0.0 → 1.1.0");
+  await app.press("id:settings-nav-agents");
+  await app.waitFor("id:agent-update-fake");
+  await app.press("id:provider-row-fake");
+  await app.waitFor("id:update-agent-local-fake >> text:Update available: 1.0.0 → 1.1.0");
+  await app.press("id:settings-subpage-back");
   await app.waitFor("id:agents-update-all >> text:Update all");
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
   expect(app.shows("id:sidebar-updates")).toBe(false);
 
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-providers");
-  await app.press("id:update-agent-start-local-fake");
-  await app.waitFor("id:settings-agent-updates-group", { state: "gone", timeout: 20000 });
+  await app.press("id:settings-nav-agents");
+  await app.press("id:agent-update-fake");
+  await app.waitFor("id:agent-update-fake", { state: "gone", timeout: 20000 });
   expect(app.shows("id:agents-update-all")).toBe(false);
-  expect(app.shows("id:settings-nav-providers >> text:1")).toBe(false);
+  expect(app.shows("id:settings-nav-agents >> text:1")).toBe(false);
   expect(app.shows("id:updates-updated")).toBe(false);
   await app.press("id:provider-row-fake");
   await app.waitFor("id:provider-detail-fake");
@@ -140,9 +142,9 @@ test("about updates everything in place and retries a failed download from the s
   } });
   await app.waitFor("id:sidebar-updates", { timeout: 20000 });
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-providers");
+  await app.press("id:settings-nav-agents");
   await app.waitFor("id:provider-row-fake");
-  const hadProviderUpdate = app.shows("id:update-agent-local-fake");
+  const hadProviderUpdate = app.shows("id:agent-update-fake");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
   await startFromAbout(app);
@@ -156,10 +158,10 @@ test("about updates everything in place and retries a failed download from the s
   await app.press("id:sidebar-updates");
   await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-providers");
-  await app.press("id:settings-nav-providers");
+  await app.waitFor("id:settings-nav-agents");
+  await app.press("id:settings-nav-agents");
   await app.waitFor("id:provider-row-fake");
-  expect(app.shows("id:update-agent-local-fake")).toBe(hadProviderUpdate);
+  expect(app.shows("id:agent-update-fake")).toBe(hadProviderUpdate);
 }, 45000);
 
 for (const platform of ["macos", "windows"] as const) {

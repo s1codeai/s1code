@@ -41,30 +41,25 @@ function RetryCountdown(props: { retryAt?: number | null; attempt: number; stack
   );
 }
 
-export function RemoteStatus(props: { env: EnvironmentView; compact?: boolean; trailing?: JSX.Element }) {
+export function RemoteStatus(props: { env: EnvironmentView; trailing?: JSX.Element }) {
   const status = () => environmentStatus(props.env);
   const text = () => {
-    const route = props.compact || props.env.phase !== "connected" ? undefined : activeRoute(props.env);
+    const route = props.env.phase === "connected" ? activeRoute(props.env) : undefined;
     return route ? `${status().text} · ${routeNetworkName(route)}` : status().text;
   };
   const retrying = () => props.env.enabled && !isUnlinked(props.env) && props.env.phase !== "connected" &&
     (props.env.retryAt != null || props.env.attempt > 0);
-  const clamped = () => props.compact !== true && !isNarrow();
   const loud = () => status().tone === "warning" || status().tone === "destructive";
-  const lines = () => {
-    if (props.compact) return 2;
-    return clamped() ? 1 : undefined;
-  };
   const line = () => (
     <>
       <Glyph kind={status().glyph} testID={`env-status-glyph-${status().glyph}`} />
-      <Txt size="small" tone={status().tone} lines={lines()} shrink testID={`env-remote-status-${props.env.envId}`}>
+      <Txt size="small" tone={status().tone} lines={isNarrow() ? undefined : 1} shrink testID={`env-remote-status-${props.env.envId}`}>
         {text()}
       </Txt>
     </>
   );
   return (
-    <If when={clamped()} else={
+    <If when={!isNarrow()} else={
       <View class="min-w-0 gap-0.5">
         <View class="min-w-0 flex-row items-center gap-1">
           {line()}

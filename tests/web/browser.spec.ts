@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { activeThread, openSeededThread } from "./checkout";
+import { clickAndWaitForHistory } from "./scenarios";
 import { preload } from "../../app/src/features/workbench/browser/inject";
 
 test("the web client never offers or subscribes to a remote screen", async ({ page }) => {
@@ -26,23 +27,29 @@ test("browser settings persist named agent profiles and project overrides", asyn
   await id("settings-nav-browser").click();
   const access = id("setting-browser-access");
   await expect(access).toBeChecked();
-  await id("settings-browser-project").click();
-  await id(`settings-browser-project-${project.project_id}`).click();
-  await expect(id("browser-profile-add")).toBeHidden();
-  await access.click();
-  await expect(access).not.toBeChecked();
-  await id("settings-row-browser.access-reset").click();
+  await id("settings-nav-projects").click();
+  await id(`workspace-${project.project_id}`).click();
+  await id("project-setting-add").click();
+  await clickAndWaitForHistory(id("project-setting-add-browser"));
+  const own = id("project-setting-browser");
+  await expect(own).toHaveText("On");
+  await own.click();
+  await clickAndWaitForHistory(id("project-setting-browser-off"));
+  await expect(own).toHaveText("Off");
+  await id("project-setting-browser-remove").click();
+  await expect(own).toHaveCount(0);
+  await id("settings-nav-browser").click();
   await expect(access).toBeChecked();
-  await id("settings-browser-project").click();
-  await id("settings-browser-project-default").click();
+  await id("setting-browser-profile").click();
   await id("browser-profile-add").click();
   await id("browser-editor-input").locator("input").fill("Staging");
   await id("browser-editor-save").click();
-  const staging = id("settings-page-browser").getByText("Staging", { exact: true });
+  const staging = page.getByTestId(/^settings-page-browser/).getByText("Staging", { exact: true });
   await expect(staging).toBeVisible();
   await page.reload();
   await id("nav-settings").click();
   await id("settings-nav-browser").click();
+  await id("setting-browser-profile").click();
   await expect(staging).toBeVisible();
   await page.getByTestId(/^browser-profile-[0-9A-Z]{26}$/).click();
   await id("browser-profile-remove").click();
@@ -80,17 +87,17 @@ test("agent browser sources are explicit, removable and keep the connected brows
   await id("browser-source-save").click();
   await expect(source).toContainText("Executable path");
   await expect(id("settings-page-browser")).toContainText("full path");
-  await choose("disabled");
-  await expect(source).toContainText("Off");
-  await expect(id("setting-browser-access")).toBeDisabled();
-  await expect(id("browser-profile-add")).toHaveCount(0);
+  await id("setting-browser-access").click();
+  await expect(id("setting-browser-access")).not.toBeChecked();
   await page.reload();
   await id("nav-settings").click();
   await id("settings-nav-browser").click();
-  await expect(source).toContainText("Off");
+  await expect(id("setting-browser-access")).not.toBeChecked();
+  await id("setting-browser-access").click();
+  await expect(source).toContainText("Executable path");
   await choose("automatic");
   await expect(source).toContainText("Automatic");
-  await expect(id("setting-browser-access")).toBeEnabled();
+  await expect(id("setting-browser-access")).toBeChecked();
 });
 
 type Panel = {

@@ -2,6 +2,7 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { DiffCounts } from "../../shared/DiffCounts";
+import { diffPrefs } from "../../shared/diffPrefs";
 import { detailsRowVisible } from "../../shared/layout";
 import { shortRef } from "../../shared/names";
 import { openWorkbench } from "../../shared/panes";
@@ -20,7 +21,7 @@ import { byWeight, changedFolders, type ChangedFile, type ChangedFolder } from "
 import { ChangesFooter } from "./ChangesFooter";
 import { SummaryBody, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 import { baseName } from "../thread/paths";
-import { ignoreWhitespace, requestDiffScope, selectDiffBase } from "./diff";
+import { requestDiffScope, selectDiffBase } from "./diff";
 import { hasGitAction, ThreadGit } from "./GitActions";
 import { gitRevision, refreshGit, summaryOf } from "./git";
 
@@ -70,7 +71,7 @@ export function ChangeCounts(props: { thread: ThreadView; small?: boolean }) {
   const lines = () => changeLines(props.thread);
   return (
     <If when={(lines()?.insertions ?? 0) + (lines()?.deletions ?? 0) > 0}>
-      <DiffCounts added={lines()?.insertions ?? 0} removed={lines()?.deletions ?? 0} small={props.small} envId={props.thread.envId} />
+      <DiffCounts added={lines()?.insertions ?? 0} removed={lines()?.deletions ?? 0} small={props.small} />
     </If>
   );
 }
@@ -93,7 +94,7 @@ function FileLine(props: { thread: ThreadView; file: Listed }) {
         <Txt lines={1} middle shrink>{baseName(props.file.path)}</Txt>
         <If when={folder()}><View class="min-w-0 flex-1"><Txt size="small" tone="4" lines={1} ellipsisStart>{folder()}</Txt></View></If>
       </View>
-      <If when={props.file.status === "conflicted"} else={<DiffCounts added={props.file.additions} removed={props.file.deletions} small envId={props.thread.envId} />}>
+      <If when={props.file.status === "conflicted"} else={<DiffCounts added={props.file.additions} removed={props.file.deletions} small />}>
         <Txt size="small" tone="warning">{t("git.action.conflictedFile")}</Txt>
       </If>
     </SummaryItem>
@@ -109,7 +110,7 @@ function FolderLine(props: { thread: ThreadView; folder: ChangedFolder }) {
         <Txt lines={1} ellipsisStart shrink>{name()}</Txt>
         <Txt size="small" tone="4" tabular>{String(props.folder.files)}</Txt>
       </View>
-      <DiffCounts added={props.folder.additions} removed={props.folder.deletions} small envId={props.thread.envId} />
+      <DiffCounts added={props.folder.additions} removed={props.folder.deletions} small />
     </SummaryItem>
   );
 }
@@ -127,13 +128,13 @@ export function ChangesSummary(props: { thread: ThreadView }) {
   };
   const key = () => {
     const target = slot();
-    return target === null ? null : JSON.stringify([target, ignoreWhitespace(), gitRevision()]);
+    return target === null ? null : JSON.stringify([target, diffPrefs().ignoreWhitespace, gitRevision()]);
   };
   const preview = resource(key, async (target) => {
     const [saved] = JSON.parse(target) as [string];
     const [, base] = JSON.parse(saved) as [string, string | null];
     const view = await gitDiff(props.thread, {
-      scope: base ? "base" : "uncommitted", base: base ?? undefined, ignoreWhitespace: ignoreWhitespace(), statOnly: true,
+      scope: base ? "base" : "uncommitted", base: base ?? undefined, ignoreWhitespace: diffPrefs().ignoreWhitespace, statOnly: true,
     });
     return { slot: saved, view };
   });

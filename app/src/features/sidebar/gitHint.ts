@@ -7,7 +7,7 @@ import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequest
 
 export type PullRequestMarkState = { icon: ReturnType<typeof pullRequestIcon>; tone: Tone };
 
-export type GitHintKind = "setup" | "problem" | "pr" | "sync" | "dirty" | "files" | "clean" | "unknown";
+export type GitHintKind = "setup" | "problem" | "removed" | "pr" | "sync" | "dirty" | "files" | "clean" | "unknown";
 
 type PullRequestBucket = "open" | "merged" | "closed";
 
@@ -57,7 +57,9 @@ export function gitHintKind(thread: ThreadView): GitHintKind | null {
   const recovery = thread.worktreeRecovery;
   if (thread.worktreeRemoved || recovery) {
     const retired = !recovery || recovery === "missing" || recovery === "restorable";
-    return retired && pullRequestMark(thread)?.icon === "merged" ? "pr" : "problem";
+    if (retired && pullRequestMark(thread)?.icon === "merged") return "pr";
+    if (recovery === "restoring") return "setup";
+    return recovery === "restorable" ? "removed" : "problem";
   }
   const status = thread.gitStatus;
   const lines = status?.workingTree;

@@ -6,6 +6,7 @@ import { Txt } from "../../../ui/Txt";
 import { settingText, Target, type SettingEntry } from "../rows";
 
 export const drivers = ["claude", "codex", "agy", "dsh", "pi", "opencode"] as const;
+export type BuiltIn = typeof drivers[number];
 
 export function driverName(kind: AgentKind): string {
   switch (kind) {

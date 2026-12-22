@@ -7,8 +7,8 @@ for (const locale of ["en", "zh-CN"]) {
     });
     await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
-    await app.press("id:settings-nav-workspaces");
-    await app.waitFor("id:settings-page-workspaces >> text:sparse-demo");
+    await app.press("id:settings-nav-projects");
+    await app.waitFor("id:settings-page-projects >> text:sparse-demo");
     const name = locale === "en" ? "Sparse checkout pattern file" : "稀疏检出模式文件";
     await app.type("id:settings-search", name);
     await app.waitFor(`text:${name}`);

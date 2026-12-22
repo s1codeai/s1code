@@ -1397,7 +1397,7 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
             worktree_cleanup: Some(WorktreeCleanupRules {
                 worktree_keep_when: WorktreeKeepWhen::TrackedChanges,
                 worktree_unchanged: true,
-                ..Default::default()
+                ..WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },
@@ -1561,6 +1561,14 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
         home: h._dir.path().join("daemon"),
         ..DaemonPaths::default()
     });
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules::none()),
+            ..Default::default()
+        },
+    )
+    .await;
     let owned = h
         .client
         .request::<ThreadCreate>(&ThreadCreateParams {
@@ -1621,7 +1629,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
         SettingsUpdateParams {
             worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
                 worktree_keep_when: s1_protocol::worktree::WorktreeKeepWhen::AnyLocalFiles,
-                ..Default::default()
+                ..s1_protocol::worktree::WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },
@@ -1646,7 +1654,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
                 worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
                     worktree_keep_when: mode,
                     worktree_unchanged: true,
-                    ..Default::default()
+                    ..s1_protocol::worktree::WorktreeCleanupRules::none()
                 }),
                 ..Default::default()
             },
@@ -1675,7 +1683,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     update(
         &h,
         SettingsUpdateParams {
-            worktree_cleanup: Some(Default::default()),
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules::none()),
             ..Default::default()
         },
     )
@@ -1846,6 +1854,14 @@ async fn cleanup_rules_keep_orphans_and_record_removed_deleted_threads() {
         })
         .await
         .unwrap();
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(WorktreeCleanupRules::none()),
+            ..Default::default()
+        },
+    )
+    .await;
     let disabled = h
         .client
         .request::<WorktreeCleanup>(&Empty {})
@@ -1863,7 +1879,7 @@ async fn cleanup_rules_keep_orphans_and_record_removed_deleted_threads() {
         SettingsUpdateParams {
             worktree_cleanup: Some(WorktreeCleanupRules {
                 worktree_on_delete: true,
-                ..WorktreeCleanupRules::default()
+                ..WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },
@@ -2048,7 +2064,7 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         SettingsUpdateParams {
             worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
                 worktree_on_merge: true,
-                ..Default::default()
+                ..s1_protocol::worktree::WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },
@@ -2268,7 +2284,7 @@ async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
         SettingsUpdateParams {
             worktree_cleanup: Some(WorktreeCleanupRules {
                 worktree_unchanged: true,
-                ..Default::default()
+                ..WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },
@@ -2313,6 +2329,14 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
         home: h._dir.path().join("daemon"),
         ..DaemonPaths::default()
     });
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules::none()),
+            ..Default::default()
+        },
+    )
+    .await;
     let owner = h
         .client
         .request::<ThreadCreate>(&ThreadCreateParams {
@@ -2506,7 +2530,7 @@ async fn bulk_removal_keeps_untracked_files_and_rechecks_the_preview() {
         SettingsUpdateParams {
             worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
                 worktree_keep_when: s1_protocol::worktree::WorktreeKeepWhen::TrackedChanges,
-                ..Default::default()
+                ..s1_protocol::worktree::WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },
@@ -2547,7 +2571,7 @@ async fn bulk_removal_keeps_untracked_files_and_rechecks_the_preview() {
         SettingsUpdateParams {
             worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
                 storage_budget_gb: Some(1),
-                ..Default::default()
+                ..s1_protocol::worktree::WorktreeCleanupRules::none()
             }),
             ..Default::default()
         },

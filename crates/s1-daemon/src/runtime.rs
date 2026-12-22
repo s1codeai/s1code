@@ -808,7 +808,7 @@ impl Runtime {
                 .settings()
                 .get()
                 .worktree_cleanup
-                .enabled()
+                .automatic()
         {
             self.shared.worktree_cleanup_requested.notify_one();
         }

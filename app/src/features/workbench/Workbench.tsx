@@ -9,7 +9,8 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
-import { columnWidth, composerGutter, isNarrow, readingPane } from "../../ui/layout";
+import { chatColumn } from "../../ui/appearance";
+import { composerGutter, isNarrow, readingPane } from "../../ui/layout";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PanelTab } from "../../ui/PanelTab";
 import { Pressable } from "../../ui/Pressable";
@@ -362,7 +363,7 @@ function SideChat(props: { pane: ChatPane }) {
             </View>
           </If>
           <Conversation />
-          <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
+          <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: chatColumn() }}>
             <Composer opening={opening()} />
           </View>
         </ThreadResults>

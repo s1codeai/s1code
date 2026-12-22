@@ -11,7 +11,6 @@ import { usageSettingsRequest } from "../../../shared/dialogs";
 import { hasPermission, isInterrupted, settingsIn } from "../../../store/session";
 import type { UsageView } from "../../../store/types";
 import { refreshUsageLimits, usageSummary } from "../../../store/workbench";
-import { isNarrow } from "../../../ui/layout";
 import { pressedSlot } from "../../../ui/failure";
 import { targetMachines } from "../../environments/target";
 import { UsageDashboard, usageGroups, type Period, type UsageTab } from "../../usage/UsageDashboard";
@@ -158,7 +157,6 @@ export function UsagePage() {
       }}
       scope={settingsMachineChoice() ? (
         <SettingsScope
-          bare={isNarrow()}
           machineTestID="usage-machine"
           everyMachine={{ note: reading().view?.duplicateSources.length ? t("usage.machine.duplicates") : undefined }}
           machineNote={(envId) => usageMachineNote(reading().view, envId)}

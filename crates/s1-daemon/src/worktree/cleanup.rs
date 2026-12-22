@@ -163,7 +163,7 @@ impl RemovalIntent<'_> {
             Self::Manual | Self::Bulk(_) => Some(WorktreeCleanupCause::Manual),
             Self::Sweep => rule_cause(
                 candidate,
-                inspection.same_head,
+                inspection.merged,
                 inspection.worktree.unmerged,
                 rules,
             ),
@@ -203,7 +203,7 @@ impl CacheAuthorization<'_> {
 
 struct Inspection {
     worktree: ManagedWorktree,
-    same_head: bool,
+    merged: bool,
     identity: Option<CheckoutIdentity>,
 }
 
@@ -567,7 +567,7 @@ impl Engine {
                         .run_worktree_cleanup(WorktreeCleanupTrigger::Manual)
                         .await;
                     let _ = reply.send(result);
-                } else if engine.settings().worktree_cleanup.enabled()
+                } else if engine.settings().worktree_cleanup.automatic()
                     && let Err(error) = engine
                         .run_worktree_cleanup(WorktreeCleanupTrigger::Automatic)
                         .await
@@ -619,7 +619,7 @@ fn retention_cause(
 
 fn rule_cause(
     candidate: &Candidate,
-    same_head: bool,
+    merged: bool,
     unmerged: Option<bool>,
     rules: &WorktreeCleanupRules,
 ) -> Option<WorktreeCleanupCause> {
@@ -628,7 +628,7 @@ fn rule_cause(
         return Some(cause);
     }
     let thread = lineage_owner(&candidate.members)?;
-    if rules.worktree_on_merge && !same_head && unmerged == Some(false) {
+    if rules.worktree_on_merge && merged {
         return Some(Merged);
     }
     if rules.worktree_unchanged

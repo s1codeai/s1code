@@ -42,13 +42,20 @@ function badge(label: string, tone: Tone = "3", icon?: IconName) {
   );
 }
 
+function problemLabel(thread: ThreadView): string {
+  if (checkoutMismatch(thread)) return t("sidebar.git.mismatch");
+  const lost = thread.worktreeRemoved && !thread.worktreeRecovery || thread.worktreeRecovery === "missing";
+  return lost ? t("worktree.missing") : t("sidebar.git.unavailable");
+}
+
 function gitBadge(thread: ThreadView, kind: GitHintKind) {
   const status = thread.gitStatus;
   const lines = status?.workingTree;
   const badges: Record<GitHintKind, () => JSX.Element> = {
     setup: () => badge(t("sidebar.git.setup")),
-    problem: () => badge(checkoutMismatch(thread) ? t("sidebar.git.mismatch") : t("sidebar.git.unavailable"), "warning", "alert-circle"),
-    dirty: () => <DiffCounts compact envId={thread.envId} added={lines?.insertions ?? 0} removed={lines?.deletions ?? 0} />,
+    problem: () => badge(problemLabel(thread), "warning", "alert-circle"),
+    removed: () => badge(t("sidebar.git.removed")),
+    dirty: () => <DiffCounts compact added={lines?.insertions ?? 0} removed={lines?.deletions ?? 0} />,
     files: () => badge(tn("tools.files", status?.dirtyFiles ?? 0), "2", "file"),
     sync: () => badge(syncText(thread, true), "2"),
     pr: () => undefined,
