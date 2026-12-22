@@ -85,6 +85,7 @@ pub struct ReviewCommentView {
     pub id: String,
     pub kind: ReviewCommentKind,
     pub author: Option<String>,
+    pub avatar_url: Option<String>,
     pub body: String,
     pub created_at: String,
     pub review_state: Option<String>,
@@ -92,7 +93,7 @@ pub struct ReviewCommentView {
     pub reactions: Vec<ForgeReactionView>,
 }
 
-view_from!(r::ReviewComment => ReviewCommentView { id, kind, author, body, created_at, review_state, commit_sha, reactions });
+view_from!(r::ReviewComment => ReviewCommentView { id, kind, author, avatar_url, body, created_at, review_state, commit_sha, reactions });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ReviewThreadView {

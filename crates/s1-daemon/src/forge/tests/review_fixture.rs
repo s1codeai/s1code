@@ -130,6 +130,14 @@ async fn target_review_checks_head_subject_and_line_comment_ownership() {
         .unwrap();
     let thread = &activity["threads"][0]["id"];
     assert_eq!(thread, "PRRT_1_0");
+    let first = &activity["threads"][0]["comments"][0];
+    assert_eq!(
+        first["avatar_url"],
+        format!(
+            "https://avatars.invalid/{}.png",
+            first["author"].as_str().unwrap()
+        )
+    );
     assert!(
         fixture
             .call(

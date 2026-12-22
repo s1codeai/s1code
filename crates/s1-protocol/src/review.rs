@@ -197,6 +197,8 @@ pub struct ReviewComment {
     pub id: String,
     pub kind: ReviewCommentKind,
     pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
     pub body: String,
     pub created_at: String,
     pub review_state: Option<String>,

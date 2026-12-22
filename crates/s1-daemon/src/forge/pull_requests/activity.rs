@@ -88,10 +88,15 @@ impl Events {
 
 impl Comment {
     fn activity(self, kind: ReviewCommentKind) -> ReviewComment {
+        let (author, avatar_url) = self
+            .author
+            .map(|actor| (actor.login, actor.avatar_url))
+            .unzip();
         ReviewComment {
             id: self.id,
             kind,
-            author: self.author.map(|a| a.login),
+            author,
+            avatar_url: avatar_url.flatten(),
             body: self.body,
             created_at: self.created_at.or(self.submitted_at).unwrap_or_default(),
             review_state: self.state,
