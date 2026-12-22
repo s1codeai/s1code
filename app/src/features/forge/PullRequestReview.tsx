@@ -20,7 +20,7 @@ import { BlockedMerge, chooseReviewMergeMethod, mergeLabel, MergeMethodMenu, rev
 import { labelCandidate } from "./ReviewFields";
 import { settleDelay, settleLimit } from "./pullRequestReads";
 import { setRowOverride } from "./listState";
-import { reviewDraft, reviewEditorDraft, updateReviewDraft } from "./reviewDrafts";
+import { reviewDraft, reviewEditorDraft, submitReviewDraft, updateReviewDraft } from "./reviewDrafts";
 import type { SelectionRecord } from "../workbench/selection";
 import { forgeWritable, runReviewWrite, type ReviewOutcome } from "./writes";
 
@@ -359,22 +359,14 @@ export function usePullRequestReview(options: {
       run(version);
     } else confirm.arm({ action, control, version: panel()?.version ?? undefined }, control === "primary");
   };
-  const sendReview = task(async (choice: Verdict, quick = false, sent?: () => void) => {
+  const sendReview = task(async (choice: Verdict, quick?: boolean, sent?: () => void) => {
     if (choice !== "comment" && !canApprove()) return;
-    const key = options.scope();
-    const saved = reviewDraft(key);
     const head = detail.expectedHeadSha();
-    const body = quick ? "" : saved.summary.trim();
-    const lines = quick ? [] : saved.lines;
-    if (lines.some((line) => line.head !== head) || (choice !== "approve" && !body && !lines.length)) return;
-    const comments = lines.map(({ path, line, startLine, side, body }) => ({ path, line, startLine, side, body }));
-    if (!await write((target, head) => pullRequestSubmitReview(target, head, { verdict: choice, body, comments }), "both")) return;
+    const posted = await submitReviewDraft(options.scope(), head, choice, quick === true, (change) =>
+      write((target, sha) => pullRequestSubmitReview(target, sha, change), "both"));
+    if (!posted) return;
     if (choice === "approve") approvedHead.set(head);
     else if (choice === "requestChanges") approvedHead.set(null);
-    const posted = new Set(lines.map(({ id }) => id));
-    if (!quick) updateReviewDraft(key, (draft) => ({
-      ...draft, lines: draft.lines.filter(({ id }) => !posted.has(id)), summary: draft.summary === saved.summary ? "" : draft.summary,
-    }));
     sent?.();
   });
   const sendComment = task(async (state?: "open" | "closed") => {

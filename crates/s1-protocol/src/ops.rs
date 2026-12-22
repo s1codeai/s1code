@@ -57,7 +57,7 @@ use crate::workbench::{
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
     WorktreeBulkParams, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport,
-    WorktreePathParams, WorktreeRemoval,
+    WorktreeRemoval, WorktreeRemoveParams,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1008,7 +1008,7 @@ op_table! {
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;
-    WorktreeRemove = "worktree.remove": WorktreePathParams => WorktreeRemoval;
+    WorktreeRemove = "worktree.remove": WorktreeRemoveParams => WorktreeRemoval;
     WorktreeRestore = "worktree.restore": ThreadRef => Empty;
     WorktreeSetupCancel = "worktree.setup.cancel": ThreadRef => Empty;
     WorktreeSetupRetry = "worktree.setup.retry": ThreadRef => Empty;

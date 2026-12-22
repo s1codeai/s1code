@@ -1,5 +1,5 @@
 import { json, persisted } from "../../lib/persisted";
-import type { ReviewLineCommentView } from "../../store/types";
+import type { ReviewLineCommentView, SubmitReviewView } from "../../store/types";
 
 export type PendingComment = ReviewLineCommentView & { id: string; head: string };
 type Draft = { comment: string; summary: string; lines: PendingComment[] };
@@ -35,6 +35,22 @@ export function updateReviewDraft(key: string, update: (draft: Draft) => Draft) 
     else delete entries[key];
     return entries;
   });
+}
+
+export async function submitReviewDraft(
+  key: string, head: string | null, verdict: SubmitReviewView["verdict"], quick: boolean, send: (change: SubmitReviewView) => Promise<boolean>,
+) {
+  const saved = reviewDraft(key);
+  const body = quick ? "" : saved.summary.trim();
+  const lines = quick ? [] : saved.lines;
+  if (lines.some((line) => line.head !== head) || (verdict !== "approve" && !body && !lines.length)) return false;
+  const comments = lines.map(({ path, line, startLine, side, body }) => ({ path, line, startLine, side, body }));
+  if (!await send({ verdict, body, comments })) return false;
+  const posted = new Set(lines.map(({ id }) => id));
+  if (!quick) updateReviewDraft(key, (draft) => ({
+    ...draft, lines: draft.lines.filter(({ id }) => !posted.has(id)), summary: draft.summary === saved.summary ? "" : draft.summary,
+  }));
+  return true;
 }
 
 export const issueDraft = (key: string) => issues()[key] ?? "";

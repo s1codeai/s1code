@@ -19,7 +19,7 @@ export const onWorktreeCleanupIn = (envId: string, receive: (report: WorktreeCle
   Client.onWorktreeCleanup(envId, receive);
 
 export const managedWorktrees = (envId: string, refreshSizes = false) => Client.managedWorktrees(envId, refreshSizes);
-export const removeWorktree = (path: string, envId: string) => Client.removeWorktree(envId, path);
+export const removeWorktree = (path: string, envId: string, closeSessions = false) => Client.removeWorktree(envId, path, closeSessions);
 export const previewBulkWorktrees = (envId: string, projectId: string) => Client.previewBulkWorktrees(envId, projectId);
 export const removeBulkWorktrees = (envId: string, projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(envId, projectId, entries);
 export const clearWorktreeCaches = (envId: string, path?: string, projectId?: string) => Client.clearWorktreeCaches(envId, path, projectId);

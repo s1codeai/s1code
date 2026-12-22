@@ -3,7 +3,20 @@ import { missingKeys, wide } from "./LiveTestKit";
 import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
 import { diffLines, patchChunks } from "./src/features/forge/diffLines";
 import { reviewPrimary } from "./src/features/forge/PullRequestReview";
+import { byWeight, changedFolders } from "./src/features/workbench/changedFolders";
 import type { PullRequestPanelView, ReviewPermissionsView } from "./src/store/types";
+
+test("a large change groups into the folders that hold the most lines", () => {
+  const files = (folder: string, count: number, additions: number) =>
+    Array.from({ length: count }, (_, index) => ({ path: [folder, `${index}.ts`].filter(Boolean).join("/"), additions: additions + index, deletions: 1 }));
+  const changed = [...files("", 1, 3), ...files("docs", 2, 1), ...files("app/src/forge", 12, 10), ...files("app/src/sidebar", 9, 5)];
+  const folders = changedFolders(changed, 3);
+  expect(folders.map(({ path, files }) => [path, files])).toEqual([["app/src/forge", 12], ["app/src/sidebar", 9], ["docs", 2]]);
+  expect(folders[0]).toMatchObject({ additions: 186, deletions: 12, first: "app/src/forge/11.ts" });
+  expect(changedFolders(changed, 5).reduce((sum, folder) => sum + folder.files, 0)).toBe(changed.length);
+  const conflicted = { path: "z.ts", additions: 0, deletions: 0, status: "conflicted" };
+  expect(byWeight([...changed, conflicted])[0]).toEqual(conflicted);
+});
 
 test("PR line comments preserve source coordinates across hunks, sides, and files", () => {
   const patch = ["diff --git a/one b/one", "@@ -20,2 +18,3 @@", " context", "-before", "+after", "+extra",

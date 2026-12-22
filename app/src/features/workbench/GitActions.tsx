@@ -112,7 +112,7 @@ export function GitActionButton(props: {
   const running = () => git.runningAction();
   const pending = () => Boolean(running() || git.activeProgress());
   const diffPane = props.scope === "changes";
-  const row = () => props.layout === "row" || props.layout === "next";
+  const row = () => props.layout !== undefined && props.layout !== "button";
   const step = () => {
     const label = git.activeProgress()?.label;
     return label ? phaseLabels[label]() : undefined;

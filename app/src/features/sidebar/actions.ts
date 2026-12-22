@@ -4,9 +4,8 @@ import { allThreadsOf, isDone } from "../../store/session";
 import { deleteThread, putBack, removeProject, renameProject, renameThread, setPinned } from "../../store/threads";
 import { startNewThread, startNewThreadHere, type ProjectTarget } from "../../store/selection";
 import type { ProjectView, ThreadView } from "../../store/types";
-import { removeWorktree } from "../../store/worktrees";
 import type { IconName } from "../../ui/icons";
-import { protectionText } from "../settings/worktreeProtection";
+import { removeCheckout } from "../settings/worktreeProtection";
 import { prefs } from "../settings/prefs";
 import { markDoneWithConfirm } from "../shell/done";
 import { confirmAndRun, confirmAndRunIf } from "../../shared/confirm";
@@ -74,11 +73,7 @@ export async function deleteWithConfirm(thread: ThreadView) {
     body: t("worktree.alsoRemoveHint"),
     action: t("worktree.remove"),
     destructive: true,
-  }, async () => {
-    const removed = await removeWorktree(path, thread.envId);
-    if (removed?.outcome === "removed") return { ok: true };
-    return { ok: false, detail: removed?.detail || protectionText(removed?.reason) || null };
-  }, (_, detail) => detail || t("worktree.operationFailed"));
+  }, () => removeCheckout(path, thread.envId), (_, detail) => detail || t("worktree.operationFailed"));
 }
 
 export function finishWorkspaceRename(project: ProjectView, value: string | null) {

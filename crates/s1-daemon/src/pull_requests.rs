@@ -1,8 +1,10 @@
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_protocol::item::{CommandOutput, ItemBody};
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::pull_request::panel::{
     PullRequestPanel, PullRequestPanelAction, PullRequestPanelActionRequest,
     PullRequestPanelActionResult, PullRequestPanelRequest, PullRequestPanelTarget,
@@ -11,10 +13,11 @@ use s1_protocol::pull_request::tools::{
     PullRequestNumbersByRepository, ReadPullRequestInput, UnlinkedPullRequests,
 };
 use s1_protocol::pull_request::{
-    GitStatusPullRequest, PullRequestIdentity, PullRequestState, ThreadPullRequestKey,
-    ThreadPullRequestLink, ThreadPullRequestLinkSource, visible_pull_requests,
+    GitStatusPullRequest, PullRequestIdentity, PullRequestMergeWait, PullRequestState,
+    ThreadPullRequestKey, ThreadPullRequestLink, ThreadPullRequestLinkSource,
+    ThreadPullRequestSnapshot, visible_pull_requests,
 };
-use s1_protocol::{ErrorCode, RpcError, ThreadId};
+use s1_protocol::{ErrorCode, ProjectId, RpcError, ThreadId};
 use tokio::time::Instant;
 
 use crate::engine::Engine;
@@ -29,8 +32,10 @@ use crate::sync::LockExt;
 mod settlement;
 pub(crate) use settlement::settlement_branch;
 mod stack;
+mod sweep;
 pub(crate) use stack::StackMergeSource;
 pub(crate) use stack::derived::derived_stack;
+pub(crate) mod merge_wait;
 pub(crate) mod watch;
 mod watch_state;
 
@@ -107,7 +112,7 @@ impl Engine {
         &self,
         host: &str,
         repository: &str,
-        number: std::num::NonZeroU32,
+        number: NonZeroU32,
     ) -> tokio::sync::OwnedMutexGuard<()> {
         self.reserve_request(&format!(
             "pull_request/{}/{}/{number}",
@@ -121,38 +126,60 @@ impl Engine {
         &self,
         request: PullRequestPanelActionRequest,
     ) -> Result<PullRequestPanelActionResult, RpcError> {
-        let version = request
-            .expected_version
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
-        let key = &request.target.key;
+        let PullRequestPanelActionRequest {
+            target,
+            action,
+            expected_version,
+        } = request;
+        let version = expected_version.filter(|value| !value.is_empty());
+        let reviewed = || version.clone().ok_or(ErrorCode::InvalidParams);
+        let key = &target.key;
         let _write = self
             .reserve_pull_request(&key.host, &key.repository, key.number)
             .await;
-        let repo = self.panel_repository(&request.target, true).await?;
-        let number = request.target.key.number;
-        let result = match request.action {
+        let repo = self.panel_repository(&target, true).await?;
+        let number = key.number;
+        let wait = |method, head_sha, delete_branch| PullRequestMergeWait {
+            method,
+            head_sha,
+            delete_branch,
+            requested_at: timestamp(self.clock().now_ms()),
+            stopped: None,
+        };
+        let result = match action {
             PullRequestPanelAction::Merge {
                 method,
                 expected_head_sha,
+                delete_branch,
             } => {
-                let thread = self.store().thread(&request.target.thread_id)?;
-                let options = MergeOptions {
-                    method: Some(method),
-                    expected_version: Some(version),
-                    remove_agent_credits: self
-                        .settings()
-                        .git
-                        .project_removes_agent_credits(&thread.project_id),
-                    ..MergeOptions::default()
-                };
-                self.forge()
-                    .merge_pull_request(&repo, number, &expected_head_sha, options)
+                let project = self.store().thread(&target.thread_id)?.project_id;
+                let merge = wait(method, expected_head_sha, delete_branch);
+                self.merge_reviewed(&project, &repo, number, &merge, Some(reviewed()?))
                     .await
+            }
+            PullRequestPanelAction::MergeWhenReady {
+                method,
+                expected_head_sha,
+                delete_branch,
+            } => {
+                let merge = wait(method, expected_head_sha, delete_branch);
+                return self.set_merge_wait(&target, Some(merge));
+            }
+            PullRequestPanelAction::CancelMergeWait => return self.set_merge_wait(&target, None),
+            PullRequestPanelAction::UpdateBranch {
+                method,
+                expected_head_sha,
+            } => {
+                self.forge()
+                    .update_pull_request_branch(&repo, number, &expected_head_sha, method)
+                    .await
+            }
+            PullRequestPanelAction::RerunFailedChecks => {
+                self.rerun_failed_checks(&target, &repo).await
             }
             PullRequestPanelAction::Ready => {
                 self.forge()
-                    .mark_pull_request_ready(&repo, number, Some(&version))
+                    .mark_pull_request_ready(&repo, number, Some(&reviewed()?))
                     .await
             }
             PullRequestPanelAction::MergeStack {
@@ -162,10 +189,12 @@ impl Engine {
                 expected_stack_heads,
                 expected_stack_base,
             } => {
-                let base = expected_stack_base
-                    .as_deref()
-                    .filter(|base| !base.is_empty())
-                    .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
+                let base = expected_stack_base.filter(|base| !base.is_empty());
+                let source = StackMergeSource::Panel {
+                    target: &target,
+                    version: &reviewed()?,
+                    base: base.as_deref().ok_or(ErrorCode::InvalidParams)?,
+                };
                 if !expected_stack_heads
                     .iter()
                     .any(|head| head.number == number && head.head_sha == expected_head_sha)
@@ -181,19 +210,81 @@ impl Engine {
                         stack_number,
                         &expected_stack_heads,
                         method,
-                        StackMergeSource::Panel {
-                            target: &request.target,
-                            version: &version,
-                            base,
-                        },
+                        source,
                     )
                     .await
                     .map_err(stack::stack_error);
             }
         }
         .map_err(pull_request_error)?;
-        self.publish_pull_request_action(&request.target.key, result, None);
+        self.publish_pull_request_action(key, result, None);
         Ok(result)
+    }
+
+    async fn merge_reviewed(
+        &self,
+        project: &ProjectId,
+        repo: &Repository,
+        number: NonZeroU32,
+        merge: &PullRequestMergeWait,
+        version: Option<String>,
+    ) -> Result<PullRequestPanelActionResult, Error> {
+        let options = MergeOptions {
+            method: Some(merge.method),
+            expected_version: version,
+            remove_agent_credits: self.settings().git.project_removes_agent_credits(project),
+            ..MergeOptions::default()
+        };
+        let result = self
+            .forge()
+            .merge_pull_request(repo, number, &merge.head_sha, options)
+            .await?;
+        if merge.delete_branch
+            && result.state == PullRequestState::Merged
+            && let Err(error) = self.forge().delete_merged_branch(repo, number).await
+        {
+            tracing::warn!(%number, reason = %error.reason(), "could not delete the merged branch");
+        }
+        Ok(result)
+    }
+
+    async fn rerun_failed_checks(
+        &self,
+        target: &PullRequestPanelTarget,
+        repo: &Repository,
+    ) -> Result<PullRequestPanelActionResult, Error> {
+        let forge = self.forge();
+        let checks = forge.selected_checks(repo, target.key.number, None).await?;
+        let checks = forge.rerun_checks(repo, checks).await?;
+        if !checks.iter().any(|check| check.rerun) {
+            return Err(Error::Forbidden);
+        }
+        self.reopen_watched_checks(&target.thread_id, &target.key);
+        Ok(PullRequestPanelActionResult {
+            state: PullRequestState::Open,
+            is_draft: false,
+        })
+    }
+
+    pub(crate) fn reopen_watched_checks(&self, thread: &ThreadId, key: &ThreadPullRequestKey) {
+        let updated = self.store().update_pull_requests(thread, |thread| {
+            for link in &mut thread.pull_requests {
+                if link.identity.key.matches(key)
+                    && let Some(watch) = &mut link.watch
+                {
+                    watch.checks_pending = Some(true);
+                    watch.passed = false;
+                }
+            }
+        });
+        match updated {
+            Ok(((), Some(thread))) => self.hub().thread_upserted(&thread),
+            Ok(((), None)) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not reopen checks for the watched pull request");
+            }
+        }
+        self.pr_watches.refresh();
     }
 
     pub(crate) fn publish_pull_request_action(
@@ -227,6 +318,9 @@ impl Engine {
                     for link in &mut thread.pull_requests {
                         if !link.identity.key.matches(key) {
                             continue;
+                        }
+                        if result.state != PullRequestState::Open {
+                            link.merge_wait = None;
                         }
                         if let Some(snapshot) = &mut link.snapshot {
                             snapshot.state = result.state;
@@ -349,6 +443,7 @@ impl Engine {
                             stack: None,
                             watch: None,
                             ended_watch: None,
+                            merge_wait: None,
                         });
                         false
                     })
@@ -539,12 +634,62 @@ fn pull_request_error(error: Error) -> RpcError {
     error.rpc("pull_request")
 }
 
-fn dismiss(summary: &mut s1_protocol::model::ThreadSummary, mut link: ThreadPullRequestLink) {
+fn persist_link(
+    thread: &mut ThreadSummary,
+    link: ThreadPullRequestLink,
+) -> &mut ThreadPullRequestLink {
+    let key = link.identity.key.clone();
+    let saved = thread.pull_requests.iter().position(|saved| {
+        saved.source != ThreadPullRequestLinkSource::StackDismissed
+            && saved.identity.key.matches(&key)
+    });
+    let index = saved.unwrap_or_else(|| {
+        thread
+            .pull_requests
+            .retain(|saved| !saved.identity.key.matches(&key));
+        thread.pull_requests.push(link);
+        thread.pull_requests.len() - 1
+    });
+    &mut thread.pull_requests[index]
+}
+
+fn store_snapshot(
+    thread: &mut ThreadSummary,
+    key: &ThreadPullRequestKey,
+    mut snapshot: ThreadPullRequestSnapshot,
+) {
+    let branch = thread
+        .git_status
+        .as_mut()
+        .and_then(|status| status.pr.as_deref_mut())
+        .filter(|pr| {
+            pr.branch_link()
+                .is_some_and(|branch| branch.identity.key.matches(key))
+        });
+    if let Some(pr) = branch {
+        pr.state = snapshot.state;
+        pr.is_draft = Some(snapshot.is_draft);
+        pr.updated_at.clone_from(&snapshot.updated_at);
+    }
+    let link = thread
+        .pull_requests
+        .iter_mut()
+        .find(|link| link.identity.key.matches(key));
+    if let Some(link) = link {
+        if let Some(old) = &link.snapshot {
+            snapshot.synced_at.clone_from(&old.synced_at);
+        }
+        link.snapshot = Some(snapshot);
+    }
+}
+
+fn dismiss(summary: &mut ThreadSummary, mut link: ThreadPullRequestLink) {
     summary
         .pull_requests
         .retain(|existing| !existing.identity.key.matches(&link.identity.key));
     link.source = ThreadPullRequestLinkSource::StackDismissed;
     link.watch = None;
+    link.merge_wait = None;
     summary.pull_requests.push(link);
 }
 

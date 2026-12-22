@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
+type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
 
 export type PressableProps = {
   label: string;
@@ -52,9 +52,13 @@ const shapes: Record<PressableShape, string> = {
   rowArrow: "shrink-0 rounded-r-(--radius-row)",
   nextPrimary: `min-w-0 flex-1 hover:bg-surface-3 ${pressScale}`,
   nextArrow: "shrink-0",
+  softPrimary: `min-w-0 flex-1 hover:bg-surface-4 ${pressScale}`,
+  softArrow: "shrink-0",
+  solidPrimary: `min-w-0 flex-1 hover:opacity-90 ${pressScale}`,
+  solidArrow: "shrink-0",
 };
 
-const split = new Set<PressableShape>(["buttonPrimary", "buttonArrow", "rowPrimary", "rowArrow", "nextPrimary", "nextArrow"]);
+const split = new Set<PressableShape>(["buttonPrimary", "buttonArrow", "rowPrimary", "rowArrow", "nextPrimary", "nextArrow", "softPrimary", "softArrow", "solidPrimary", "solidArrow"]);
 
 export function Pressable(props: PressableProps) {
   const detail = () => props.shape !== undefined && split.has(props.shape);

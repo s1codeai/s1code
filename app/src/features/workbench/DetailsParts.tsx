@@ -1,9 +1,8 @@
 import { context, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { Swap, turn } from "../../ui/motion";
+import { Spinner, Swap, turn } from "../../ui/motion";
 import { Button } from "../../ui/Button";
-import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Menu } from "../../ui/Menu";
@@ -12,7 +11,7 @@ import { Tip } from "../../ui/Tip";
 import { focusRing } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
-function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "2" | "3" | "4"; zone: string } }) {
+function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "2" | "3" | "4" | "on-ink"; zone: string } }) {
   return (
     <View class={`shrink-0 items-center justify-center ${props.look.zone}`}>
       <View class={turn} classList={{ "rotate-180": props.open === true }}>
@@ -47,7 +46,7 @@ export type SplitRowProps = {
   children: JSX.Element;
 };
 
-export type SplitLayout = "button" | "row" | "next";
+export type SplitLayout = "button" | "row" | "next" | "soft" | "solid";
 
 const hoverFill = "hover:bg-surface-2 aria-expanded:bg-surface-2";
 
@@ -62,7 +61,17 @@ const splitShapes = {
     content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, iconTone: "1",
     trigger: "h-[30px] justify-center hover:bg-surface-3 aria-expanded:bg-surface-3",
     divider: "", chevron: { size: 14, tone: "2", zone: "h-[30px] w-[30px]" }, label: "1", weight: "medium" },
+  soft: { frame: "h-7 w-full overflow-hidden rounded-(--radius-row) bg-surface-3", primary: "softPrimary", arrow: "softArrow",
+    content: "h-7 min-w-0 flex-row items-center justify-center gap-1.5 px-2.5", icon: 14, iconTone: "2",
+    trigger: "h-7 justify-center hover:bg-surface-4 aria-expanded:bg-surface-4",
+    divider: "", chevron: { size: 14, tone: "2", zone: "h-7 w-7" }, label: "1", weight: "medium" },
+  solid: { frame: "h-7 w-full overflow-hidden rounded-(--radius-row) bg-ink", primary: "solidPrimary", arrow: "solidArrow",
+    content: "h-7 min-w-0 flex-row items-center justify-center gap-1.5 px-2.5", icon: 14, iconTone: "on-ink",
+    trigger: "h-7 justify-center hover:opacity-90 aria-expanded:opacity-90",
+    divider: "bg-on-ink/20", chevron: { size: 14, tone: "on-ink", zone: "h-7 w-7" }, label: "on-ink", weight: "medium" },
 } as const;
+
+const wide = new Set<SplitLayout>(["soft", "solid"]);
 
 const fill = (open: boolean) => open ? "bg-surface-2" : "hover:bg-surface-2";
 
@@ -70,6 +79,8 @@ export function SplitRow(props: SplitRowProps) {
   const open = signal(false);
   const look = () => splitShapes[props.layout ?? "button"];
   const row = () => props.layout === "row";
+  const bare = () => props.layout !== undefined && wide.has(props.layout) && !props.busy && !props.success && !props.failed;
+  const lifts = () => props.failed || props.layout === "solid" ? undefined : "1";
   const changeOpen = (next: boolean) => {
     open.set(next);
     if (next) props.onMenuOpen?.();
@@ -97,14 +108,16 @@ export function SplitRow(props: SplitRowProps) {
         onPress={() => { if (!props.disabled) props.onPress(); }}
       >
         <View class={look().content}>
-          <Swap value={state()}>
-            <If when={props.busy} else={<Icon name={props.failed ? "alert-circle" : props.icon} size={look().icon} tone={iconTone()} hoverTone={props.failed ? undefined : "1"} />}>
-              <Glyph kind="spin" />
-            </If>
-          </Swap>
+          <If when={!bare()}>
+            <Swap value={state()}>
+              <If when={props.busy} else={<Icon name={props.failed ? "alert-circle" : props.icon} size={look().icon} tone={iconTone()} hoverTone={lifts()} />}>
+                <Spinner tone={props.layout === "solid" ? "on-ink" : "3"} />
+              </If>
+            </Swap>
+          </If>
           <If when={props.label}>
             <Swap value={props.label} class="min-w-0 shrink">
-              <Txt tone={look().label} weight={look().weight} hoverTone="1" lines={1} shrink>{props.label}</Txt>
+              <Txt tone={look().label} weight={look().weight} hoverTone={props.layout === "solid" ? undefined : "1"} lines={1} shrink>{props.label}</Txt>
             </Swap>
           </If>
           {props.detail}
@@ -120,7 +133,7 @@ export function SplitRow(props: SplitRowProps) {
         )}
       </If>
       <If when={!props.menuHidden}>
-        <View class={`h-4 w-px shrink-0 bg-line-1 ${row() && open() ? "" : look().divider}`} />
+        <View class={`h-4 w-px shrink-0 ${props.layout === "solid" ? "" : "bg-line-1"} ${row() && open() ? "" : look().divider}`} />
         <If when={props.menuDisabled && !open()} else={
           <Menu label={props.menuLabel} align="end" onOpenChange={changeOpen}
             trigger={

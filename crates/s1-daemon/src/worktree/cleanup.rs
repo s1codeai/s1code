@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
+use s1_protocol::pull_request::PullRequestState;
 use s1_protocol::settings::Settings;
 use s1_protocol::worktree::{
     BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
@@ -82,6 +83,17 @@ impl Candidate {
             .iter()
             .map(|thread| &thread.thread_id)
             .chain(self.deleted.iter().map(|thread| &thread.thread_id))
+    }
+
+    fn merged_as(&self, head: &str) -> bool {
+        self.members
+            .iter()
+            .flat_map(|thread| &thread.pull_requests)
+            .filter_map(|link| link.snapshot.as_ref())
+            .any(|snapshot| {
+                snapshot.state == PullRequestState::Merged
+                    && snapshot.head_sha.as_deref() == Some(head)
+            })
     }
 }
 

@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use reqwest::Method;
+use s1_protocol::pull_request::PullRequestUpdateMethod;
 use s1_protocol::pull_request::panel::PullRequestPanelActionResult;
 use s1_protocol::pull_request::tools::{
     PullRequestReviewVerdict, ReadPullRequestInput, ReviewLineComment, ReviewLineSide,
@@ -24,6 +25,10 @@ const ENABLE_AUTO: &str =
 }";
 const ENQUEUE: &str = "mutation EnqueuePullRequest($input:EnqueuePullRequestInput!){
     enqueuePullRequest(input:$input){ mergeQueueEntry {pullRequest {state isDraft}} }
+}";
+const UPDATE_BRANCH: &str =
+    "mutation UpdatePullRequestBranch($input:UpdatePullRequestBranchInput!){
+    updatePullRequestBranch(input:$input){ clientMutationId pullRequest {state} }
 }";
 const MERGE_MESSAGE: &str = "query PullRequestMergeMessage($owner: String!, $name: String!, $number: Int!, $method: PullRequestMergeMethod!) {
   repository(owner: $owner, name: $name) {
@@ -245,6 +250,42 @@ impl Forge {
             answer.enable_pull_request_auto_merge
         } else {
             answer.merge_pull_request
+        })
+    }
+
+    pub(crate) async fn update_pull_request_branch(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        expected_head_sha: &str,
+        method: PullRequestUpdateMethod,
+    ) -> Result<PullRequestPanelActionResult, Error> {
+        let pull = self.action_detail(repo, number).await?;
+        if pull.head_sha() != Some(expected_head_sha) {
+            return Err(Error::Invalid);
+        }
+        if pull.node.viewer_can_update_branch != Some(true) {
+            return Err(Error::Forbidden);
+        }
+        let method = match method {
+            PullRequestUpdateMethod::Merge => "MERGE",
+            PullRequestUpdateMethod::Rebase => "REBASE",
+        };
+        let input = json!({
+            "pullRequestId": pull.node.id.as_deref().ok_or(Error::Invalid)?,
+            "expectedHeadOid": expected_head_sha,
+            "updateMethod": method,
+        });
+        self.review_mutation(
+            repo,
+            "UpdatePullRequestBranch",
+            UPDATE_BRANCH,
+            json!({"input": input}),
+        )
+        .await?;
+        Ok(PullRequestPanelActionResult {
+            state: pull.status.state,
+            is_draft: pull.snapshot.is_draft,
         })
     }
 

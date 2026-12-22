@@ -35,6 +35,7 @@ const labels: Record<PullRequestFocus, () => Focus> = {
   pending: () => ({ icon: "pending", label: checks(t("pr.pending")), tab: "checks", tone: "3" }),
   incomplete: () => ({ icon: "alert-circle", label: t("pr.checksIncomplete"), tab: "checks", tone: "warning" }),
   reviewRequired: () => ({ icon: "agent", label: t("pr.reviewRequired"), tab: "reviews", tone: "3" }),
+  behind: () => ({ icon: "alert-circle", label: t("pr.behind"), tab: "description", tone: "warning" }),
   noChecks: () => ({ icon: "info", label: t("pr.noChecks"), tab: "checks", tone: "3" }),
   unverifiedChecks: () => ({ icon: "alert-circle", label: t("pr.checksUnverified"), tab: "checks", tone: "warning" }),
   noReview: () => ({ icon: "agent", label: t("pr.noReviewDecision"), tab: "reviews", tone: "3" }),

@@ -7,24 +7,32 @@ import { resolveApproval } from "../../store/threads";
 import type { ApprovalView, Decision, PullRequestView, ThreadView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { MenuItem } from "../../ui/Menu";
+import { writeLabel } from "../forge/PullRequestActions";
 import { membersOf, openMember, titleOf } from "./AgentCrew";
 import { featuredMember } from "./crew";
 import { SplitRow } from "./DetailsParts";
 import { GitActionButton, gitStepReady, runGitPrimary, type GitControls } from "./GitActions";
 import { quickActions } from "./gitFlow";
-import { linkAttention, pullStep, type PullAction, type PullStep } from "./LinkedSummary";
+import { linkAttention } from "./LinkedSummary";
+import { pullStep, type PullAction, type PullStep } from "./pullStep";
 
 type Step = { id: string; icon: IconName; label: string; tip?: string; disabled?: boolean; busy?: boolean; run: () => void };
 type Source = "crew" | "pull" | "git";
 
-const pullIcons: Record<PullAction, IconName> = { resolve: "alert-circle", fix: "reply", ready: "pull-request", merge: "merged" };
+const pullIcons: Record<PullAction, IconName> = {
+  resolve: "alert-circle", fix: "reply", address: "reply", update: "refresh", review: "diff", ready: "pull-request", wait: "history", merge: "merged",
+};
 const pullLabels: Record<PullAction, (number: number) => string> = {
   resolve: (number) => t("tools.next.resolve", { number }),
   fix: (number) => t("tools.next.fix", { number }),
   ready: (number) => t("tools.next.ready", { number }),
   merge: (number) => t("tools.next.merge", { number }),
+  address: (number) => t("tools.next.address", { number }),
+  update: (number) => t("tools.next.update", { number }),
+  review: (number) => t("tools.next.review", { number }),
+  wait: (number) => t("tools.next.wait", { number }),
 };
-const early = new Set<PullAction>(["resolve", "fix"]);
+const early = new Set<PullAction>(["resolve", "fix", "address", "review"]);
 const deciding = signal<string | null>(null);
 
 function decide(approval: ApprovalView, decision: Decision) {
@@ -56,10 +64,14 @@ function crewSteps(thread: ThreadView): Step[] {
 function pullSteps(step: PullStep | null): Step[] {
   const action = step?.kind();
   if (!step || !action) return [];
+  const running = step.decisions.action.busyKind();
+  const label = () => {
+    if (running) return writeLabel[running]();
+    return step.armed() ? t("pr.confirmMerge") : pullLabels[action](step.number());
+  };
   return [{
-    id: `pr-${action}`, icon: pullIcons[action], tip: step.tip(), busy: step.busy(),
-    label: step.busy() || step.armed() ? step.label(action) : pullLabels[action](step.number()),
-    disabled: step.disabled(action), run: () => step.press(action),
+    id: `pr-${action}`, icon: pullIcons[action], tip: step.tip(), busy: running !== undefined, label: label(),
+    disabled: step.disabled(action) || running !== undefined, run: () => step.press(action),
   }];
 }
 

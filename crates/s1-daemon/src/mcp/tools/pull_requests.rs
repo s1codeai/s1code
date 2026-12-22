@@ -690,26 +690,8 @@ pub async fn ci_rerun(cx: &Context<'_>, input: RerunChecksInput) -> ToolResult<R
     let checks = forge.rerun_checks(&repo, checks).await.map_err(failure)?;
     let identity = repo.identity(number);
     if checks.iter().any(|check| check.rerun) {
-        let updated = cx
-            .store()
-            .update_pull_requests(&cx.scope.thread_id, |thread| {
-                for link in &mut thread.pull_requests {
-                    if link.identity.key.matches(&identity.key)
-                        && let Some(watch) = &mut link.watch
-                    {
-                        watch.checks_pending = Some(true);
-                        watch.passed = false;
-                    }
-                }
-            });
-        match updated {
-            Ok(((), Some(thread))) => cx.engine.hub().thread_upserted(&thread),
-            Ok(((), None)) => {}
-            Err(error) => {
-                tracing::warn!(%error, "could not reopen checks for the watched pull request")
-            }
-        }
-        cx.engine.pr_watches.refresh();
+        cx.engine
+            .reopen_watched_checks(&cx.scope.thread_id, &identity.key);
     }
     Ok(RerunChecksResult { identity, checks })
 }

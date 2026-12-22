@@ -106,6 +106,25 @@ impl PullRequest {
         })
     }
 
+    pub(super) fn can_wait_to_merge(&self) -> bool {
+        self.can_write
+            && self.status.state == PullRequestState::Open
+            && !self.snapshot.is_draft
+            && self.node.is_in_merge_queue != Some(true)
+            && !self.merge_methods.is_empty()
+    }
+
+    pub(super) fn behind_by(&self) -> Option<u32> {
+        let base = self.node.base_ref.as_ref()?;
+        base.compare.as_ref().map(|compare| compare.behind_by)
+    }
+
+    pub(super) fn unresolved_threads(&self) -> Option<u32> {
+        let threads = self.node.review_threads.as_ref()?;
+        let open = threads.nodes.iter().filter(|thread| !thread.is_resolved);
+        Some(u32::try_from(open.count()).unwrap_or(u32::MAX))
+    }
+
     pub(super) fn immediately_mergeable(&self) -> bool {
         matches!(
             self.node.merge_state_status.as_deref(),
@@ -356,6 +375,15 @@ impl Forge {
             }
         };
         Ok(Some(result))
+    }
+
+    pub(crate) async fn delete_merged_branch(
+        &self,
+        repo: &Repository,
+        number: std::num::NonZeroU32,
+    ) -> Result<(), Error> {
+        let pull = self.action_detail(repo, number).await?;
+        self.delete_source_branch(repo, &pull).await
     }
 
     async fn delete_source_branch(
