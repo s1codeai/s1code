@@ -213,22 +213,36 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   await app.waitFor("id:workbench", { state: "gone" });
 });
 
-test("compact file search spans the panel and clearing results restores the tree", async () => {
+test("a narrow files panel shows the tree or the file, never both", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 800, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.keyboard.press("mod+shift+f");
   await app.waitFor("id:file-dir-src");
-  await app.waitFor("id:files-home-search");
   const panel = app.layout("id:files-panel")!;
-  const search = app.layout("id:files-home-search")!;
-  expect(search.width).toBeGreaterThan(panel.width / 2);
-  expect(search.y + search.height).toBeLessThanOrEqual(app.layout("id:files-tree")!.y);
-  await app.type("id:files-home-search", "parser");
+  const tree = app.layout("id:files-tree")!;
+  expect(tree.width).toBe(panel.width);
+  expect(tree.y + tree.height).toBe(panel.y + panel.height);
+  expect(app.shows("id:files-tree-toggle")).toBe(false);
+  await app.type("id:files-filter", "parser");
   await app.waitFor("id:file-hit-src/parser.rs");
-  await app.waitFor("id:files-tree", { state: "gone" });
+  await app.waitFor("id:file-dir-src", { state: "gone" });
   await app.press("id:files-clear-search");
   await app.waitFor("id:file-dir-src");
-  expect(app.value("id:files-home-search")).toBe("");
+  expect(app.value("id:files-filter")).toBe("");
+  await app.press("id:file-dir-src");
+  await app.waitFor("id:file-tree-src/parser.rs");
+  await app.press("id:file-tree-src/parser.rs");
+  await app.waitFor("id:file-text");
+  await app.waitFor("id:files-tree", { state: "gone" });
+  await app.press("id:files-tree-toggle");
+  await app.waitFor("id:files-tree");
+  expect(app.layout("id:files-tree")!.width).toBe(panel.width);
+  await app.press("id:file-tree-src/parser.rs");
+  await app.waitFor("id:files-tree", { state: "gone" });
+  await app.waitFor("id:file-text");
+  await app.press("id:files-back");
+  await app.waitFor("id:files-tree");
+  expect(app.shows("id:file-text")).toBe(false);
 });
 
 test("dragging the sidebar edge resizes it, keeps the width, and moves its window controls along", async () => {
@@ -305,7 +319,7 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.waitFor("id:file-dir-src", { timeout: 10000 });
   await app.press("id:file-dir-src");
   await app.waitFor("id:file-tree-src/parser.rs");
-  expect(app.shows("id:files-home")).toBe(true);
+  expect(app.layout("id:files-tree")!.width).toBe(app.layout("id:files-panel")!.width);
   expect(app.enabled("id:files-back")).toBe(false);
   await app.press("id:file-tree-src/parser.rs");
   await app.waitFor("id:tab-file-src/parser.rs");
@@ -315,10 +329,23 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.waitFor("id:file-text");
   expect(app.shows("id:files-tree")).toBe(true);
   await app.press("id:files-back");
-  await app.waitFor("id:files-home");
-  expect(app.shows("id:tab-files")).toBe(true);
+  await app.waitFor("id:tab-files");
   expect(app.shows("id:tab-file-src/parser.rs")).toBe(false);
-  await app.waitFor("id:files-recent-src/parser.rs");
+  await app.press("id:file-more-trigger");
+  await app.press("id:file-recents");
+  await app.press("id:file-recent-src/parser.rs");
+  await app.waitFor("id:tab-file-src/parser.rs");
+  await app.press("id:file-more-trigger");
+  await app.waitFor("id:file-line-numbers");
+  expect(app.shows("id:file-recents")).toBe(false);
+  await app.press("id:file-line-numbers");
+  await app.waitUntil(() => app.storage()["files-line-numbers"] === "0");
+  await app.press("id:file-wrap");
+  await app.waitUntil(() => app.storage()["files-wrap"] === "1");
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:file-wrap", { state: "gone" });
+  await app.press("id:files-back");
+  await app.waitFor("id:tab-files");
   await app.press("id:files-forward");
   await app.waitFor("id:tab-file-src/parser.rs");
   await app.press("id:files-tree-toggle");

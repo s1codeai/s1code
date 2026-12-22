@@ -1,25 +1,29 @@
 import { computed, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
-import { currentEnvId, currentThread, currentThreadId } from "../../store/selection";
+import { currentEnvId, currentThreadId } from "../../store/selection";
 import { fileKind, type WorkspaceSubject } from "../../store/assets";
 import { DownloadButton, FilePreview } from "../thread/openFile";
-import { absolutePath, isHostPath } from "../../store/session";
+import { absolutePath, isHostPath, rootOf } from "../../store/session";
+import type { FailureCode, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { ResultPane } from "../../ui/Result";
 import { Markdown } from "../../ui/Markdown";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { FileIcon } from "../../ui/FileIcon";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { PanelNote } from "../../ui/PanelBar";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { threadImageResolver } from "../thread/images";
 import { copyFeedback, copyText } from "../../shared/feedback";
-import { fileLineTarget } from "../../shared/panes";
+import { failureText } from "../../shared/failures";
+import { fileLineTarget, recentFiles } from "../../shared/panes";
+import { compactPaths } from "../thread/paths";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
-import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
+import { fileLineNumbers, fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
@@ -50,17 +54,6 @@ export function FileCrumbs(props: { path: string }) {
 }
 
 export function FileActions(props: { path: string; doc: FileDoc }) {
-  const readable = () => {
-    const value = props.doc.view();
-    return value && !value.binary && !value.error ? value : null;
-  };
-  const selectionDescription = () => {
-    const range = props.doc.selectedRange();
-    if (!range) return undefined;
-    const start = range.start + 1;
-    const end = range.end + 1;
-    return start === end ? t("files.selectedLine", { start }) : t("files.selectedLines", { start, end });
-  };
   return (
     <>
       <DownloadButton subject={workspaceFile(props.path)} testID="file-download" />
@@ -75,45 +68,90 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
           testID="file-markdown-toggle"
         />
       </If>
-      <Menu
-        label={t("files.more")}
-        align="end"
-        trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
-      >
-        <If when={readable()}>
-          {(value) => <MenuItem label={formatBytes(value().sizeBytes)} disabled />}
-        </If>
-        <MenuItem label={t("files.wrap")} checkable checked={fileWrap()} testID="file-wrap" onSelect={() => fileWrap.set(!fileWrap())} />
-        <MenuSeparator />
-        <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "", "contents")} />
-        <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), props.path), "path")} />
-        <If when={!isHostPath(props.path)}>
-          <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path, "relativePath")} />
-        </If>
-        <MenuSeparator />
-        <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(props.path)} testID="file" />
-        <If when={canOpenEditor(currentThread())}>
-          <MenuItem
-            label={t("files.openInEditor")}
-            testID="file-open-editor"
-            onSelect={() => {
-              const thread = currentThread();
-              if (thread) openInEditor(thread, undefined, props.path);
-            }}
-          />
-        </If>
-        <If when={hasFileManager(currentThread())}>
-          <MenuItem
-            label={desktopText("files.revealInFinder")}
-            onSelect={() => {
-              const thread = currentThread();
-              if (thread) openInEditor(thread, "finder", props.path);
-            }}
-          />
-        </If>
-      </Menu>
     </>
   );
+}
+
+function CopyItems(props: { path: string; doc: FileDoc }) {
+  const readable = () => {
+    const value = props.doc.view();
+    return value && !value.binary && !value.error ? value : null;
+  };
+  return (
+    <>
+      <If when={readable()}>
+        {(value) => <MenuItem label={formatBytes(value().sizeBytes)} disabled />}
+      </If>
+      <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "", "contents")} />
+      <If when={!isHostPath(props.path)}>
+        <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path, "relativePath")} />
+      </If>
+    </>
+  );
+}
+
+function RecentItems(props: { path: string | null; onOpen: (path: string) => void }) {
+  const recents = () => recentFiles().filter((path) => path !== props.path);
+  const names = computed(() => compactPaths(recents()));
+  return (
+    <If when={recents().length > 0}>
+      <SubMenu label={t("files.recents")} testID="file-recents">
+        <Each of={recents()}>
+          {(path) => <MenuItem leading={<FileIcon path={path()} />} label={names().get(path()) ?? path()} testID={`file-recent-${path()}`} onSelect={() => props.onOpen(path())} />}
+        </Each>
+      </SubMenu>
+      <MenuSeparator />
+    </If>
+  );
+}
+
+export function FileMoreMenu(props: { thread: ThreadView; path: string | null; doc: FileDoc; onOpen: (path: string) => void }) {
+  const selectionDescription = () => {
+    const range = props.doc.selectedRange();
+    if (!range) return undefined;
+    const start = range.start + 1;
+    const end = range.end + 1;
+    return start === end ? t("files.selectedLine", { start }) : t("files.selectedLines", { start, end });
+  };
+  const target = () => props.path ?? undefined;
+  return (
+    <Menu
+      label={t("files.more")}
+      align="end"
+      trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
+    >
+      <RecentItems path={props.path} onOpen={props.onOpen} />
+      <If when={props.path}>{(path) => <CopyItems path={path()} doc={props.doc} />}</If>
+      <MenuItem label={t("files.copyPath")} testID="file-copy-path"
+        onSelect={() => copyText(props.path === null ? rootOf(props.thread) ?? "" : absolutePath(props.thread, props.path), "path")} />
+      <MenuSeparator />
+      <MenuItem label={t("result.lineNumbers")} checkable="multiple" checkSlot checked={fileLineNumbers()} closeOnSelect={false} testID="file-line-numbers"
+        onSelect={() => fileLineNumbers.set(!fileLineNumbers())} />
+      <MenuItem label={t("files.wrap")} checkable="multiple" checkSlot checked={fileWrap()} closeOnSelect={false} testID="file-wrap"
+        onSelect={() => fileWrap.set(!fileWrap())} />
+      <If when={props.path}>
+        {(path) => (
+          <>
+            <MenuSeparator />
+            <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(path())} testID="file" />
+          </>
+        )}
+      </If>
+      <If when={canOpenEditor(props.thread)}>
+        <MenuSeparator />
+        <MenuItem label={t("files.openInEditor")} testID="file-open-editor" onSelect={() => openInEditor(props.thread, undefined, target())} />
+        <If when={hasFileManager(props.thread)}>
+          <MenuItem label={desktopText("files.revealInFinder")} onSelect={() => openInEditor(props.thread, "finder", target())} />
+        </If>
+      </If>
+    </Menu>
+  );
+}
+
+function readFailure(code: FailureCode | null | undefined): string {
+  if (code === "notFound") return t("files.missing");
+  if (code === "insufficientScope") return failureText(code);
+  return t("files.readFailed");
 }
 
 const skeletonLines = ["w-3/5", "w-4/5", "w-2/5"];
@@ -182,7 +220,7 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
         when={ready()}
         else={
           <If when={props.doc.loading()} else={
-            <FilePanelError text={t("files.readFailed")} testID="file-read-error" retryID="file-read-retry" retry={props.doc.retry} />
+            <FilePanelError text={readFailure(props.doc.view()?.error)} testID="file-read-error" retryID="file-read-retry" retry={props.doc.retry} />
           }>
             <FilePanelLoading testID="file-loading" label={t("files.loading")} />
           </If>
@@ -198,6 +236,7 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
                   text={value().text}
                   path={props.path}
                   wrap={fileWrap()}
+                  lineNumbers={fileLineNumbers()}
                   line={fileLineTarget(props.path)}
                   onLinePress={(line) => props.doc.select(line, line)}
                   onSelectionChange={(selection) => {

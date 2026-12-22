@@ -33,8 +33,10 @@ function input(subject: FileSubject): AssetInput {
     : { envId, threadId, path: subject.path };
 }
 
+const previewAllowed = (envId: string) => envId === LOCAL || hasPermission(envId, "previewForward");
+
 async function mint(subject: FileSubject, download: boolean, refresh: boolean) {
-  if (subject.envId !== LOCAL && !hasPermission(subject.envId, "previewForward")) return null;
+  if (!previewAllowed(subject.envId)) return null;
   const asset = await Client.assetUrl(input(subject), download ? "download" : "view", refresh);
   return asset && platform.os === "web" && subject.envId !== LOCAL ? webAsset(subject.envId, asset) : asset;
 }
@@ -70,8 +72,12 @@ export function assetResource(source: () => FileSubject | null) {
     if (asset) timer.after(Math.max(1000, asset.refreshAt - Date.now()), result.refetch);
   });
   watch(env, (id) => id ? Client.onAssetReset(id, () => result.refetch()) : undefined);
+  const denied = () => {
+    const id = env();
+    return !!id && isOnline(id) && !previewAllowed(id);
+  };
   const local = () => uploads()[id() ?? ""]?.local === true;
-  return { value, local, loading: result.loading, retry: result.refetch, offline: () => !!env() && !isOnline(env() ?? "") };
+  return { value, local, denied, loading: result.loading, retry: result.refetch, offline: () => !!env() && !isOnline(env() ?? "") };
 }
 
 declare const parent: {

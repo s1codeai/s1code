@@ -212,11 +212,7 @@ impl Engine {
         let parent = grant.path.parent()?;
         let path = files::resolve(parent, &relative).ok()?;
         if path != parent.join(relative.as_ref())
-            || self
-                .host_access(&self.home())
-                .private
-                .and_then(|dir| canonicalize(dir).ok())
-                .is_some_and(|dir| path.starts_with(dir))
+            || self.host_access(&self.home()).refuses(parent, &path)
         {
             return None;
         }
