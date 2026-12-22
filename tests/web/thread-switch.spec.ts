@@ -75,6 +75,38 @@ test("sidebar counts slide and fade as a unit without moving the label", async (
   await toggle(section, "Workspaces", "workspaces-toggle-count");
 });
 
+test("a section chevron fades in on hover and travels with the count both ways", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openSeededThread(page);
+  const section = page.getByTestId("sidebar").getByTestId("workspaces-toggle");
+  const chevron = section.getByTestId("workspaces-toggle-chevron");
+  const count = section.getByTestId("workspaces-toggle-count");
+  await page.getByTestId("conversation").hover();
+  await expect(chevron).toHaveCSS("opacity", "0");
+  await section.hover();
+  await expect(chevron).toHaveCSS("opacity", "1");
+  const open = (await chevron.boundingBox())!;
+  await section.evaluate((node) => {
+    node.addEventListener("transitionrun", (event) => {
+      if (!(event instanceof TransitionEvent) || event.propertyName !== "opacity") return;
+      if (!(event.target instanceof Element) || !event.target.querySelector('[data-testid="workspaces-toggle-count"]')) return;
+      const moves = node.querySelector('[data-testid="workspaces-toggle-chevron"]')!.getAnimations()
+        .flatMap(({ effect }) => effect instanceof KeyframeEffect ? [effect.getKeyframes().map(({ left }) => parseFloat(String(left)))] : [])
+        .filter(([from, to]) => from !== to);
+      node.setAttribute("data-slide", moves.map(([from, to]) => String(Math.round(to! - from!))).join());
+    });
+  });
+  await section.click();
+  await expect(section).toHaveAttribute("data-slide", /^\d+$/);
+  const slide = Number(await section.getAttribute("data-slide"));
+  await expect.poll(async () => Math.round((await chevron.boundingBox())!.x - open.x)).toBe(slide);
+  await expect(count).toBeVisible();
+  await section.click();
+  await expect(section).toHaveAttribute("data-slide", String(-slide));
+  await expect(count).toHaveCount(0);
+  expect(await chevron.boundingBox()).toEqual(open);
+});
+
 test("sidebar rows in chats and settings keep their color until the selection changes", async ({ page }) => {
   const chat = await openSeededThread(page);
   const workspace = page.getByTestId("sidebar").getByRole("button", { name: "repo", exact: true });

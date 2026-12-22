@@ -43,7 +43,7 @@ const shapes: Record<PressableShape, string> = {
   chip: `h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   mark: "h-3 w-6 justify-center pl-1",
   rowMark: `-mx-[5px] size-6 shrink-0 items-center justify-center rounded-(--radius-compact) hover:bg-surface-2 ${pressScale}`,
-  header: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph) px-1",
+  header: "h-full min-w-0 flex-1 flex-row items-center rounded-(--radius-glyph) px-1",
   buttonPrimary: `min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2 ${pressScale}`,
   buttonArrow: "shrink-0 rounded-r-(--radius-row)",
   rowPrimary: `min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 ${pressScale}`,
