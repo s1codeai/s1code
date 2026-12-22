@@ -385,6 +385,16 @@ impl ItemBody {
         Self::generic(ActionCode::Call, COMPACTION_TOOL, None, None)
     }
 
+    pub fn compaction_failed(reason: Option<&str>) -> Self {
+        let reason = reason.map(str::trim).filter(|reason| !reason.is_empty());
+        Self::generic(
+            ActionCode::Call,
+            COMPACTION_TOOL,
+            None,
+            reason.map(Value::from),
+        )
+    }
+
     pub fn viewed_image(action: ActionCode, target: Option<&str>) -> Option<String> {
         target
             .filter(|path| {

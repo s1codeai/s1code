@@ -136,7 +136,7 @@ impl Runtime {
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
-        self.output_window = None;
+        self.generated = None;
         drop(checkout);
         if selection_refused {
             self.reject_dispatch(&turn_id);
@@ -729,14 +729,7 @@ impl Runtime {
         failure: Option<(SystemCode, String)>,
         mut usage: Usage,
     ) {
-        if usage.stream_ms.is_none() {
-            usage.stream_ms = self
-                .output_window
-                .take()
-                .map(|(first, last)| last.duration_since(first).as_millis() as u64)
-                .filter(|ms| *ms > 0);
-        }
-        self.output_window = None;
+        (usage.stream_ms, usage.stream_tokens) = self.generated.take().unzip();
         self.end_stream();
         self.flush();
         let Some(turn) = self.turn_id() else {

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     PullRequestCheck, PullRequestMergeMethod, PullRequestStackHead, PullRequestStackLayer,
-    PullRequestState, ThreadPullRequestKey, ThreadPullRequestSnapshot,
+    PullRequestState, PullRequestUpdateMethod, ThreadPullRequestKey, ThreadPullRequestSnapshot,
 };
 use crate::ThreadId;
 use std::num::NonZeroU32;
@@ -75,6 +75,18 @@ pub struct PullRequestPanel {
     pub platform_allows_merge: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub in_merge_queue: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_wait_to_merge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_update_branch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_required: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind_by: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved_threads: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     pub patch: Option<String>,
@@ -89,7 +101,21 @@ pub enum PullRequestPanelAction {
     Merge {
         method: PullRequestMergeMethod,
         expected_head_sha: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        delete_branch: bool,
     },
+    MergeWhenReady {
+        method: PullRequestMergeMethod,
+        expected_head_sha: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        delete_branch: bool,
+    },
+    CancelMergeWait,
+    UpdateBranch {
+        method: PullRequestUpdateMethod,
+        expected_head_sha: String,
+    },
+    RerunFailedChecks,
     Ready,
     MergeStack {
         method: PullRequestMergeMethod,

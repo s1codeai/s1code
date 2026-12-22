@@ -636,6 +636,10 @@ queue.edit:
   en: "Edit queued message"
   zh-CN: "编辑待发消息"
 
+queue.keepsPlace:
+  en: "Stays in the queue"
+  zh-CN: "保存后仍在排队"
+
 queue.remove:
   en: "Remove queued message"
   zh-CN: "移除待发消息"
@@ -2913,8 +2917,8 @@ sidebar.markAllRead:
   zh-CN: "全部标为已读"
 
 context.tokensUsed:
-  en: "%{used} tokens of context used"
-  zh-CN: "上下文已用 %{used} Token"
+  en: "%{used} tokens"
+  zh-CN: "%{used} Token"
 
 context.compact:
   en: "Compact conversation"
@@ -2939,6 +2943,14 @@ step.compacting:
 step.compacted:
   en: "Compacted conversation"
   zh-CN: "已压缩对话"
+
+step.compactFailed:
+  en: "Couldn't compact conversation"
+  zh-CN: "未能压缩对话"
+
+step.compactStopped:
+  en: "Stopped compacting"
+  zh-CN: "已停止压缩"
 
 settings.page.usage:
   en: "Usage"
@@ -3727,6 +3739,306 @@ crew.allCount:
   en: "All %{count} subagents"
   zh-CN: "全部 %{count} 个子任务"
 
+tools.next.address:
+  en: "Address review on #%{number}"
+  zh-CN: "处理 #%{number} 的评审意见"
+
+tools.next.update:
+  en: "Update #%{number}’s branch"
+  zh-CN: "更新 #%{number} 的分支"
+
+tools.next.review:
+  en: "Review #%{number}"
+  zh-CN: "评审 #%{number}"
+
+tools.next.wait:
+  en: "Merge #%{number} when ready"
+  zh-CN: "#%{number} 通过后自动合并"
+
+pull.open:
+  en: "Open"
+  zh-CN: "打开"
+
+pull.resolve:
+  en: "Ask agent to resolve conflicts"
+  zh-CN: "让 Agent 解决冲突"
+
+pull.ready:
+  en: "Mark ready for review"
+  zh-CN: "标为就绪"
+
+pull.fix:
+  en: "Ask agent to fix"
+  zh-CN: "让 Agent 修复"
+
+pull.address:
+  en: "Ask agent to address review"
+  zh-CN: "让 Agent 处理评审意见"
+
+pull.addressCount:
+  en: "Ask agent to address %{count} threads"
+  zh-CN: "让 Agent 处理 %{count} 条意见"
+
+pull.review:
+  en: "Start review"
+  zh-CN: "开始评审"
+
+pull.handed:
+  en: "Added to the message box"
+  zh-CN: "已写进输入框"
+
+pull.log:
+  en: "View log"
+  zh-CN: "看日志"
+
+pull.logOf:
+  en: "View log: %{check}"
+  zh-CN: "看日志：%{check}"
+
+pull.unresolved.one:
+  en: "%{count} unresolved"
+  zh-CN: "%{count} 条没解决"
+
+pull.unresolved.other:
+  en: "%{count} unresolved"
+  zh-CN: "%{count} 条没解决"
+
+pull.draft:
+  en: "Draft, no reviewers asked yet"
+  zh-CN: "草稿，还没请人评审"
+
+pull.asksYou:
+  en: "%{name} wants your review"
+  zh-CN: "%{name} 请你评审"
+
+pull.waitsFor:
+  en: "Waiting for %{name}"
+  zh-CN: "等 %{name} 评审"
+
+pull.noReview:
+  en: "No review required"
+  zh-CN: "没有要求评审"
+
+pull.sent.approve:
+  en: "You approved"
+  zh-CN: "你已批准"
+
+pull.sent.requestChanges:
+  en: "You requested changes"
+  zh-CN: "你要求了修改"
+
+pull.sent.comment:
+  en: "You commented"
+  zh-CN: "你留了评论"
+
+pull.base:
+  en: "Into %{base}"
+  zh-CN: "目标分支 %{base}"
+
+pull.into:
+  en: "Into %{base}"
+  zh-CN: "合入 %{base}"
+
+pull.clean:
+  en: "No conflicts with %{base}"
+  zh-CN: "和 %{base} 没有冲突"
+
+pull.commits.one:
+  en: "%{count} commit"
+  zh-CN: "%{count} 个提交"
+
+pull.commits.other:
+  en: "%{count} commits"
+  zh-CN: "%{count} 个提交"
+
+pull.behind.one:
+  en: "%{count} behind"
+  zh-CN: "落后 %{count} 个提交"
+
+pull.behind.other:
+  en: "%{count} behind"
+  zh-CN: "落后 %{count} 个提交"
+
+pull.behindBase.one:
+  en: "%{count} commit behind %{base}"
+  zh-CN: "落后 %{base} %{count} 个提交"
+
+pull.behindBase.other:
+  en: "%{count} commits behind %{base}"
+  zh-CN: "落后 %{base} %{count} 个提交"
+
+pull.only:
+  en: "Only %{sha}"
+  zh-CN: "只合并 %{sha}"
+
+pull.cancelsOnCommit:
+  en: "New commits cancel it"
+  zh-CN: "有新提交就取消"
+
+pull.byHost:
+  en: "GitHub will merge it"
+  zh-CN: "由 GitHub 自动合并"
+
+pull.dismiss:
+  en: "OK"
+  zh-CN: "知道了"
+
+pull.closed:
+  en: "Closed without merging"
+  zh-CN: "已关闭，没有合并"
+
+pull.merged:
+  en: "Merged into %{base}"
+  zh-CN: "已合入 %{base}"
+
+pull.branchLeft:
+  en: "Remote branch still there"
+  zh-CN: "远端分支还在"
+
+pull.branchDeleted:
+  en: "Remote branch deleted"
+  zh-CN: "远端分支已删除"
+
+pull.delete:
+  en: "Delete"
+  zh-CN: "删除"
+
+pull.worktree:
+  en: "Worktree"
+  zh-CN: "工作树"
+
+pull.cleanUp:
+  en: "Clean up"
+  zh-CN: "清理"
+
+pull.worktreeGone:
+  en: "Worktree cleaned up"
+  zh-CN: "工作树已清理"
+
+pull.recovered:
+  en: "Freed %{size}"
+  zh-CN: "腾出 %{size}"
+
+pull.done:
+  en: "Moved to Done"
+  zh-CN: "已移到「已完成」"
+
+pull.verb.merge:
+  en: "Merge"
+  zh-CN: "合并"
+
+pull.verb.squash:
+  en: "Squash"
+  zh-CN: "压缩合并"
+
+pull.verb.rebase:
+  en: "Rebase"
+  zh-CN: "变基合并"
+
+pull.verb.fastForward:
+  en: "Fast-forward"
+  zh-CN: "快进合并"
+
+pull.method.merge:
+  en: "Keeps every commit"
+  zh-CN: "保留每个提交"
+
+pull.method.squash:
+  en: "Makes one commit"
+  zh-CN: "压成 1 个提交"
+
+pull.method.rebase:
+  en: "No merge commit"
+  zh-CN: "不留合并记录"
+
+pull.method.fastForward:
+  en: "Moves the branch forward"
+  zh-CN: "直接前移分支"
+
+pull.deleteAfter:
+  en: "Delete remote branch after merging"
+  zh-CN: "合并后删除远端分支"
+
+pull.mergeNow:
+  en: "Merge now without waiting"
+  zh-CN: "不再等待，现在合并"
+
+pull.approve:
+  en: "Approve"
+  zh-CN: "直接批准"
+
+pull.confirmApprove:
+  en: "Confirm approval"
+  zh-CN: "确认批准"
+
+pull.requestChanges:
+  en: "Request changes…"
+  zh-CN: "要求修改…"
+
+pull.comment:
+  en: "Comment only…"
+  zh-CN: "只留评论…"
+
+pull.changesHint:
+  en: "What needs to change?"
+  zh-CN: "哪里需要改"
+
+pull.commentHint:
+  en: "Write a comment"
+  zh-CN: "写评论"
+
+pull.rerun:
+  en: "Re-run failed checks only"
+  zh-CN: "只重跑没过的检查"
+
+pull.allChecks:
+  en: "View all checks"
+  zh-CN: "看全部检查"
+
+pull.readComments:
+  en: "Read the comments"
+  zh-CN: "逐条查看"
+
+pull.updateMerge:
+  en: "Merge %{base} into this branch"
+  zh-CN: "把 %{base} 合进来"
+
+pull.updateRebase:
+  en: "Rebase onto %{base}"
+  zh-CN: "变基到 %{base}"
+
+pull.viewChanges:
+  en: "View changes"
+  zh-CN: "看改动"
+
+changes.root:
+  en: "Top level"
+  zh-CN: "根目录"
+
+changes.unpushed.one:
+  en: "%{count} commit not pushed"
+  zh-CN: "%{count} 个提交还没推送"
+
+changes.unpushed.other:
+  en: "%{count} commits not pushed"
+  zh-CN: "%{count} 个提交还没推送"
+
+changes.pushedTo:
+  en: "Pushed to #%{number}"
+  zh-CN: "已推送到 #%{number}"
+
+changes.viewPr:
+  en: "View PR"
+  zh-CN: "看 PR"
+
+changes.messageHint:
+  en: "Commit message, or leave it to the agent"
+  zh-CN: "提交信息，留空由 Agent 写"
+
+changes.resolvePrompt:
+  en: "This checkout has unresolved merge conflicts. Resolve them, keep the intent of both sides, and run the relevant checks. Don’t commit until I’ve looked."
+  zh-CN: "当前工作树有没解决的合并冲突。请解决这些冲突，保留两边的意图，并跑一遍相关检查。我看过之前先不要提交。"
+
 tools.addLinks:
   en: "Link a PR or issue"
   zh-CN: "关联 PR 或议题"
@@ -3758,10 +4070,6 @@ tools.taskProgress:
 tools.noTasks:
   en: "The agent hasn’t shared a plan in this chat yet."
   zh-CN: "Agent 在这段对话里还没有列出计划。"
-
-tools.markReady:
-  en: "Ready"
-  zh-CN: "标为就绪"
 
 tools.moreLocations:
   en: "More ways to open"
@@ -3822,6 +4130,10 @@ tools.compact:
 tools.autoCompactsAt:
   en: "Auto-compacts at %{percent}"
   zh-CN: "用到 %{percent} 时自动压缩"
+
+tools.autoCompactOff:
+  en: "Auto-compact off"
+  zh-CN: "自动压缩已关闭"
 
 tools.meter:
   en: "Context & usage"
@@ -8414,6 +8726,74 @@ pr.queued:
   en: "Queued on GitHub. Refresh to check progress."
   zh-CN: "已在 GitHub 排队，请刷新查看进度。"
 
+pr.behind:
+  en: "Behind the base branch"
+  zh-CN: "落后目标分支"
+
+pr.updateBranch:
+  en: "Update branch"
+  zh-CN: "更新分支"
+
+pr.updatingBranch:
+  en: "Updating branch…"
+  zh-CN: "正在更新分支…"
+
+pr.rerunning:
+  en: "Re-running checks…"
+  zh-CN: "正在重跑检查…"
+
+pr.waitForChecks:
+  en: "Merge when checks pass"
+  zh-CN: "通过后自动合并"
+
+pr.waitForApproval:
+  en: "Merge once approved"
+  zh-CN: "批准后自动合并"
+
+pr.stopWaiting:
+  en: "Cancel auto-merge"
+  zh-CN: "取消自动合并"
+
+pr.mergesOnChecks:
+  en: "%{method} when checks pass"
+  zh-CN: "检查通过后%{method}"
+
+pr.mergesOnApproval:
+  en: "%{method} once approved"
+  zh-CN: "批准后%{method}"
+
+pr.waitStatus:
+  en: "%{plan} · only %{sha}, new commits cancel it"
+  zh-CN: "%{plan} · 只合并 %{sha}，有新提交就取消"
+
+pr.waitStopped.headChanged:
+  en: "Auto-merge off: new commits"
+  zh-CN: "有新提交，自动合并已取消"
+
+pr.waitStopped.checksFailed:
+  en: "Auto-merge off: checks failed"
+  zh-CN: "检查没过，自动合并已停止"
+
+pr.waitStopped.conflicts:
+  en: "Auto-merge off: conflicts"
+  zh-CN: "有冲突，自动合并已停止"
+
+pr.waitStopped.changesRequested:
+  en: "Auto-merge off: changes requested"
+  zh-CN: "被要求修改，自动合并已停止"
+
+pr.waitStopped.draft:
+  en: "Auto-merge off: back to draft"
+  zh-CN: "转回草稿，自动合并已停止"
+
+pr.waitStopped.behind:
+  en: "Auto-merge off: branch is behind"
+  zh-CN: "分支落后，自动合并已停止"
+
+pr.waitStopped.rejected:
+  en: "GitHub rejected the auto-merge"
+  zh-CN: "GitHub 拒绝了自动合并"
+
 pr.confirmTarget:
   en: "%{method} %{sha} into %{base}"
   zh-CN: "%{method} %{sha} 合入 %{base}"
@@ -8756,10 +9136,6 @@ pr.rebase:
 pr.fastForward:
   en: "Fast-forward merge"
   zh-CN: "快进合并"
-
-pr.resolveConflicts:
-  en: "Resolve"
-  zh-CN: "解决冲突"
 
 pr.conflicts:
   en: "Merge conflicts"
@@ -10392,7 +10768,7 @@ review.confirmApprove:
 
 review.requestChanges:
   en: "Request changes"
-  zh-CN: "请求修改"
+  zh-CN: "要求修改"
 
 review.comment:
   en: "Comment"
@@ -10805,10 +11181,6 @@ forge.submittingReview:
 forge.issueActivityCount:
   en: "%{comments} comments · %{events} events"
   zh-CN: "%{comments} 条评论 · %{events} 项事件"
-
-forge.fixFailedChecks:
-  en: "Fix checks"
-  zh-CN: "修复检查"
 
 forge.checkoutLocalStatus:
   en: "Switches from %{branch} · %{status}"

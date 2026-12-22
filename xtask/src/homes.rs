@@ -1199,7 +1199,7 @@ const HOMES: &[Home] = &[
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `FoldCount`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
+        fix: "use `Reveal`, `FoldCount`, `Presence`, `Morph`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
     },
     Home {
         name: "material-shader",
@@ -1393,6 +1393,27 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/ui/failure.tsx"],
         fix: "use `failureSlot`, `pressing` and `FailureMark` from app/src/ui/failure.tsx to show a failure on the control that caused it",
+    },
+    Home {
+        name: "checkout-removal",
+        pattern: r"\bremoveWorktree\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/settings/worktreeProtection.ts",
+            "app/src/store/worktrees.ts",
+        ],
+        fix: "remove a checkout with `removeCheckout` from app/src/features/settings/worktreeProtection.ts, which also names the reason a removal was refused",
+    },
+    Home {
+        name: "review-draft-submit",
+        pattern: r"\bfunction submitReviewDraft\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/forge/reviewDrafts.ts"],
+        fix: "send a review with `submitReviewDraft` from app/src/features/forge/reviewDrafts.ts, which keeps comments added while it was sending",
     },
     Home {
         name: "tooltip-primitive",
@@ -1714,6 +1735,11 @@ mod tests {
             ("thread-tools", "export function toggleThreadWorkbench() {}"),
             ("context-ring", "export function MeterGlyph() {}"),
             ("context-ring", "export function GaugeArc() {}"),
+            ("checkout-removal", "await removeWorktree(path, envId);"),
+            (
+                "review-draft-submit",
+                "async function submitReviewDraft() {}",
+            ),
         ] {
             let rule = HOMES.iter().find(|home| home.name == name).unwrap();
             let pattern = Regex::new(rule.pattern).unwrap();

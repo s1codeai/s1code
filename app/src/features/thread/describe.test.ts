@@ -110,6 +110,10 @@ test("a tool call names the tool and its server", () => {
   expect(pick(call("mcp__docs__lookup", "parser"))).toEqual(["docs/lookup", "parser"]);
   expect(call("context_compaction", "").verb).toBe(t("step.compacted"));
   expect(pick(call("context_compaction", ""))).toEqual([undefined, undefined]);
+  const failed = describeItem({
+    kind: "generic", action: "call", status: "failed", tool: "context_compaction", preview: "Nothing to compact", images: [], webResults: [],
+  } as unknown as ItemView, undefined);
+  expect([failed.verb, failed.object]).toEqual([t("step.compactFailed"), "Nothing to compact"]);
 });
 
 test("a move names both files without a zero diff", () => {

@@ -34,6 +34,7 @@ const focusLooks: Record<PullRequestFocus, Look | null> = {
   noReview: null,
   verifyMerge: null,
   noMethod: null,
+  behind: null,
   queued: waiting,
   conflicts: blocked,
   failing: blocked,

@@ -1,10 +1,12 @@
 mod activity;
 mod merge;
+mod merge_wait;
 mod policy;
 mod reactions;
 
 pub use activity::{CheckEvent, check_events};
 pub use merge::MergeFlight;
+pub use merge_wait::{MergeWaitStep, merge_wait_step};
 pub use policy::{PullRequestFocus, can_merge, panel_reasons, snapshot_focus};
 pub use reactions::preview_reactions;
 

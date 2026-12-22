@@ -130,6 +130,7 @@ impl Engine {
     pub(crate) async fn remove_managed_worktree(
         &self,
         path: &Path,
+        close_sessions: bool,
     ) -> Result<WorktreeRemoval, RpcError> {
         let path = path_key(path);
         let owner = self.store().worktree_provision(&path)?;
@@ -156,8 +157,25 @@ impl Engine {
                 repair_deleted_files(&path).await;
             }
         }
+        let removal = self
+            .try_worktree_removal(&path, RemovalIntent::Manual)
+            .await?;
+        if !close_sessions || removal.reason != Some(WorktreeProtection::SessionOpen) {
+            return Ok(removal);
+        }
+        self.close_idle_sessions(&path).await?;
         self.try_worktree_removal(&path, RemovalIntent::Manual)
             .await
+    }
+
+    async fn close_idle_sessions(&self, path: &Path) -> Result<(), RpcError> {
+        for member in self.owned_worktree(path)?.members {
+            let (_, _reservation) = self.reserve_thread(&member.thread_id).await?;
+            if !self.store().thread(&member.thread_id)?.status.is_busy() {
+                self.stop_runtime(&member.thread_id).await;
+            }
+        }
+        Ok(())
     }
 
     async fn finish_missing_removal(&self, path: &Path) -> Result<WorktreeRemoval, RpcError> {

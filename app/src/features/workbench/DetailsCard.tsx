@@ -1,6 +1,6 @@
 import { nativeBrowser } from "../../store/browser";
 import { ResultContext } from "../../ui/Result";
-import { batch, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
+import { batch, cleanup, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { detailsRowVisible, dismissTools, setSectionOpen, temporaryExpanded, temporaryTools, toolPanel, type ToolPanel } from "../../shared/layout";
@@ -8,10 +8,9 @@ import { workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { isOnline, localOnline } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { tn } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { isNarrow } from "../../ui/layout";
+import { isNarrow, panelWidths } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
@@ -20,6 +19,7 @@ import { scrollEdges } from "../../ui/scrollEdges";
 import { floating, type Tone } from "../../ui/styles";
 import { Float } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
+import { cancelReviewConfirmation } from "../forge/confirmation";
 import { crewStatus } from "./AgentCrew";
 import { ChangeCounts, changesNote } from "./ChangesSummary";
 import { attentionNote } from "./DetailsParts";
@@ -48,11 +48,7 @@ const WINDOW_RESERVE = 70;
 
 function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: number }) {
   const notes: Record<ToolPanel, () => string | undefined> = {
-    changes: () => {
-      const dirty = thread.gitStatus?.dirtyFiles ?? 0;
-      const scope = changesNote(thread);
-      return scope === t("details.uncommitted") && dirty > 0 ? [scope, tn("tools.files", dirty)].join(" · ") : scope;
-    },
+    changes: () => changesNote(thread),
     links: () => linkedNote(thread),
     crew: () => attentionNote(crew, crew.count === 1 ? t("tools.task") : t("tools.tasks", { count: crew.count }))?.text,
     tasks: () => tasksNote(thread),
@@ -62,21 +58,27 @@ function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: nu
   return notes[kind]();
 }
 
-function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { count: number }; maxHeight: number; onSize: (height: number) => void }) {
+function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { count: number }; maxHeight: number; onSize: (height: number) => void; onFocusWithin: (within: boolean) => void }) {
   const edges = scrollEdges();
+  const head = () => props.kind !== "links" || !detailsRowVisible("pr") || props.thread.pullRequests.length === 0;
+  const width = () => props.kind === "links" || props.kind === "changes" ? panelWidths.large : PANEL_WIDTH;
+  cleanup(() => props.onFocusWithin(false));
   return (
     <View testID="details-panel" class="min-h-0 overflow-hidden"
+      onFocusIn={() => props.onFocusWithin(true)} onFocusOut={() => props.onFocusWithin(false)}
       classList={{ [`rounded-(--radius-card) shadow-lg ${floating}`]: !isNarrow() }}
-      style={{ width: isNarrow() ? undefined : PANEL_WIDTH, maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
-      <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 px-3">
-        <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
-        <View class="min-w-0 flex-1">
-          <Txt testID={props.kind === "changes" ? "details-changes-scope" : undefined} size="small" tone="3" lines={1}>
-            {cardNote(props.kind, props.thread, props.crew)}
-          </Txt>
+      style={{ width: isNarrow() ? undefined : width(), maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
+      <If when={head()} else={<View class="h-1 shrink-0" />}>
+        <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 px-3">
+          <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
+          <View class="min-w-0 flex-1">
+            <Txt testID={props.kind === "changes" ? "details-changes-scope" : undefined} size="small" tone="3" lines={1}>
+              {cardNote(props.kind, props.thread, props.crew)}
+            </Txt>
+          </View>
+          <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} small /></If>
         </View>
-        <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} /></If>
-      </View>
+      </If>
       <Scroll scrollbar={scrollbarTheme} smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
         <View class="min-w-0" onLayout={edges.content}>
           <SummaryContent thread={props.thread} kind={props.kind} />
@@ -164,6 +166,8 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
   const clearance = TitleBarClearance();
   let anchor: ViewRef | undefined;
   let summon: ViewRef | undefined;
+  let cardFocused = false;
+  let toolsFocused = false;
   const state: ToolsState = {
     get thread() { return props.thread; },
     crew: () => online() ? crew() : { ...crew(), ...quiet },
@@ -208,16 +212,21 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
     summoned = !detailsOpen();
     toggleDetails();
   };
+  const shown = () => detailsOpen() && !resultPane?.reading();
+  watch(shown, () => { toolsFocused = false; });
   const card = () => expanded() ? null : toolPanel();
   const dismissible = () => temporaryTools() || temporaryExpanded() || card() !== null;
   const cancel = () => {
+    if (cancelReviewConfirmation()) return;
     const kind = toolPanel();
     if (kind && !expanded()) {
+      const back = cardFocused;
       toolPanel.set(null);
-      refs.get(kind)?.focus();
+      if (back) refs.get(kind)?.focus();
     } else if (temporaryTools() || temporaryExpanded()) {
+      const back = toolsFocused;
       dismissTools();
-      summon?.focus();
+      if (back) summon?.focus();
     } else toolPanel.set(null);
   };
   const cards = () => {
@@ -242,6 +251,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
   };
   const panel = (kind: ToolPanel) => (
     <Card thread={props.thread} kind={kind} crew={state.crew()} maxHeight={isNarrow() ? windowSize().height * 0.68 : height()}
+      onFocusWithin={(within) => { cardFocused = within; }}
       onSize={(size) => cardHeights.update((all) => all[kind] === size ? all : { ...all, [kind]: size })} />
   );
   return (
@@ -258,7 +268,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
       <If when={props.workbenchToggle}>
         <WorkbenchToggle />
       </If>
-      <If when={detailsOpen() && !resultPane?.reading()}>
+      <If when={shown()}>
         <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE} style={{ pointerEvents: "box-none" }}
           onPosition={({ bounds }) => toolsBounds.set(bounds)}
           onPressOutside={dismissible() && !dialogShown() ? dismissTools : undefined}
@@ -266,6 +276,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
           <ThreadGit.Provider value={git}>
             <Float enter={arrives()} pressThrough>
               <View testID="tools-stage" class="items-end"
+                onFocusIn={() => { toolsFocused = true; }} onFocusOut={() => { toolsFocused = false; }}
                 style={{ pointerEvents: "box-none", ...(expanded() ? { width: PANEL_WIDTH, height: height() } : {}) }}>
                 <If when={!isNarrow()}>
                   <View class="absolute right-1 top-[5px] z-10">

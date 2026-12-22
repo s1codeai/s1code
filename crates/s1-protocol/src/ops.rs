@@ -57,7 +57,7 @@ use crate::workbench::{
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
     WorktreeBulkParams, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport,
-    WorktreePathParams, WorktreeRemoval,
+    WorktreeRemoval, WorktreeRemoveParams,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +159,8 @@ pub struct TurnSummary {
     pub output_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1007,7 +1009,7 @@ op_table! {
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
     WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;
-    WorktreeRemove = "worktree.remove": WorktreePathParams => WorktreeRemoval;
+    WorktreeRemove = "worktree.remove": WorktreeRemoveParams => WorktreeRemoval;
     WorktreeRestore = "worktree.restore": ThreadRef => Empty;
     WorktreeSetupCancel = "worktree.setup.cancel": ThreadRef => Empty;
     WorktreeSetupRetry = "worktree.setup.retry": ThreadRef => Empty;

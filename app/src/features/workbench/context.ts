@@ -2,38 +2,33 @@ import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { latest, watch } from "../../lib/reactive";
 import { isOnline, threadKey } from "../../store/session";
-import { currentThread, currentTurns } from "../../store/selection";
-import type { ThreadView, TurnView, ContextKind, ContextReportView, ContextSliceView } from "../../store/types";
+import { currentThread } from "../../store/selection";
+import type { ThreadView, ContextKind, ContextReportView, ContextSliceView } from "../../store/types";
 import { threadContext } from "../../store/workbench";
 
 export type ContextTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 export type ContextSection = "used" | "reserve" | "deferred";
 
-export type ContextGauge = { used: number; window: number; report: ContextReportView | null };
-
-export type ContextUsage = { used: number; max: number | null };
-
 const reports = signal<Map<string, ContextReportView>>(new Map());
 
 const currentReport = latest();
 
-export function contextUsage(turns: TurnView[] = currentTurns(), thread = currentThread()): ContextUsage | null {
-  const report = thread ? reports().get(threadKey(thread)) : undefined;
-  if (report?.available && report.window > 0) return { used: report.used, max: report.window };
-  const turn = turns.findLast((candidate) => candidate.contextTokens != null && candidate.contextTokens > 0);
-  if (turn?.contextTokens == null) return null;
-  return { used: turn.contextTokens, max: turn.contextWindow != null && turn.contextWindow > 0 ? turn.contextWindow : null };
+export function contextReport(thread: ThreadView | undefined): ContextReportView | undefined {
+  const report = thread && reports().get(threadKey(thread));
+  return report?.available ? report : undefined;
 }
 
-export function contextOf(thread: ThreadView | undefined): ContextGauge | null {
-  if (!thread) return null;
-  const report = reports().get(threadKey(thread));
-  if (report?.available && report.window > 0) return { used: report.used, window: report.window, report };
-  const current = currentThread();
-  if (!current || threadKey(thread) !== threadKey(current)) return null;
-  const usage = contextUsage(currentTurns(), thread);
-  if (!usage?.max) return null;
-  return { used: usage.used, window: usage.max, report: null };
+export function freeSpace(report: ContextReportView): number {
+  const reserved = report.slices.find((slice) => slice.kind === "autocompactBuffer")?.tokens ?? 0;
+  return Math.max(0, report.window - report.used - reserved);
+}
+
+export type AutoCompact = { on: false } | { on: true; share: number };
+
+export function autoCompactOf(report: ContextReportView | undefined): AutoCompact | undefined {
+  if (!report || report.window <= 0 || report.slices.length === 0) return undefined;
+  const reserved = report.slices.find((slice) => slice.kind === "autocompactBuffer")?.tokens ?? 0;
+  return reserved > 0 ? { on: true, share: (report.window - reserved) / report.window } : { on: false };
 }
 
 function refreshContext(thread: ThreadView | undefined = currentThread()) {

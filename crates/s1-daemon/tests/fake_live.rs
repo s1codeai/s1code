@@ -2622,12 +2622,44 @@ async fn compact_command_shrinks_context_and_leaves_a_compaction_row() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let (_, before, _) = h.run_events("context").await;
-    let (items, after, _) = h.run_with("context", "/compact").await;
+    let (items, after, events) = h.run_with("context", "/compact").await;
+    let progress: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ThreadEvent::Item { item } if item.body.is_compaction() => Some(item.status),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(progress, [ItemStatus::Running, ItemStatus::Completed]);
     assert!(after.context_tokens.unwrap() < before.context_tokens.unwrap());
     assert!(items.iter().any(|item| matches!(
         &item.body,
         ItemBody::Generic { tool, .. } if tool == "context_compaction"
     )));
+}
+
+#[tokio::test]
+async fn speed_is_published_during_the_turn_and_settles_with_it() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let (items, usage, events) = h.run_events("context").await;
+    let progress: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ThreadEvent::TurnProgress {
+                stream_ms,
+                stream_tokens,
+                ..
+            } => Some((*stream_ms, *stream_tokens)),
+            _ => None,
+        })
+        .collect();
+    assert!(!progress.is_empty(), "{events:?}");
+    assert!(progress.is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1));
+    let last = progress.last().copied();
+    assert_eq!(usage.stream_ms.zip(usage.stream_tokens), last);
+    let turns = h.engine.store().turns_for(&h.thread, &items).unwrap();
+    assert_eq!(turns[0].stream_ms.zip(turns[0].stream_tokens), last);
 }
 
 #[tokio::test]

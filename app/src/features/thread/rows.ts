@@ -148,10 +148,11 @@ function endsWithFooter(row: Row): boolean {
 function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap {
   const { kind } = row;
   if (!previous || kind === "renderGap") return 0;
+  if (previous.kind === "bubble") return newTurn ? 8 : 0;
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
-  if (previous.kind === "bubble" || previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
+  if (previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking" || kind === "compacting";
   if (row.kind === "text" && row.footer) return 16;
   if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
@@ -396,11 +397,13 @@ function settled(
 }
 
 function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, input: RowInput) {
-  const items = group.items.filter(i => !shownElsewhere(i) && !(i.kind === "system" && i.systemCode === "sideChatContext"));
+  const visible = group.items.filter(i => !shownElsewhere(i) && !(i.kind === "system" && i.systemCode === "sideChatContext"));
   const active = (entry: ItemLayout) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
-  const command = items.find(i => i.kind === "userMsg" && !i.wake);
+  const command = visible.find(i => i.kind === "userMsg" && !i.wake);
+  const requested = command?.text?.trim().toLowerCase() === "/compact" && !command.attachments?.length;
+  const items = requested ? visible.filter(item => !compaction(item) || !isLive(item)) : visible;
   const receipt = items.some(compaction);
-  const compact = command?.text?.trim().toLowerCase() === "/compact" && !command.attachments?.length
+  const compact = requested
     && (receipt || (turn && turn.endedAt == null && command === items.at(-1)));
   const commandKey = command && `bubble:${command.clientMsgId ?? command.itemId}`;
   const firstRow = builder.rows.length;
@@ -435,7 +438,7 @@ function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, inp
   }
   if (from < items.length || turn && (turn.endedAt == null || turn.stopReason === "cancelled")) flush(items.length);
   if (!compact || !commandKey) return;
-  const done = builder.rows.slice(firstRow).find(row => row.kind === "rule" && compaction(input.item(row.itemId)));
+  const done = builder.rows.slice(firstRow).find(row => (row.kind === "rule" || row.kind === "step") && compaction(input.item(row.itemId)));
   if (done) done.key = commandKey;
 }
 

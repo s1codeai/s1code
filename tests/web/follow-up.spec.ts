@@ -194,12 +194,24 @@ test("editing, removing and inserting queued bubbles leaves the next draft alone
   await id("notice-action").click();
   await expect(bubble("Keep this")).toHaveCount(1);
   await expect.poll(async () => await top("Keep this") < await top("Remove this")).toBe(true);
+  await page.mouse.move(4, 4);
+  const row = bubble("Keep this").getByTestId(/^queue-actions-/);
+  await expect(row).toHaveCSS("opacity", "1");
+  const spots = await Promise.all([
+    row.getByText("queued", { exact: true }), row.getByTestId("queue-send"), row.getByTestId("queue-edit"), row.getByTestId("queue-remove"),
+  ].map(async (part) => (await part.boundingBox())!.x));
+  expect(spots).toEqual([...spots].sort((a, b) => a - b));
   await bubble("Remove this").hover();
   await bubble("Remove this").getByTestId("queue-remove").click();
   await expect(queue).toHaveCount(1);
   await queue.hover();
   await queue.getByTestId("queue-edit").click();
-  await queue.getByRole("textbox").fill("Updated request");
+  const revising = queue.getByTestId("queue-input");
+  await expect(revising).toContainText("Keep this");
+  await expect(revising.locator("textarea")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("Updated request");
+  await expect(revising).toHaveText("Updated request");
   await queue.getByTestId("queue-save").click();
   await expect(queue).toContainText("Updated request");
   await queue.hover();

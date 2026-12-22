@@ -2,16 +2,23 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { noteInput } from "../../lib/input";
-import { persisted } from "../../lib/persisted";
+import { json, persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
 import { addToComposer, repairPullRequest } from "./handoff";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { canManageLinks, canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
-import { markPullRequestReady, mergePullRequest, preferredMergeMethod, watchPullRequest } from "../../store/threads";
 import { unlinkPullWithUndo } from "../thread/unlink";
-import type { ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestPanelStackView, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
+import { pullRequestRunAction } from "../../store/forge";
+import {
+  cancelPullRequestMergeWait, markPullRequestReady, mergePullRequest, mergePullRequestWhenReady, preferredMergeMethod, rerunPullRequestChecks,
+  updatePullRequestBranch, watchPullRequest,
+} from "../../store/threads";
+import type {
+  ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestMergeStop, PullRequestPanelStackView, PullRequestPanelView,
+  PullRequestUpdateMethod, PullRequestView, RunActionView, StackPinView, ThreadView,
+} from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Tip } from "../../ui/Tip";
@@ -22,6 +29,7 @@ import { PullRequestStack, stackPin, usePullRequestStack } from "../workbench/Pu
 import { mergeReasons, pullRequestKey, pullRequestReasons } from "../workbench/pullRequestStatus";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailSlots, PullRequestDetailState } from "./PullRequestDetail";
+import { runReviewWrite, type ReviewOutcome } from "./writes";
 
 type Target = { thread: ThreadView; pr: PullRequestView };
 type MergeTarget = { version: string; method: PullRequestMergeMethod; head: string; pin?: StackPinView };
@@ -88,21 +96,45 @@ export function chooseReviewMergeMethod(target: ForgeTargetView, value: PullRequ
   lastSelectedMethod.set(value);
 }
 
+export const deleteMergedBranch = persisted("pull-request-delete-branch", false, json((value) => typeof value === "boolean" ? value : undefined));
+
+export type WriteKind = "merge" | "ready" | "wait" | "stopWaiting" | "update" | "rerun";
 type WriteState = Exclude<PullRequestActionOutcome, "completed"> | "busy";
-const writes = signal(new Map<string, { status: WriteState; target?: MergeTarget }>());
-const outcomeLabel: Record<WriteState, () => string> = {
-  busy: () => t("review.markingReady"),
+type Write = { kind: WriteKind; target?: MergeTarget; send: () => Promise<PullRequestActionOutcome> };
+const writes = signal(new Map<string, { status: WriteState; kind: WriteKind; target?: MergeTarget }>());
+export const writeLabel: Record<WriteKind, () => string> = {
+  merge: () => t("review.merging"),
+  ready: () => t("review.markingReady"),
+  wait: () => t("review.enablingAuto"),
+  stopWaiting: () => t("review.disablingAuto"),
+  update: () => t("pr.updatingBranch"),
+  rerun: () => t("pr.rerunning"),
+};
+const outcomeLabel: Record<Exclude<WriteState, "busy">, () => string> = {
   queued: () => t("pr.queued"),
   verify: () => t("pr.resultUnknown"),
   changed: () => t("pr.headChanged"),
   failed: () => t("pr.actionFailed"),
 };
+const hostOutcome: Record<ReviewOutcome["kind"], PullRequestActionOutcome> = {
+  ok: "completed", changed: "changed", unknown: "verify", rejected: "failed",
+};
+export const mergeStopLabel: Record<PullRequestMergeStop, () => string> = {
+  headChanged: () => t("pr.waitStopped.headChanged"),
+  checksFailed: () => t("pr.waitStopped.checksFailed"),
+  conflicts: () => t("pr.waitStopped.conflicts"),
+  changesRequested: () => t("pr.waitStopped.changesRequested"),
+  draft: () => t("pr.waitStopped.draft"),
+  behind: () => t("pr.waitStopped.behind"),
+  rejected: () => t("pr.waitStopped.rejected"),
+};
 
 function setWriteState(key: string, outcome: PullRequestActionOutcome) {
   writes.update((saved) => {
     const next = new Map(saved);
-    if (outcome === "completed") next.delete(key);
-    else next.set(key, { status: outcome });
+    const kind = saved.get(key)?.kind;
+    if (outcome === "completed" || !kind) next.delete(key);
+    else next.set(key, { status: outcome, kind });
     return next;
   });
 }
@@ -110,17 +142,17 @@ function setWriteState(key: string, outcome: PullRequestActionOutcome) {
 function usePullRequestAction(props: Target & { onChanged?: () => void }, refresh: () => void) {
   const key = () => pullRequestKey(props.thread, props.pr);
   const state = computed(() => writes().get(key())?.status);
+  const kind = () => writes().get(key())?.kind;
+  const busyKind = () => state() === "busy" ? kind() : undefined;
   const target = () => writes().get(key())?.target;
   const writable = () => canWriteSourceControl(props.thread);
   const blocked = () => state() === "busy" || state() === "verify" || state() === "queued";
-  const run = task(async (action: MergeTarget | { version: string }) => {
+  const run = task(async ({ kind, target, send }: Write) => {
     if (!writable() || blocked()) return;
     const id = key();
-    writes.update((saved) => new Map(saved).set(id, { status: "busy", target: "method" in action ? action : undefined }));
+    writes.update((saved) => new Map(saved).set(id, { status: "busy", kind, target }));
     try {
-      const result = "method" in action
-        ? await mergePullRequest(props.thread, props.pr, action.method, action.head, action.version, action.pin)
-        : await markPullRequestReady(props.thread, props.pr, action.version);
+      const result = await send();
       setWriteState(id, result);
       if (result === "completed" || result === "queued") props.onChanged?.();
     } catch {
@@ -135,7 +167,13 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
     if (panel.state === "open" && outcome === "queued" && panel.inMergeQueue == null) return;
     setWriteState(key(), "completed");
   }
-  return { state, target, blocked, writable, run, verified };
+  const forget = () => { if (state() === "failed") setWriteState(key(), "completed"); };
+  const text = () => {
+    const current = state();
+    if (!current) return undefined;
+    return current === "busy" ? writeLabel[kind() ?? "merge"]() : outcomeLabel[current]();
+  };
+  return { state, busyKind, target, blocked, writable, run, verified, forget, text };
 }
 
 export function PullRequestWatchItem(props: Target & { closed: boolean }) {
@@ -157,8 +195,11 @@ export function PullRequestWatchItem(props: Target & { closed: boolean }) {
 type Confirmation = { control: "primary" | "menu"; target: MergeTarget };
 
 export type PullRequestDecisions = ReturnType<typeof usePullRequestDecisions>;
+export type Automatic = { by: "daemon" | "host"; method: PullRequestMergeMethod | null; head: string | null };
 
-export function usePullRequestDecisions(props: Target & { onChanged?: () => void }, detail: PullRequestDetailState) {
+const unmet = new Set(["pending", "reviewRequired"]);
+
+export function usePullRequestDecisions(props: Target & { onChanged?: () => void; patient?: boolean }, detail: PullRequestDetailState) {
   const stackData = usePullRequestStack(props);
   const heldStack = computed<PullRequestPanelStackView | undefined>((previous) => stackData()?.stack ?? previous);
   const stack = () => {
@@ -195,22 +236,28 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     return { version: value.version, method: chosen, head: value.headSha, pin: pin() };
   });
   const key = () => pullRequestKey(props.thread, props.pr);
-  const confirm = reviewConfirmation<Confirmation>(computed(() => JSON.stringify([key(), selected()])));
+  const confirm = reviewConfirmation<Confirmation>(computed(() => JSON.stringify([key(), selected()])), props.patient);
   const armed = (control: Confirmation["control"]) => confirm.value()?.control === control;
   const canMerge = () => panel()?.canMerge === true && !!stackData() && methods().length > 0;
   const canReady = () => panel()?.state === "open" && panel()?.focus !== "conflicts"
     && panel()?.isDraft && panel()?.canMarkReady && Boolean(panel()?.version) && action.writable();
   const ready = () => {
     const version = panel()?.version;
-    if (version && enabled() && canReady()) void action.run({ version });
+    if (version && enabled() && canReady()) void action.run({ kind: "ready", send: () => markPullRequestReady(props.thread, props.pr, version) });
   };
+  const send = (target: MergeTarget) => action.run({
+    kind: "merge", target,
+    send: () => mergePullRequest(props.thread, props.pr,
+      { method: target.method, headSha: target.head, deleteBranch: offersDelete() && deleteMergedBranch() }, target.version, target.pin),
+  });
   const merge = (control: Confirmation["control"]) => {
     const target = mergeTarget();
     if (!target) return;
     const saved = confirm.value();
     if (armed(control)) {
+      if (props.patient && !confirm.settled()) return;
       confirm.clear();
-      void action.run(saved?.target ?? target);
+      void send(saved?.target ?? target);
     } else {
       confirm.arm({ control, target }, control === "primary");
     }
@@ -222,8 +269,8 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     return chosen ? mergeLabel[chosen]() : t("pr.merge");
   };
   const statusText = () => {
-    const pending = action.state();
-    if (pending) return outcomeLabel[pending]();
+    const pending = action.text();
+    if (pending) return pending;
     const current = panel();
     return current ? pullRequestReasons(current) : "";
   };
@@ -235,16 +282,80 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     const value = panel();
     if (value && !detail.headChanged()) repairPullRequest(methodTarget(), props.pr.url, value, "resolve");
   };
+  const asked = () => {
+    const permissions = panel()?.permissions;
+    const viewer = permissions?.viewer?.toLowerCase();
+    return permissions?.canApprove === true && viewer !== undefined && permissions.reviewers.some((name) => name.toLowerCase() === viewer);
+  };
+  const native = () => stack()?.kind === "native";
+  const offersDelete = () => panel()?.canWaitToMerge === true && !native();
+  const automatic = (): Automatic | undefined => {
+    const wait = props.pr.mergeWait;
+    if ((panel() ?? props.pr).state !== "open") return undefined;
+    if (wait && !wait.stopped) return { by: "daemon", method: wait.method, head: wait.headSha };
+    const permissions = panel()?.permissions;
+    if (!permissions?.autoMergeEnabled && !panel()?.inMergeQueue) return undefined;
+    return { by: "host", method: permissions?.autoMergeMethod ?? null, head: null };
+  };
+  const stopped = () => props.pr.mergeWait?.stopped ?? undefined;
+  const canWait = () => {
+    const value = panel();
+    return value?.state === "open" && !value.isDraft && value.focus !== "conflicts" && !automatic() && !!stackData() && !native()
+      && value.checksState !== "failing" && value.reviewDecision !== "changesRequested" && Boolean(value.headSha) && selected() !== null
+      && (value.canWaitToMerge === true || value.permissions?.canEnableAutoMerge === true)
+      && (value.checksState === "pending" || value.reasons.some((reason) => unmet.has(reason)));
+  };
+  const onHost = async (change: RunActionView): Promise<PullRequestActionOutcome> => {
+    const head = panel()?.headSha;
+    if (!head) return "failed";
+    return hostOutcome[(await runReviewWrite(() => pullRequestRunAction(methodTarget(), head, change))).kind];
+  };
+  const wait = () => {
+    const head = panel()?.headSha;
+    const method = selected();
+    if (!head || !method || !enabled() || !canWait()) return;
+    const hosted = panel()?.permissions?.canEnableAutoMerge === true;
+    void action.run({ kind: "wait", send: () => hosted
+      ? onHost({ action: "enableAutoMerge", mergeMethod: method })
+      : mergePullRequestWhenReady(props.thread, props.pr, { method, headSha: head, deleteBranch: offersDelete() && deleteMergedBranch() }) });
+  };
+  const stopWaiting = () => {
+    const hosted = automatic()?.by === "host";
+    if (enabled()) void action.run({ kind: "stopWaiting", send: () => hosted
+      ? onHost({ action: "disableAutoMerge" }) : cancelPullRequestMergeWait(props.thread, props.pr) });
+  };
+  const canUpdate = () => panel()?.canUpdateBranch === true && Boolean(panel()?.headSha) && (panel()?.focus === "behind" || (panel()?.behindBy ?? 0) > 0);
+  const update = (method: PullRequestUpdateMethod) => {
+    const head = panel()?.headSha;
+    if (head && enabled() && canUpdate()) void action.run({ kind: "update", send: () => updatePullRequestBranch(props.thread, props.pr, method, head) });
+  };
+  const rerun = () => {
+    if (enabled()) void action.run({ kind: "rerun", send: () => rerunPullRequestChecks(props.thread, props.pr) });
+  };
   return {
     stackData, stack, rebasing, refresh, action, refreshing, pin, methods, methodTarget, selected, validStack, enabled,
     mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod, resolve,
+    asked, offersDelete, automatic, stopped, canWait, wait, stopWaiting, canUpdate, update, rerun,
   };
 }
+
+export const waitLabel = (panel?: Pick<PullRequestPanelView, "reviewDecision" | "checksState">) =>
+  panel?.reviewDecision === "reviewRequired" && panel.checksState !== "pending" ? t("pr.waitForApproval") : t("pr.waitForChecks");
+
+const mergeVerb: Record<PullRequestMergeMethod, () => string> = {
+  merge: () => t("pull.verb.merge"), squash: () => t("pull.verb.squash"), rebase: () => t("pull.verb.rebase"), fastForward: () => t("pull.verb.fastForward"),
+};
+
+export const automaticText = (automatic: Automatic, waitsForReview: boolean) => {
+  const method = mergeVerb[automatic.method ?? "merge"]();
+  return waitsForReview ? t("pr.mergesOnApproval", { method }) : t("pr.mergesOnChecks", { method });
+};
 
 export function useThreadPullRequestActions(props: Target & { context: "thread" | "page"; onChanged?: () => void }, detail: PullRequestDetailState): PullRequestDetailSlots {
   const {
     stackData, stack, rebasing, refresh, action, methods, selected, validStack, enabled,
     mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod,
+    asked, automatic, stopped, canWait, wait, stopWaiting, canUpdate, update,
   } = usePullRequestDecisions(props, detail);
   const panel = detail.panel;
   const linked = () => props.thread.pullRequests.some((link) => link.url === props.pr.url);
@@ -259,23 +370,46 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
   const unlink = task(async () => {
     if (linked() && canManageLinks(props.thread)) await unlinkPullWithUndo(props.thread, props.pr);
   });
+  const daemonWaits = () => canWait() && panel()?.permissions?.canEnableAutoMerge !== true;
+  type Held = { kind: WriteKind; label: string; testID: string; press: () => void };
+  const held = (): Held | undefined => {
+    const running = action.busyKind();
+    if (automatic()?.by === "daemon" || running === "stopWaiting") {
+      return { kind: "stopWaiting", label: t("pr.stopWaiting"), testID: "pr-stop-waiting", press: stopWaiting };
+    }
+    if (running === "update" || (panel()?.focus === "behind" && canUpdate())) {
+      return { kind: "update", label: t("pr.updateBranch"), testID: "pr-update-branch", press: () => update("merge") };
+    }
+    if (running === "wait" || (daemonWaits() && !canMerge() && !asked())) {
+      return { kind: "wait", label: waitLabel(panel()), testID: "pr-merge-when-ready", press: wait };
+    }
+    return undefined;
+  };
+  const waitStatus = () => {
+    const current = automatic();
+    if (current?.by === "daemon") {
+      return t("pr.waitStatus", { plan: automaticText(current, panel()?.reviewDecision === "reviewRequired"), sha: current.head?.slice(0, 8) ?? "" });
+    }
+    const reason = stopped();
+    return reason ? mergeStopLabel[reason]() : undefined;
+  };
 
   return {
     refresh,
     stackMerge: () => !!stack() && panel()?.canMerge === true,
     hasStack: () => !!stack() || !!stackData.error() || !!stackData()?.error,
     blockMerge: () => !validStack() || !!stack(),
-    hasOutcome: () => Boolean(action.state() && !(action.state() === "queued" && panel()?.inMergeQueue)),
+    hasOutcome: () => Boolean(action.state() && !(action.state() === "queued" && panel()?.inMergeQueue)) || held() !== undefined,
     status: () => {
       const target = confirm.value()?.target ?? (action.state() === "busy" ? action.target() : undefined);
       if (target) return t("pr.confirmTarget", {
         method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? panel()?.baseBranch ?? "",
       });
-      return action.state() ? statusText() : undefined;
+      return action.state() ? statusText() : waitStatus();
     },
     statusTone: () => {
       if (action.state() === "failed") return "destructive";
-      if (action.state() === "verify" || action.state() === "changed") return "warning";
+      if (action.state() === "verify" || action.state() === "changed" || (!action.state() && !automatic() && stopped())) return "warning";
       return undefined;
     },
     onMenuClose: () => { if (armed("menu")) confirm.clear(); },
@@ -283,12 +417,18 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     primary: () => <If when={props.thread.archived || environmentOf(props.thread.envId)?.sourceControlWrite === false} else={
       <If when={action.state() === "verify" || action.state() === "changed"} else={
       <If when={action.state() === "queued"} else={
-        <If when={canMerge() || (action.state() === "busy" && action.target())} else={
-          <If when={canReady() || action.state() === "busy"} else={
-            <If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} /></If>
+        <If when={(canMerge() && !held()) || action.busyKind() === "merge"} else={
+          <If when={canReady() || action.busyKind() === "ready"} else={
+            <If when={held()} else={<If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} /></If>}>
+              {(choice) => (
+                <Button size="small" variant="outline" label={action.busyKind() === choice().kind ? writeLabel[choice().kind]() : choice().label}
+                  labels={[choice().label, writeLabel[choice().kind]()]} busy={action.busyKind() === choice().kind} disabled={!enabled()}
+                  testID={choice().testID} onPress={choice().press} />
+              )}
+            </If>
           }>
-            <Button label={action.state() === "busy" ? t("review.markingReady") : t("pr.readyForReview")}
-              labels={[t("review.markingReady"), t("pr.readyForReview")]} icon="check" busy={action.state() === "busy"} variant="solid"
+            <Button label={action.busyKind() === "ready" ? t("review.markingReady") : t("pr.readyForReview")}
+              labels={[t("review.markingReady"), t("pr.readyForReview")]} icon="check" busy={action.busyKind() === "ready"} variant="solid"
               size="small" testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />
           </If>
         }>
@@ -321,6 +461,9 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     closingMenu: () => (
       <If when={props.context === "thread"}>
         <MenuSeparator />
+        <If when={daemonWaits() && canMerge()}>
+          <MenuItem label={waitLabel(panel())} testID="pr-merge-when-ready" disabled={!enabled()} onSelect={wait} />
+        </If>
         <If when={linked()}><PullRequestWatchItem thread={props.thread} pr={props.pr} closed={(panel()?.state ?? props.pr.state) !== "open"} /></If>
         <MenuItem label={t("forge.viewAllPullRequests")} testID="pr-view-all"
           onSelect={() => openForgePage("pullRequests")} />

@@ -290,13 +290,13 @@ test("turns, speakers, related actions and answer controls have distinct spacing
   };
   const gaps = (open: boolean) => buildRows({ ...input, isToggled: (key) => key === "turn:one" && open }).map((row) => [row.kind, row.gap]);
   expect(gaps(true)).toEqual([
-    ["bubble", 0], ["worked", 24], ["explored", 4], ["delegates", 8],
+    ["bubble", 0], ["worked", 0], ["explored", 4], ["delegates", 8],
     ["delegation", 0], ["delegation", 0], ["text", 16],
-    ["bubble", 4], ["text", 24],
+    ["bubble", 4], ["text", 0],
   ]);
   expect(gaps(false)).toEqual([
-    ["bubble", 0], ["worked", 24], ["delegates", 8], ["delegation", 0], ["delegation", 0], ["text", 16],
-    ["bubble", 4], ["text", 24],
+    ["bubble", 0], ["worked", 0], ["delegates", 8], ["delegation", 0], ["delegation", 0], ["text", 16],
+    ["bubble", 4], ["text", 0],
   ]);
 });
 
@@ -315,8 +315,8 @@ test("answer controls close the turn and their height comes out of the next turn
     isToggled: () => false,
   });
   expect(rows.map((row) => [row.kind, row.gap, "footer" in row && row.footer !== undefined])).toEqual([
-    ["bubble", 0, false], ["worked", 24, false], ["text", 16, true],
-    ["bubble", 4, false], ["worked", 24, false],
+    ["bubble", 0, false], ["worked", 0, false], ["text", 16, true],
+    ["bubble", 4, false], ["worked", 0, false],
     ["bubble", 32, false],
   ]);
 });
@@ -358,8 +358,8 @@ test("a running turn opens with the working row, folds thoughts and tools betwee
   };
   const folded = build("running");
   expect(folded.map((row) => row.kind)).toEqual(["bubble", "working", "explored", "text", "step", "step"]);
-  expect(folded.map((row) => row.gap)).toEqual([0, 24, 4, 8, 6, 2]);
-  expect(folded[1]).toEqual({ kind: "working", key: "turn:turn", gap: 24, startedAt: 5 });
+  expect(folded.map((row) => row.gap)).toEqual([0, 0, 4, 8, 6, 2]);
+  expect(folded[1]).toEqual({ kind: "working", key: "turn:turn", gap: 0, startedAt: 5 });
   expect(folded.flatMap((row) => (row.kind === "explored" ? [[row.itemIds, row.tail === true]] : [])))
     .toEqual([[["1", "2", "3", "4"], false]]);
   expect(build("completed").at(-1)).toMatchObject({ kind: "step", itemId: "7", tail: true });
@@ -525,7 +525,25 @@ test("a compact command and its receipt occupy one position even after folding",
     ids: ["0", "1"], item: id => (id === "1" ? running : items[0]),
     turns: [{ turnId: "t", startedAt: 0, endedAt: null } as TurnView], isToggled: () => false,
   });
-  expect(live.map(row => row.kind)).toEqual(["step"]);
+  expect(live.map(row => [row.kind, row.key])).toEqual([["compacting", "bubble:0"]]);
+  const failed = { ...items[1], status: "failed" } as ItemView;
+  const ended = buildRows({
+    ids: ["0", "1"], item: id => (id === "1" ? failed : items[0]),
+    turns: [{ turnId: "t", startedAt: 0, endedAt: 100 } as TurnView], isToggled: () => false,
+  });
+  expect(ended.map(row => [row.kind, row.key])).toEqual([["step", "bubble:0"]]);
+});
+
+test("a compaction the agent starts on its own shows its progress inside the turn", () => {
+  const items = [
+    { itemId: "0", kind: "userMsg", text: "Fix the parser", turnId: "t" } as ItemView,
+    { itemId: "1", kind: "generic", tool: "context_compaction", text: "", turnId: "t", status: "running" } as ItemView,
+  ];
+  const rows = buildRows({
+    ids: ["0", "1"], item: id => items[Number(id)],
+    turns: [{ turnId: "t", startedAt: 0, endedAt: null } as TurnView], isToggled: () => false,
+  });
+  expect(rows.map(row => row.kind)).toEqual(["bubble", "working", "step"]);
 });
 
 test("manual compression has one progress line before the provider reports it", () => {

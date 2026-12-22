@@ -52,7 +52,7 @@ use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, Is
 use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::{IncomingPairing, PairingPreview};
 use crate::pr_panel::{
-    self, PullRequestActionOutcome, PullRequestPanelKey, PullRequestPanelLoad,
+    self, MergePlanView, PullRequestActionOutcome, PullRequestPanelKey, PullRequestPanelLoad,
     PullRequestStackLoad, StackPinView, StackRebaseResult,
 };
 use crate::reads::{
@@ -2171,8 +2171,7 @@ impl Client {
         env_id: String,
         thread_id: String,
         key: PullRequestPanelKey,
-        method: PullRequestMergeMethod,
-        expected_head_sha: String,
+        plan: MergePlanView,
         version: String,
         pin: Option<StackPinView>,
     ) -> PullRequestActionOutcome {
@@ -2182,19 +2181,66 @@ impl Client {
                 return PullRequestActionOutcome::Failed;
             };
             PullRequestPanelAction::MergeStack {
-                method: method.into(),
-                expected_head_sha,
+                method: plan.method.into(),
+                expected_head_sha: plan.head_sha,
                 stack_number,
                 expected_stack_base: Some(base),
                 expected_stack_heads,
             }
         } else {
             PullRequestPanelAction::Merge {
-                method: method.into(),
-                expected_head_sha,
+                method: plan.method.into(),
+                expected_head_sha: plan.head_sha,
+                delete_branch: plan.delete_branch,
             }
         };
-        pr_panel::act(&env_id, thread_id, key, action, version).await
+        pr_panel::act(&env_id, thread_id, key, action, Some(version)).await
+    }
+
+    pub async fn merge_pull_request_when_ready(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        plan: MergePlanView,
+    ) -> PullRequestActionOutcome {
+        let action = s1_protocol::pull_request::panel::PullRequestPanelAction::MergeWhenReady {
+            method: plan.method.into(),
+            expected_head_sha: plan.head_sha,
+            delete_branch: plan.delete_branch,
+        };
+        pr_panel::act(&env_id, thread_id, key, action, None).await
+    }
+
+    pub async fn cancel_pull_request_merge_wait(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> PullRequestActionOutcome {
+        let action = s1_protocol::pull_request::panel::PullRequestPanelAction::CancelMergeWait;
+        pr_panel::act(&env_id, thread_id, key, action, None).await
+    }
+
+    pub async fn update_pull_request_branch(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+        method: crate::codes::PullRequestUpdateMethod,
+        expected_head_sha: String,
+    ) -> PullRequestActionOutcome {
+        let action = s1_protocol::pull_request::panel::PullRequestPanelAction::UpdateBranch {
+            method: method.into(),
+            expected_head_sha,
+        };
+        pr_panel::act(&env_id, thread_id, key, action, None).await
+    }
+
+    pub async fn rerun_pull_request_checks(
+        env_id: String,
+        thread_id: String,
+        key: PullRequestPanelKey,
+    ) -> PullRequestActionOutcome {
+        let action = s1_protocol::pull_request::panel::PullRequestPanelAction::RerunFailedChecks;
+        pr_panel::act(&env_id, thread_id, key, action, None).await
     }
 
     pub async fn forge_pull_request_stack(
@@ -2248,7 +2294,7 @@ impl Client {
             thread_id,
             key,
             s1_protocol::pull_request::panel::PullRequestPanelAction::Ready,
-            version,
+            Some(version),
         )
         .await
     }
@@ -2386,8 +2432,12 @@ impl Client {
         worktree::list(&env_id, refresh_sizes).await
     }
 
-    pub async fn remove_worktree(env_id: String, path: String) -> Option<WorktreeRemovalView> {
-        worktree::remove(&env_id, path).await
+    pub async fn remove_worktree(
+        env_id: String,
+        path: String,
+        close_sessions: Option<bool>,
+    ) -> Option<WorktreeRemovalView> {
+        worktree::remove(&env_id, path, close_sessions == Some(true)).await
     }
 
     pub async fn preview_bulk_worktrees(

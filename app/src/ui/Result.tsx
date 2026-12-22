@@ -1,4 +1,4 @@
-import { cleanup, context, keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
@@ -11,7 +11,8 @@ import { scrollbarTheme } from "./scrollbar";
 type Area = { width: number; height: number };
 type Preview = (size: () => Area) => JSX.Element;
 export type ReaderPage = { key: string; title: string; render: Preview; thumb: () => JSX.Element; download?: () => void };
-type Reader = { title: string; testID: string; render: Preview; image?: boolean; download?: () => void; trigger?: ViewRef; remove?: () => void; pages?: { start: number; list: ReaderPage[] } };
+type Opening = { title: string; testID: string; render: Preview; image?: boolean; download?: () => void; trigger?: ViewRef; remove?: () => void; pages?: { start: number; list: ReaderPage[] } };
+type Reader = Opening & { byKeyboard: boolean };
 
 export type ResultFormat = "code" | "table" | "mermaid" | "command" | "output" | "diff" | "text" | "html" | "image";
 
@@ -24,7 +25,7 @@ export type ResultCopier = { copied: () => boolean; copy: (text: string) => void
 export type ResultHost = {
   reading: () => boolean;
   quote?: (quote: ResultQuote) => void;
-  open: (reader: Reader) => void;
+  open: (reader: Opening) => void;
   copier: () => ResultCopier;
 };
 
@@ -66,7 +67,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
     if (next >= 0 && next < pages().length) index.set(next);
   };
   let closeButton: ViewRef | undefined;
-  nextFrame(() => closeButton?.focus());
+  if (props.reader.byKeyboard) nextFrame(() => closeButton?.focus());
   keymap.bind("escape", props.close, { when: "always", overFocused: true });
   keymap.bind("arrowleft", () => turn(-1), { when: "always", overFocused: true });
   keymap.bind("arrowright", () => turn(1), { when: "always", overFocused: true });
@@ -92,7 +93,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
       <View class="mb-4 min-h-0 flex-1 flex-row items-center" style={{ pointerEvents: "box-none" }}>
         <View class="w-14 shrink-0 items-center" style={{ pointerEvents: "box-none" }}>
           <If when={pages().length > 1}>
-            <IconButton icon="chevron-left" size={28} label={t("result.previous")} testID="result-previous"
+            <IconButton icon="chevron-left" size={28} label={t("result.previous")} testID="result-previous" focusable={false}
               disabled={index() === 0} onPress={() => turn(-1)} />
           </If>
         </View>
@@ -112,7 +113,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
         </View>
         <View class="w-14 shrink-0 items-center" style={{ pointerEvents: "box-none" }}>
           <If when={pages().length > 1}>
-            <IconButton icon="chevron-right" size={28} label={t("result.next")} testID="result-next"
+            <IconButton icon="chevron-right" size={28} label={t("result.next")} testID="result-next" focusable={false}
               disabled={index() === pages().length - 1} onPress={() => turn(1)} />
           </If>
         </View>
@@ -121,7 +122,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
         <View class="mb-4 h-11 shrink-0 flex-row justify-center gap-1.5 px-4" style={{ pointerEvents: "box-none" }} testID="result-pages">
           <Each of={pages()} key="index">
             {(entry, at) => (
-              <Pressable label={entry().title} shape="inline" testID={`result-page-${at()}`} onPress={() => index.set(at())}>
+              <Pressable label={entry().title} shape="inline" focusable={false} testID={`result-page-${at()}`} onPress={() => index.set(at())}>
                 <View class="h-11 w-16 overflow-hidden rounded-(--radius-glyph)" classList={{ "opacity-40": at() !== index() }}>
                   {entry().thumb()}
                 </View>
@@ -141,14 +142,19 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
     reader.set(null);
   };
   const close = () => {
-    const trigger = reader()?.trigger;
+    const closed = reader();
     clear();
-    trigger?.focus();
+    if (closed?.byKeyboard) closed.trigger?.focus();
   };
-  const open = (next: Reader) => {
+  const open = (next: Opening) => {
     dismissResult();
     dismiss = clear;
-    reader.set(next);
+    const byKeyboard = inputModality() === "keyboard";
+    if (!byKeyboard) {
+      Keyboard.dismiss();
+      next.trigger?.blur();
+    }
+    reader.set({ ...next, byKeyboard });
   };
   watch(() => props.scope, clear);
   cleanup(clear);

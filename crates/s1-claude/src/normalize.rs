@@ -5,8 +5,8 @@ use std::time::Instant;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_provider::DriverEvent;
-use s1_provider::HeadTail;
 use s1_provider::json::str_of;
+use s1_provider::{HeadTail, OutputPace};
 use serde_json::Value;
 
 use crate::attachments::Content;
@@ -149,11 +149,27 @@ pub struct Turn {
     plan_tools: HashSet<String>,
     context_tokens: Option<u64>,
     model: Option<String>,
+    pace: OutputPace,
+    compaction: Option<String>,
+    compacted: bool,
     sidechain: bool,
 }
 
 pub fn is_top_level(frame: &Value) -> bool {
     frame.get("parent_tool_use_id").is_none_or(Value::is_null)
+}
+
+fn compaction_key(frame: &Value) -> String {
+    str_of(frame, "uuid").map_or_else(|| "compact".to_owned(), |uuid| format!("compact:{uuid}"))
+}
+
+fn compaction_row(key: String, status: ItemStatus, reason: Option<&str>) -> DriverEvent {
+    let body = if status == ItemStatus::Failed {
+        ItemBody::compaction_failed(reason)
+    } else {
+        ItemBody::compaction()
+    };
+    DriverEvent::tool(key, status, body)
 }
 
 fn non_execution_kind<'a>(frame: &'a Value, id: &str) -> Option<&'a str> {
@@ -318,6 +334,20 @@ impl Turn {
                 }
                 self.stream_message = message.and_then(|m| str_of(m, "id")).map(str::to_owned);
                 self.stream_blocks.clear();
+                self.pace.reset();
+                self.pace.touch(Instant::now());
+            }
+            Some("message_delta") => {
+                let tokens = event
+                    .pointer("/usage/output_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default();
+                self.pace.touch(Instant::now());
+                out.extend(
+                    self.pace
+                        .finish(self.model.clone(), tokens)
+                        .map(DriverEvent::Generated),
+                );
             }
             Some("content_block_start") => {
                 let (Some(index), Some(message), Some(block)) = (
@@ -708,21 +738,45 @@ impl Turn {
         }
     }
 
-    pub fn on_compact_boundary(&self, frame: &Value, out: &mut Vec<DriverEvent>) {
-        if frame
-            .get("parent_tool_use_id")
-            .is_some_and(|parent| !parent.is_null())
-        {
+    pub fn on_status(&mut self, frame: &Value, out: &mut Vec<DriverEvent>) {
+        if !is_top_level(frame) {
             return;
         }
-        let key = str_of(frame, "uuid")
-            .map_or_else(|| "compact".to_owned(), |uuid| format!("compact:{uuid}"));
-        out.push(DriverEvent::Tool {
-            key,
-            status: ItemStatus::Completed,
-            body: ItemBody::compaction(),
-            urgent: false,
-        });
+        if str_of(frame, "status") == Some("compacting") {
+            if self.compaction.is_none() {
+                let key = compaction_key(frame);
+                self.compaction = Some(key.clone());
+                self.compacted = false;
+                out.push(compaction_row(key, ItemStatus::Running, None));
+            }
+            return;
+        }
+        let (status, reason) = match str_of(frame, "compact_result") {
+            Some("success") => (ItemStatus::Completed, None),
+            Some("failed") if !self.interrupted => {
+                (ItemStatus::Failed, str_of(frame, "compact_error"))
+            }
+            Some(_) => (ItemStatus::Cancelled, None),
+            None if frame["status"].is_null() && frame["permissionMode"].is_null() => {
+                (ItemStatus::Cancelled, None)
+            }
+            None => return,
+        };
+        if let Some(key) = self.compaction.take() {
+            self.compacted = status == ItemStatus::Completed;
+            out.push(compaction_row(key, status, reason));
+        }
+    }
+
+    pub fn on_compact_boundary(&mut self, frame: &Value, out: &mut Vec<DriverEvent>) {
+        if !is_top_level(frame) || std::mem::take(&mut self.compacted) {
+            return;
+        }
+        let key = self
+            .compaction
+            .take()
+            .unwrap_or_else(|| compaction_key(frame));
+        out.push(compaction_row(key, ItemStatus::Completed, None));
     }
 
     pub fn on_rate_limit(&mut self, frame: &Value) {
@@ -861,6 +915,9 @@ impl Turn {
         for key in keys {
             self.complete(&key, None, out);
         }
+        if let Some(key) = self.compaction.take() {
+            out.push(compaction_row(key, ItemStatus::Cancelled, None));
+        }
         let mut usage = usage;
         if usage.context_tokens.is_none() {
             usage.context_tokens = self.context_tokens;
@@ -919,6 +976,9 @@ mod tests {
                 Some("rate_limit_event") => self.turn.on_rate_limit(&frame),
                 Some("system") if frame["subtype"] == "compact_boundary" => {
                     self.turn.on_compact_boundary(&frame, &mut out)
+                }
+                Some("system") if frame["subtype"] == "status" => {
+                    self.turn.on_status(&frame, &mut out)
                 }
                 Some("result") => ended = self.turn.on_result(&frame, &mut out),
                 _ => {}
@@ -1283,13 +1343,109 @@ mod tests {
         f.feed(json!({"type": "system", "subtype": "compact_boundary", "uuid": "cb2", "parent_tool_use_id": "toolu_agent", "compact_metadata": {"trigger": "auto", "pre_tokens": 9000}}));
         assert_eq!(
             f.out,
-            vec![DriverEvent::Tool {
-                key: "compact:cb1".into(),
-                status: ItemStatus::Completed,
-                body: ItemBody::compaction(),
-                urgent: false,
-            }]
+            vec![DriverEvent::tool(
+                "compact:cb1",
+                ItemStatus::Completed,
+                ItemBody::compaction()
+            )]
         );
+    }
+
+    fn compactions(f: &mut Fixture) -> Vec<(String, ItemStatus, ItemBody)> {
+        f.take()
+            .into_iter()
+            .filter_map(|event| match event {
+                DriverEvent::Tool {
+                    key, status, body, ..
+                } => Some((key, status, body)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_compaction_runs_on_one_row_until_its_result() {
+        let compacting = json!({"type": "system", "subtype": "status", "status": "compacting", "uuid": "st1", "session_id": "s"});
+        let row = |status, body: ItemBody| ("compact:st1".to_owned(), status, body);
+        let running = row(ItemStatus::Running, ItemBody::compaction());
+
+        let mut f = Fixture::new();
+        f.feed(
+            json!({"type": "system", "subtype": "status", "status": "requesting", "uuid": "st0"}),
+        );
+        f.feed(compacting.clone());
+        f.feed(compacting.clone());
+        f.feed(json!({"type": "system", "subtype": "status", "status": null, "compact_result": "success", "uuid": "st2"}));
+        f.feed(json!({"type": "system", "subtype": "compact_boundary", "uuid": "cb1", "compact_metadata": {"trigger": "auto"}}));
+        assert_eq!(
+            compactions(&mut f),
+            [
+                running.clone(),
+                row(ItemStatus::Completed, ItemBody::compaction())
+            ]
+        );
+        f.feed(json!({"type": "system", "subtype": "compact_boundary", "uuid": "cb2"}));
+        assert_eq!(compactions(&mut f)[0].0, "compact:cb2");
+
+        let failed = json!({"type": "system", "subtype": "status", "status": null, "compact_result": "failed", "compact_error": "API error", "uuid": "st3"});
+        f.feed(compacting.clone());
+        f.feed(failed.clone());
+        assert_eq!(
+            compactions(&mut f),
+            [
+                running.clone(),
+                row(
+                    ItemStatus::Failed,
+                    ItemBody::compaction_failed(Some("API error"))
+                )
+            ]
+        );
+
+        f.feed(compacting.clone());
+        f.turn.interrupted = true;
+        f.feed(failed);
+        assert_eq!(compactions(&mut f)[1].1, ItemStatus::Cancelled);
+
+        f.feed(compacting);
+        f.turn
+            .finish(StopReason::Cancelled, None, Usage::default(), &mut f.out);
+        assert_eq!(
+            compactions(&mut f),
+            [running, row(ItemStatus::Cancelled, ItemBody::compaction())]
+        );
+    }
+
+    #[test]
+    fn each_request_reports_its_own_output_pace() {
+        let mut f = Fixture::new();
+        let mut request = |tokens: u64, ms: u64| {
+            f.feed(stream(
+                json!({"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": 5}}}),
+            ));
+            f.feed(json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "id": "m", "content": []}, "parent_tool_use_id": null}));
+            f.turn.pace.reset();
+            f.turn
+                .pace
+                .touch(Instant::now() - std::time::Duration::from_millis(ms));
+            f.feed(stream(
+                json!({"type": "message_delta", "delta": {}, "usage": {"output_tokens": tokens}}),
+            ));
+            f.take()
+        };
+        for tokens in [120, 40] {
+            let events = request(tokens, 2_000);
+            assert!(
+                matches!(
+                    events.as_slice(),
+                    [DriverEvent::Generated(generated)]
+                        if generated.tokens == tokens
+                            && generated.ms >= 2_000
+                            && generated.model.as_deref() == Some("claude-opus-5-5")
+                ),
+                "{events:?}"
+            );
+        }
+        assert_eq!(request(0, 2_000), Vec::new());
     }
 
     #[test]

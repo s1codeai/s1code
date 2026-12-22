@@ -176,6 +176,19 @@ class Repository:
             }},
         }]) | {"checkRunCountsByState": [{"state": state, "count": 1}], "statusContextCountsByState": []}
 
+    def merge_state(self):
+        if self.conclusion != "success":
+            return "BLOCKED"
+        return "BEHIND" if self.values.get("behind") else "CLEAN"
+
+    def update_branch(self, payload):
+        pull = self.require_pull()
+        if payload["expectedHeadOid"] != pull["head"]["sha"]:
+            raise FixtureError(422, "Head branch was modified")
+        pull["head"]["sha"] = "c" * 40
+        self.values.update(behind=0, conclusion=None, updated_with=payload["updateMethod"])
+        return {"updatePullRequestBranch": {"clientMutationId": None, "pullRequest": {"state": "OPEN"}}}
+
     def graphql_pull(self, number=1):
         pull = self.pull
         if pull is not None and number != pull["number"]:
@@ -197,7 +210,7 @@ class Repository:
             "id": pull["node_id"], "number": pull["number"], "title": pull["title"],
             "body": pull["body"], "url": pull["html_url"], "state": pull_state(pull).upper(),
             "isDraft": pull["draft"], "mergeable": "MERGEABLE",
-            "mergeStateStatus": "BLOCKED" if self.conclusion != "success" else "CLEAN",
+            "mergeStateStatus": self.merge_state(),
             "reviewDecision": self.values.get("review_decision"), "additions": 1, "deletions": 0, "changedFiles": 1,
             "createdAt": pull["created_at"], "updatedAt": pull["updated_at"],
             "closedAt": pull["closed_at"], "mergedAt": pull["merged_at"],
@@ -207,7 +220,7 @@ class Repository:
             "headRefOid": pull["head"]["sha"], "isCrossRepository": self.values.get("fork", False),
             "maintainerCanModify": pull.get("maintainer_can_modify", True),
             "headRepositoryOwner": {"login": LOGIN}, "headRepository": {"id": "R_1", "nameWithOwner": REPO, "viewerPermission": "WRITE", "defaultBranchRef": {"name": "main"}},
-            "headRef": {"id": "REF_demo", "target": {"oid": pull["head"]["sha"]}}, "baseRef": {"compare": {"behindBy": 0}},
+            "headRef": {"id": "REF_demo", "target": {"oid": pull["head"]["sha"]}}, "baseRef": {"compare": {"behindBy": self.values.get("behind", 0)}},
             "viewerCanUpdate": True, "viewerDidAuthor": not self.values.get("other_author", False), "viewerCanUpdateBranch": True,
             "isInMergeQueue": self.values.get("queued") is not None, "isMergeQueueEnabled": self.values.get("merge_queue", False),
             "autoMergeRequest": self.values.get("auto"), "reviewRequests": connection(self.values.get("requests", [])),
@@ -334,6 +347,8 @@ class Repository:
         if operation == "DequeuePullRequest":
             self.values["queued"] = None
             return {"dequeuePullRequest": {"clientMutationId": None}}
+        if operation == "UpdatePullRequestBranch":
+            return self.update_branch(variables["input"])
         if operation == "DeletePullRequestBranch":
             self.values["deleted"] = variables["input"]
             return {"updateRefs": {"clientMutationId": None}}

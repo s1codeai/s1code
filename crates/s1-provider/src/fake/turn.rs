@@ -148,7 +148,9 @@ impl Turn<'_> {
 
     pub(super) async fn message(&mut self, text: &str) -> Result<(), Stop> {
         let key = self.key("message");
-        self.text(&key, DeltaChannel::Message, &[text]).await
+        self.text(&key, DeltaChannel::Message, &[text]).await?;
+        self.generated(180, 1_500);
+        Ok(())
     }
 
     pub(super) fn progress(&self, tasks: &[&str], done: usize) {
@@ -170,11 +172,18 @@ impl Turn<'_> {
     }
 
     pub(super) async fn compact(&mut self) -> Result<(), Stop> {
+        let key = self.key("compact");
+        self.tool(&key, ItemStatus::Running, ItemBody::compaction());
         self.pause().await?;
         self.context = (self.context / 4).max(context_tokens(0) / 2);
-        let key = self.key("compact");
         self.tool(&key, ItemStatus::Completed, ItemBody::compaction());
         Ok(())
+    }
+
+    fn generated(&self, tokens: u64, ms: u64) {
+        if self.capabilities.reports_usage {
+            self.events.generated(Generated::new(None, tokens, ms));
+        }
     }
 
     pub(super) fn tool(&mut self, key: &str, status: ItemStatus, body: ItemBody) {
@@ -193,6 +202,7 @@ impl Turn<'_> {
         body: ItemBody,
         pause: Duration,
     ) -> Result<(), Stop> {
+        self.generated(90, 600);
         self.tool(key, ItemStatus::Running, body.clone());
         self.pause_for(pause).await?;
         self.tool(key, ItemStatus::Completed, body);

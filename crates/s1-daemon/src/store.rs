@@ -602,7 +602,7 @@ mod tests {
             ..ContextReport::default()
         };
         let summary = store
-            .set_context_report(&thread.thread_id, &report)
+            .set_context_report(&thread.thread_id, Some(&report))
             .unwrap();
         assert_eq!(summary.context_updated_at, Some(7));
         assert_eq!(
@@ -641,6 +641,7 @@ mod tests {
             context_tokens: Some(21_000),
             context_window: Some(200_000),
             stream_ms: Some(8_000),
+            stream_tokens: Some(380),
             model_id: Some("gpt-5.4".into()),
             cache_read_tokens: Some(20_000),
             cache_write_tokens: Some(0),
@@ -653,6 +654,7 @@ mod tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0].output_tokens, Some(400));
         assert_eq!(turns[0].stream_ms, Some(8_000));
+        assert_eq!(turns[0].stream_tokens, Some(380));
         assert_eq!(turns[0].model_id.as_deref(), Some("gpt-5.4"));
         let buckets = store.usage_buckets(0).unwrap();
         assert_eq!(buckets.len(), 1);
@@ -666,7 +668,7 @@ mod tests {
         );
         assert_eq!(
             (buckets[0].stream_ms, buckets[0].stream_tokens),
-            (8_000, 400)
+            (8_000, 380)
         );
         assert_eq!(buckets[0].model_id.as_deref(), Some("gpt-5.4"));
         assert_eq!(buckets[0].cost_nanos, None);

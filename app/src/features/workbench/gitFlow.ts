@@ -221,6 +221,8 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false) {
   };
   const selected = signal<string[]>([]);
   const message = signal("");
+  const note = signal("");
+  watch(checkoutKey, () => note.set(""));
   const result = signal<GitActionView | null>(null);
   const confirmedDefault = signal(false);
   const retryBranch = signal<string | null>(null);
@@ -345,6 +347,7 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false) {
       lastPush.set({ key, actionId, output: outcome });
     }
     refreshAfterMutation(changed.thread, key);
+    if ((outcome.commitSha || outcome.committedBranch) && isCurrent(key)) note.set("");
     if (outcome.pr && isCurrent(key)) {
       const pr = outcome.pr;
       showSuccess(key, {
@@ -463,7 +466,9 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false) {
       secondary: t("git.action.onNewBranch"),
     }) : "accept";
     if (choice === "cancel" || !isCurrent(dialog.key) || info()?.branch !== prepared.branch || !canPrimary()) return;
+    const written = note().trim();
     await executeCommit(dialog, {
+      commitMessage: written || undefined,
       confirmDefault: (localCommit && Boolean(prepared.branch)) || (needsConfirmation && choice === "accept"),
       featureBranch: choice === "secondary",
     });
@@ -495,7 +500,8 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false) {
       requestDiffScope("uncommitted");
       return openWorkbench("changes", { firstConflict: true });
     }
-    if (action === "commit" && (!ready.canGenerate || ready.merging)) return openCommit();
+    const wordless = !ready.canGenerate && !note().trim();
+    if (action === "commit" && (wordless || ready.merging)) return openCommit();
     if (action === "commit" || action === "commitPush" || action === "commitPushPr") return quickCommit(action, ready);
     if (action === "push") return publishOnly("push");
     if (action === "createPr" || action === "pushCreatePr") return publishOnly("createPr");
@@ -537,6 +543,7 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false) {
     retryFiles: preview.refetch,
     selected,
     message,
+    note,
     result,
     retryBranch,
     output,

@@ -10,7 +10,6 @@ import {
   managedWorktrees,
   previewBulkWorktrees,
   removeBulkWorktrees,
-  removeWorktree,
   runWorktreeCleanup,
   onWorktreeCleanupIn,
 } from "../../../store/worktrees";
@@ -36,7 +35,7 @@ import { confirmAndRun } from "../../../shared/confirm";
 import { report, reveal, type FailureWording } from "../../../shared/feedback";
 import { focusedWorktree, setSettingsOpen } from "../../../shared/dialogs";
 import { shortRef, threadTitle } from "../../../shared/names";
-import { protectionText } from "../worktreeProtection";
+import { protectionText, removeCheckout } from "../worktreeProtection";
 import { cleanupEntry, CleanupRules } from "./CleanupRules";
 import { BudgetReport, CacheReport, CleanupReport, outcomes, StorageOverview } from "./WorktreeReports";
 
@@ -207,10 +206,9 @@ function MachineWorktrees(props: { envId: string }) {
     const slot = pressedSlot();
     const wording: FailureWording = (_, detail) => detail || t("worktree.operationFailed");
     const run = async (): Promise<ActionResult> => {
-      const result = await removeWorktree(entry.path, envId);
+      const result = await removeCheckout(entry.path, envId);
       await refresh();
-      if (result?.outcome === "removed") return { ok: true };
-      return { ok: false, detail: result?.detail || protectionText(result?.reason) || null };
+      return result;
     };
     if (entry.removalIncomplete) return report(await run(), wording, slot);
     await confirmAndRun({

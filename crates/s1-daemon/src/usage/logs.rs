@@ -432,12 +432,12 @@ impl Summary {
                 cache_savings_nanos: None,
                 unrated_cache_reads: 0,
             });
-        if let Some(ms) = usage
-            .stream_ms
-            .filter(|ms| *ms >= crate::store::MIN_SPEED_STREAM_MS as u64 && output > 0)
+        if let (Some(ms), Some(tokens)) = (usage.stream_ms, usage.stream_tokens)
+            && ms >= crate::store::MIN_SPEED_STREAM_MS as u64
+            && tokens > 0
         {
             bucket.stream_ms = bucket.stream_ms.saturating_add(ms);
-            bucket.stream_tokens = bucket.stream_tokens.saturating_add(output);
+            bucket.stream_tokens = bucket.stream_tokens.saturating_add(tokens);
             bucket.timed_turns += 1;
         }
         if tally == Tally::Full {
@@ -647,6 +647,7 @@ mod tests {
         );
         let timed = Usage {
             stream_ms: Some(2_000),
+            stream_tokens: Some(250),
             output_tokens: Some(300),
             ..Usage::default()
         };
@@ -678,7 +679,7 @@ mod tests {
         );
         assert_eq!(
             (last.timed_turns, last.stream_ms, last.stream_tokens),
-            (1, 2_000, 300)
+            (1, 2_000, 250)
         );
     }
 

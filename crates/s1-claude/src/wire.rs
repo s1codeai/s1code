@@ -153,9 +153,7 @@ struct Subtype {
 pub fn context_usage_frame(request_id: &str) -> String {
     control_request(
         request_id,
-        Subtype {
-            subtype: "get_context_usage",
-        },
+        serde_json::json!({"subtype": "get_context_usage", "detail": "summary"}),
     )
 }
 

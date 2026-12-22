@@ -94,7 +94,7 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
     use s1_protocol::ops::{EnvSubscribe, SettingsGet, SettingsUpdate, WorktreeRemove};
     use s1_protocol::settings::{SettingsUpdateParams, WorktreeSubmodules};
     use s1_protocol::worktree::{
-        WorktreePathParams, WorktreeProtection, WorktreeRemovalOutcome, WorktreeSetup,
+        WorktreeProtection, WorktreeRemovalOutcome, WorktreeRemoveParams, WorktreeSetup,
     };
 
     let temp = tempfile::tempdir_in("/tmp").unwrap();
@@ -264,8 +264,9 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
             std::fs::create_dir_all(local.parent().unwrap()).unwrap();
             std::fs::write(&local, "local work\n").unwrap();
             let kept = client
-                .request::<WorktreeRemove>(&WorktreePathParams {
+                .request::<WorktreeRemove>(&WorktreeRemoveParams {
                     path: checkout.clone(),
+                    ..Default::default()
                 })
                 .await
                 .unwrap();
@@ -274,8 +275,9 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
             std::fs::remove_file(&local).unwrap();
         }
         let removed = client
-            .request::<WorktreeRemove>(&WorktreePathParams {
+            .request::<WorktreeRemove>(&WorktreeRemoveParams {
                 path: checkout.clone(),
+                ..Default::default()
             })
             .await
             .unwrap();

@@ -12,7 +12,7 @@ use crate::mcp::{Capability, Scope, tools};
 use crate::pull_requests::watch::poll_once;
 use crate::store::{NewMessage, NewThread};
 
-async fn watched_engine(temp: &Path, address: SocketAddr, env: &Env) -> Arc<Engine> {
+pub(super) async fn watched_engine(temp: &Path, address: SocketAddr, env: &Env) -> Arc<Engine> {
     let store = Arc::new(Store::open(&temp.join("watch.db")).unwrap());
     let registry =
         AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake"));
@@ -59,7 +59,7 @@ async fn sandbox(temp: &Path) -> PathBuf {
     root
 }
 
-fn thread(engine: &Engine, root: &Path) -> ThreadId {
+pub(super) fn thread(engine: &Engine, root: &Path) -> ThreadId {
     let store = engine.store();
     let project = store
         .create_project(root.to_str().unwrap(), "Watch fixture", None, now_ms())
@@ -85,7 +85,7 @@ fn thread(engine: &Engine, root: &Path) -> ThreadId {
         .thread_id
 }
 
-async fn drive(engine: &Engine, thread: &ThreadId, prompt: &str) {
+pub(super) async fn drive(engine: &Engine, thread: &ThreadId, prompt: &str) {
     let mut frames = engine.hub().subscribe_thread(thread);
     let (_, entry) = engine
         .enqueue_message(thread, &ClientMsgId::new(), NewMessage::text(prompt))

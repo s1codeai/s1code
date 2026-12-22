@@ -19,6 +19,7 @@ pub enum PullRequestFocus {
     Pending,
     Incomplete,
     ReviewRequired,
+    Behind,
     NoChecks,
     UnverifiedChecks,
     NoReview,
@@ -101,6 +102,8 @@ fn reasons(
         snapshot.review_decision == Some(Review::ReviewRequired),
     );
     let Some(panel) = panel else { return result };
+    let behind = panel.update_required == Some(true);
+    include(Focus::Behind, behind);
     let missing = panel.checks.is_empty();
     include(
         Focus::NoChecks,
@@ -120,7 +123,7 @@ fn reasons(
     include(Focus::NoReview, snapshot.review_decision.is_none());
     include(
         Focus::VerifyMerge,
-        panel.platform_allows_merge != Some(true)
+        (panel.platform_allows_merge != Some(true) && !behind)
             || snapshot
                 .mergeability
                 .is_none_or(|value| value == Mergeability::Unknown)
@@ -301,6 +304,15 @@ mod tests {
         assert_eq!(snapshot_focus(&snapshot), Some(Focus::Cancelled));
         snapshot.check_statuses = Some(vec![Check::Failure, Check::ActionRequired]);
         assert_eq!(snapshot_focus(&snapshot), Some(Focus::ActionRequired));
+    }
+
+    #[test]
+    fn a_required_update_names_itself_instead_of_an_unknown_rule() {
+        let mut panel = eligible();
+        panel.platform_allows_merge = Some(false);
+        panel.update_required = Some(true);
+        assert_eq!(panel_reasons(&panel), [Focus::Behind]);
+        assert!(!can_merge(&panel));
     }
 
     #[test]

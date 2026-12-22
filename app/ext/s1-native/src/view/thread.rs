@@ -5,7 +5,9 @@ use s1_protocol::model::{
     DelegationResult, GitBranchChanges, GitLineChanges, GitStatus, PendingPermission, ThreadSummary,
 };
 use s1_protocol::ops::WorkspaceStrategy;
-use s1_protocol::pull_request::{GitStatusPullRequest, ThreadPullRequestLink};
+use s1_protocol::pull_request::{
+    GitStatusPullRequest, PullRequestMergeWait, ThreadPullRequestLink,
+};
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
 use crate::bridge::{ActionResult, Bridge, view_from};
@@ -175,7 +177,22 @@ pub struct PullRequestView {
     pub source: Option<crate::codes::PullRequestLinkSource>,
     pub stack_kind: Option<PullRequestPanelStackKind>,
     pub stack_depth: Option<u32>,
+    pub author: Option<String>,
+    pub base_branch: Option<String>,
+    pub additions: Option<u32>,
+    pub deletions: Option<u32>,
+    pub merge_wait: Option<PullRequestMergeWaitView>,
 }
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PullRequestMergeWaitView {
+    pub method: crate::codes::PullRequestMergeMethod,
+    pub head_sha: String,
+    pub delete_branch: bool,
+    pub stopped: Option<crate::codes::PullRequestMergeStop>,
+}
+
+view_from!(PullRequestMergeWait => PullRequestMergeWaitView { method, head_sha, delete_branch, stopped });
 
 impl From<ThreadPullRequestLink> for PullRequestView {
     fn from(link: ThreadPullRequestLink) -> Self {
@@ -212,10 +229,19 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .as_ref()
                 .and_then(|s| s.review_decision)
                 .bridge(),
+            author: link
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.author.as_ref())
+                .map(|actor| actor.login.clone()),
+            base_branch: link.snapshot.as_ref().map(|s| s.base_branch.clone()),
+            additions: link.snapshot.as_ref().and_then(|s| s.additions),
+            deletions: link.snapshot.as_ref().and_then(|s| s.deletions),
             title: link.snapshot.map(|snapshot| snapshot.title),
             source: Some(link.source.into()),
             stack_kind: None,
             stack_depth: None,
+            merge_wait: link.merge_wait.map(Into::into),
         }
     }
 }
@@ -353,6 +379,7 @@ pub struct TurnView {
     pub context_window: Option<f64>,
     pub output_tokens: Option<f64>,
     pub stream_ms: Option<f64>,
+    pub stream_tokens: Option<f64>,
     pub model_id: Option<String>,
     pub checkpoint_files: Option<Vec<CheckpointFileView>>,
 }
@@ -366,6 +393,7 @@ view_from!(TurnState => TurnView {
     context_window,
     output_tokens,
     stream_ms,
+    stream_tokens,
     model_id,
     checkpoint_files,
 });

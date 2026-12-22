@@ -28,6 +28,12 @@ export function addToComposer(thread: ThreadView, url: string, number: number, m
   requestDraftFocus(thread);
 }
 
+export function askInComposer(thread: ThreadView, message: string) {
+  const key = composerDrafts.key(thread.envId, thread.threadId);
+  setDraft(key, [draftOf(key), message.trim()].filter(Boolean).join("\n\n"));
+  requestDraftFocus(thread);
+}
+
 export function openReviewDraft(target: ForgeTargetView, url: string, message: string, checkout?: PullRequestCheckoutView) {
   const project = workspacesIn(target.envId).find((workspace) => workspace.projectId === target.projectId);
   if (!project) return;

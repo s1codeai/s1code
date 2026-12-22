@@ -3,6 +3,7 @@ import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
 import { bodyText } from "./styles";
 import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
 import { markdownParts } from "./Markdown";
+import { eachInline } from "./textDocument";
 import { Mention, type MentionHint, type MentionKind } from "./Mention";
 
 export type MessagePart =
@@ -17,31 +18,32 @@ export function messageCopyText(parts: MessagePart[]): string {
   return parts.map((part) => (part.kind === "text" ? part.text : part.copyText)).join("");
 }
 
-function messageDocument(parts: MessagePart[]): TextViewDocument {
-  const first = parts[0];
-  if (first?.kind === "text" && parts.length === 1) return TextView.parse(first.text, options);
-  const content: TextViewInline[] = [];
-  for (const [index, part] of parts.entries()) {
-    if (part.kind !== "text") {
-      content.push({ type: "custom", name: "mention", attributes: { index: String(index) }, text: part.copyText });
-      continue;
-    }
-    part.text.split("\n").forEach((line, i) => {
-      if (i > 0) content.push({ type: "break" });
-      if (!line) return;
-      const block = TextView.parse(line.trim(), options).blocks[0];
-      if (block?.type !== "paragraph") {
-        content.push({ type: "text", text: line });
-        return;
-      }
-      const leading = line.slice(0, line.length - line.trimStart().length);
-      const trailing = line.slice(line.trimEnd().length);
-      if (leading) content.push({ type: "text", text: leading });
-      content.push(...block.content);
-      if (trailing) content.push({ type: "text", text: trailing });
-    });
-  }
-  return { blocks: [{ type: "paragraph", content }] };
+const OPEN = String.fromCodePoint(0xe000);
+const CLOSE = String.fromCodePoint(0xe001);
+const SLOT = new RegExp(`${OPEN}(\\d+)${CLOSE}`, "g");
+
+export function messageDocument(parts: MessagePart[]): TextViewDocument {
+  const doc = TextView.parse(parts.map((part, index) => part.kind === "text" ? part.text : `${OPEN}${index}${CLOSE}`).join(""), options);
+  if (parts.every((part) => part.kind === "text")) return doc;
+  const copied = (index: string) => {
+    const part = parts[Number(index)];
+    return !part || part.kind === "text" ? "" : part.copyText;
+  };
+  const literal = (text: string) => text.replace(SLOT, (_, index: string) => copied(index));
+  const filled = (text: string) => text.split(SLOT).flatMap((piece, i): TextViewInline[] => {
+    if (i % 2 === 1) return [{ type: "custom", name: "mention", attributes: { index: piece }, text: copied(piece) }];
+    return piece ? [{ type: "text", text: piece }] : [];
+  });
+  eachInline(doc, (items) => {
+    items.splice(0, items.length, ...items.flatMap((item): TextViewInline[] => {
+      if (item.type === "text") return filled(item.text);
+      if (item.type === "code") return [{ ...item, code: literal(item.code) }];
+      return [item];
+    }));
+  }, (block) => {
+    if (block.type === "codeBlock") block.code = literal(block.code);
+  });
+  return doc;
 }
 
 export function MessageText(props: { parts: MessagePart[]; testID?: string; hostLinks?: MessageLinks; onLinkPress?: (url: string, modifiers: Modifiers) => void }) {

@@ -3,8 +3,8 @@ import type { TurnView, UsageBucketView, UsageStatus, UsageView } from "../../st
 import { lostMachines, usageMachineNote, usageNote, usageProblem, type UsageReading } from "./reading";
 import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, modelLimitRows, modelSpeed, percent, periodTotal, ranOn, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
 
-const turn = (outputTokens: number | null, streamMs: number | null, modelId: string | null = null): TurnView =>
-  ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, modelId, checkpointFiles: null }) as TurnView;
+const turn = (streamTokens: number | null, streamMs: number | null, modelId: string | null = null): TurnView =>
+  ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens: 5_000, streamTokens, streamMs, modelId, checkpointFiles: null }) as TurnView;
 
 const summary = { buckets: [], history: [], sessions: [] };
 

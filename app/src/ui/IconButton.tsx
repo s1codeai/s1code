@@ -23,6 +23,7 @@ type IconButtonLook = {
   badge?: boolean;
   turned?: boolean;
   opensPopup?: boolean;
+  focusable?: boolean;
   tooltip?: JSX.Element;
   tip?: boolean | Omit<TipProps, "label">;
   failure?: FailureSlot;
@@ -83,7 +84,7 @@ export function IconButton(props: IconButtonProps) {
   </If>;
   return <If when={props.checked !== undefined} else={
     <BaseButton testID={props.testID} ref={(button) => props.buttonRef?.(button)}
-      disabled={props.disabled} busy={props.busy} expanded={props.turned} selected={props.selected} accessibilityLabel={props.label}
+      disabled={props.disabled} focusable={props.focusable} busy={props.busy} expanded={props.turned} selected={props.selected} accessibilityLabel={props.label}
       accessibilityDescription={failed() ? failure.text() : undefined} tooltip={tooltip()}
       hitSlop={hitSlop()} onPress={props.onPress ? press : undefined} onPressDown={props.onPressDown} class={frame()}>
       {content()}

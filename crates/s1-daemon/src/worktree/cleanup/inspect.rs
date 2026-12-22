@@ -252,6 +252,12 @@ impl Engine {
             .await?;
         inspection.same_head = head == base;
         inspection.worktree.unmerged = is_unmerged(root, &head, &base).await;
+        if intent.non_force()
+            && inspection.worktree.unmerged == Some(true)
+            && candidate.merged_as(&head)
+        {
+            inspection.worktree.unmerged = Some(false);
+        }
         self.content_check(path, &admin, candidate, intent, rules, inspection)
             .await?;
         Ok(CheckoutIdentity {

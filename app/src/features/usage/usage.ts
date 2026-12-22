@@ -136,18 +136,18 @@ export function formatSpeed(speed: number | null, tag?: string): string {
 }
 
 function timed(turn: TurnView): boolean {
-  return (turn.outputTokens ?? 0) > 0 && (turn.streamMs ?? 0) >= MIN_STREAM_MS;
+  return (turn.streamTokens ?? 0) > 0 && (turn.streamMs ?? 0) >= MIN_STREAM_MS;
 }
 
 export function speedOf(turns: TurnView[]): Speed | null {
   const measured = turns.filter(timed);
   const last = measured.at(-1);
   if (!last) return null;
-  const tokens = measured.reduce((sum, turn) => sum + (turn.outputTokens ?? 0), 0);
+  const tokens = measured.reduce((sum, turn) => sum + (turn.streamTokens ?? 0), 0);
   const seconds = measured.reduce((sum, turn) => sum + (turn.streamMs ?? 0), 0) / 1000;
   const lastSeconds = (last.streamMs ?? 0) / 1000;
-  const peak = Math.max(...measured.map((turn) => (turn.outputTokens ?? 0) / ((turn.streamMs ?? 0) / 1000)));
-  return { last: (last.outputTokens ?? 0) / lastSeconds, average: tokens / seconds, peak, tokens: last.outputTokens ?? 0, seconds: lastSeconds };
+  const peak = Math.max(...measured.map((turn) => (turn.streamTokens ?? 0) / ((turn.streamMs ?? 0) / 1000)));
+  return { last: (last.streamTokens ?? 0) / lastSeconds, average: tokens / seconds, peak, tokens: last.streamTokens ?? 0, seconds: lastSeconds };
 }
 
 function modelKey(value: string): string {

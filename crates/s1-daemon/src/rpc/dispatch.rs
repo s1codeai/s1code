@@ -335,7 +335,7 @@ routes! {
             e.managed_worktrees().await
         },
         WorktreeRemove => |e, p| async move {
-            e.remove_managed_worktree(Path::new(&p.path)).await
+            e.remove_managed_worktree(Path::new(&p.path), p.close_sessions).await
         },
         WorktreeRestore => |e, p| async move { done(e.restore_worktree(&p.thread_id).await) },
         WorktreeSetupRetry => |e, p| async move { done(e.resume_setup(&p.thread_id, SetupResume::Retry).await) },

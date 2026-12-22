@@ -64,12 +64,16 @@ function toneClass(tone: BarTone): Record<string, boolean> {
     "bg-chart-4": tone === "chart4",
     "bg-fg-4": tone === "muted",
     "bg-surface-4": tone === "buffer",
-    "bg-surface-2": tone === "free",
   };
 }
 
 export function Swatch(props: { tone: BarTone }) {
-  return <View class="size-2.5 shrink-0 rounded-(--radius-glyph)" classList={toneClass(props.tone)} />;
+  const onTrack = () => props.tone === "buffer" || props.tone === "free";
+  return (
+    <View class="size-2.5 shrink-0 overflow-hidden rounded-(--radius-glyph)" classList={{ "bg-surface-3": onTrack() }}>
+      <View class="size-full" classList={toneClass(props.tone)} />
+    </View>
+  );
 }
 
 export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {

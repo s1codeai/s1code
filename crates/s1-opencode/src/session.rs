@@ -2,15 +2,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use s1_protocol::context::ContextReport;
 use s1_protocol::event::{StopReason, Usage};
-use s1_protocol::item::ItemStatus;
+use s1_protocol::item::{ItemBody, ItemStatus};
 use s1_protocol::permission::Decision;
+use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{SavedAttachment, prompt_text};
 use s1_provider::tool::ToolOutput;
 use s1_provider::{
-    DriverCommand, DriverHandle, EventSink, Instruction, McpServerConfig, Prompt, SessionConfig,
-    StartError, TurnOptions,
+    DriverCommand, DriverEvent, DriverHandle, EventSink, Instruction, McpServerConfig, Prompt,
+    SessionConfig, StartError, TurnOptions,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -27,6 +29,7 @@ use crate::turn::{TextStream, TurnState};
 
 const RECONCILE_TIMEOUT: Duration = Duration::from_secs(10);
 const CATALOG_REFRESH_TIMEOUT: Duration = Duration::from_secs(2);
+const CONTEXT_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub async fn start_with_server(
     server: Arc<ManagedServer>,
@@ -151,6 +154,7 @@ struct Session<'a> {
     background: Background,
     approvals: Approvals,
     turn: TurnState,
+    compaction: Option<String>,
     catalog: Value,
     runtime: Option<String>,
 }
@@ -179,6 +183,7 @@ impl<'a> Session<'a> {
             tools: HashMap::new(),
             approvals: Approvals::default(),
             turn: TurnState::default(),
+            compaction: None,
             catalog,
             runtime: None,
         }
@@ -330,8 +335,16 @@ impl<'a> Session<'a> {
             self.sync_runtime().await;
             Delivery::Prompt
         };
-        let body = prompt_body(&prompt.text, &prompt.attachments, delivery).await;
-        match self.send_prompt(body).await {
+        let sent = if delivery == Delivery::Prompt
+            && prompt.attachments.is_empty()
+            && is_compact_command(&prompt.text)
+        {
+            self.send_compact().await
+        } else {
+            let body = prompt_body(&prompt.text, &prompt.attachments, delivery).await;
+            self.send_prompt(body).await
+        };
+        match sent {
             Ok(reply) if !self.busy => {
                 self.busy = true;
                 self.turn = TurnState::default();
@@ -376,6 +389,67 @@ impl<'a> Session<'a> {
             self.client.post_json(&path, body).await,
             "send OpenCode prompt",
         )
+    }
+
+    async fn send_compact(&self) -> Result<Value, StartError> {
+        let path = format!("/api/session/{}/compact", self.session_id);
+        check_response(
+            self.client.post_json(&path, json!({})).await,
+            "compact OpenCode session",
+        )
+    }
+
+    async fn on_compaction(&mut self, kind: &str, event: &Value) {
+        let (status, body) = match kind {
+            "session.compaction.started" => {
+                let id = event["id"].as_str().unwrap_or(self.session_id);
+                self.compaction = Some(format!("compact:{id}"));
+                (ItemStatus::Running, ItemBody::compaction())
+            }
+            "session.compaction.ended" => (ItemStatus::Completed, ItemBody::compaction()),
+            _ => (
+                ItemStatus::Failed,
+                ItemBody::compaction_failed(event["data"]["error"]["message"].as_str()),
+            ),
+        };
+        let Some(key) = self.compaction.clone() else {
+            return;
+        };
+        self.events.tool(key, status, body);
+        if status.is_terminal() {
+            self.compaction = None;
+        }
+        if status == ItemStatus::Completed {
+            self.read_context().await;
+        }
+    }
+
+    async fn read_context(&self) {
+        let path = format!(
+            "/api/experimental/session/{}/context/usage",
+            self.session_id
+        );
+        let read = tokio::time::timeout(CONTEXT_TIMEOUT, self.client.get_json(&path)).await;
+        if let Ok(Ok((status, reply))) = read
+            && status.is_success()
+            && let Some(used) = reply["data"]["estimatedTotal"].as_u64()
+            && let Some(report) = ContextReport::from_turn_tokens(
+                used,
+                reply["data"]["window"]["limit"].as_u64().unwrap_or(0),
+                0,
+                0,
+                0,
+                0,
+            )
+        {
+            self.events.emit(DriverEvent::Context(report));
+        }
+    }
+
+    fn report_context(&self) {
+        if let Some(report) = self.turn.context_report() {
+            self.events.emit(DriverEvent::Context(report));
+        }
     }
 
     async fn configure(&mut self, options: TurnOptions) {
@@ -444,6 +518,7 @@ impl<'a> Session<'a> {
             &self.catalog,
             active,
         );
+        self.report_context();
         if active {
             for (asker, requests) in pending {
                 self.approvals
@@ -460,6 +535,14 @@ impl<'a> Session<'a> {
 
     fn end_turn(&mut self, stop: StopReason, detail: Option<String>) {
         self.busy = false;
+        if let Some(key) = self.compaction.take() {
+            let status = if stop == StopReason::EndTurn {
+                ItemStatus::Completed
+            } else {
+                ItemStatus::Cancelled
+            };
+            self.events.tool(key, status, ItemBody::compaction());
+        }
         self.background.settled(&self.events);
         let children = self.background.descendants(self.session_id);
         let pending = self.approvals.withdraw(&self.events, &children);
@@ -537,13 +620,18 @@ impl<'a> Session<'a> {
                     self.approvals.settled(&self.events, id);
                 }
             }
-            Some("session.step.ended" | "session.step.failed") if self.busy && own => {
-                self.turn.add(
-                    data["assistantMessageID"].as_str(),
-                    &data["tokens"],
-                    &self.catalog,
-                );
-            }
+            Some(
+                kind @ ("session.step.started"
+                | "session.step.first-token"
+                | "session.step.streamed"
+                | "session.step.ended"
+                | "session.step.failed"),
+            ) if self.busy && own => self.on_step(kind, event).await,
+            Some(
+                kind @ ("session.compaction.started"
+                | "session.compaction.ended"
+                | "session.compaction.failed"),
+            ) if self.busy && own => self.on_compaction(kind, event).await,
             Some("session.execution.succeeded") if self.busy && own => {
                 self.end_turn(StopReason::EndTurn, None);
             }
@@ -556,10 +644,25 @@ impl<'a> Session<'a> {
                     .unwrap_or("OpenCode turn failed");
                 self.end_turn(StopReason::Failed, Some(detail.to_owned()));
             }
-            Some("session.step.started") if self.busy && own => {
-                self.select_model(&data["model"]).await;
-            }
             _ => {}
+        }
+    }
+
+    async fn on_step(&mut self, kind: &str, event: &Value) {
+        let data = &event["data"];
+        match kind {
+            "session.step.started" => self.select_model(&data["model"]).await,
+            "session.step.first-token" => self.turn.first_token(&event["created"]),
+            "session.step.streamed" => self.turn.streamed(&event["created"]),
+            _ => {
+                let tokens = &data["tokens"];
+                self.turn
+                    .add(data["assistantMessageID"].as_str(), tokens, &self.catalog);
+                self.events.generated(self.turn.generated(tokens));
+                if tokens["input"].is_u64() {
+                    self.report_context();
+                }
+            }
         }
     }
 

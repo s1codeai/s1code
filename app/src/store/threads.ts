@@ -3,7 +3,7 @@ import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, newThreadEnv, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
 import { agentOf, NO_WORKSPACE, settingsIn } from "./session";
-import type { ActionResult, AnswerView, ApprovalView, Decision, DeliveryFailure, MessageOptions, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, QueueAction, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, TrackedFolderView, WorkspaceRequest } from "./types";
+import type { ActionResult, AnswerView, ApprovalView, Decision, DeliveryFailure, MergePlanView, MessageOptions, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestUpdateMethod, PullRequestView, QueueAction, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, TrackedFolderView, WorkspaceRequest } from "./types";
 
 export type AttachTarget = { envId: string; key: string; allowFiles: boolean };
 export type ChosenFile = { file: File | null; name: string; type: string; size: number };
@@ -116,8 +116,16 @@ export function preferredMergeMethod(thread: Pick<ThreadView, "envId" | "project
   return Client.preferredPullRequestMergeMethod(thread.envId, thread.projectId, allowed, current, lastSelected);
 }
 
-export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string, version: string, pin?: StackPinView) =>
-  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head, version, pin);
+export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, plan: MergePlanView, version: string, pin?: StackPinView) =>
+  Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), plan, version, pin);
+export const mergePullRequestWhenReady = (thread: ThreadRef, pr: PullRequestView, plan: MergePlanView) =>
+  Client.mergePullRequestWhenReady(thread.envId, thread.threadId, pullRequestKey(pr), plan);
+export const cancelPullRequestMergeWait = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.cancelPullRequestMergeWait(thread.envId, thread.threadId, pullRequestKey(pr));
+export const updatePullRequestBranch = (thread: ThreadRef, pr: PullRequestView, method: PullRequestUpdateMethod, head: string) =>
+  Client.updatePullRequestBranch(thread.envId, thread.threadId, pullRequestKey(pr), method, head);
+export const rerunPullRequestChecks = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.rerunPullRequestChecks(thread.envId, thread.threadId, pullRequestKey(pr));
 export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView, version: string) =>
   Client.markPullRequestReady(thread.envId, thread.threadId, pullRequestKey(pr), version);
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
