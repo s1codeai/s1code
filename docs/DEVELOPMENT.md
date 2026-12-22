@@ -123,7 +123,7 @@ The Web client is a development surface only: release archives and the macOS app
 
 The Web preview, browser tests and Web package use `scripts/lib/web-cargo.sh` for NSH's Cargo calls. Only the WebAssembly build uses `scripts/lib/nsh-web.patch`. Cargo resolves the locked sources, and the Web build applies the patch to copies under `app/target`. The installed SDK, Cargo registry and native build keep their original sources. When upgrading NSH, recheck the browser's accessibility fields, the editor and diff row windows, and explicit scroll targets when a pinned document grows in the same frame. Remove the corresponding patch once the upstream runtime covers it. Keep the extra Cargo config after the build subcommand alongside NSH's own target config.
 
-On macOS, `app/ext/s1-native/src/popup/Focus.swift` sets `initialFirstResponder` on NSH's `NshPopupPanel`. NSH 0.10.1 leaves it unset, so AppKit focuses the first control of every overlay as its panel opens. When upgrading NSH, check `open` in `nsh-platform-macos/src/popup.rs` and remove the file once NSH sets it.
+On macOS, `app/ext/s1-native/src/popup/Focus.swift` sets `initialFirstResponder` on NSH's `NshPopupPanel`. NSH 0.10.1 leaves it unset, so AppKit focuses the first control of every overlay as its panel opens. The fix is upstream as [longbridge/nsh#7259](https://github.com/longbridge/nsh/pull/7259): remove the file when upgrading to a release that includes it. Until then a one-line input focused with `focus()` in the update that opens its overlay gets no keys, so use `autoFocus` there.
 
 The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE §13.5). Verify with `cargo tree -p s1-client-core --target wasm32-unknown-unknown`.
 
