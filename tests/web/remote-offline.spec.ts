@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openSeededThread } from "./checkout";
 import { startPeer } from "./daemon";
 import { hostThatLeaves } from "./outage";
-import { newChatOn, openEnvironments } from "./pairing";
+import { newChatOn, openMachines } from "./pairing";
 import { markDone, deleteThread, pendingChats, startScenario } from "./scenarios";
 
 const waiting = "Waiting for connection";
@@ -107,12 +107,12 @@ test("a chat waiting for a paired host goes away when that host is removed", asy
     await expect(page.getByTestId("new-launch-stage")).toHaveText(waiting);
     await expect(pendingChats(page)).toHaveCount(1);
     await expect.poll(stored).toContain(text);
-    await openEnvironments(page);
-    await page.getByTestId("env-show-list").click();
-    await page.getByTestId(/^env-remote-menu-/).click();
+    await openMachines(page);
+      await page.getByTestId(/^env-map-node-[0-9a-f]{8}-/).click();
+    await page.getByTestId(/^env-remote-menu-(?!local$)/).click();
     await page.getByTestId(/^env-remote-forget-/).click();
     await page.getByTestId("confirm-accept").click();
-    await expect(page.getByTestId(/^env-remote-menu-/)).toHaveCount(0);
+    await expect(page.getByTestId(/^env-map-node-[0-9a-f]{8}-/)).toHaveCount(0);
     await page.getByTestId("settings-back").click();
     await expect(page.getByTestId("new-input")).toBeVisible();
     await expect(pendingChats(page)).toHaveCount(0);

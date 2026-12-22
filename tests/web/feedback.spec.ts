@@ -123,14 +123,17 @@ test("About copies diagnostics in place without a runtime error", async ({ page 
   expect(errors).toEqual([]);
 });
 
-test("provider updates stay on the Providers page and add no sidebar button", async ({ page }) => {
+test("agent updates stay on the Agents page and add no sidebar button", async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);
   await page.goto("/");
   await expect(id("conversation")).toBeVisible();
   await id("nav-settings").click();
-  await expect(id("settings-nav-providers")).toContainText("1");
-  await id("settings-nav-providers").click();
+  await expect(id("settings-nav-agents")).toContainText(/[1-9]/);
+  await id("settings-nav-agents").click();
+  await expect(id("agent-update-fake")).toHaveText("Update");
+  await id("provider-row-fake").click();
   await expect(id("update-agent-local-fake")).toContainText("1.0.0 → 1.1.0");
+  await id("settings-subpage-back").click();
   await expect(id("agents-update-all")).toBeEnabled();
   await id("settings-nav-about").click();
   await expect(id("about-check-updates")).toHaveText("Check for updates");
@@ -244,7 +247,7 @@ test("a prepared update waits across settings and can be activated once from sea
   await page.clock.fastForward(60_000);
   await expect(action).toHaveText("Restart and update");
   await expect(id("updates-floating")).toHaveCount(0);
-  await id("settings-nav-environment").click();
+  await id("settings-nav-machines").click();
   await expect(id("environments-update-all")).toHaveText("Restart and update");
   await expect(page.getByTestId(/^update-machine-/)).toHaveCount(0);
   await id("settings-back").click();

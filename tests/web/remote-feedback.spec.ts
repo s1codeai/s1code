@@ -865,8 +865,8 @@ test("a workspace rename is visible everywhere before its receipt and a refusal 
   await expect(input).toHaveCount(0);
   await expect(row).toContainText("Working title");
   await id("nav-settings").click();
-  await id("settings-nav-workspaces").click();
-  const settings = id("settings-page-workspaces");
+  await id("settings-nav-projects").click();
+  const settings = id("settings-page-projects");
   await expect(settings.getByText("Working title", { exact: true }).first()).toBeVisible();
   refuse();
   await expect(settings.getByText("Working title", { exact: true })).toHaveCount(0);

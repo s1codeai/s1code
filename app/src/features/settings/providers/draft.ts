@@ -1,12 +1,11 @@
 import { t } from "nsh/i18n";
 import { agentSettings } from "../../../store/settings";
-import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind, AgentSettingsView, AgentView } from "../../../store/types";
 import { driverName, emptyRuntime, type RuntimeValues } from "./runtime";
 
-export type Draft = { accountId: string | null; idOverride: string | null; name: string; another: boolean; runtime: RuntimeValues; env: AgentSettingsView["env"] };
+export type Draft = { name: string; separate: boolean; runtime: RuntimeValues; env: AgentSettingsView["env"] };
 
-export const accountLabel: Partial<Record<AgentKind, () => string>> = {
+export const separateLabel: Partial<Record<AgentKind, () => string>> = {
   claude: () => t("settings.provider.anotherClaude"),
   codex: () => t("settings.provider.anotherCodex"),
   dsh: () => t("settings.provider.anotherDeepSeek"),
@@ -14,35 +13,36 @@ export const accountLabel: Partial<Record<AgentKind, () => string>> = {
   opencode: () => t("settings.provider.anotherOpenCode"),
 };
 
-export function accountHint(kind: AgentKind): string {
-  if (kind === "codex") return t("settings.provider.anotherCodexHint");
-  return kind === "claude" ? t("settings.provider.claudeAccountHint") : "";
-}
+export const separateHint: Partial<Record<AgentKind, () => string>> = {
+  claude: () => t("settings.agents.ownFolder"),
+  codex: () => t("settings.provider.anotherCodexHint"),
+  dsh: () => t("settings.agents.ownFolder"),
+  pi: () => t("settings.agents.ownFolder"),
+  opencode: () => t("settings.agents.ownFolder"),
+};
+
+export const takesApiKey = (kind: AgentKind) => kind === "claude" || kind === "codex";
 
 export function runtimeFor(id: string, kind: AgentKind, draft: Draft): RuntimeValues {
-  if (!draft.another) return draft.runtime;
+  if (!draft.separate) return draft.runtime;
   const path = `~/.${kind}-s1/${id}`;
-  return kind === "codex"
-    ? { ...draft.runtime, shadowHomePath: draft.runtime.shadowHomePath || path }
-    : { ...draft.runtime, homeDir: draft.runtime.homeDir || path };
+  return kind === "codex" ? { ...draft.runtime, shadowHomePath: path } : { ...draft.runtime, homeDir: path };
 }
 
-export function defaultDraft(kind: AgentKind, existing?: AgentView): Draft {
-  const config = existing && kind !== "acp" ? agentSettings(existing.agentId, env()) : undefined;
+export function sameSetup(name: string, existing: AgentView | undefined, envId: string): Draft {
+  const config = existing && existing.kind !== "acp" ? agentSettings(existing.agentId, envId) : undefined;
   return {
-    accountId: existing?.agentId ?? null,
-    idOverride: null,
-    name: driverName(kind),
-    another: false,
+    name,
+    separate: false,
     runtime: config ? { ...emptyRuntime, binaryPath: config.binaryPath, homeDir: config.homeDir, shadowHomePath: config.shadowHomePath } : emptyRuntime,
     env: config?.env ?? [],
   };
 }
 
-export function anotherAccountHome(kind: AgentKind, another: boolean, existing: Draft): string {
-  if (!another) return existing.runtime.homeDir;
-  if (kind !== "codex") return "";
-  return existing.env.find(({ key }) => key === "CODEX_HOME")?.value || existing.runtime.homeDir;
+export function separateSetup(name: string, existing: AgentView | undefined, envId: string): Draft {
+  const same = sameSetup(name, existing, envId);
+  const sharedHome = existing?.kind === "codex" ? same.env.find(({ key }) => key === "CODEX_HOME")?.value || same.runtime.homeDir : "";
+  return { name, separate: true, runtime: { ...same.runtime, homeDir: sharedHome, shadowHomePath: "" }, env: [] };
 }
 
 function idBase(driver: AgentKind, name: string): string {

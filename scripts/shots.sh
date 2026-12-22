@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|settings-audit|polish|picker|branch-picker|composer|conversation|live-trace|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx" ;;
+  settings|settings-audit|polish|picker|branch-picker|composer|conversation|live-trace|git-pull|git-auto-pull|git-submodules|git-sparse|github-app-sign-in|updates|walk|workbench) file="app/visual/$1.test.tsx" ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> macos | scripts/shots.sh app/<file>.test.tsx" >&2; exit 2 ;;
 esac
@@ -136,7 +136,7 @@ if [ "$file" = "app/visual/project-clone.test.tsx" ]; then
   export S1_FAKE_CLONE_STALL=1
 fi
 case "$file" in
-  app/App.test.tsx|app/Settings.test.tsx|app/Workbench.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx|app/visual/github-app-sign-in.test.tsx)
+  app/App.test.tsx|app/Settings.test.tsx|app/Workbench.test.tsx|app/visual/settings.test.tsx|app/visual/github-app-sign-in.test.tsx)
     export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
     export GH_CONFIG_DIR="$work/gh"
     unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
@@ -315,8 +315,6 @@ PYTHON
     done ;;
   app/visual/git-auto-pull.test.tsx)
     SEED_GIT=1 seed auto-pull-demo "fix parser" ;;
-  app/visual/git-branch-naming.test.tsx)
-    SEED_GIT=1 seed branch-naming-demo "fix parser" ;;
   app/visual/git-submodules.test.tsx)
     SEED_GIT=1 seed submodules-demo "fix parser" ;;
   app/visual/git-sparse.test.tsx)

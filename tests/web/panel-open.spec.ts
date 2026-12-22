@@ -164,7 +164,8 @@ test("reviewing worktrees opens immediately but only the current preview enables
   const id = (key: string) => page.getByTestId(key);
   await openSeededThread(page);
   await id("nav-settings").click();
-  await id("settings-nav-workspaces").click();
+  await id("settings-nav-worktrees").click();
+  await id("worktree-list-open").click();
   const review = id("worktree-bulk-prj_test");
   await review.click();
   const stale = await first.promise;
@@ -192,7 +193,7 @@ test("sharing opens its local controls without presenting an unchecked client li
   });
   await openSeededThread(page);
   await page.getByTestId("nav-settings").click();
-  await page.getByTestId("settings-nav-sharing").click();
+  await page.getByTestId("settings-nav-machines").click();
   const read = await access.promise;
   await expect(page.getByTestId("sharing-machine")).toBeVisible();
   await expect(page.getByTestId("sharing-clients")).toBeVisible();
@@ -349,8 +350,8 @@ test("welcome offers local setup guidance for drivers without an installer", asy
   for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install guide");
   for (const kind of ["claude", "codex", "agy"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
   await id("welcome-install-acp").click();
-  await expect(id("provider-detail-acp")).toBeVisible();
-  await expect(id("provider-runtime")).toHaveAttribute("aria-expanded", "true");
+  await expect(id("agent-command-acp")).toBeVisible();
+  await expect(id("settings-row-settings.provider.command-acp")).toBeFocused();
   expect(requests).toEqual([]);
 });
 
@@ -396,4 +397,34 @@ test("setup terminals keep input on the right session when another setup is canc
   expect(await received.promise).toMatchObject({ terminal_id: terminal.terminal_id, data: "x" });
   await id("welcome-cancel-pi").click();
   await expect(id("provider-login-terminal")).toBeHidden();
+});
+
+test("a sign-in terminal on the agent page opens before the daemon answers and closes its late session", async ({ page }) => {
+  const start = Promise.withResolvers<Reply>();
+  const released = Promise.withResolvers<string>();
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "provider.setup.terminal") start.resolve(reply);
+    else if (op === "terminal.close") {
+      released.resolve(String(params.terminal_id));
+      reply({});
+    } else forward();
+  }, [{
+    agent_id: "pi", name: "pi", kind: "pi", enabled: true, available: false, status: "unauthenticated",
+    health: { installed: true, state: "warning", auth: { status: "unauthenticated", type: "", label: "", email: "" } },
+  }]);
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  await id("nav-settings").click();
+  await id("settings-nav-agents").click();
+  await id("provider-fix-pi").click();
+  await expect(id("provider-detail-pi")).toBeVisible();
+  const terminal = id("provider-login-terminal");
+  await expect(terminal).toBeVisible();
+  const reply = await start.promise;
+  await id("provider-sign-in-cancel").click();
+  await expect(terminal).toBeHidden();
+  reply({ terminal_id: "term_signin", thread_id: "", cwd: "/checkout" });
+  expect(await released.promise).toBe("term_signin");
+  await expect(terminal).toBeHidden();
+  await expect(id("provider-sign-in")).toBeVisible();
 });

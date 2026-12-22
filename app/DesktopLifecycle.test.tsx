@@ -54,8 +54,8 @@ for (const connection of ["connecting", "offline", "reconnecting"] as const) {
     });
     await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
-    await app.waitFor("id:settings-nav-environment");
-    await app.press("id:settings-nav-environment");
+    await app.waitFor("id:settings-nav-machines");
+    await app.press("id:settings-nav-machines");
     await app.waitFor("id:env-status");
     expect(app.shows("id:local-retry")).toBe(connection !== "connecting");
     await app.press("id:settings-nav-about");

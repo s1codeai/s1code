@@ -14,7 +14,8 @@ for (const action of ["Recovery", "Terminal"]) {
       await app.waitUntil(() => app.texts().some((text) => text.startsWith("s1code/")));
 
       await app.press("id:nav-settings");
-      await app.press("id:settings-nav-workspaces");
+      await app.press("id:settings-nav-worktrees");
+      await app.press("id:worktree-list-open");
       await app.waitFor("id:settings-managed-worktrees");
       await app.waitUntil(() => app.texts().some((text) => text.includes("/worktrees/sandbox/")));
       const path = app.texts().find((text) => text.includes("/worktrees/sandbox/") && app.enabled(`id:remove-worktree-${text}`));

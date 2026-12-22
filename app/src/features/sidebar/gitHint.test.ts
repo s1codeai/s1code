@@ -89,6 +89,9 @@ test("the sidebar distinguishes clean, unknown and file-only changes", () => {
 test("worktree problems take precedence over stale Git details", () => {
   const checkout = { ...worktree({ dirtyFiles: 2 }), pullRequests: pullRequests([open]) };
   expect(gitHintKind(thread({ ...checkout, worktreeRemoved: true }))).toBe("problem");
+  expect(gitHintKind(thread({ ...checkout, worktreeRemoved: true, worktreeRecovery: "restorable" }))).toBe("removed");
+  expect(gitHintKind(thread({ ...checkout, worktreeRecovery: "restoring" }))).toBe("setup");
+  expect(gitHintKind(thread({ ...checkout, worktreeRecovery: "branchInUse" }))).toBe("problem");
   expect(gitHintKind(thread({ ...checkout, worktreeSetup: "creating" }))).toBe("setup");
   expect(gitHintKind(thread({ ...checkout, branch: "unexpected" }))).toBe("problem");
 });

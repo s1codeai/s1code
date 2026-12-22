@@ -92,7 +92,7 @@ export function PublishRepositoryDialog(props: {
   };
   const openSetup = () => {
     props.onClose();
-    openSettings("source-control");
+    openSettings("git");
   };
   const submit = task(async () => {
     const target = props.target;

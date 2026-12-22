@@ -16,16 +16,17 @@ import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { scopedSettings, settingsWritable, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
-import { targetRow } from "../navigation";
-import { Row, SelectRow, settingText, SwitchRow } from "../rows";
-import { SettingDisclosure } from "../SettingDisclosure";
+import { settingsSubpage } from "../../../shared/dialogs";
+import { scopedSettings, settingsWritable, settingsTarget } from "../../environments/target";
+import { openSubpage } from "../navigation";
+import { LinkRow, SegmentedRow, SelectRow, settingText, SwitchRow } from "../rows";
 import { SettingsScope } from "../SettingsScope";
+import { SubpageHeader } from "../SubpageHeader";
 
 export const browserSettingsPage = settingText("browser.title");
 const rows = {
-  access: settingText("browser.access", { projectScoped: true }),
-  profiles: settingText("browser.profiles", { keywords: ["Cookie", "Incognito"], aliases: ["browser.addProfile", "browser.private"] }),
+  access: settingText("settings.browser.access"),
+  profile: settingText("settings.browser.profile", { keywords: ["Cookie", "Incognito"], aliases: ["browser.addProfile", "browser.private"] }),
   links: settingText("browser.links"),
   floating: settingText("browser.floating"),
   search: settingText("browser.searchEngine", { keywords: ["Google", "DuckDuckGo", "Bing"] }),
@@ -34,12 +35,11 @@ const rows = {
   appearance: settingText("browser.appearance"),
   source: sourceEntry,
 };
-export const browserSettingsRows = () => nativeBrowser ? Object.values(rows) : [rows.source, rows.access, rows.profiles];
+export const browserSettingsRows = () => nativeBrowser ? Object.values(rows) : [rows.access, rows.source, rows.profile];
 
 const current = () => scopedSettings().browser;
 const disabled = () => !settingsWritable() || !supportsBrowser(settingsTarget());
 const save = (patch: Parameters<typeof saveBrowserSettings>[1]) => saveBrowserSettings(settingsTarget(), patch);
-const reset = (visible: boolean, patch: Parameters<typeof saveBrowserSettings>[1]) => ({ visible, disabled: disabled(), save: () => save(patch) });
 
 type Edit = { kind: "name"; profile?: BrowserProfileView } | { kind: "search" };
 
@@ -92,38 +92,44 @@ async function removeProfile(profile: BrowserProfileView) {
   });
 }
 
-function Profiles(props: { edit: (edit: Edit) => void }) {
+function ProfilesPage() {
+  const edit = signal<Edit | null>(null);
   return (
-    <Row entry={rows.profiles} description={t("browser.profilesHint")} body={
-      <View class="gap-1">
+    <View testID="settings-page-browser">
+      <SubpageHeader parent={browserSettingsPage.label()} title={t("browser.profiles")} description={t("browser.profilesHint")} trailing={
+        <>
+          <SettingsScope />
+          <Button label={t("browser.addProfile")} icon="plus" variant="outline" testID="browser-profile-add"
+            disabled={disabled() || current().profiles.length >= 24} onPress={() => edit.set({ kind: "name" })} />
+        </>
+      } />
+      <SettingGroup>
         <Each of={browserProfiles(current())} key={(profile) => profile.id}>
           {(profile) => {
             const selected = () => profile().id === current().defaultProfile;
             const canEdit = () => current().profiles.some((p) => p.id === profile().id);
             return (
-              <View class="min-h-9 flex-row items-center gap-2 rounded-(--radius-row) bg-background pl-2.5 pr-1">
-                <Icon name={profile().id === "incognito" ? "shield" : "web"} tone="3" size={14} />
-                <Txt lines={1} shrink>{profile().name}</Txt>
-                <If when={selected()}><Icon name="check" size={14} tone="success" /></If>
-                <View class="flex-1" />
-                <Menu label={t("browser.profileMenu", { name: profile().name })} align="end"
-                  trigger={<MenuIconTrigger icon="more" testID={`browser-profile-${profile().id}`} size={26} iconSize={14} />}>
-                  <MenuItem label={t("browser.setDefault")} disabled={disabled() || selected()} checked={selected()} checkable testID="browser-profile-default-action"
-                    onSelect={() => persist(save({ kind: "default_profile", id: profile().id }))} />
-                  <If when={canEdit()}>
-                    <MenuItem label={t("more.rename")} testID="browser-profile-rename" disabled={disabled()} onSelect={() => props.edit({ kind: "name", profile: profile() })} />
+              <SettingRow title={profile().name} leading={<Icon name={profile().id === "incognito" ? "shield" : "web"} tone="3" size={16} />}>
+                <If when={selected()} else={
+                  <Button label={t("settings.browser.useProfile")} variant="outline" disabled={disabled()} testID={`browser-profile-use-${profile().id}`}
+                    onPress={() => persist(save({ kind: "default_profile", id: profile().id }))} />
+                }>
+                  <Txt size="small" tone="3">{t("settings.browser.profileInUse")}</Txt>
+                </If>
+                <If when={canEdit()}>
+                  <Menu label={t("browser.profileMenu", { name: profile().name })} align="end"
+                    trigger={<MenuIconTrigger icon="more" testID={`browser-profile-${profile().id}`} size={26} iconSize={14} />}>
+                    <MenuItem label={t("more.rename")} testID="browser-profile-rename" disabled={disabled()} onSelect={() => edit.set({ kind: "name", profile: profile() })} />
                     <MenuItem label={t("browser.removeProfile")} testID="browser-profile-remove" disabled={disabled()} destructive onSelect={() => void removeProfile(profile())} />
-                  </If>
-                </Menu>
-              </View>
+                  </Menu>
+                </If>
+              </SettingRow>
             );
           }}
         </Each>
-      </View>
-    }>
-      <Button label={t("browser.addProfile")} icon="plus" variant="outline" testID="browser-profile-add" size="small"
-        disabled={disabled() || current().profiles.length >= 24} onPress={() => props.edit({ kind: "name" })} />
-    </Row>
+      </SettingGroup>
+      <If when={edit()}>{(editing) => <Editor edit={editing()} close={() => edit.set(null)} />}</If>
+    </View>
   );
 }
 
@@ -139,36 +145,33 @@ const engines: Record<BrowserSearch, () => string> = {
 
 function Browsing() {
   const current = () => settingsIn(defaultEnvId()).browser;
-  const defaults = () => settingsIn(defaultEnvId()).browserDefaults;
   const disabled = () => !hasPermission(defaultEnvId(), "settingsWrite");
   const save = (patch: Parameters<typeof saveBrowserSettings>[1]) => saveBrowserSettings(defaultEnvId(), patch);
-  const reset = (visible: boolean, patch: Parameters<typeof saveBrowserSettings>[1]) => ({ visible, disabled: disabled(), save: () => save(patch) });
   const edit = signal<Edit | null>(null);
   return (
-    <SettingGroup label={t("browser.browsing")}>
-      <SelectRow entry={rows.links} description={t("browser.linksHint")} testID="setting-browser-links" disabled={disabled()}
-        value={current().linkTarget} options={[{ value: "app", label: t("app.title") }, { value: "system", label: t("browser.external") }]}
-        save={(target) => save({ kind: "link_target", target })}
-        reset={reset(current().linkTarget !== defaults().linkTarget, { kind: "link_target", target: defaults().linkTarget })} />
-      <SwitchRow entry={rows.floating} description={t("browser.floatingHint")} testID="setting-browser-floating" disabled={disabled()}
-        checked={current().floatingPreview} save={(enabled) => save({ kind: "floating_preview", enabled })} />
-      <SelectRow entry={rows.search} description={t("browser.searchHint")} testID="setting-browser-search" disabled={disabled()}
-        value={current().searchEngine} options={(Object.keys(engines) as BrowserSearch[]).map((value) => ({ value, label: engines[value]() }))}
-        reset={reset(current().searchEngine !== defaults().searchEngine, { kind: "search", engine: defaults().searchEngine })}
-        save={async (engine) => {
-          if (engine === "custom") {
-            edit.set({ kind: "search" });
-            return;
-          }
-          return save({ kind: "search", engine });
-        }} />
-      <If when={current().searchEngine === "custom"}>
-        <SettingRow title={t("browser.searchUrl")} description={current().customSearchUrl} disabled={disabled()} onPress={() => edit.set({ kind: "search" })}>
-          <Icon name="rename" size={14} tone="3" />
-        </SettingRow>
-      </If>
-      <SettingDisclosure title={t("browser.advanced")} testID="setting-browser-advanced"
-        targeted={[rows.viewport, rows.zoom, rows.appearance].some((row) => row.id === targetRow())}>
+    <>
+      <SettingGroup label={t("browser.browsing")}>
+        <SegmentedRow entry={rows.links} description={t("browser.linksHint")} testID="setting-browser-links" disabled={disabled()}
+          value={current().linkTarget} options={[{ value: "app", label: t("app.title") }, { value: "system", label: t("browser.external") }]}
+          save={(target) => save({ kind: "link_target", target })} />
+        <SelectRow entry={rows.search} description={t("browser.searchHint")} testID="setting-browser-search" disabled={disabled()}
+          value={current().searchEngine} options={(Object.keys(engines) as BrowserSearch[]).map((value) => ({ value, label: engines[value]() }))}
+          save={async (engine) => {
+            if (engine === "custom") {
+              edit.set({ kind: "search" });
+              return;
+            }
+            return save({ kind: "search", engine });
+          }} />
+        <If when={current().searchEngine === "custom"}>
+          <SettingRow title={t("browser.searchUrl")} description={current().customSearchUrl} disabled={disabled()} onPress={() => edit.set({ kind: "search" })}>
+            <Icon name="rename" size={14} tone="3" />
+          </SettingRow>
+        </If>
+        <SwitchRow entry={rows.floating} description={t("browser.floatingHint")} testID="setting-browser-floating" disabled={disabled()}
+          checked={current().floatingPreview} save={(enabled) => save({ kind: "floating_preview", enabled })} />
+      </SettingGroup>
+      <SettingGroup label={t("settings.browser.newTabs")}>
         <SelectRow entry={rows.viewport} testID="setting-browser-viewport" value={current().viewport} options={viewportOptions()} disabled={disabled()}
           save={(viewport) => save({ kind: "viewport", viewport })} />
         <SelectRow entry={rows.zoom} testID="setting-browser-zoom" value={String(current().zoom)} disabled={disabled()}
@@ -176,37 +179,44 @@ function Browsing() {
           save={(zoom) => save({ kind: "zoom", zoom: Number(zoom) })} />
         <SelectRow entry={rows.appearance} testID="setting-browser-appearance" value={current().appearance} options={appearanceOptions()}
           disabled={disabled()} save={(appearance) => save({ kind: "appearance", appearance })} />
-      </SettingDisclosure>
+      </SettingGroup>
       <If when={edit()}>{(editing) => <Editor edit={editing()} close={() => edit.set(null)} />}</If>
+    </>
+  );
+}
+
+function AgentAccess() {
+  const allowed = () => current().source !== "disabled" && current().agentAccess;
+  const allow = async (enabled: boolean) => {
+    if (enabled && current().source === "disabled") {
+      const found = await save({ kind: "source", source: "automatic" });
+      if (!found.ok) return found;
+    }
+    return save({ kind: "agent_access", enabled });
+  };
+  const profile = () => browserProfiles(current()).find((entry) => entry.id === current().defaultProfile)?.name;
+  return (
+    <SettingGroup label={t("settings.browser.forAgents")} trailing={<SettingsScope />}>
+      <SwitchRow entry={rows.access} testID="setting-browser-access" checked={allowed()} disabled={disabled()}
+        description={browserAccessHint(settingsTarget()) ?? (settingsWritable() ? undefined : t("browser.noSettingsAccess"))} save={allow} />
+      <AgentBrowserSource disabled={disabled()} />
+      <If when={current().source !== "connected" && current().source !== "disabled"}>
+        <LinkRow entry={rows.profile} testID="setting-browser-profile" detail={profile()} onPress={() => openSubpage({ kind: "browserProfiles" })} />
+      </If>
     </SettingGroup>
   );
 }
 
 export function BrowserPage() {
-  const edit = signal<Edit | null>(null);
-  const override = () => current().projectAccess.find((row) => row.projectId === settingsProjectId());
-  const missing = () => !!settingsProjectId() && !settingsProject();
-  const hint = () => settingsProjectId() ? t("browser.projectAccessHint") : t("browser.accessHint");
   return (
-    <View testID="settings-page-browser">
-      <SettingsHeader title={browserSettingsPage.label()} />
-      {nativeBrowser && <Browsing />}
-      <SettingGroup label={t("browser.accessGroup")} trailing={<SettingsScope bare projectTestID="settings-browser-project" />}>
-        <If when={!settingsProjectId()}><AgentBrowserSource disabled={disabled()} /></If>
-        <If when={!missing()} else={<SettingRow title={t("settings.scope.unavailable")} />}>
-          <SwitchRow entry={rows.access} testID="setting-browser-access" checked={current().source !== "disabled" && (override()?.enabled ?? current().agentAccess)} disabled={disabled() || current().source === "disabled"}
-            description={browserAccessHint(settingsTarget()) ?? (settingsWritable() ? hint() : t("browser.noSettingsAccess"))}
-            reset={reset(!!override(), { kind: "project_access", project_id: settingsProjectId() ?? "", enabled: null })}
-            save={(enabled) => {
-              const project = settingsProjectId();
-              return save(project ? { kind: "project_access", project_id: project, enabled } : { kind: "agent_access", enabled });
-            }} />
-        </If>
-        <If when={!settingsProjectId() && current().source !== "connected" && current().source !== "disabled"}>
-          <Profiles edit={edit.set} />
-        </If>
-      </SettingGroup>
-      <If when={edit()}>{(editing) => <Editor edit={editing()} close={() => edit.set(null)} />}</If>
-    </View>
+    <If when={settingsSubpage()?.kind === "browserProfiles"} else={
+      <View testID="settings-page-browser">
+        <SettingsHeader title={browserSettingsPage.label()} />
+        {nativeBrowser && <Browsing />}
+        <AgentAccess />
+      </View>
+    }>
+      <ProfilesPage />
+    </If>
   );
 }

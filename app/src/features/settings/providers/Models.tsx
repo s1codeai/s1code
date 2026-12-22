@@ -1,15 +1,15 @@
-import { computed, signal, View, type JSX } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, Target } from "../rows";
-import { agentSettings, refreshProvider, saveAgentSettings, type ModelTier } from "../../../store/settings";
+import { agentSettings, saveAgentSettings, type ModelTier } from "../../../store/settings";
 import { hasPermission } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
 import type { AgentView, ModelView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
-import { Segmented } from "../../../ui/Segmented";
-import type { SelectOption } from "../../../ui/Select";
-import { SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { Checkbox } from "../../../ui/Checkbox";
+import { Select, type SelectOption } from "../../../ui/Select";
+import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
@@ -49,7 +49,7 @@ function modelRows(agent: AgentView) {
   return {
     default: forProvider(agent, settingText("settings.model.default", { aliases: ["settings.page.models"] })),
     effort: forProvider(agent, settingText("settings.model.effort")),
-    list: forProvider(agent, settingText("settings.model.search", { aliases: ["settings.model.add", "settings.model.refresh", "settings.model.custom"] })),
+    list: forProvider(agent, settingText("settings.model.search", { aliases: ["settings.model.add", "settings.model.custom"] })),
   };
 }
 
@@ -61,16 +61,14 @@ const modelEntry = (agent: AgentView, model: ModelView) => forProvider(agent, se
   keywords: [model.modelId],
 }));
 
-export function providerModelListRows(agent: AgentView) {
-  return [modelRows(agent).list, ...agent.models.map((model) => modelEntry(agent, model))];
-}
 
 export function providerModelRows(agent: AgentView) {
   const entries = modelRows(agent);
   return [
     entries.default,
     ...(effortOptions(agent, configuredModel(agent, agentSettings(agent.agentId, env()).defaultModel)).options.length ? [entries.effort] : []),
-    ...providerModelListRows(agent),
+    entries.list,
+    ...agent.models.map((model) => modelEntry(agent, model)),
   ];
 }
 
@@ -87,6 +85,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
   const saveFavorite = () => persist(saveAgentSettings(props.agent.agentId, {
     modelFavorite: { modelId: props.model.modelId, favorite: !favorite() },
   }, env()));
+  const testID = () => `model-${props.agent.agentId}-${props.model.modelId}`;
   const editing = signal(false);
   const rename = (name: string) => {
     editing.set(false);
@@ -107,7 +106,11 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     <Row
       dense
       entry={modelEntry(props.agent, props.model)}
-      testID={`model-${props.agent.agentId}-${props.model.modelId}`}
+      testID={testID()}
+      leading={
+        <Checkbox testID={`${testID()}-shown`} label={t("settings.model.visible", { model: displayModelName(props.model) })}
+          checked={tier() === "main"} disabled={!hasPermission(env(), "providersManage")} onChange={(shown) => changeTier(shown ? "main" : "off")} />
+      }
       editor={editing() ? (
         <View class="flex-row">
           <TextField width="full" autoFocus label={t("settings.provider.modelName")} placeholder={props.model.modelId}
@@ -131,24 +134,26 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
         </If>
       }
     >
-      <IconButton icon={favoriteIcon(favorite())} size={26} iconSize={14}
-        label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
-        disabled={!hasPermission(env(), "providersManage")} onPress={saveFavorite} />
+      <If when={tier() !== "main"}>
+        <Select<ModelTier>
+          testID={`${testID()}-tier`}
+          label={t("settings.agents.modelPlace", { model: displayModelName(props.model) })}
+          disabled={!hasPermission(env(), "providersManage")}
+          value={tier()}
+          options={[
+            { value: "off", label: t("settings.agents.modelHidden") },
+            { value: "more", label: t("settings.agents.modelMore") },
+          ]}
+          onChange={changeTier}
+        />
+      </If>
       <If when={props.model.custom}>
         <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={!hasPermission(env(), "providersManage")} onPress={() => editing.update((open) => !open)} />
         <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} disabled={!hasPermission(env(), "providersManage")} onPress={removeCustom} />
       </If>
-      <Segmented
-        label={t("settings.model.visible", { model: displayModelName(props.model) })}
-        disabled={!hasPermission(env(), "providersManage")}
-        value={tier()}
-        options={[
-          { value: "main", label: t("settings.model.main"), testID: `model-${props.agent.agentId}-${props.model.modelId}-main` },
-          { value: "more", label: t("settings.model.more"), testID: `model-${props.agent.agentId}-${props.model.modelId}-more` },
-          { value: "off", label: t("settings.model.off"), testID: `model-${props.agent.agentId}-${props.model.modelId}-off` },
-        ]}
-        onChange={changeTier}
-      />
+      <IconButton icon={favoriteIcon(favorite())} size={26} iconSize={14}
+        label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
+        disabled={!hasPermission(env(), "providersManage")} onPress={saveFavorite} />
     </Row>
   );
 }
@@ -163,13 +168,6 @@ export function ProviderModelList(props: { agent: AgentView }) {
   const initial = () => initialFocusIndex(shown(), targetRow(), model => modelEntry(props.agent, model).id);
   const exact = () => shown().some(model => model.modelId.toLowerCase() === needle());
   const canAdd = () => hasPermission(env(), "providersManage") && needle().length > 0 && !exact() && !/\s/.test(query().trim());
-  const older = computed(() => {
-    const pinned = new Set(agentSettings(props.agent.agentId, env()).favoriteModels);
-    return props.agent.models.filter(model => model.legacy && !model.hidden && !model.more && !pinned.has(model.modelId));
-  });
-  const newestOnly = () => persist(saveAgentSettings(props.agent.agentId, {
-    modelTiers: Object.fromEntries(older().map((model) => [model.modelId, "more"])),
-  }, env()));
   const add = () => {
     if (!canAdd()) return;
     const id = query().trim();
@@ -177,11 +175,14 @@ export function ProviderModelList(props: { agent: AgentView }) {
     query.set("");
     persist(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }, env()));
   };
+  const shownCount = () => t("settings.agents.modelCount", {
+    shown: props.agent.models.filter((model) => !model.hidden && !model.more).length, total: props.agent.models.length,
+  });
   return (
-    <View>
-      <SettingCard testID={`models-${props.agent.agentId}`}>
+      <SettingGroup label={t("settings.page.models")} testID={`models-${props.agent.agentId}`}
+        trailing={props.agent.models.length ? <Txt size="small" tone="4" tabular>{shownCount()}</Txt> : undefined}>
         <Target entry={modelRows(props.agent).list}>
-          <View class="mx-3 flex-row flex-wrap items-center gap-1.5 border-t border-line-1 py-2.5">
+          <View class="mx-3 flex-row border-t border-line-1 py-2">
             <SearchField
               testID={`models-${props.agent.agentId}-search`}
               placeholder={t("settings.model.search")}
@@ -189,8 +190,6 @@ export function ProviderModelList(props: { agent: AgentView }) {
               onChange={(value) => query.set(value)}
               onSubmit={add}
             />
-            <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || !hasPermission(env(), "providersManage")} onPress={newestOnly} />
-            <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} disabled={!hasPermission(env(), "providersManage")} onPress={() => persist(refreshProvider(props.agent.agentId, env()))} />
           </View>
         </Target>
         <VirtualRows each={shown()} keyExtractor={model => model.modelId} estimatedItemSize={57} initialScrollIndex={initial()}>
@@ -204,19 +203,17 @@ export function ProviderModelList(props: { agent: AgentView }) {
         <If when={props.agent.models.length === 0 && !canAdd()}>
           <SettingRow dense title={t("settings.model.empty")} description={t("settings.model.emptyHint")} />
         </If>
-      </SettingCard>
-    </View>
+      </SettingGroup>
   );
 }
 
-export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Element }) {
+export function ProviderDefaults(props: { agent: AgentView }) {
   const id = () => props.agent.agentId;
   const config = () => agentSettings(id(), env());
   const currentModel = () => configuredModel(props.agent, config().defaultModel);
   const levels = computed(() => effortOptions(props.agent, currentModel()));
   const entries = () => modelRows(props.agent);
   return (
-    <>
       <SettingGroup label={t("settings.group.newChats")}>
         <SelectRow
           entry={entries().default}
@@ -241,8 +238,6 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
               ? { defaultModel: value, defaultEffort: "" } : { defaultEffort: value }, env())}
           />
         </If>
-        {props.children}
       </SettingGroup>
-    </>
   );
 }

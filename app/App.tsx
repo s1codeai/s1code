@@ -17,12 +17,13 @@ import { restoreDrafts } from "./src/shared/drafts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restorePersisted } from "./src/lib/persisted";
 import { boot, refreshCurrentGitStatus } from "./src/store/selection";
-import { restoreTheme } from "./src/ui/appearance";
+import { restoreTheme, trackCodeFont } from "./src/ui/appearance";
 
 const windowOpen = signal(true);
 
 restoreLocale();
 restoreTheme();
+trackCodeFont();
 watchUpdateResults();
 watchDaemonInfo();
 void restorePrefs().then(() => initAppUpdater(prefs().updateChannel, { upgraded: announceUpgrade, failures: runFailures }));

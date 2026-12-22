@@ -1,10 +1,11 @@
 import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
-import { shareInFlight, watch } from "../../lib/reactive";
+import { shareInFlight } from "../../lib/reactive";
+import { diffPrefs } from "../../shared/diffPrefs";
 import { mainFeed } from "../../store/feed";
 import { currentEnvId, currentThread, currentTurns } from "../../store/selection";
-import { isOnline, LOCAL, rootOf, settingsIn, threadKey } from "../../store/session";
+import { isOnline, LOCAL, rootOf, threadKey } from "../../store/session";
 import type { DiffScope, FailureCode, GitCommitView, GitDiffOptions, GitDiffView, ThreadView } from "../../store/types";
 import { gitCommits, gitDiff, gitRefs, recentGitDiff } from "../../store/workbench";
 import { availableCheckout, summaryOf } from "./git";
@@ -32,17 +33,7 @@ export const tree = persisted("diff-options", { tree: false }, json((data) => {
   if (!data || typeof data !== "object" || !("tree" in data) || typeof data.tree !== "boolean") return undefined;
   return { tree: data.tree };
 }));
-export const wrapOverride = signal<boolean | null>(null);
-export const whitespaceOverride = signal<boolean | null>(null);
 export const diffEnvironment = () => currentEnvId() ?? LOCAL;
-export const diffSettings = () => settingsIn(diffEnvironment()).diff;
-export const wrapLines = (envId = diffEnvironment()) => wrapOverride() ?? settingsIn(envId).diff.wrapLines;
-export const ignoreWhitespace = (envId = diffEnvironment()) => whitespaceOverride() ?? settingsIn(envId).diff.ignoreWhitespace;
-
-export function trackDiffDefaults() {
-  watch(computed(() => [diffEnvironment(), diffSettings().ignoreWhitespace].join(":")), () => whitespaceOverride.set(null));
-  watch(computed(() => [diffEnvironment(), diffSettings().wrapLines].join(":")), () => wrapOverride.set(null));
-}
 
 const previous = signal<Loaded | null>(null);
 const failures = signal(new Map<string, FailureCode>());
@@ -136,7 +127,7 @@ function request(thread: ThreadView): GitDiffOptions {
     base: scope() === "base" ? baseFor(thread) : undefined,
     commit: scope() === "commit" ? commit()?.sha : undefined,
     turnId: scope() === "turn" ? chosenTurn() ?? undefined : undefined,
-    ignoreWhitespace: !fromHunks() && ignoreWhitespace(),
+    ignoreWhitespace: !fromHunks() && diffPrefs().ignoreWhitespace,
   };
 }
 

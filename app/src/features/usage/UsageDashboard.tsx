@@ -462,9 +462,10 @@ export function UsageDashboard(props: {
   );
   return (
     <View class="w-full" testID="usage-page">
-      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} titleTrailing={props.scope}
+      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")}
         trailing={
           <>
+            {props.scope}
             <SegmentedTabs
               testID="usage-tabs"
               label={t("usage.metric")}

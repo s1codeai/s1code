@@ -27,16 +27,16 @@ import { IconButton } from "../../../ui/IconButton";
 import { SkeletonBar } from "../../../ui/Skeleton";
 import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { settingsTarget } from "../../environments/target";
-import { settingText, Target } from "../rows";
+import { SettingsScope } from "../SettingsScope";
+import { SubpageHeader } from "../SubpageHeader";
 import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
 import { pressedSlot, type FailureSlot } from "../../../ui/failure";
 import { confirmAndRun } from "../../../shared/confirm";
 import { report, reveal, type FailureWording } from "../../../shared/feedback";
-import { focusedWorktree, setSettingsOpen } from "../../../shared/dialogs";
+import { setSettingsOpen } from "../../../shared/dialogs";
 import { shortRef, threadTitle } from "../../../shared/names";
 import { protectionText, removeCheckout } from "../worktreeProtection";
-import { cleanupEntry, CleanupRules } from "./CleanupRules";
 import { BudgetReport, CacheReport, CleanupReport, outcomes, StorageOverview } from "./WorktreeReports";
 
 function counts(entry: ManagedWorktreeView): string {
@@ -50,10 +50,7 @@ function counts(entry: ManagedWorktreeView): string {
   return parts.join(" · ");
 }
 
-const manage = settingText("settings.worktree.manage", { aliases: ["worktree.refresh"] });
-export const worktreeRows = () => [manage, cleanupEntry];
-
-function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; busy: boolean; remove: () => void; clearCache: () => void }) {
+function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused: boolean; busy: boolean; remove: () => void; clearCache: () => void }) {
   const entry = () => props.entry;
   const badge = () => entry().protection;
   const status = () => protectionText(badge()) || t("worktree.status.available");
@@ -69,7 +66,7 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; busy: b
     <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? (entry().branchVerified ? t("envbar.detached") : t("worktree.branchUnknown"))} description={entry().path}
       detail={
         <View class="items-start gap-1">
-          <If when={focusedWorktree() === entry().path}><Txt testID="managed-worktree-focused" size="small" tone="2">{t("worktree.focused")}</Txt></If>
+          <If when={props.focused}><Txt testID="managed-worktree-focused" size="small" tone="2">{t("worktree.focused")}</Txt></If>
           <Txt size="small" tone={badge() || entry().removalIncomplete ? "warning" : "3"}>{
             entry().removalIncomplete ? t("worktree.protection.removalIncomplete") : status()
           }</Txt>
@@ -108,15 +105,18 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; busy: b
   );
 }
 
-export function WorktreeManagement() {
+type ListProps = { parent: string; title: string; path?: string };
+
+export function WorktreeManagement(props: ListProps) {
   return (
     <Each of={[settingsTarget()]} key={(envId) => envId}>
-      {(envId) => <MachineWorktrees envId={envId()} />}
+      {(envId) => <MachineWorktrees envId={envId()} parent={props.parent} title={props.title} path={props.path} />}
     </Each>
   );
 }
 
-function MachineWorktrees(props: { envId: string }) {
+function MachineWorktrees(props: ListProps & { envId: string }) {
+  const focusedWorktree = () => props.path ?? null;
   const envId = props.envId;
   const online = () => isOnline(envId);
   const worktreeCleanupReport = signal<WorktreeCleanupReportView | null>(null);
@@ -229,16 +229,24 @@ function MachineWorktrees(props: { envId: string }) {
 
   return (
     <>
+      <SubpageHeader parent={props.parent} title={props.title} trailing={
+        <>
+          <SettingsScope />
+          <IconButton icon="refresh" label={t("worktree.refresh")} disabled={!online()} onPress={() => void refresh(true)} testID="worktree-refresh" />
+          <Button variant="outline" testID="worktree-cleanup-run" disabled={busy() || !hasPermission(envId, "maintain") || !settingsIn(envId).worktreeCleanup.enabled}
+            label={busy() ? t("worktree.cleanup.deleting") : t("settings.worktree.cleanNow")} onPress={() => void run()} />
+        </>
+      } />
       <View testID="settings-managed-worktrees">
-        <Target entry={manage}>
-        <SettingGroup label={t("settings.worktree.manage")} trailing={<Button label={t("worktree.refresh")} disabled={!online()} onPress={() => void refresh(true)} />}>
-          <If when={listStatus() === "loading"}><SettingRow title={t("worktree.loading")} /></If>
-          <If when={listStatus() === "error"}>
-            <SettingRow title={t("worktree.listFailed")} description={listed() ? t("worktree.listStale") : undefined} />
-          </If>
-          <If when={listStatus() === "ready" && !listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
-        </SettingGroup>
-        </Target>
+        <If when={listStatus() === "error" || !listed()?.groups.length}>
+          <SettingGroup>
+            <If when={listStatus() === "loading"}><SettingRow title={t("worktree.loading")} /></If>
+            <If when={listStatus() === "error"}>
+              <SettingRow title={t("worktree.listFailed")} description={listed() ? t("worktree.listStale") : undefined} />
+            </If>
+            <If when={listStatus() === "ready" && !listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
+          </SettingGroup>
+        </If>
         <If when={listStatus() === "ready" && focusedWorktree() && !groups().some((group) =>
           group.worktrees.some((entry) => entry.path === focusedWorktree()))}>
           <SettingGroup><SettingRow title={t("worktree.focusMissing")} description={focusedWorktree() ?? undefined} /></SettingGroup>
@@ -257,7 +265,7 @@ function MachineWorktrees(props: { envId: string }) {
                 </View>}
               </If>}>
               <VirtualRows each={group().worktrees} keyExtractor={entry => entry.path} estimatedItemSize={144}>
-                {(entry) => <WorktreeRow envId={envId} entry={entry()} busy={busy()} remove={() => void remove(entry())}
+                {(entry) => <WorktreeRow envId={envId} entry={entry()} focused={focusedWorktree() === entry().path} busy={busy()} remove={() => void remove(entry())}
                   clearCache={() => void clearCaches(entry().path)} />}
               </VirtualRows>
             </SettingGroup>
@@ -310,7 +318,6 @@ function MachineWorktrees(props: { envId: string }) {
           directories: listed()?.buildCacheDirectories.join(", ") ?? "",
         })} /></SettingGroup>
       </If>
-      <CleanupRules envId={envId} busy={busy()} run={() => void run()} />
       <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(shown) => <CleanupReport report={shown()} />}</If>
       <If when={budgetReport()}>
         {(budget) => <BudgetReport budget={budget()} />}

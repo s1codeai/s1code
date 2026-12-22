@@ -5,20 +5,20 @@ use nsh_core::prelude::*;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::{TerminalId, ThreadId};
 use s1_protocol::ops::{
-    ProviderLogin, TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen,
-    TerminalResize, TerminalWrite,
+    TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen, TerminalResize,
+    TerminalWrite,
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{
-    ProviderLoginParams, TerminalAttachParams, TerminalAttachment, TerminalEvent,
-    TerminalOpenParams, TerminalRef, TerminalResizeParams, TerminalSummary, TerminalWriteParams,
+    TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
+    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
 };
 
 use crate::actions::done_without_detail;
 use crate::bridge::{ActionResult, Bridge, view_from};
 use crate::codes::{FailureCode, TerminalChunkKind};
 use crate::live;
-use crate::rpc::{self, Fallible, fallible, thread_ref};
+use crate::rpc::{self, fallible, thread_ref};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct TerminalView {
@@ -276,18 +276,6 @@ pub fn on_frame(env_id: &str, frame: &EventFrame) {
             listener.apply(frame.seq, &event);
         }
     });
-}
-
-pub async fn provider_login(env_id: &str, instance_id: String) -> TerminalView {
-    if rpc::environment(env_id).is_err() {
-        return TerminalView::failed(FailureCode::Disconnected.into());
-    }
-    let params = ProviderLoginParams {
-        instance_id,
-        cols: 80,
-        rows: 20,
-    };
-    rpc::read::<ProviderLogin, _>(env_id, &params, TerminalView::from).await
 }
 
 pub async fn open(env_id: &str, thread_id: String, cols: f64, rows: f64) -> TerminalView {

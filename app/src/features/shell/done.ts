@@ -5,8 +5,6 @@ import { isDone, threadOf } from "../../store/session";
 import { markDone, putBack, setPinned, watchPullRequest } from "../../store/threads";
 import { currentEnvId, currentThread, currentThreadId, draftSession, isComposingNew, startNewThread } from "../../store/selection";
 import type { ActionResult, ThreadRef, ThreadView } from "../../store/types";
-import { prefs } from "../settings/prefs";
-import { confirmAndRunIf } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
 import { offerUndo } from "../../shared/notices";
 import { threadTitle } from "../../shared/names";
@@ -66,11 +64,10 @@ function offerPutBack(thread: ThreadView, landed?: string) {
 
 async function markDoneAndLeave(live: ThreadView): Promise<ActionResult> {
   const thread = { ...live };
-  const undoable = !prefs().confirmArchive;
   letLeave(thread);
   if (!viewing(thread)) {
     const marked = await markDone(thread);
-    if (marked.ok && undoable) offerPutBack(thread);
+    if (marked.ok) offerPutBack(thread);
     return marked;
   }
   const departure: Departure = { from: thread, after: threadsAfter(thread) };
@@ -79,17 +76,11 @@ async function markDoneAndLeave(live: ThreadView): Promise<ActionResult> {
   if (untracked(departing) === departure) departing.set(null);
   if (result.ok && !departure.landed && viewing(thread)) leave(departure);
   if (!result.ok && departure.landed === place()) revealThread(thread);
-  if (result.ok && undoable) offerPutBack(thread, departure.landed);
+  if (result.ok) offerPutBack(thread, departure.landed);
   return result;
 }
 
-export async function markDoneWithConfirm(thread?: ThreadView) {
+export function markDoneWithUndo(thread?: ThreadView) {
   const target = thread ?? currentThread();
-  if (!target) return;
-  await confirmAndRunIf(prefs().confirmArchive, {
-    title: t("done.confirmTitle"),
-    target: { icon: "chat", name: threadTitle(target) },
-    body: t("done.confirmBody"),
-    action: t("thread.markDone"),
-  }, () => markDoneAndLeave(target));
+  if (target) void reportAsync(markDoneAndLeave(target));
 }

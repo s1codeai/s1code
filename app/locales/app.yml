@@ -134,7 +134,7 @@ chrome.forward:
 
 top.environment:
   en: "Runs on %{name}"
-  zh-CN: "运行环境：%{name}"
+  zh-CN: "运行在 %{name}"
 
 thread.none:
   en: "No chat selected"
@@ -693,16 +693,16 @@ system.agentError:
   zh-CN: "Agent 发生错误"
 
 system.agentDisabled:
-  en: "This provider is disabled. Enable it in Settings › Providers."
-  zh-CN: "此提供方已停用。请在设置 › 智能体提供方中启用。"
+  en: "This agent is turned off. Turn it on in Settings › Agents."
+  zh-CN: "此智能体已停用。请在设置 › 智能体中启用。"
 
 system.agentNotFound:
-  en: "This provider is no longer configured. Add it again in Settings › Providers."
-  zh-CN: "此提供方已移除。请在设置 › 智能体提供方中重新添加。"
+  en: "This agent is no longer set up. Add it again in Settings › Agents."
+  zh-CN: "此智能体已移除。请在设置 › 智能体中重新添加。"
 
 system.agentNotInstalled:
-  en: "This provider is not installed. Check its executable in Settings › Providers."
-  zh-CN: "此提供方尚未安装。请在设置 › 智能体提供方中检查可执行路径。"
+  en: "This agent is not installed. Check its command in Settings › Agents."
+  zh-CN: "此智能体尚未安装。请在设置 › 智能体中检查命令。"
 
 system.authRequired:
   en: "The agent needs you to sign in"
@@ -1351,7 +1351,7 @@ addProject.addExtra:
 
 addProject.extraTip:
   en: "Agents can also read and write these folders"
-  zh-CN: "Agent 也可以读写这些文件夹"
+  zh-CN: "智能体也可以读写这些文件夹"
 
 addProject.removeExtra:
   en: "Remove %{name}"
@@ -1539,8 +1539,8 @@ repository.lookupFailed:
   en: "Could not look up the repository."
   zh-CN: "无法查询该仓库。"
 repository.personalSignIn:
-  en: "Set GH_TOKEN or sign in with GitHub CLI in this environment and try again."
-  zh-CN: "请在此环境中设置 GH_TOKEN 或使用 GitHub CLI 登录后重试。"
+  en: "Set GH_TOKEN or sign in with GitHub CLI on this machine and try again."
+  zh-CN: "请在此机器上设置 GH_TOKEN 或使用 GitHub CLI 登录后重试。"
 repository.signIn:
   en: "Sign in to GitHub on this machine and try again."
   zh-CN: "请在此机器上登录 GitHub 后重试。"
@@ -1685,29 +1685,9 @@ clone.stage.checkout:
   en: "Checking out files"
   zh-CN: "正在检出文件"
 
-clone.baseDirectory:
-  en: "Projects folder"
-  zh-CN: "项目目录"
-
-clone.baseDirectoryHint:
-  en: "Where new and cloned projects are saved"
-  zh-CN: "新建与克隆的项目默认保存到此目录"
-
 clone.basePlaceholder:
   en: "~/"
   zh-CN: "~/"
-
-clone.hostFolders:
-  en: "Clone into host folders"
-  zh-CN: "按主机目录克隆"
-
-clone.hostFoldersHint:
-  en: "Clone into github.com/owner/repo under that folder, like ghq"
-  zh-CN: "按 ghq 的布局，克隆到该目录下的 github.com/owner/repo"
-
-clone.group:
-  en: "Cloning"
-  zh-CN: "克隆"
 
 
 
@@ -1773,8 +1753,8 @@ connection.daemonStartTimeout:
   zh-CN: "等待本机 Daemon 启动超时。"
 
 connection.daemonBusy:
-  en: "Another process is using the local environment. Check for another copy of s1code."
-  zh-CN: "本地环境正被其他进程占用，请检查是否还在运行另一份 s1code。"
+  en: "Another process is using this computer's daemon. Check for another copy of s1code."
+  zh-CN: "本机 Daemon 正被其他进程占用，请检查是否还在运行另一份 s1code。"
 
 connection.daemonUnreachable:
   en: "Cannot connect to the local daemon."
@@ -1964,14 +1944,6 @@ failure.workspaceExists:
   en: "That workspace is already open"
   zh-CN: "这个工作区已经打开了"
 
-done.confirmTitle:
-  en: "Mark this chat as done?"
-  zh-CN: "把这个对话标为完成？"
-
-done.confirmBody:
-  en: "You can put it back from Done at the bottom of the sidebar."
-  zh-CN: "之后可以在左栏底部的「已完成」里放回原处。"
-
 common.cancel:
   en: "Cancel"
   zh-CN: "取消"
@@ -2084,33 +2056,13 @@ settings.back:
   en: "Back"
   zh-CN: "返回"
 
-settings.confirmArchive:
-  en: "Confirm before marking done"
-  zh-CN: "标为完成前确认"
-
-settings.confirmArchiveHint:
-  en: "Ask before a chat moves to Done"
-  zh-CN: "对话移入「已完成」之前先询问"
-
 settings.confirmDelete:
   en: "Confirm before deleting"
   zh-CN: "删除前确认"
 
-settings.confirmDeleteHint:
-  en: "Ask before a chat is deleted for good"
-  zh-CN: "永久删除对话之前先询问"
-
-settings.defaultAgent:
-  en: "Default provider"
-  zh-CN: "默认提供方"
-
 settings.defaultPermission:
   en: "Default permissions"
   zh-CN: "默认权限"
-
-settings.defaultPermissionHint:
-  en: "Each chat can still change it from the composer"
-  zh-CN: "每个对话仍可在输入框里单独切换"
 
 settings.env.copy:
   en: "Copy"
@@ -2165,32 +2117,20 @@ settings.continueAfterRestart:
   zh-CN: "重启后继续对话"
 
 settings.continueAfterRestartHint:
-  en: "If a restart interrupts background work the agent was waiting for, ask it to continue."
-  zh-CN: "如果重启中断了智能体正在等待的后台工作，自动请它继续。"
+  en: "Picks up background work a restart interrupted"
+  zh-CN: "重启中断的后台工作会自动继续"
 
 settings.followUp:
   en: "Messages while working"
   zh-CN: "运行中发送的消息"
 
-settings.followUpHint:
-  en: "What happens to a message sent while the agent is busy"
-  zh-CN: "智能体工作时发出的消息如何处理"
-
 settings.group.composer:
   en: "Composer"
   zh-CN: "输入框"
 
-settings.group.confirmations:
-  en: "Confirmations"
-  zh-CN: "确认"
-
 settings.group.general:
   en: "General"
   zh-CN: "通用"
-
-settings.group.health:
-  en: "Health checks"
-  zh-CN: "健康检查"
 
 settings.group.newChats:
   en: "New chats"
@@ -2199,30 +2139,6 @@ settings.group.newChats:
 settings.group.notifications:
   en: "Notifications"
   zh-CN: "通知"
-
-settings.backgroundActivity:
-  en: "Background activity"
-  zh-CN: "后台活动"
-
-settings.gitFetchInterval:
-  en: "Git fetch interval"
-  zh-CN: "Git 获取间隔"
-
-settings.gitFetchHint:
-  en: "Refresh remote branch status in the background; 0 turns it off"
-  zh-CN: "在后台刷新远端分支状态，设为 0 则关闭"
-
-settings.gitFetchSeconds:
-  en: "Git fetch interval in seconds"
-  zh-CN: "Git 获取间隔（秒）"
-
-settings.gitFetchUnit:
-  en: "seconds"
-  zh-CN: "秒"
-
-settings.group.preferences:
-  en: "Language & appearance"
-  zh-CN: "语言与外观"
 
 settings.group.diagnostics:
   en: "Diagnostics"
@@ -2235,10 +2151,6 @@ settings.healthInterval:
 settings.agentUpdateChecks:
   en: "Check for agent updates"
   zh-CN: "检查智能体更新"
-
-settings.agentUpdateChecksHint:
-  en: "Look up newer agent CLI versions during health checks"
-  zh-CN: "健康检查时查询智能体 CLI 的新版本"
 
 settings.healthIntervalOff:
   en: "Off"
@@ -2292,14 +2204,6 @@ settings.key.closePane:
   en: "Close tab"
   zh-CN: "关闭标签"
 
-settings.languageHint:
-  en: "Interface language"
-  zh-CN: "界面语言"
-
-settings.minutes:
-  en: "%{n} min"
-  zh-CN: "%{n} 分钟"
-
 settings.model.add:
   en: "Add"
   zh-CN: "添加"
@@ -2309,8 +2213,8 @@ settings.model.addAs:
   zh-CN: "把「%{model}」添加为自定义模型"
 
 settings.model.agentDefault:
-  en: "Provider default"
-  zh-CN: "提供方默认"
+  en: "Agent default"
+  zh-CN: "智能体默认"
 
 settings.model.custom:
   en: "Custom"
@@ -2329,12 +2233,8 @@ settings.model.empty:
   zh-CN: "还没有模型"
 
 settings.model.emptyHint:
-  en: "Models appear after a provider check, or add one by ID above"
-  zh-CN: "检查提供方后会列出模型，也可在上方按 ID 添加"
-
-settings.model.refresh:
-  en: "Refresh models"
-  zh-CN: "刷新模型"
+  en: "Models appear after a check, or add one by ID above"
+  zh-CN: "检查后会列出模型，也可在上方按 ID 添加"
 
 settings.model.remove:
   en: "Remove custom model"
@@ -2376,10 +2276,6 @@ settings.page.chat:
   en: "Chat"
   zh-CN: "对话"
 
-settings.page.environment:
-  en: "Environments"
-  zh-CN: "环境"
-
 settings.page.general:
   en: "General"
   zh-CN: "通用"
@@ -2392,69 +2288,37 @@ settings.page.shortcuts:
   en: "Shortcuts"
   zh-CN: "快捷键"
 
-settings.page.workspaces:
-  en: "Workspaces"
-  zh-CN: "工作区"
-
-settings.commit.group:
-  en: "Writing"
-  zh-CN: "写作"
-
 settings.commit.style:
-  en: "Commit, pull request, and branch writing"
-  zh-CN: "提交、拉取请求和分支写作"
+  en: "Commit style"
+  zh-CN: "提交风格"
 
 settings.commit.repository:
-  en: "Repository conventions"
-  zh-CN: "仓库惯例"
+  en: "Repository"
+  zh-CN: "跟随仓库"
 
 settings.commit.repositoryHint:
-  en: "Matches the style of recent commits in this repository"
-  zh-CN: "参考仓库近期提交的风格生成"
+  en: "Follows recent commits in the repository"
+  zh-CN: "参考仓库最近的提交"
 
 settings.commit.conventional:
-  en: "Conventional Commits"
-  zh-CN: "约定式提交"
+  en: "Conventional"
+  zh-CN: "约定式"
 
 settings.commit.conventionalHint:
-  en: "Uses prefixes like feat: or fix: with concise subjects"
-  zh-CN: "使用 feat:、fix: 等前缀与简洁主题"
+  en: "Like feat: add search"
+  zh-CN: "例如 feat: add search"
 
 settings.commit.custom:
-  en: "Custom instructions"
-  zh-CN: "自定义指令"
+  en: "Custom"
+  zh-CN: "自定义"
 
 settings.commit.customHint:
-  en: "Written from your instructions below"
-  zh-CN: "按下方你写的指令生成"
+  en: "Follows your instructions"
+  zh-CN: "按你写的要求来"
 
 settings.commit.customPlaceholder:
   en: "Keep commit subjects under 60 characters."
   zh-CN: "将提交主题控制在 60 个字符以内。"
-
-settings.commit.writerModel:
-  en: "Source control writer model"
-  zh-CN: "源码托管写作模型"
-
-settings.commit.writerModelHint:
-  en: "Model for commit messages and pull request text"
-  zh-CN: "用于生成提交信息和拉取请求内容的模型"
-
-settings.commit.textModel:
-  en: "Text generation model"
-  zh-CN: "文本生成模型"
-
-settings.commit.textModelHint:
-  en: "Default model for chat titles, source control writing and branch names"
-  zh-CN: "用于生成对话标题、源码托管文案和分支名的默认模型"
-
-settings.commit.useTextModel:
-  en: "Use text generation model"
-  zh-CN: "使用文本生成模型"
-
-settings.commit.useAgentModel:
-  en: "Use agent default"
-  zh-CN: "使用智能体默认模型"
 
 settings.results:
   en: "Results"
@@ -2500,10 +2364,6 @@ settings.status.signedOut:
   en: "Signed out"
   zh-CN: "未登录"
 
-settings.themeHint:
-  en: "Follow system switches with your OS appearance"
-  zh-CN: "选择跟随系统时，随系统外观自动切换"
-
 settings.time12:
   en: "12-hour · %{sample}"
   zh-CN: "12 小时制 · %{sample}"
@@ -2516,45 +2376,29 @@ settings.timeFormat:
   en: "Time format"
   zh-CN: "时间格式"
 
-settings.timeFormatHint:
-  en: "How timestamps appear on replies"
-  zh-CN: "回复中时间的显示方式"
-
 settings.timeRelative:
   en: "Relative · 3m"
   zh-CN: "相对时间 · 3 分钟"
 
 settings.branchNaming:
-  en: "Worktree branch naming"
-  zh-CN: "Worktree 分支命名"
+  en: "Branch names"
+  zh-CN: "分支名"
 
 settings.branchNamingStatic:
-  en: "Static prefix"
-  zh-CN: "固定前缀"
+  en: "Prefix"
+  zh-CN: "前缀"
 
 settings.branchNamingSemantic:
-  en: "Semantic prefix"
-  zh-CN: "语义前缀"
+  en: "feat/, fix/"
+  zh-CN: "feat/、fix/"
 
 settings.branchNamingCustom:
-  en: "Custom instructions"
-  zh-CN: "自定义指令"
-
-settings.branchNamingHint:
-  en: "How new worktree branches are named from your first message"
-  zh-CN: "如何根据首条消息为新 Worktree 分支命名"
-
-settings.branchNamingSemanticHint:
-  en: "Model picks a prefix like feat/add-search or fix/login-timeout"
-  zh-CN: "由模型选择前缀，例如 feat/add-search 或 fix/login-timeout"
+  en: "Custom"
+  zh-CN: "自定义"
 
 settings.branchNamingPrefix:
   en: "Branch prefix"
   zh-CN: "分支前缀"
-
-settings.branchNamingPrefixHint:
-  en: "s1code produces s1code/add-search; empty means no prefix"
-  zh-CN: "填 s1code 会生成 s1code/add-search，留空则不加前缀"
 
 settings.branchNamingNoPrefix:
   en: "No prefix"
@@ -2592,17 +2436,13 @@ settings.autoPullOff:
   en: "Off"
   zh-CN: "关闭"
 
-settings.workspace.add:
-  en: "Add workspace"
-  zh-CN: "添加工作区"
-
 settings.workspace.agent:
-  en: "Default provider"
-  zh-CN: "默认提供方"
+  en: "Default agent"
+  zh-CN: "默认智能体"
 
 settings.workspace.agentDefault:
-  en: "Default provider"
-  zh-CN: "默认提供方"
+  en: "Default agent"
+  zh-CN: "默认智能体"
 
 settings.workspace.agentDefaultNamed:
   en: "Default · %{agent}"
@@ -2611,14 +2451,6 @@ settings.workspace.agentDefaultNamed:
 settings.workspace.more:
   en: "More"
   zh-CN: "更多"
-
-settings.workspace.none:
-  en: "No workspaces"
-  zh-CN: "没有工作区"
-
-settings.workspace.noneHint:
-  en: "Add a folder to start chats in it"
-  zh-CN: "添加一个文件夹，在里面新建对话"
 
 settings.workspace.remove:
   en: "Remove"
@@ -2644,10 +2476,6 @@ settings.workspace.sparsePatterns:
   en: "Sparse checkout pattern file"
   zh-CN: "稀疏检出模式文件"
 
-settings.workspace.sparsePatternsHint:
-  en: "Repo path to a sparse-checkout file; empty checks out all files"
-  zh-CN: "仓库内的模式文件路径，留空则检出全部文件"
-
 settings.workspace.sparsePatternsPlaceholder:
   en: ".s1/sparse"
   zh-CN: ".s1/sparse"
@@ -2659,10 +2487,6 @@ settings.workspace.rename:
 settings.workspace.reveal:
   en: "Show in Finder"
   zh-CN: "在访达中显示"
-
-settings.workspacesHint:
-  en: "Folders s1code can start chats in"
-  zh-CN: "s1code 可以在这些文件夹里新建对话"
 
 speed.fast:
   en: "Fast"
@@ -4332,8 +4156,8 @@ details.resetRows:
   zh-CN: "恢复默认"
 
 details.row.location:
-  en: "Environment"
-  zh-CN: "运行环境"
+  en: "Machine"
+  zh-CN: "运行机器"
 
 details.row.editor:
   en: "Open in editor"
@@ -5100,12 +4924,12 @@ s1tool.object.workflow:
   zh-CN: "工作流"
 
 s1tool.object.environments:
-  en: "linked environments"
-  zh-CN: "关联环境"
+  en: "linked machines"
+  zh-CN: "关联机器"
 
 s1tool.object.environment:
-  en: "an environment"
-  zh-CN: "环境"
+  en: "a machine"
+  zh-CN: "机器"
 
 s1tool.object.tool:
   en: "an S1 tool"
@@ -5195,14 +5019,11 @@ rewind.failure.stranded:
   en: "Could not rewind, and your files could not be put back. They are saved at %{backup}."
   zh-CN: "回退失败，文件也未能恢复，已保存在 %{backup}。"
 settings.worktree.location:
-  en: "Worktree location"
-  zh-CN: "Worktree 存放位置"
+  en: "Location"
+  zh-CN: "存放位置"
 settings.worktree.submodules:
   en: "Submodules"
   zh-CN: "子模块"
-settings.worktree.submodulesHint:
-  en: "Which Git submodules a new worktree initializes"
-  zh-CN: "新建 Worktree 时初始化哪些 Git 子模块"
 settings.worktree.submodulesRecursive:
   en: "Recursive"
   zh-CN: "递归初始化"
@@ -5212,9 +5033,6 @@ settings.worktree.submodulesTopLevel:
 settings.worktree.submodulesSkip:
   en: "Skip"
   zh-CN: "跳过"
-settings.worktree.locationHint:
-  en: "Where new worktrees are created; empty uses the s1code data folder"
-  zh-CN: "新建 Worktree 的存放位置，留空则使用 s1code 数据目录"
 settings.worktree.defaultLocation:
   en: "Default"
   zh-CN: "默认"
@@ -5240,9 +5058,6 @@ system.worktreeSubmodulesFailed:
 new.worktree.current:
   en: "Use your folder"
   zh-CN: "直接用当前文件夹"
-new.worktree.new:
-  en: "New worktree"
-  zh-CN: "新建 Worktree"
 new.worktree.selectRef:
   en: "Select ref"
   zh-CN: "选择引用"
@@ -5306,15 +5121,6 @@ new.git.notUsing:
 branchPicker.loading:
   en: "Loading branches"
   zh-CN: "正在读取分支"
-settings.worktree.defaultWorkspace:
-  en: "Default run location"
-  zh-CN: "默认运行位置"
-settings.worktree.defaultWorkspaceHint:
-  en: "Start new chats in your checkout or an isolated worktree"
-  zh-CN: "新对话在当前检出或独立 Worktree 中运行"
-settings.worktree.startFromRemoteDefault:
-  en: "Start new worktrees from remote by default"
-  zh-CN: "默认从远端创建新 Worktree"
 git.action.loading:
   en: Loading Git actions…
   zh-CN: 正在加载 Git 操作…
@@ -5602,9 +5408,6 @@ git.action.error.prGeneration:
 settings.commit.followPrTemplates:
   en: "Follow pull request templates"
   zh-CN: "遵循拉取请求模板"
-settings.commit.followPrTemplatesHint:
-  en: "Use the repository’s pull request template when it has one"
-  zh-CN: "仓库有拉取请求模板时使用该模板"
 git.action.error.prBaseBranch:
   en: "Choose a branch other than the pull request base."
   zh-CN: "请选择与拉取请求目标分支不同的分支。"
@@ -5762,16 +5565,6 @@ worktree.storage.rowWithCache:
 worktree.cache.unavailable:
   en: "Clear cache unavailable: %{reason}"
   zh-CN: "无法清理缓存：%{reason}"
-worktree.budget.rule:
-  en: "Keep worktrees under a storage budget"
-  zh-CN: "将 Worktree 占用控制在预算内"
-worktree.budget.hint:
-  en: "Press Enter to save the budget in GB"
-  zh-CN: "按 Enter 保存预算（单位：GB）"
-
-worktree.budget.offHint:
-  en: "Turn it on to choose a budget in GB"
-  zh-CN: "开启后设置预算（单位：GB）"
 worktree.budget.invalid:
   en: "Enter a whole number of GB from 1 to 1,000,000."
   zh-CN: "请输入 1 到 1,000,000 之间的整数（GB）。"
@@ -5808,9 +5601,6 @@ worktree.bulk.willRemove:
 worktree.bulk.willKeep:
   en: "Will be kept"
   zh-CN: "将保留"
-worktree.cache.idleRule:
-  en: "Clear build caches in idle worktrees"
-  zh-CN: "清理空闲 Worktree 的构建缓存"
 worktree.cache.clear:
   en: "Clear cache"
   zh-CN: "清理缓存"
@@ -6054,12 +5844,6 @@ worktree.protection.noRule:
 worktree.protection.changedSinceCheck:
   en: "Worktree or cleanup settings changed during inspection"
   zh-CN: "检查期间 Worktree 或清理设置已变化"
-worktree.cleanup.label:
-  en: "Cleanup"
-  zh-CN: "清理"
-worktree.cleanup.keepWhen:
-  en: "Keep worktrees with local changes"
-  zh-CN: "保留有本地改动的 Worktree"
 worktree.cleanup.anyFiles:
   en: "Any local files"
   zh-CN: "任何本地文件"
@@ -6069,40 +5853,9 @@ worktree.cleanup.uncommitted:
 worktree.cleanup.tracked:
   en: "Edited tracked files"
   zh-CN: "已修改的跟踪文件"
-worktree.cleanup.afterDays:
-  en: "Delete inactive worktrees"
-  zh-CN: "删除不活跃的 Worktree"
-worktree.cleanup.afterSettledDays:
-  en: "Delete worktrees of done chats"
-  zh-CN: "删除已完成对话的 Worktree"
-worktree.cleanup.daysHint:
-  en: "Press Enter to save the number of days"
-  zh-CN: "按 Enter 保存天数"
-
-worktree.cleanup.daysOffHint:
-  en: "Turn it on to choose the number of days"
-  zh-CN: "开启后设置天数"
 worktree.cleanup.off:
   en: "Off"
   zh-CN: "关闭"
-worktree.cleanup.invalidDays:
-  en: "Enter a whole number of days up to 3650."
-  zh-CN: "请输入不超过 3650 的整数天数。"
-worktree.cleanup.onDelete:
-  en: "Delete worktrees with deleted threads"
-  zh-CN: "删除对话时删除 Worktree"
-worktree.cleanup.onMerge:
-  en: "Delete merged worktrees"
-  zh-CN: "删除已合并的 Worktree"
-worktree.cleanup.onUnchanged:
-  en: "Delete unchanged worktrees"
-  zh-CN: "删除无改动的 Worktree"
-worktree.cleanup.unchangedHint:
-  en: "Remove worktrees with no commits beyond the default branch"
-  zh-CN: "移除相比默认分支没有新增提交的 Worktree"
-worktree.cleanup.deleteNow:
-  en: "Delete now"
-  zh-CN: "立即删除"
 worktree.cleanup.deleting:
   en: "Deleting…"
   zh-CN: "正在删除…"
@@ -6152,9 +5905,6 @@ worktree.cleanup.trackedHint:
   en: "Deletes untracked and ignored files, including .env"
   zh-CN: "会删除未跟踪和已忽略的文件，包括 .env"
 
-worktree.cleanup.keepWhenHint:
-  en: "Which local changes keep a worktree from being deleted"
-  zh-CN: "哪些本地改动能让 Worktree 不被删除"
 worktree.move:
   en: "Move to new worktree"
   zh-CN: "移到新 Worktree"
@@ -6164,9 +5914,6 @@ worktree.moveTitle:
 worktree.moveHint:
   en: "The new worktree starts from the branch's committed files."
   zh-CN: "新 Worktree 从当前分支已提交的文件开始。"
-worktree.cleanup.advanced:
-  en: "Advanced"
-  zh-CN: "高级"
 worktree.protection.creationInterrupted:
   en: "Worktree creation was interrupted"
   zh-CN: "Worktree 创建已中断"
@@ -6483,45 +6230,13 @@ usage.calendarReading:
   en: "%{tokens} · %{requests} · %{cost}"
   zh-CN: "%{tokens} · %{requests} · %{cost}"
 
-settings.page.providers:
-  en: "Providers"
-  zh-CN: "智能体提供方"
-
-settings.provider.add:
-  en: "Add provider"
-  zh-CN: "添加提供方"
-
-settings.provider.finish:
-  en: "Done"
-  zh-CN: "完成"
-
-settings.provider.displayName:
-  en: "Display name"
-  zh-CN: "显示名称"
-
-settings.provider.instanceId:
-  en: "Instance ID"
-  zh-CN: "实例 ID"
-
-settings.provider.idHint:
-  en: "Start with a letter. Use letters, numbers, hyphens, or underscores."
-  zh-CN: "以字母开头，可使用字母、数字、连字符和下划线。"
-
-settings.provider.idTaken:
-  en: "This instance ID is already in use."
-  zh-CN: "此实例 ID 已被使用。"
-
-settings.provider.runtime:
-  en: "Runtime"
-  zh-CN: "运行环境"
-
 settings.provider.command:
   en: "Command"
   zh-CN: "命令"
 
 settings.provider.home:
-  en: "%{variable} path"
-  zh-CN: "%{variable} 路径"
+  en: "Configuration folder · %{variable}"
+  zh-CN: "配置目录 · %{variable}"
 
 settings.provider.shadowHome:
   en: "Shadow home path"
@@ -6550,14 +6265,6 @@ settings.provider.externalAuth:
 settings.provider.customAcp:
   en: "Custom ACP agent"
   zh-CN: "自定义 ACP 智能体"
-
-settings.provider.remove:
-  en: "Remove provider"
-  zh-CN: "移除提供方"
-
-settings.provider.removeHint:
-  en: "Existing chats will keep their history. To use them again, restore this instance ID."
-  zh-CN: "现有对话会保留历史记录。重新添加相同实例 ID 后可继续使用。"
 
 settings.provider.authenticated:
   en: "Signed in"
@@ -6639,10 +6346,6 @@ settings.provider.checkedMinutes:
   en: "Checked %{n} min ago"
   zh-CN: "%{n} 分钟前检查"
 
-settings.provider.skipAuth:
-  en: "Skip for now"
-  zh-CN: "暂时跳过"
-
 settings.provider.disabled:
   en: "Disabled"
   zh-CN: "已停用"
@@ -6658,45 +6361,9 @@ settings.provider.account:
   en: "Account"
   zh-CN: "账号"
 
-settings.provider.actions:
-  en: "Provider actions"
-  zh-CN: "提供方操作"
-
-settings.provider.attention:
-  en: "Needs attention"
-  zh-CN: "需要处理"
-
 settings.provider.checking:
   en: "Checking"
   zh-CN: "检查中"
-
-settings.provider.ready:
-  en: "Ready"
-  zh-CN: "就绪"
-
-settings.provider.off:
-  en: "Off"
-  zh-CN: "已停用"
-
-settings.provider.attentionCount.one:
-  en: "%{count} needs attention"
-  zh-CN: "%{count} 个需要处理"
-
-settings.provider.attentionCount.other:
-  en: "%{count} need attention"
-  zh-CN: "%{count} 个需要处理"
-
-settings.provider.checkingCount:
-  en: "%{n} checking"
-  zh-CN: "%{n} 个检查中"
-
-settings.provider.readyCount:
-  en: "%{n} ready"
-  zh-CN: "%{n} 个就绪"
-
-settings.provider.offCount:
-  en: "%{n} off"
-  zh-CN: "%{n} 个已停用"
 
 settings.provider.checkingInstall:
   en: "Checking install and sign-in…"
@@ -6710,10 +6377,6 @@ settings.provider.switchAccount:
   en: "Switch account"
   zh-CN: "切换账号"
 
-settings.provider.variableCount:
-  en: "%{n} configured"
-  zh-CN: "已配置 %{n} 个"
-
 settings.provider.detected:
   en: "Detected on this Mac"
   zh-CN: "本机已检测到"
@@ -6726,37 +6389,9 @@ settings.provider.detectedOnComputer:
   en: "Detected on this computer"
   zh-CN: "本机已检测到"
 
-settings.provider.notInstalledGroup:
-  en: "Not installed"
-  zh-CN: "未安装"
-
-settings.provider.localDrivers:
-  en: "Other agents"
-  zh-CN: "其他智能体"
-
-settings.provider.installed:
-  en: "Installed"
-  zh-CN: "已安装"
-
-settings.provider.installedVersion:
-  en: "Installed · %{version}"
-  zh-CN: "已安装 · %{version}"
-
-settings.provider.needsBinary:
-  en: "Needs %{binary}"
-  zh-CN: "需要 %{binary}"
-
-settings.provider.addedCount:
-  en: "%{n} added"
-  zh-CN: "已添加 %{n} 个"
-
 settings.provider.installGuide:
   en: "Install guide"
   zh-CN: "安装指南"
-
-settings.provider.sameAccount:
-  en: "Same account as %{name}"
-  zh-CN: "沿用 %{name} 的账号"
 
 settings.provider.anotherClaude:
   en: "Another Claude account"
@@ -6778,73 +6413,17 @@ settings.provider.anotherOpenCode:
   en: "Another OpenCode account"
   zh-CN: "另一个 OpenCode 账号"
 
-settings.provider.claudeAccountHint:
-  en: "Separate config dir; multiple accounts not recommended"
-  zh-CN: "独立配置目录，不建议多账号"
-
 settings.provider.anotherCodexHint:
   en: "Separate sign-in, shared sessions"
   zh-CN: "独立登录，共享会话"
-
-settings.provider.editId:
-  en: "Edit instance ID"
-  zh-CN: "编辑实例 ID"
-
-settings.provider.advanced:
-  en: "Advanced"
-  zh-CN: "高级"
-
-settings.provider.addAndSignIn:
-  en: "Add and sign in"
-  zh-CN: "添加并登录"
 
 settings.provider.install:
   en: "Install"
   zh-CN: "安装"
 
-settings.provider.foundBinary:
-  en: "Found %{binary}"
-  zh-CN: "已找到 %{binary}"
-
-settings.provider.credentialSource:
-  en: "From %{path}"
-  zh-CN: "来自 %{path}"
-
-settings.provider.instanceAdded:
-  en: "%{name} was added."
-  zh-CN: "已添加 %{name}。"
-
-settings.provider.startChat:
-  en: "Start a chat"
-  zh-CN: "开始对话"
-
-settings.model.main:
-  en: "Main"
-  zh-CN: "主列表"
-
-settings.model.more:
-  en: "More"
-  zh-CN: "更多"
-
-settings.model.off:
-  en: "Off"
-  zh-CN: "隐藏"
-
-settings.model.newestOnly:
-  en: "Newest only"
-  zh-CN: "仅显示最新"
-
-settings.model.tierSummary:
-  en: "%{main} main · %{more} in More · %{off} off"
-  zh-CN: "主列表 %{main} · 更多 %{more} · 隐藏 %{off}"
-
 picker.moreModels:
   en: "More models"
   zh-CN: "更多模型"
-
-settings.provider.signInStep:
-  en: "Sign-in"
-  zh-CN: "登录"
 
 settings.provider.name:
   en: "Name"
@@ -6955,8 +6534,8 @@ settings.registry.installFailed:
   zh-CN: "安装失败。"
 
 env.remote:
-  en: "Remote environment"
-  zh-CN: "远程环境"
+  en: "Remote machine"
+  zh-CN: "远程机器"
 
 transport.remote:
   en: "Remote"
@@ -6999,8 +6578,8 @@ connection.reconnectingAfter:
   zh-CN: "正在重连：%{reason}"
 
 remote.failure.unreachable:
-  en: "Environment unreachable"
-  zh-CN: "无法连接到该环境"
+  en: "Machine unreachable"
+  zh-CN: "无法连接到该机器"
 
 remote.failure.relay:
   en: "Relay unavailable"
@@ -7035,20 +6614,20 @@ remote.failure.approvalPending:
   zh-CN: "等待宿主机批准"
 
 remote.failure.invalidResponse:
-  en: "Unexpected response from the environment"
-  zh-CN: "环境返回了无法识别的响应"
+  en: "Unexpected response from the machine"
+  zh-CN: "机器返回了无法识别的响应"
 
 failure.unknownEnvironment:
-  en: "This environment is no longer paired"
-  zh-CN: "该环境已不再配对"
+  en: "This machine is no longer paired"
+  zh-CN: "该机器已不再配对"
 
 failure.learnedEnvironmentRoute:
   en: "This route is advertised by the host"
   zh-CN: "此路由由主机公布"
 
 failure.lastEnvironmentRoute:
-  en: "Keep at least one paired route for this environment"
-  zh-CN: "此环境至少需要保留一条配对路由"
+  en: "Keep at least one paired route for this machine"
+  zh-CN: "此机器至少需要保留一条配对路由"
 
 failure.pairingExpired:
   en: This pairing code has expired or was already used
@@ -7063,12 +6642,12 @@ failure.remoteAuthentication:
   zh-CN: "配对码无效、已过期或已被撤销，请在宿主机上重新生成。"
 
 failure.environmentMismatch:
-  en: "The environment at this address is a different machine"
-  zh-CN: "该地址上的环境是另一台机器"
+  en: "A different machine answers at this address"
+  zh-CN: "该地址上的是另一台机器"
 
 failure.environmentStorage:
-  en: "Could not save the environment's credentials"
-  zh-CN: "无法保存该环境的凭据"
+  en: "Could not save the machine's credentials"
+  zh-CN: "无法保存该机器的凭据"
 
 failure.insufficientScope:
   en: "This device is not allowed to do that"
@@ -7082,25 +6661,13 @@ failure.tailnetUnavailable:
   en: "Tailscale is not available"
   zh-CN: "Tailscale 不可用"
 
-settings.group.remote:
-  en: "Remote environments"
-  zh-CN: "远程环境"
-
 remote.add:
-  en: "Add environment"
-  zh-CN: "添加环境"
+  en: "Add machine"
+  zh-CN: "添加机器"
 
 remote.retry:
   en: "Reconnect"
   zh-CN: "重新连接"
-
-remote.none:
-  en: "No remote environments"
-  zh-CN: "没有远程环境"
-
-remote.noneHint:
-  en: "Add one with a pairing link, or sign in to S1 Connect"
-  zh-CN: "用配对链接添加，或登录 S1 Connect"
 
 remote.forget.title:
   en: "Remove %{name} from this device?"
@@ -7115,12 +6682,12 @@ remote.forget.action:
   zh-CN: "从此设备移除"
 
 remote.pair.title:
-  en: "Add environment"
-  zh-CN: "添加环境"
+  en: "Add machine"
+  zh-CN: "添加机器"
 
 remote.pair.confirmTitle:
-  en: "Connect to this environment?"
-  zh-CN: "连接到这个环境？"
+  en: "Connect to this machine?"
+  zh-CN: "连接到这台机器？"
 
 remote.pair.continue:
   en: "Continue"
@@ -7143,8 +6710,8 @@ remote.pair.linkPlaceholder:
   zh-CN: "配对链接或地址"
 
 remote.pair.linkHint:
-  en: "Paste a link from Sharing & access › Add device on the other machine, or enter its address and code. Links expire in 5 minutes."
-  zh-CN: "粘贴对方机器「共享与访问 › 添加设备」生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
+  en: "Paste a link from Settings › Machines › Add device on the other machine, or enter its address and code. Links expire in 5 minutes."
+  zh-CN: "粘贴对方机器「设置 › 机器 › 添加设备」生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
 
 remote.pair.deviceName:
   en: "Device name"
@@ -7202,17 +6769,9 @@ remote.diagnosis:
   en: "Diagnosis"
   zh-CN: "诊断"
 
-remote.hideDetails:
-  en: "Hide details"
-  zh-CN: "收起详情"
-
-remote.showDetails:
-  en: "Show details"
-  zh-CN: "展开详情"
-
 remote.hop.discovery:
-  en: "finding the environment"
-  zh-CN: "查找环境"
+  en: "finding the machine"
+  zh-CN: "查找机器"
 
 remote.hop.hello:
   en: "handshake"
@@ -7264,15 +6823,15 @@ remote.route.confirmTitle:
 
 remote.route.hint:
   en: "Pair this machine over another address, like its Tailscale name, to add a backup connection instead of a duplicate."
-  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对这台机器，可添加备用连接方式，不会新建重复环境。"
+  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对这台机器，可添加备用连接方式，不会新建重复机器。"
 
 remote.route.inUse:
   en: "In use"
   zh-CN: "使用中"
 
 remote.route.lastHint:
-  en: "An environment needs at least one route"
-  zh-CN: "环境至少要保留一条路由"
+  en: "A machine needs at least one route"
+  zh-CN: "机器至少要保留一条路由"
 
 remote.route.learned:
   en: "Provided by the machine"
@@ -7351,8 +6910,8 @@ remote.writeSettings:
   zh-CN: "修改设置"
 
 remote.manageProviders:
-  en: "Manage providers"
-  zh-CN: "管理智能体提供方"
+  en: "Manage agents"
+  zh-CN: "管理智能体"
 
 remote.writeSource:
   en: "Make Git changes"
@@ -7361,10 +6920,6 @@ remote.writeSource:
 remote.manageDevices:
   en: "Manage device access"
   zh-CN: "管理设备访问权限"
-
-remote.routes:
-  en: "Connections"
-  zh-CN: "连接方式"
 
 remote.ssh.placeholder:
   en: "user@host or SSH alias"
@@ -7406,41 +6961,13 @@ remote.step.updateClient:
   en: "Update s1code on this device or the host"
   zh-CN: "更新本设备或宿主机上的 s1code"
 
-settings.page.sharing:
-  en: "Sharing & access"
-  zh-CN: "共享与访问"
-
-settings.scope.separator:
-  en: "/"
-  zh-CN: "/"
-
-settings.scope.project:
-  en: "Project scope"
-  zh-CN: "项目范围"
-
 settings.scope.unavailable:
   en: "Unavailable selection"
   zh-CN: "所选范围不可用"
 
-settings.scope.inherit:
-  en: "Inherit machine default"
-  zh-CN: "继承机器默认"
-
-settings.scope.useDefault:
-  en: "Use default"
-  zh-CN: "使用默认值"
-
-settings.scope.defaultValue:
-  en: "Default · %{value}"
-  zh-CN: "默认 · %{value}"
-
-settings.scope.inherited:
-  en: "Machine default · %{value}"
-  zh-CN: "机器默认 · %{value}"
-
 settings.target:
-  en: "Environment"
-  zh-CN: "环境"
+  en: "Machine"
+  zh-CN: "机器"
 
 sharing.endpoint.ready:
   en: "Other devices on the network can connect"
@@ -7607,8 +7134,8 @@ remote.failure.originUnreachable:
   zh-CN: "隧道无法连接到主机"
 
 remote.failure.notLinked:
-  en: "This environment is no longer linked to the account"
-  zh-CN: "该环境已解除账号关联"
+  en: "This machine is no longer linked to the account"
+  zh-CN: "该机器已解除账号关联"
 
 remote.failure.tunnelPending:
   en: "The host tunnel is starting"
@@ -7663,8 +7190,8 @@ connect.none:
   zh-CN: "这个账号下还没有机器"
 
 connect.noneHint:
-  en: "Turn on S1 Connect in Sharing & access on a machine to see it here"
-  zh-CN: "在机器的「共享与访问」中开启 S1 Connect 后会显示在这里"
+  en: "Turn on S1 Connect on a machine to see it here"
+  zh-CN: "在机器上开启 S1 Connect 后会显示在这里"
 
 connect.added:
   en: "Added"
@@ -7738,13 +7265,9 @@ connect.account:
   en: "S1 Connect account"
   zh-CN: "S1 Connect 账号"
 
-connect.accountPage:
-  en: "Manage"
-  zh-CN: "管理"
-
 connect.accountHint:
-  en: "Environments linked to your account. Manage connections on this device in Settings."
-  zh-CN: "已关联到你账号的环境。本设备上的连接请在设置中管理。"
+  en: "Machines linked to your account. Manage connections on this device in Settings."
+  zh-CN: "已关联到你账号的机器。本设备上的连接请在设置中管理。"
 
 connect.thisMachineNamed:
   en: "%{name} (this machine)"
@@ -7775,24 +7298,24 @@ connect.deregister:
   zh-CN: "解除关联"
 
 connect.deregisterTitle:
-  en: "Unlink this environment?"
-  zh-CN: "解除此环境的关联？"
+  en: "Unlink this machine?"
+  zh-CN: "解除此机器的关联？"
 
 connect.deregisterBody:
   en: "Removes it from your account, revokes S1 Connect access, and deletes its tunnel. Local connections stay."
-  zh-CN: "会从账号移除此环境，撤销 S1 Connect 访问并删除隧道。设备上的本地连接不受影响。"
+  zh-CN: "会从账号移除此机器，撤销 S1 Connect 访问并删除隧道。设备上的本地连接不受影响。"
 
 connect.setup.title:
   en: "Set up S1 Connect"
   zh-CN: "设置 S1 Connect"
 
 connect.setup.hint:
-  en: "Link this environment and connect your others, all in one place."
-  zh-CN: "在这里关联此环境，并连接其他环境。"
+  en: "Link this machine and connect your others, all in one place."
+  zh-CN: "在这里关联此机器，并连接其他机器。"
 
 connect.setup.publish:
-  en: "Link this environment"
-  zh-CN: "关联此环境"
+  en: "Link this machine"
+  zh-CN: "关联此机器"
 
 connect.setup.publishHint:
   en: "Your signed-in devices can reach it through S1 Connect"
@@ -7815,8 +7338,8 @@ connect.setup.dontShow:
   zh-CN: "不再显示"
 
 connect.setup.noOthers:
-  en: "No other environments linked to your account yet"
-  zh-CN: "账号下还没有其他已关联的环境"
+  en: "No other machines linked to your account yet"
+  zh-CN: "账号下还没有其他已关联的机器"
 
 connect.adding:
   en: "Adding…"
@@ -7877,14 +7400,6 @@ sharing.createTitle:
 settings.targetOffline:
   en: "Offline"
   zh-CN: "离线"
-
-sharing.thisMachine:
-  en: "This machine"
-  zh-CN: "本机"
-
-sharing.reach:
-  en: "Ways to reach %{name}"
-  zh-CN: "连接到「%{name}」的方式"
 
 sharing.noClientsHint:
   en: "Create a link and open it on the device you want to add"
@@ -7966,18 +7481,6 @@ env.status.attempt:
   en: "attempt %{attempt}"
   zh-CN: "第 %{attempt} 次尝试"
 
-env.map.view:
-  en: "Environment view"
-  zh-CN: "环境视图"
-
-env.map.mode:
-  en: "Map"
-  zh-CN: "连接图"
-
-env.map.list:
-  en: "List"
-  zh-CN: "列表"
-
 env.map.thisApp:
   en: "This app"
   zh-CN: "此应用"
@@ -7985,18 +7488,6 @@ env.map.thisApp:
 env.map.standby:
   en: "Standby"
   zh-CN: "待命"
-
-env.map.trying:
-  en: "Connecting"
-  zh-CN: "正在连接"
-
-env.map.refused:
-  en: "Sign-in refused"
-  zh-CN: "登录被拒绝"
-
-env.map.idle:
-  en: "Not in use"
-  zh-CN: "未使用"
 
 env.map.relayChecking:
   en: "Checking…"
@@ -8023,24 +7514,16 @@ env.map.accountStatus:
   zh-CN: "%{state} · %{relay}"
 
 env.map.foldOffline:
-  en: "%{count} offline environments"
-  zh-CN: "%{count} 个离线环境"
+  en: "%{count} offline machines"
+  zh-CN: "%{count} 台离线机器"
 
 env.map.foldOff:
-  en: "%{count} switched-off environments"
-  zh-CN: "%{count} 个已关闭的环境"
-
-env.map.foldOffered:
-  en: "%{count} machines to add"
-  zh-CN: "%{count} 台待添加的机器"
-
-env.map.addHint:
-  en: "Pair another machine with a link"
-  zh-CN: "用配对链接接入另一台机器"
+  en: "%{count} switched-off machines"
+  zh-CN: "%{count} 台已关闭的机器"
 
 remote.forget.unlinkedBody:
   en: "Clears pairing, credentials, and cached chats on this device. It’s no longer on your S1 Connect account."
-  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。该环境已从你的 S1 Connect 账号移除。"
+  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。该机器已从你的 S1 Connect 账号移除。"
 
 env.pin:
   en: "Pin"
@@ -8050,29 +7533,13 @@ env.unpin:
   en: "Unpin"
   zh-CN: "取消置顶"
 
-env.switchOnNamed:
-  en: "Turn on %{name}"
-  zh-CN: "开启 %{name}"
-
-env.switchOffNamed:
-  en: "Turn off %{name}"
-  zh-CN: "关闭 %{name}"
-
-env.pinned:
-  en: "Pinned"
-  zh-CN: "已置顶"
-
-env.others:
-  en: "Other environments"
-  zh-CN: "其他环境"
-
 env.rename.action:
   en: "Rename…"
   zh-CN: "重命名…"
 
 env.rename.title:
-  en: "Rename environment"
-  zh-CN: "重命名环境"
+  en: "Rename machine"
+  zh-CN: "重命名机器"
 
 env.rename.name:
   en: "Name"
@@ -8095,16 +7562,16 @@ env.rename.tooLong:
   zh-CN: "最多输入 %{max} 个字符。"
 
 env.rename.notConnected:
-  en: "Connect to this environment to rename it."
-  zh-CN: "连接到此环境后才能重命名。"
+  en: "Connect to this machine to rename it."
+  zh-CN: "连接到此机器后才能重命名。"
 
 env.rename.hostTooOld:
-  en: "Update s1code on this environment to rename it."
-  zh-CN: "请先更新此环境上的 s1code 再重命名。"
+  en: "Update s1code on this machine to rename it."
+  zh-CN: "请先更新此机器上的 s1code 再重命名。"
 
 env.rename.noSettingsWrite:
-  en: "Your session on this environment can't change its settings."
-  zh-CN: "当前会话无权修改此环境的设置。"
+  en: "Your session on this machine can't change its settings."
+  zh-CN: "当前会话无权修改此机器的设置。"
 
 connect.browserHint:
   en: "Complete sign-in in your browser. This window closes automatically."
@@ -8113,10 +7580,6 @@ connect.browserHint:
 connect.openAgain:
   en: "Open again"
   zh-CN: "重新打开"
-
-connect.pitch:
-  en: "Reach your machines from anywhere, no port forwarding"
-  zh-CN: "随时随地连回你的机器，无需端口转发"
 
 connect.machines.one:
   en: "%{count} machine"
@@ -8423,10 +7886,6 @@ branchPicker.error.notFound:
   en: "This ref no longer exists."
   zh-CN: "此分支已不存在。"
 
-settings.page.sourceControl:
-  en: "Source control"
-  zh-CN: "源码托管"
-
 settings.page.diffs:
   en: "Diffs & pull requests"
   zh-CN: "差异与拉取请求"
@@ -8439,25 +7898,9 @@ settings.diffs.layout:
   en: "Diff layout"
   zh-CN: "差异布局"
 
-settings.diffs.layoutHint:
-  en: "Unified or side by side. You can change it in the diff toolbar."
-  zh-CN: "统一视图或左右对比，也可以在差异工具栏切换。"
-
 settings.diffs.ignoreWhitespace:
   en: "Hide whitespace changes"
   zh-CN: "隐藏空白字符变更"
-
-settings.diffs.ignoreWhitespaceHint:
-  en: "Hide changes that only touch spaces or tabs"
-  zh-CN: "隐藏只改动空格或制表符的变更"
-
-settings.diffs.filesCollapsed:
-  en: "Default diff file state"
-  zh-CN: "差异文件默认状态"
-
-settings.diffs.filesCollapsedHint:
-  en: "Automatic opens up to three files, or the first file in a larger diff"
-  zh-CN: "自动模式展开不超过三个文件的差异，文件更多时仅展开第一个"
 
 settings.diffs.automatic:
   en: "Automatic"
@@ -8468,20 +7911,12 @@ settings.diffs.expanded:
   zh-CN: "展开"
 
 settings.diffs.wrapLines:
-  en: "Wrap diff lines"
-  zh-CN: "差异行自动换行"
-
-settings.diffs.wrapLinesHint:
-  en: "Wrap long lines instead of scrolling sideways"
-  zh-CN: "长行自动换行，不横向滚动"
+  en: "Wrap long lines"
+  zh-CN: "长行自动换行"
 
 settings.diffs.colors:
   en: "Diff colors"
   zh-CN: "差异配色"
-
-settings.diffs.colorsHint:
-  en: "Colors for added and removed lines and their counts"
-  zh-CN: "新增与删除行及其计数的颜色"
 
 settings.diffs.redGreen:
   en: "Red & green"
@@ -8496,8 +7931,8 @@ settings.diffs.pullRequests:
   zh-CN: "拉取请求"
 
 settings.diffs.proactivePanels:
-  en: "Open pull requests and changes proactively"
-  zh-CN: "主动打开拉取请求和改动"
+  en: "Open pull requests and changes on their own"
+  zh-CN: "自动打开拉取请求和改动"
 
 settings.diffs.proactivePanelsHint:
   en: "Open linked pull request, or Changes after 3+ files or 50+ lines"
@@ -8506,10 +7941,6 @@ settings.diffs.proactivePanelsHint:
 settings.diffs.pullRequestLinks:
   en: "Open linked pull requests in s1code"
   zh-CN: "在 s1code 中打开已关联的拉取请求"
-
-settings.diffs.pullRequestLinksHint:
-  en: "Open pull request links in the workbench instead of on GitHub"
-  zh-CN: "在工作台中打开拉取请求链接，而不是跳转到 GitHub"
 
 settings.key.diffCollapse:
   en: "Expand or collapse all diff files"
@@ -8607,65 +8038,25 @@ settings.sourceControl.git:
   en: "Git"
   zh-CN: "Git"
 
-settings.sourceControl.github:
-  en: "GitHub"
-  zh-CN: "GitHub"
-
-settings.sourceControl.versionControl:
-  en: "Version control"
-  zh-CN: "版本控制"
-
-settings.sourceControl.providers:
-  en: "Source control providers"
-  zh-CN: "源码托管服务"
-
-settings.sourceControl.scan:
-  en: "Scan"
-  zh-CN: "扫描"
-
-settings.sourceControl.rescan:
-  en: "Rescan Git and hosting integrations"
-  zh-CN: "重新扫描 Git 和托管服务"
-
 settings.sourceControl.scanning:
   en: "Scanning Git and hosting integrations…"
   zh-CN: "正在扫描 Git 和托管服务…"
 
 settings.sourceControl.scanFailed:
-  en: "Could not scan the server environment"
-  zh-CN: "无法扫描 Daemon 环境"
+  en: "Could not check the tools on this machine"
+  zh-CN: "无法检查此机器上的工具"
 
 settings.sourceControl.offline:
-  en: "Connect an environment to see its version control tools"
-  zh-CN: "连接环境后即可查看版本控制工具"
-
-settings.sourceControl.version:
-  en: "Version %{version}"
-  zh-CN: "版本 %{version}"
-
-settings.sourceControl.installed:
-  en: "Installed"
-  zh-CN: "已安装"
-
-settings.sourceControl.missing:
-  en: "Not installed"
-  zh-CN: "未安装"
+  en: "Connect this machine to see its accounts"
+  zh-CN: "连接此机器后即可查看账号"
 
 settings.sourceControl.installGit:
   en: "Install Git from git-scm.com/downloads or your package manager"
   zh-CN: "从 git-scm.com/downloads 或包管理器安装 Git"
 
-settings.sourceControl.installGh:
-  en: "Install gh from cli.github.com, or run brew install gh"
-  zh-CN: "从 cli.github.com 安装 gh，或运行 brew install gh"
-
 settings.sourceControl.signedIn:
   en: "Signed in"
   zh-CN: "已登录"
-
-settings.sourceControl.signedOut:
-  en: "Not signed in"
-  zh-CN: "未登录"
 
 settings.sourceControl.authUnknown:
   en: "Sign-in status unknown"
@@ -8676,12 +8067,8 @@ settings.sourceControl.accountOnHost:
   zh-CN: "%{account}（%{host}）"
 
 settings.sourceControl.environmentToken:
-  en: "Using %{variable} from the server environment."
-  zh-CN: "正在使用 Daemon 环境中的 %{variable}。"
-
-settings.sourceControl.loginHint:
-  en: "Run gh auth login to sign in to GitHub CLI"
-  zh-CN: "运行 gh auth login 登录 GitHub CLI"
+  en: "Uses %{variable} from the daemon's environment"
+  zh-CN: "使用 Daemon 环境变量 %{variable}"
 
 pr.watch:
   en: "Watch for changes"
@@ -9718,73 +9105,29 @@ settings.repository.title:
   en: "Repositories"
   zh-CN: "仓库"
 
-settings.repository.scope:
-  en: "Project scope"
-  zh-CN: "项目范围"
-
-settings.repository.allProjects:
-  en: "All projects"
-  zh-CN: "所有项目"
-
-settings.repository.inherited:
-  en: "Inherited from all projects"
-  zh-CN: "继承所有项目的默认设置"
-
 settings.repository.lastSelected:
   en: "Last selected"
   zh-CN: "上次选择"
 
 settings.repository.mergeMethod:
-  en: "Default pull request merge method"
-  zh-CN: "默认拉取请求合并方式"
-
-settings.repository.mergeMethodHint:
-  en: "Preselected when merging a pull request in s1code"
-  zh-CN: "在 s1code 合并拉取请求时默认选中"
+  en: "Merge method"
+  zh-CN: "合并方式"
 
 settings.repository.agentCredits:
   en: "Remove agent credits when merging"
   zh-CN: "合并时移除智能体署名"
 
 settings.repository.agentCreditsHint:
-  en: "Strip agent signatures from squash commits; human co-authors stay"
-  zh-CN: "从压缩合并的提交信息中移除智能体署名，保留人类共同作者"
-
-settings.repository.projectAutoPullHint:
-  en: "Pull this project’s default branch when it has no local changes"
-  zh-CN: "此项目没有本地改动时，自动拉取默认分支"
+  en: "Strips agent signatures from squash commits; human co-authors stay"
+  zh-CN: "从压缩合并的提交中去掉智能体署名，保留人类共同作者"
 
 settings.sourceControl.cliAccount:
   en: "Using the GitHub CLI account."
   zh-CN: "正在使用 GitHub CLI 账号。"
 
-settings.sourceControl.ghMissing:
-  en: "GitHub CLI not installed"
-  zh-CN: "未安装 GitHub CLI"
-
 settings.worktree.creation:
   en: "New worktrees"
   zh-CN: "新建 Worktree"
-
-settings.worktree.branches:
-  en: "Branch names"
-  zh-CN: "分支命名"
-
-settings.worktree.startFromRemoteHint:
-  en: "Use the latest remote commit instead of your local branch"
-  zh-CN: "基于远端最新提交创建，而非本地分支"
-
-settings.gitFetchDisable:
-  en: "Turn off automatic Git fetch"
-  zh-CN: "关闭 Git 自动获取"
-
-settings.repository.projectSettings:
-  en: "Repository settings"
-  zh-CN: "仓库设置"
-
-settings.gitFetchTurnOff:
-  en: "Turn off"
-  zh-CN: "关闭"
 
 settings.nav.agents:
   en: "Agents"
@@ -9844,7 +9187,7 @@ updates.availableItems:
 
 updates.machines:
   en: "Machines"
-  zh-CN: "运行环境"
+  zh-CN: "机器"
 
 updates.software:
   en: "App update"
@@ -9979,12 +9322,12 @@ updates.output:
   zh-CN: "更新输出"
 
 updates.resultEnvironments.one:
-  en: "%{count} environment"
-  zh-CN: "%{count} 个环境"
+  en: "%{count} machine"
+  zh-CN: "%{count} 台机器"
 
 updates.resultEnvironments.other:
-  en: "%{count} environments"
-  zh-CN: "%{count} 个环境"
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
 
 updates.resultUpdated:
   en: "Updated %{targets}"
@@ -10270,10 +9613,6 @@ remote.route.copy:
   en: "Copy address"
   zh-CN: "复制地址"
 
-remote.advanced:
-  en: "Advanced"
-  zh-CN: "高级"
-
 sharing.network:
   en: "Network access"
   zh-CN: "局域网访问"
@@ -10326,37 +9665,33 @@ settings.env.restarting:
   en: "Restarting…"
   zh-CN: "正在重启…"
 
-settings.env.local:
-  en: "Local environment"
-  zh-CN: "本地环境"
-
 settings.env.local.onHint:
-  en: "Runs agents on this computer. Turn off to use only remote environments."
-  zh-CN: "在本机运行智能体。关闭后仅使用远程环境。"
+  en: "Runs agents on this computer. Turn off to use only remote machines."
+  zh-CN: "在本机运行智能体。关闭后仅使用远程机器。"
 
 settings.env.local.offHint:
-  en: "Agents run only in remote environments"
-  zh-CN: "仅在远程环境中运行智能体"
+  en: "Agents run only on remote machines"
+  zh-CN: "仅在远程机器上运行智能体"
 
 settings.env.local.offTitle:
-  en: "Turn off the local environment?"
-  zh-CN: "关闭本地环境？"
+  en: "Turn off agents on this computer?"
+  zh-CN: "停止在本机运行智能体？"
 
 settings.env.local.offBody:
-  en: "s1code restarts and stops the daemon on this computer. Agents and terminals running here stop, and other devices can no longer reach this computer. Your projects, history and remote environments stay."
-  zh-CN: "s1code 将重启并停止本机 Daemon。正在运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程环境不受影响。"
+  en: "s1code restarts and stops the daemon on this computer. Agents and terminals running here stop, and other devices can no longer reach this computer. Your projects, history and remote machines stay."
+  zh-CN: "s1code 将重启并停止本机 Daemon。正在运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程机器不受影响。"
 
 settings.env.local.serviceBody:
-  en: "s1code restarts without connecting to this computer. Its daemon runs as a background service and keeps running; run s1-daemon service uninstall to stop it. Your projects, history and remote environments stay."
-  zh-CN: "s1code 将重启，不再连接本机。本机 Daemon 作为后台服务运行，不会停止；如需停止，请运行 s1-daemon service uninstall。你的项目、历史记录和远程环境不受影响。"
+  en: "s1code restarts without connecting to this computer. Its daemon runs as a background service and keeps running; run s1-daemon service uninstall to stop it. Your projects, history and remote machines stay."
+  zh-CN: "s1code 将重启，不再连接本机。本机 Daemon 作为后台服务运行，不会停止；如需停止，请运行 s1-daemon service uninstall。你的项目、历史记录和远程机器不受影响。"
 
 settings.env.local.turnOff:
   en: "Restart and turn off"
   zh-CN: "重启并关闭"
 
 settings.env.local.onTitle:
-  en: "Turn on the local environment?"
-  zh-CN: "开启本地环境？"
+  en: "Run agents on this computer?"
+  zh-CN: "在本机运行智能体？"
 
 settings.env.local.onBody:
   en: "s1code restarts and starts the daemon on this computer."
@@ -10367,16 +9702,16 @@ settings.env.local.turnOn:
   zh-CN: "重启并开启"
 
 empty.computerOff.title:
-  en: "Local environment is off"
-  zh-CN: "本地环境已关闭"
+  en: "This computer is off"
+  zh-CN: "本机已关闭"
 
 empty.computerOff.body:
-  en: "Turn it back on, or add a remote environment."
-  zh-CN: "重新开启本地环境，或添加远程环境。"
+  en: "Turn it back on, or add a remote machine."
+  zh-CN: "重新开启本机，或添加远程机器。"
 
 empty.computerOff.settings:
-  en: "Open environment settings"
-  zh-CN: "打开环境设置"
+  en: "Open Machines"
+  zh-CN: "打开机器设置"
 
 settings.about.logs:
   en: "Logs"
@@ -10401,18 +9736,6 @@ failure.unsupported:
 nav.review:
   en: "Review"
   zh-CN: "审阅"
-
-settings.navigationEntries:
-  en: "Navigation entries"
-  zh-CN: "导航入口"
-
-settings.navigationEntriesHint:
-  en: "Choose which optional links appear in the sidebar on this device."
-  zh-CN: "选择在此设备的侧栏中显示哪些可选入口。"
-
-settings.navigationEntriesCount:
-  en: "%{count} of 1 on"
-  zh-CN: "已开启 %{count} / 1"
 
 forge.checkout:
   en: "Check out"
@@ -10482,8 +9805,8 @@ settings.commit.reviewGuides:
   en: "Review guides"
   zh-CN: "评审导览"
 settings.commit.reviewGuidesHint:
-  en: "Show the Guide tab on pull requests. Writing a guide sends the diff and settled review comments to the text generation model."
-  zh-CN: "在拉取请求中显示导览标签。撰写导览时会将差异和已解决或过时的评审评论发给文本生成模型。"
+  en: "Adds a Guide tab. Writing a guide sends the diff to the text model"
+  zh-CN: "增加「导览」标签。撰写导览时会把改动发给文本模型"
 pr.guide:
   en: "Guide"
   zh-CN: "导览"
@@ -11102,10 +10425,6 @@ settings.provider.claudeAccount:
   en: "Claude.ai account"
   zh-CN: "Claude.ai 账号"
 
-settings.provider.unreported:
-  en: "Billing method unavailable"
-  zh-CN: "未提供计费方式"
-
 settings.provider.googlePlatform:
   en: "Google Cloud Agent Platform"
   zh-CN: "Google Cloud Agent Platform"
@@ -11147,8 +10466,8 @@ usage.limits.expired:
   zh-CN: "等待更新"
 
 usage.limits.empty:
-  en: "No active providers report plan limits."
-  zh-CN: "当前没有可显示套餐额度的提供方。"
+  en: "No agents report plan limits."
+  zh-CN: "当前没有可显示套餐额度的智能体。"
 
 usage.tab.summary:
   en: "Summary"
@@ -11698,25 +11017,9 @@ browser.fit:
   en: "Fit to panel"
   zh-CN: "适应面板"
 
-browser.advanced:
-  en: "Advanced"
-  zh-CN: "高级"
-
 browser.accessGroup:
   en: "Agent browser"
   zh-CN: "智能体浏览器"
-
-browser.access:
-  en: "Allow agents to use the browser"
-  zh-CN: "智能体浏览器访问"
-
-browser.accessHint:
-  en: "Each project can override this machine’s default."
-  zh-CN: "各项目可以覆盖这台机器的默认设置。"
-
-browser.projectAccessHint:
-  en: "This project can override the machine default."
-  zh-CN: "此项目可单独设置，重置后沿用机器默认值。"
 
 browser.browsing:
   en: "Your browser"
@@ -11741,10 +11044,6 @@ browser.renameProfile:
 browser.profileName:
   en: "Profile name"
   zh-CN: "配置名称"
-
-browser.setDefault:
-  en: "Make default"
-  zh-CN: "设为默认"
 
 browser.removeProfile:
   en: "Remove profile"
@@ -12113,6 +11412,698 @@ pr.checksRunning:
 pr.checksCancelled:
   en: "Checks cancelled"
   zh-CN: "检查已取消"
+
+machines.access:
+  en: "Who can reach it"
+  zh-CN: "谁能连接它"
+
+machines.add:
+  en: "Add machine"
+  zh-CN: "添加机器"
+
+machines.addComputer:
+  en: "A computer running s1code"
+  zh-CN: "一台装了 s1code 的电脑"
+
+machines.addComputerHint:
+  en: "Sign in to S1 Connect there and it shows up here"
+  zh-CN: "在那台电脑上登录 S1 Connect，它会自己出现在这里"
+
+machines.addLink:
+  en: "Pairing link or code"
+  zh-CN: "配对链接或配对码"
+
+machines.addLinkHint:
+  en: "From “Add device” on the other machine"
+  zh-CN: "在另一台机器上点「添加设备」获取"
+
+machines.addServer:
+  en: "A server you only reach from its own terminal"
+  zh-CN: "只能通过终端登录的服务器"
+
+machines.addServerSignIn:
+  en: "Sign in to S1 Connect first"
+  zh-CN: "请先登录 S1 Connect"
+
+machines.agents.one:
+  en: "%{count} agent"
+  zh-CN: "%{count} 个智能体"
+
+machines.agents.other:
+  en: "%{count} agents"
+  zh-CN: "%{count} 个智能体"
+
+machines.agentsHere:
+  en: "Agents"
+  zh-CN: "智能体"
+
+machines.inAccount:
+  en: "In your S1 Connect account"
+  zh-CN: "你的 S1 Connect 账号里的机器"
+
+machines.lan:
+  en: "LAN"
+  zh-CN: "局域网"
+
+machines.myDevices:
+  en: "My signed-in devices"
+  zh-CN: "我登录过的设备"
+
+machines.needYou.one:
+  en: "%{count} needs you"
+  zh-CN: "%{count} 个等你处理"
+
+machines.needYou.other:
+  en: "%{count} need you"
+  zh-CN: "%{count} 个等你处理"
+
+machines.noAccess:
+  en: "You can't manage devices on this machine"
+  zh-CN: "你无法管理这台机器上的设备"
+
+machines.onIt:
+  en: "On this machine"
+  zh-CN: "在这台机器上"
+
+machines.reach:
+  en: "How this app reaches it"
+  zh-CN: "此应用如何连接它"
+
+machines.runHere:
+  en: "Run agents on this computer"
+  zh-CN: "在本机运行智能体"
+
+machines.running.one:
+  en: "%{count} running"
+  zh-CN: "%{count} 个运行中"
+
+machines.running.other:
+  en: "%{count} running"
+  zh-CN: "%{count} 个运行中"
+
+machines.signIn:
+  en: "Sign in to S1 Connect"
+  zh-CN: "登录 S1 Connect"
+
+machines.turnOff:
+  en: "Turn off"
+  zh-CN: "关闭"
+
+machines.turnOn:
+  en: "Turn on"
+  zh-CN: "开启"
+
+machines.whatToAdd:
+  en: "What are you adding?"
+  zh-CN: "要添加什么？"
+
+machines.worktreesHere:
+  en: "Worktrees"
+  zh-CN: "Worktree"
+
+settings.agents.accountName:
+  en: "%{agent} · %{account}"
+  zh-CN: "%{agent} · %{account}"
+
+settings.agents.accounts.one:
+  en: "%{count} account"
+  zh-CN: "%{count} 个账号"
+
+settings.agents.accounts.other:
+  en: "%{count} accounts"
+  zh-CN: "%{count} 个账号"
+
+settings.agents.add:
+  en: "Add account or agent"
+  zh-CN: "添加账号或智能体"
+
+settings.agents.another:
+  en: "Another account"
+  zh-CN: "再加一个账号"
+
+settings.agents.apiKey:
+  en: "API key or another endpoint"
+  zh-CN: "API key 或其他端点"
+
+settings.agents.apiKeyHint:
+  en: "Set through environment variables, in its own folder"
+  zh-CN: "通过环境变量设置，使用独立目录"
+
+settings.agents.automatic:
+  en: "Automatic"
+  zh-CN: "自动"
+
+settings.agents.chooseProject:
+  en: "Choose a project"
+  zh-CN: "选择项目"
+
+settings.agents.command:
+  en: "Command and environment"
+  zh-CN: "命令与环境"
+
+settings.agents.customized:
+  en: "Customized"
+  zh-CN: "已自定义"
+
+settings.agents.defaultAccount:
+  en: "Default"
+  zh-CN: "默认"
+
+settings.agents.everyMinutes.one:
+  en: "Every minute"
+  zh-CN: "每分钟"
+
+settings.agents.everyMinutes.other:
+  en: "Every %{count} minutes"
+  zh-CN: "每 %{count} 分钟"
+
+settings.agents.id:
+  en: "ID: %{id}"
+  zh-CN: "ID：%{id}"
+
+settings.agents.limits:
+  en: "Limits"
+  zh-CN: "额度"
+
+settings.agents.modelCount:
+  en: "%{shown} of %{total} in the picker"
+  zh-CN: "选择器里显示 %{shown} / %{total} 个"
+
+settings.agents.modelHidden:
+  en: "Hidden"
+  zh-CN: "隐藏"
+
+settings.agents.modelMore:
+  en: "Under More models"
+  zh-CN: "放在「更多模型」里"
+
+settings.agents.modelPlace:
+  en: "Where %{model} appears"
+  zh-CN: "%{model} 出现的位置"
+
+settings.agents.notChecked:
+  en: "Not checked yet"
+  zh-CN: "还没检查"
+
+settings.agents.notInstalled:
+  en: "Not installed"
+  zh-CN: "未安装"
+
+settings.agents.ownCommand:
+  en: "Your own command"
+  zh-CN: "自定义命令"
+
+settings.agents.ownFolder:
+  en: "Separate sign-in in its own folder"
+  zh-CN: "独立登录，使用独立目录"
+
+settings.agents.projects:
+  en: "Projects that always use it"
+  zh-CN: "固定使用它的项目"
+
+settings.agents.remove:
+  en: "Remove this account"
+  zh-CN: "移除这个账号"
+
+settings.agents.removeAction:
+  en: "Remove…"
+  zh-CN: "移除…"
+
+settings.agents.removeBody:
+  en: "Its chats stay, but can't continue until you add it back or pick another agent."
+  zh-CN: "它的对话会保留，但要重新添加它或换一个智能体后才能继续。"
+
+settings.agents.removeHint:
+  en: "Its chats stay"
+  zh-CN: "它的对话会保留"
+
+settings.agents.rename:
+  en: "Rename"
+  zh-CN: "重命名"
+
+settings.agents.sameAccount:
+  en: "That's %{name} again"
+  zh-CN: "登录的还是 %{name}"
+
+settings.agents.sameAccountHint:
+  en: "Sign out in the browser or use a private window, then try again"
+  zh-CN: "请先在浏览器里退出，或用无痕窗口再试一次"
+
+settings.agents.sameSignIn:
+  en: "Same sign-in, different setup"
+  zh-CN: "同一个登录，另一套设置"
+
+settings.agents.sameSignInHint:
+  en: "%{name} again, with its own arguments or variables"
+  zh-CN: "沿用 %{name} 的登录，参数和变量单独设置"
+
+settings.agents.setup:
+  en: "Setup"
+  zh-CN: "配置"
+
+settings.agents.spent:
+  en: "Used up"
+  zh-CN: "已用完"
+
+settings.agents.stopInProject:
+  en: "Stop using it in %{project}"
+  zh-CN: "不再固定用于 %{project}"
+
+settings.agents.tryAgain:
+  en: "Try again"
+  zh-CN: "再试一次"
+
+settings.agents.use:
+  en: "Use this account"
+  zh-CN: "使用这个账号"
+
+settings.agents.useOnly:
+  en: "Use this agent"
+  zh-CN: "使用这个智能体"
+
+settings.agents.whatToAdd:
+  en: "What are you adding?"
+  zh-CN: "要添加什么？"
+
+settings.branchNaming.example:
+  en: "For example %{branch}"
+  zh-CN: "例如 %{branch}"
+
+settings.browser.access:
+  en: "Agents can use the browser"
+  zh-CN: "智能体可以使用浏览器"
+
+settings.browser.forAgents:
+  en: "For agents"
+  zh-CN: "智能体使用"
+
+settings.browser.newTabs:
+  en: "New tabs"
+  zh-CN: "新标签页"
+
+settings.browser.profile:
+  en: "Profiles"
+  zh-CN: "个人资料"
+
+settings.browser.profileInUse:
+  en: "In use"
+  zh-CN: "使用中"
+
+settings.browser.useProfile:
+  en: "Use"
+  zh-CN: "使用"
+
+settings.chatWidth:
+  en: "Chat width"
+  zh-CN: "对话宽度"
+
+settings.chatWidth.default:
+  en: "Default"
+  zh-CN: "默认"
+
+settings.chatWidth.narrow:
+  en: "Narrow"
+  zh-CN: "窄"
+
+settings.chatWidth.wide:
+  en: "Wide"
+  zh-CN: "宽"
+
+settings.codeFont:
+  en: "Code font"
+  zh-CN: "代码字体"
+
+settings.codeFont.name:
+  en: "Font name"
+  zh-CN: "字体名称"
+
+settings.codeFont.other:
+  en: "Other…"
+  zh-CN: "其他…"
+
+settings.codeFont.system:
+  en: "System"
+  zh-CN: "系统默认"
+
+settings.codeFontHint:
+  en: "For code, diffs and the terminal"
+  zh-CN: "用于代码、改动和终端"
+
+settings.codeSize:
+  en: "Code size"
+  zh-CN: "代码字号"
+
+settings.codeSize.value:
+  en: "%{size} px"
+  zh-CN: "%{size} px"
+
+settings.commit.customLabel:
+  en: "Commit instructions"
+  zh-CN: "提交信息要求"
+
+settings.commit.writer:
+  en: "Written by"
+  zh-CN: "由谁来写"
+
+settings.diffs.files:
+  en: "Files"
+  zh-CN: "文件"
+
+settings.diffs.filesHint:
+  en: "With more than 3 files, only the first starts open"
+  zh-CN: "超过 3 个文件时，只展开第一个"
+
+settings.git.accounts:
+  en: "Accounts"
+  zh-CN: "账号"
+
+settings.git.cliAccount:
+  en: "%{account}, from gh"
+  zh-CN: "%{account}，来自 gh"
+
+settings.git.commits:
+  en: "Writing"
+  zh-CN: "写作"
+
+settings.git.github:
+  en: "GitHub"
+  zh-CN: "GitHub"
+
+settings.git.scanAgain:
+  en: "Scan again"
+  zh-CN: "重新检测"
+
+settings.git.signedOutInstall:
+  en: "Install the GitHub CLI to use your account"
+  zh-CN: "安装 GitHub CLI 后即可使用你的账号"
+
+settings.git.signedOutLogin:
+  en: "Not signed in. Run gh auth login on this machine"
+  zh-CN: "未登录，请在这台机器上运行 gh auth login"
+
+settings.gitFetch:
+  en: "Fetch in the background"
+  zh-CN: "后台获取远端更新"
+
+settings.gitFetch.minutes.one:
+  en: "Every minute"
+  zh-CN: "每分钟"
+
+settings.gitFetch.minutes.other:
+  en: "Every %{count} minutes"
+  zh-CN: "每 %{count} 分钟"
+
+settings.gitFetch.seconds.one:
+  en: "Every second"
+  zh-CN: "每秒"
+
+settings.gitFetch.seconds.other:
+  en: "Every %{count} seconds"
+  zh-CN: "每 %{count} 秒"
+
+settings.group.chats:
+  en: "Chats"
+  zh-CN: "对话"
+
+settings.group.reading:
+  en: "Reading"
+  zh-CN: "阅读"
+
+settings.never:
+  en: "Never"
+  zh-CN: "从不"
+
+settings.off:
+  en: "Off"
+  zh-CN: "关闭"
+
+settings.on:
+  en: "On"
+  zh-CN: "开启"
+
+settings.page.agents:
+  en: "Agents"
+  zh-CN: "智能体"
+
+settings.page.appearance:
+  en: "Appearance"
+  zh-CN: "外观"
+
+settings.page.git:
+  en: "Git"
+  zh-CN: "Git"
+
+settings.page.machines:
+  en: "Machines"
+  zh-CN: "机器"
+
+settings.page.permissions:
+  en: "Permissions"
+  zh-CN: "权限"
+
+settings.page.projects:
+  en: "Projects"
+  zh-CN: "项目"
+
+settings.page.worktrees:
+  en: "Worktrees"
+  zh-CN: "Worktree"
+
+settings.permission.ownProjects:
+  en: "Projects with their own"
+  zh-CN: "单独设置的项目"
+
+settings.preview:
+  en: "Preview"
+  zh-CN: "预览"
+
+settings.preview.answer:
+  en: "The search field is in place. It reads the rows once and keeps them:"
+  zh-CN: "搜索框加好了。它只读取一次列表并缓存下来："
+
+settings.preview.question:
+  en: "Add search to the settings page"
+  zh-CN: "给设置页加上搜索"
+
+settings.project.add:
+  en: "Add project"
+  zh-CN: "添加项目"
+
+settings.project.agent:
+  en: "Agent"
+  zh-CN: "智能体"
+
+settings.project.base:
+  en: "Put new projects in"
+  zh-CN: "新项目放在"
+
+settings.project.folders:
+  en: "Folders"
+  zh-CN: "文件夹"
+
+settings.project.hostFolders:
+  en: "Sort clones by host and owner"
+  zh-CN: "按主机和所有者存放克隆"
+
+settings.project.hostFoldersHint:
+  en: "Like github.com/owner/repo"
+  zh-CN: "例如 github.com/owner/repo"
+
+settings.project.more:
+  en: "Set something else"
+  zh-CN: "单独设置其他项"
+
+settings.project.newProjects:
+  en: "New projects"
+  zh-CN: "新项目"
+
+settings.project.none:
+  en: "No projects on this machine"
+  zh-CN: "这台机器上还没有项目"
+
+settings.project.noneHint:
+  en: "Add a folder to start"
+  zh-CN: "添加一个文件夹即可开始"
+
+settings.project.own.one:
+  en: "%{count} own setting"
+  zh-CN: "单独设置了 %{count} 项"
+
+settings.project.own.other:
+  en: "%{count} own settings"
+  zh-CN: "单独设置了 %{count} 项"
+
+settings.project.permission:
+  en: "Permission"
+  zh-CN: "权限"
+
+settings.project.remove:
+  en: "Remove project…"
+  zh-CN: "移除项目…"
+
+settings.project.sameAs:
+  en: "Default (%{value})"
+  zh-CN: "默认（%{value}）"
+
+settings.project.settings:
+  en: "Project settings"
+  zh-CN: "项目设置"
+
+settings.project.useMachine:
+  en: "Use the machine's setting for “%{setting}”"
+  zh-CN: "「%{setting}」改用机器的设置"
+
+settings.runIn:
+  en: "Run in"
+  zh-CN: "运行位置"
+
+settings.runIn.folder:
+  en: "Project folder"
+  zh-CN: "项目文件夹"
+
+settings.runIn.worktree:
+  en: "New worktree"
+  zh-CN: "新建 Worktree"
+
+settings.showReview:
+  en: "Show Review in the sidebar"
+  zh-CN: "在左栏显示「审阅」"
+
+settings.start:
+  en: "Start with"
+  zh-CN: "新对话使用"
+
+settings.start.lastUsed:
+  en: "Last used"
+  zh-CN: "上次使用的"
+
+settings.startHint:
+  en: "Projects can choose their own"
+  zh-CN: "项目可以单独指定"
+
+settings.textModel.chatAgent:
+  en: "The chat's agent"
+  zh-CN: "对话自己的智能体"
+
+settings.textModel.sameAsTitles:
+  en: "Same as chat titles"
+  zh-CN: "与对话标题相同"
+
+settings.titlesBy:
+  en: "Titles and branch names by"
+  zh-CN: "标题和分支名由谁来写"
+
+settings.worktree.afterDays.one:
+  en: "After %{count} day"
+  zh-CN: "%{count} 天后"
+
+settings.worktree.afterDays.other:
+  en: "After %{count} days"
+  zh-CN: "%{count} 天后"
+
+settings.worktree.all:
+  en: "All worktrees"
+  zh-CN: "所有 Worktree"
+
+settings.worktree.auto:
+  en: "Clean up automatically"
+  zh-CN: "自动清理"
+
+settings.worktree.autoHint:
+  en: "Uncommitted or unmerged work is always kept"
+  zh-CN: "未提交或未合并的改动始终保留"
+
+settings.worktree.autoUnsupported:
+  en: "Update s1code on this machine to use this"
+  zh-CN: "请先更新这台机器上的 s1code"
+
+settings.worktree.cleanNow:
+  en: "Clean up now"
+  zh-CN: "立即清理"
+
+settings.worktree.disk:
+  en: "Disk space"
+  zh-CN: "磁盘空间"
+
+settings.worktree.fromRemote:
+  en: "Start from the remote branch"
+  zh-CN: "从远端分支开始"
+
+settings.worktree.fromRemoteHint:
+  en: "Uses the latest remote commit instead of your local branch"
+  zh-CN: "使用远端最新提交，而非本地分支"
+
+settings.worktree.gigabytes:
+  en: "GB"
+  zh-CN: "GB"
+
+settings.worktree.limit:
+  en: "Warn when they take too much space"
+  zh-CN: "占用过大时提醒"
+
+settings.worktree.limitHint:
+  en: "A reminder only. Nothing is removed"
+  zh-CN: "仅提醒，不会移除任何内容"
+
+settings.worktree.rightAway:
+  en: "Right away"
+  zh-CN: "立即"
+
+settings.worktree.rule.always:
+  en: "Always"
+  zh-CN: "始终"
+
+settings.worktree.rule.cache:
+  en: "Clear unused build caches"
+  zh-CN: "清除闲置的构建缓存"
+
+settings.worktree.rule.inactive:
+  en: "It hasn't been used"
+  zh-CN: "一直没有使用"
+
+settings.worktree.rule.keep:
+  en: "Keep a worktree that has"
+  zh-CN: "保留的条件"
+
+settings.worktree.rule.onDelete:
+  en: "Its chat is deleted"
+  zh-CN: "对话被删除"
+
+settings.worktree.rule.onMerge:
+  en: "Its branch is merged"
+  zh-CN: "分支已合并"
+
+settings.worktree.rule.remove:
+  en: "Remove a worktree when"
+  zh-CN: "以下情况移除 Worktree"
+
+settings.worktree.rule.settled:
+  en: "Its chat is done"
+  zh-CN: "对话已完成"
+
+settings.worktree.rule.unchanged:
+  en: "Its chat is done and nothing changed"
+  zh-CN: "对话已完成且没有改动"
+
+settings.worktree.rules:
+  en: "What to clean up"
+  zh-CN: "清理哪些"
+
+settings.worktree.rulesOn.one:
+  en: "%{count} rule on"
+  zh-CN: "已开启 %{count} 条规则"
+
+settings.worktree.rulesOn.other:
+  en: "%{count} rules on"
+  zh-CN: "已开启 %{count} 条规则"
+
+settings.worktree.rulesTitle:
+  en: "What to clean up"
+  zh-CN: "清理哪些"
+
+sidebar.git.removed:
+  en: "Worktree removed"
+  zh-CN: "Worktree 已移除"
 
 review.needsMe:
   en: "Needs me"

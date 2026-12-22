@@ -266,7 +266,7 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
             let kept = client
                 .request::<WorktreeRemove>(&WorktreeRemoveParams {
                     path: checkout.clone(),
-                    ..Default::default()
+                    close_sessions: false,
                 })
                 .await
                 .unwrap();
@@ -277,7 +277,7 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
         let removed = client
             .request::<WorktreeRemove>(&WorktreeRemoveParams {
                 path: checkout.clone(),
-                ..Default::default()
+                close_sessions: false,
             })
             .await
             .unwrap();

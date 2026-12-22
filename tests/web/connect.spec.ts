@@ -39,10 +39,10 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     }, JSON.stringify({ relay: relay.issuer, clerk: relay.issuer, clientId: "s1-web" }));
     await page.goto("/");
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Environments", exact: true }).click();
+    await page.getByTestId("settings-nav-machines").click();
 
     await page.getByTestId("connect-account-sign-in").click();
-    await expect(page.getByTestId("connect-account-trigger")).toBeVisible();
+    await expect(page.getByTestId("connect-account")).toBeVisible();
     await expect(page.getByTestId("connect-setup")).toBeVisible();
     await checking.promise;
     await expect(page.getByTestId(`connect-setup-env-${linked.environment_id}`)).toBeVisible();
@@ -50,6 +50,7 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     await expect(page.getByTestId("connect-setup")).toBeHidden();
     allowStatus.resolve();
     await connecting.promise;
+    await page.getByTestId("connect-account").click();
     await page.getByTestId("connect-account-open").click();
     const registered = page.getByTestId(`connect-registered-${linked.environment_id}`);
     await expect(registered).toBeVisible();
@@ -62,20 +63,16 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     const dialog = page.getByTestId("connect-account-dialog");
     await dialog.getByTestId("dialog-close").click();
     await expect(dialog).toBeHidden();
-    await page.getByTestId("env-show-list").click();
+    await page.getByTestId(`env-map-node-${linked.environment_id}`).click();
     await expect(page.getByTestId(`env-remote-status-${linked.environment_id}`)).toHaveText("Connected · S1 Connect");
     await expect(page.getByTestId(`connect-env-${linked.environment_id}`)).toHaveCount(0);
 
-    await page.getByTestId("settings-nav-sharing").click();
-    await page.getByTestId("sharing-target").click();
-    await page.getByRole("menuitemradio").nth(1).click();
     await expect(page.getByTestId("sharing-connect-state")).toContainText("Reachable from your other devices");
     const approval = page.getByTestId("sharing-connect-approval");
     await approval.click();
     await expect(approval).toBeChecked();
 
-    await page.getByRole("button", { name: "Environments", exact: true }).click();
-    await page.getByTestId("connect-account-trigger").click();
+    await page.getByTestId("connect-account").click();
     await page.getByTestId("connect-sign-out").click();
     await expect(page.getByTestId("connect-account-sign-in")).toBeVisible();
   } finally {
@@ -114,11 +111,12 @@ test("S1 Connect shows the switch as linking while the relay registers the machi
     }, JSON.stringify({ relay: relay.issuer, clerk: relay.issuer, clientId: "s1-web" }));
     await page.goto("/");
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Environments", exact: true }).click();
+    await page.getByTestId("settings-nav-machines").click();
 
     const line = peer.command("pair", "--label", "Linker", ...allScopes.flatMap((scope) => ["--scope", scope]))
       .split("\n").find((entry) => entry.startsWith("Pairing URL: "));
-    await page.getByTestId("env-remote-add").click();
+    await page.getByTestId("env-map-node-add").click();
+    await page.getByTestId("add-machine-link").click();
     const pairing = page.getByTestId("pair-dialog");
     await pairing.getByTestId("pair-link").locator("input").fill(line!.slice("Pairing URL: ".length));
     await pairing.getByTestId("pair-continue").click();
@@ -128,15 +126,12 @@ test("S1 Connect shows the switch as linking while the relay registers the machi
     await expect(pairing).toBeHidden();
 
     await page.getByTestId("connect-account-sign-in").click();
-    await expect(page.getByTestId("connect-account-trigger")).toBeVisible();
+    await expect(page.getByTestId("connect-account")).toBeVisible();
     const setup = page.getByTestId("connect-setup");
     await expect(setup).toBeVisible();
     await setup.getByTestId(/^connect-setup-(later|done)$/).click();
     await expect(setup).toBeHidden();
 
-    await page.getByTestId("settings-nav-sharing").click();
-    await page.getByTestId("sharing-target").click();
-    await page.getByRole("menuitemradio").nth(1).click();
     const state = page.getByTestId("sharing-connect-state");
     const toggle = page.getByTestId("sharing-connect-switch");
     await expect(toggle).not.toBeChecked();

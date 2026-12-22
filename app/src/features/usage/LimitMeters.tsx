@@ -5,7 +5,8 @@ import { UsageDial, UsageShare } from "../../ui/UsageCharts";
 import { isWide } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { limitGroups, resetsIn, usageHue, windowLabel, windowPeriod, windowScope, type LimitRow } from "./usage";
+import { joinDots } from "../../i18n/format";
+import { limitGroups, resetsIn, tightestLimit, usageHue, windowLabel, windowPeriod, windowScope, type LimitRow } from "./usage";
 
 function limitTone(used: number): "warning" | "destructive" | undefined {
   if (used > 90) return "destructive";
@@ -85,6 +86,33 @@ export function LimitMeters(props: MeterProps) {
           )}
         </Each>
       </View>
+    </If>
+  );
+}
+
+export function TightestLimit(props: { agent: AgentView; now: number; testID: string }) {
+  const row = computed(() => tightestLimit(props.agent.limits, props.now));
+  return (
+    <If when={row()}>
+      {(limit) => {
+        const spent = () => limit().used >= 100;
+        const resetsAt = () => limit().resetsAt;
+        const text = () => {
+          const at = resetsAt();
+          if (spent()) return at == null ? t("settings.agents.spent") : joinDots([t("settings.agents.spent"), resetsIn(at, props.now)]);
+          return joinDots([t("usage.remaining", { value: 100 - limit().used }), windowPeriod(limit(), true)]);
+        };
+        return (
+          <View testID={props.testID} class="mr-1.5 flex-row items-center gap-2">
+            <If when={isWide() && !spent()}>
+              <View class="w-13"><UsageShare hue={usageHue(props.agent.agentId, props.agent.kind)} share={(100 - limit().used) / 100} /></View>
+            </If>
+            <View classList={{ "min-w-[108px]": isWide() && !spent() }}>
+              <Txt size="small" tone={limitTone(limit().used) ?? "3"} lines={1} tabular>{text()}</Txt>
+            </View>
+          </View>
+        );
+      }}
     </If>
   );
 }

@@ -1,8 +1,8 @@
 use s1_protocol::PermissionMode;
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::rpc::Request;
-use s1_protocol::worktree::{WorktreeProtection, WorktreeRemovalOutcome};
+use s1_protocol::worktree::{WorktreeCleanupCause, WorktreeProtection, WorktreeRemovalOutcome};
 
 use super::watch_fixture::{drive, watched_engine};
 use super::*;
@@ -26,6 +26,47 @@ fn link_merged(engine: &Engine, thread: &ThreadId, head: &str) {
         .unwrap();
 }
 
+async fn commit(checkout: &Path, message: &str) {
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", message];
+    repo::git(checkout, &[&identity[..], &commit[..]].concat())
+        .await
+        .unwrap();
+}
+
+fn checkout_engine(engine: &Engine, home: &Path, root: &Path) -> ProjectId {
+    engine.set_paths(DaemonPaths {
+        home: home.join("daemon"),
+        ..Default::default()
+    });
+    engine
+        .store()
+        .create_project(root.to_str().unwrap(), "Merged", None, 1)
+        .unwrap()
+        .project_id
+}
+
+async fn checkout(engine: &Arc<Engine>, project: &ProjectId, branch: &str) -> (ThreadId, PathBuf) {
+    let request = Request {
+        id: branch.into(),
+        op: "thread.create".into(),
+        params: serde_json::json!({
+            "project_id": project, "agent_id": "fake",
+            "permission_mode": PermissionMode::FullAccess,
+            "workspace_strategy": WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some(branch.into()),
+                start_from_origin: Some(false),
+            },
+        }),
+    };
+    let created = engine.handle(&request).await.unwrap();
+    (
+        ThreadId::from_raw(created["thread_id"].as_str().unwrap()),
+        PathBuf::from(created["worktree_path"].as_str().unwrap()),
+    )
+}
+
 #[tokio::test]
 async fn a_squash_merged_checkout_is_removed_after_closing_its_idle_session() {
     use WorktreeProtection::{SessionOpen, Unmerged};
@@ -33,47 +74,10 @@ async fn a_squash_merged_checkout_is_removed_after_closing_its_idle_session() {
     let root = repository(temp.path()).await;
     let (_server, address, _) = fixture(temp.path()).await;
     let engine = watched_engine(temp.path(), address, &fake_path(temp.path())).await;
-    engine.set_paths(DaemonPaths {
-        home: temp.path().join("daemon"),
-        ..Default::default()
-    });
-    let project = engine
-        .store()
-        .create_project(root.to_str().unwrap(), "Merged", None, 1)
-        .unwrap();
-    let request = Request {
-        id: "create".into(),
-        op: "thread.create".into(),
-        params: serde_json::json!({
-            "project_id": project.project_id, "agent_id": "fake",
-            "permission_mode": PermissionMode::FullAccess,
-            "workspace_strategy": WorkspaceStrategy::Worktree {
-                base_ref: "main".into(),
-                branch: Some("topic".into()),
-                start_from_origin: Some(false),
-            },
-        }),
-    };
-    let created = engine.handle(&request).await.unwrap();
-    let thread = ThreadId::from_raw(created["thread_id"].as_str().unwrap());
-    let path = created["worktree_path"].as_str().unwrap().to_owned();
-    let path = Path::new(&path);
-    repo::git(
-        path,
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "topic",
-        ],
-    )
-    .await
-    .unwrap();
+    let project = checkout_engine(&engine, temp.path(), &root);
+    let (thread, path) = checkout(&engine, &project, "topic").await;
+    let path = path.as_path();
+    commit(path, "topic").await;
     let head = repo::head(path).await.unwrap();
     drive(&engine, &thread, "hello").await;
 
@@ -92,4 +96,54 @@ async fn a_squash_merged_checkout_is_removed_after_closing_its_idle_session() {
     assert_eq!(removed.outcome, WorktreeRemovalOutcome::Removed);
     assert!(!path.exists());
     assert!(engine.store().thread(&thread).unwrap().worktree_removed);
+}
+
+#[tokio::test]
+async fn the_sweep_keeps_a_branch_without_its_own_commits_and_removes_merged_ones() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = repository(temp.path()).await;
+    let (_server, address, _) = fixture(temp.path()).await;
+    let engine = watched_engine(temp.path(), address, &fake_path(temp.path())).await;
+    let project = checkout_engine(&engine, temp.path(), &root);
+    let (thread, squashed) = checkout(&engine, &project, "squashed").await;
+    let (_, merged) = checkout(&engine, &project, "merged").await;
+    let sweep = async || {
+        let report = engine.run_manual_worktree_cleanup().await.unwrap();
+        [&squashed, &merged].map(|path| {
+            let entry = report
+                .entries
+                .iter()
+                .find(|entry| Path::new(&entry.path) == path);
+            entry.map(|entry| (entry.outcome, entry.reason, entry.cause))
+        })
+    };
+    let kept = Some((
+        WorktreeRemovalOutcome::Kept,
+        Some(WorktreeProtection::NoRule),
+        None,
+    ));
+    let removed = Some((
+        WorktreeRemovalOutcome::Removed,
+        None,
+        Some(WorktreeCleanupCause::Merged),
+    ));
+
+    commit(&root, "main moves on").await;
+    assert_eq!(sweep().await, [kept, kept]);
+    repo::git(&squashed, &["merge", "-q", "--ff-only", "main"])
+        .await
+        .unwrap();
+    commit(&root, "main moves on again").await;
+    assert_eq!(sweep().await, [kept, kept]);
+
+    commit(&squashed, "topic").await;
+    let head = repo::head(&squashed).await.unwrap();
+    link_merged(&engine, &thread, &head);
+    commit(&merged, "topic").await;
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    let merge = ["merge", "-q", "--no-ff", "-m", "merge", "merged"];
+    repo::git(&root, &[&identity[..], &merge[..]].concat())
+        .await
+        .unwrap();
+    assert_eq!(sweep().await, [removed, removed]);
 }

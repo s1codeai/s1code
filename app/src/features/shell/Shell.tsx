@@ -6,7 +6,8 @@ import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
 import { trackDone } from "./done";
 import { shortcuts } from "../../shared/shortcuts";
-import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
+import { chatColumn } from "../../ui/appearance";
+import { composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { NoticeHost } from "../../ui/TopNotice";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
@@ -63,7 +64,6 @@ import { toggleDetails, toggleThreadWorkbench, toolsClearance } from "../workben
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
-import { trackDiffDefaults } from "../workbench/diff";
 import { trackProactivePanels } from "../workbench/proactivePanels";
 import { mainFeed, sideFeed } from "../../store/feed";
 import { ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
@@ -106,7 +106,7 @@ function Main(props: { covered?: boolean }) {
               <View class="w-full shrink-0" style={{ paddingRight: clearance() }}>
               <View
                 class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
-                style={{ maxWidth: columnWidth }}
+                style={{ maxWidth: chatColumn() }}
               >
                 <If when={hasThread()} else={
                   <If when={selectedLaunch()}>{(launch) => <LaunchComposer launch={launch()} />}</If>
@@ -126,7 +126,7 @@ function Main(props: { covered?: boolean }) {
 export function Shell() {
   const sidebarHidden = () => settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   const floatingUpdates = () => {
-    if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "environment") || (isNarrow() && narrowNav()) || !!query();
+    if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "machines") || (isNarrow() && narrowNav()) || !!query();
     return sidebarHidden();
   };
   trackSettling();
@@ -144,7 +144,6 @@ export function Shell() {
   watch(() => localOnline() || (catalogReady() && !localEnvironmentEnabled()), (ready) => {
     if (ready) void refreshAccount();
   });
-  trackDiffDefaults();
   trackProactivePanels();
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);

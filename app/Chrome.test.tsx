@@ -54,7 +54,7 @@ test("app shortcuts reach the shell while a composer has the keyboard focus", as
   await app.keyboard.press("escape");
   await app.waitFor("id:search-dialog", { state: "gone" });
   await app.keyboard.press("mod+,");
-  await app.waitFor("id:settings-nav-environment");
+  await app.waitFor("id:settings-nav-machines");
 });
 
 test("a sidebar at its minimum width keeps the full wordmark beside the window controls", async () => {

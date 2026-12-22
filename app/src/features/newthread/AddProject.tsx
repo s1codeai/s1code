@@ -471,7 +471,7 @@ function AddProject(props: { envId: string; source: ProjectSource }) {
           <View class="min-w-0 flex-1 gap-1.5">
             <RepositoryPicker envId={env()} repo={repo()} existing={(repository) => projects().repository(repository)}
               onChoose={(value) => { repo.set(value); leaf.set(null); parent.set(null); error.set(null); }}
-              onSignIn={() => { addProjectTarget.set(null); openSettings("source-control"); }} />
+              onSignIn={() => { addProjectTarget.set(null); openSettings("git"); }} />
             <If when={existingRepo()}>
               <Hint tone="neutral" testID="add-project-repository-hint" text={t("addProject.repositoryAdded")} />
             </If>

@@ -8,7 +8,8 @@ import { resultExcerpt } from "./ThreadResults";
 import { EdgeFade } from "./EdgeFade";
 import { IconButton } from "../../ui/IconButton";
 import { pending } from "../../lib/timers";
-import { columnWidth, isNarrow, readingGutter, readingMargin } from "../../ui/layout";
+import { chatColumn } from "../../ui/appearance";
+import { isNarrow, readingGutter, readingMargin } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
@@ -136,7 +137,7 @@ function RowView(props: {
     <View
       ref={view => { rowView = view; }}
       class={`w-full self-center ${readingGutter}`}
-      style={{ maxWidth: columnWidth, paddingBottom: props.spaceAfter }}
+      style={{ maxWidth: chatColumn(), paddingBottom: props.spaceAfter }}
     >
       <ResultSource.Provider value={source}>
         <ResultLocator.Provider value={locator}>

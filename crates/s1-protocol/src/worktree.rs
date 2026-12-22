@@ -109,9 +109,10 @@ pub enum WorktreeKeepWhen {
     TrackedChanges,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorktreeCleanupRules {
+    pub auto: bool,
     pub worktree_keep_when: WorktreeKeepWhen,
     pub worktree_after_days: Option<u32>,
     pub worktree_settled_after_days: Option<u32>,
@@ -122,7 +123,42 @@ pub struct WorktreeCleanupRules {
     pub storage_budget_gb: Option<u32>,
 }
 
+impl Default for WorktreeCleanupRules {
+    fn default() -> Self {
+        Self {
+            auto: true,
+            worktree_on_merge: true,
+            worktree_on_delete: true,
+            worktree_unchanged: true,
+            cache_after_days: Some(8),
+            ..Self::none()
+        }
+    }
+}
+
 impl WorktreeCleanupRules {
+    pub fn none() -> Self {
+        Self {
+            auto: false,
+            worktree_keep_when: WorktreeKeepWhen::default(),
+            worktree_after_days: None,
+            worktree_settled_after_days: None,
+            worktree_on_merge: false,
+            worktree_on_delete: false,
+            worktree_unchanged: false,
+            cache_after_days: None,
+            storage_budget_gb: None,
+        }
+    }
+
+    pub fn automatic(&self) -> bool {
+        self.auto && self.enabled()
+    }
+
+    pub fn deletes_with_thread(&self) -> bool {
+        self.auto && self.worktree_on_delete
+    }
+
     pub fn enabled(&self) -> bool {
         self.worktree_after_days.is_some()
             || self.worktree_settled_after_days.is_some()

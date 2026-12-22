@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import { eachEnvironment, LOCAL, perEnvironment, settingsIn } from "./session";
+import { eachEnvironment, environmentOf, LOCAL, perEnvironment, settingsIn } from "./session";
 import type { ThreadView, WorktreeBulkEntryView, WorktreeCleanupReportView, WorktreeCleanupRulesView } from "./types";
 
 const cleanupReports = perEnvironment<WorktreeCleanupReportView>();
@@ -24,6 +24,7 @@ export const previewBulkWorktrees = (envId: string, projectId: string) => Client
 export const removeBulkWorktrees = (envId: string, projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(envId, projectId, entries);
 export const clearWorktreeCaches = (envId: string, path?: string, projectId?: string) => Client.clearWorktreeCaches(envId, path, projectId);
 export const runWorktreeCleanup = (envId: string) => Client.runWorktreeCleanup(envId);
+export const supportsAutomaticCleanup = (envId: string) => environmentOf(envId) !== undefined && Client.supportsAutomaticCleanup(envId);
 export const saveWorktreeCleanup = (envId: string, patch: Partial<WorktreeCleanupRulesView>) =>
   Client.updateWorktreeCleanup(envId, { ...settingsIn(envId).worktreeCleanup, ...patch });
 

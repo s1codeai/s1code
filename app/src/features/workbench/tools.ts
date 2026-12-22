@@ -5,7 +5,8 @@ import {
 import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
-import { columnWidth, isNarrow } from "../../ui/layout";
+import { chatColumn } from "../../ui/appearance";
+import { isNarrow } from "../../ui/layout";
 import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
 import { PANEL_WIDTH } from "./ToolsPanel";
@@ -23,7 +24,7 @@ export const panelExpanded = (width: number) => !isNarrow() && (temporaryExpande
 export function toolsClearance(width: number) {
   if (!detailsOpen()) return 0;
   const inset = !temporaryExpanded() && toolsExpanded() && panelDocks(width) ? PANEL_RESERVE : RAIL_RESERVE;
-  return Math.max(0, Math.min(inset, columnWidth + inset * 2 - width));
+  return Math.max(0, Math.min(inset, chatColumn() + inset * 2 - width));
 }
 
 export function toggleDetails() {

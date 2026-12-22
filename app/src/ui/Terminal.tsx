@@ -1,5 +1,7 @@
 import { Terminal as BaseTerminal, type TerminalRef } from "nsh/base";
 
+import { codeMetrics } from "./appearance";
+
 export type { TerminalRef } from "nsh/base";
 
 export type TerminalProps = {
@@ -17,8 +19,8 @@ export function Terminal(props: TerminalProps) {
       ref={(ref) => props.terminalRef?.(ref)}
       accessibilityLabel={props.label}
       scrollback={5000}
-      fontSize={12}
-      lineHeight={17}
+      fontSize={codeMetrics(12, 17).fontSize}
+      lineHeight={codeMetrics(12, 17).lineHeight}
       class="min-h-0 min-w-0 flex-1 bg-background px-2 py-1"
       cursorClass="bg-fg-2"
       onData={(event) => props.onData?.(event.data)}

@@ -2,13 +2,12 @@ import { computed, keymap, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
 import { searchOpen } from "../../../shared/dialogs";
-import { settingsIn } from "../../../store/session";
 import type { ForgeTargetView, GuideAttentionKind, GuideExcerptView, GuideStopView, ReviewGuideView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { Markdown } from "../../../ui/Markdown";
 import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
-import { diffColors } from "../../../ui/PatchView";
+import { diffTones } from "../../../shared/diffPrefs";
 import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
 import { openWebLink } from "../../thread/open";
@@ -201,7 +200,7 @@ function Excerpt(props: StopProps & { excerpt: GuideExcerptView }) {
   const markers = computed(() => props.stop.notes.map((note, index) => ({ note, letter: marker(index) }))
     .filter(({ note }) => note.path === props.excerpt.path));
   const old = () => props.excerpt.side === "old";
-  const color = () => diffColors[settingsIn(props.target.envId).diff.colorScheme][old() ? "removed" : "added"];
+  const color = () => diffTones()[old() ? "removed" : "added"];
   return (
     <View class="gap-1">
       <If when={props.excerpt.caption}>{(text) => <Txt size="small" tone="2">{text()}</Txt>}</If>

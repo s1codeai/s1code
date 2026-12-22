@@ -310,39 +310,3 @@ test("a model chosen from a picker opened before workspace hydration belongs to 
   await page.getByTestId("model-inbox").click();
   await expect(page.getByTestId("new-agent-menu")).toContainText("inbox");
 });
-
-test("a sign-in terminal opens before provider login and closes its late session", async ({ page, baseURL }) => {
-  const start = Promise.withResolvers<() => void>();
-  const released = Promise.withResolvers<string>();
-  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
-    const server = route.connectToServer();
-    route.onMessage((data) => {
-      const { id, op, params } = JSON.parse(String(data));
-      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
-      if (op === "provider.login") start.resolve(() => send({ terminal_id: "term_signin", thread_id: "", cwd: "/checkout" }));
-      else if (op === "terminal.close") {
-        released.resolve(params.terminal_id);
-        send({});
-      } else server.send(data);
-    });
-  });
-  await useProvider(baseURL!, "login-claude", {
-    driver: "claude", display_name: "Login Fixture",
-    config: { binary_path: resolve("../../crates/s1-claude/tests/support/catalog.py") },
-  }, async () => {
-    await page.goto("/");
-    await page.getByTestId("nav-settings").click();
-    await page.getByTestId("settings-nav-providers").click();
-    const row = page.getByTestId("provider-row-login-claude");
-    await row.click();
-    await page.getByTestId("provider-sign-in").click();
-    const reply = await start.promise;
-    const terminal = page.getByTestId("provider-login-terminal");
-    await expect(terminal).toBeVisible();
-    await page.getByTestId("provider-login-close").click();
-    await expect(terminal).toBeHidden();
-    reply();
-    expect(await released.promise).toBe("term_signin");
-    await expect(terminal).toBeHidden();
-  });
-});

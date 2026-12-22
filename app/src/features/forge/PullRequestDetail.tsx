@@ -390,7 +390,7 @@ export function PullRequestDetail(props: DetailProps) {
         <PageTabs<DetailView> variant="pill" label={t("nav.review")} value={view()} onChange={choose}
           options={views.map((choice) => ({ value: choice, label: viewLabel[choice](), testID: `pr-tab-${choice}` }))}
           trailing={{ changes: <If when={!tight() && typeof added() === "number" && typeof removed() === "number"}>
-            <DiffCounts added={added() ?? 0} removed={removed() ?? 0} small envId={props.target.envId} />
+            <DiffCounts added={added() ?? 0} removed={removed() ?? 0} small />
           </If> }} />
         <View class="min-w-0 flex-1" />
         {props.slots.actions?.(detail)}

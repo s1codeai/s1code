@@ -424,15 +424,14 @@ test("deep workspace menus and settings keep the right project after scrolling",
   await page.keyboard.press("Escape");
   await expect(id("workspace-rename-prj_extra_119")).toHaveCount(0);
   await id("nav-settings").click();
-  await id("settings-nav-workspaces").click();
-  const settings = id("settings-page-workspaces");
+  await id("settings-nav-projects").click();
+  const settings = id("settings-page-projects");
   await expect(settings.getByTestId("workspace-prj_extra_000")).toBeInViewport();
   await expect(settings.getByTestId("workspace-prj_extra_119")).toHaveCount(0);
   await id("settings-search").getByRole("textbox").fill("Workspace 119");
   await id("settings-results").getByText("Workspace 119", { exact: true }).first().click();
-  await expect(settings.getByTestId("workspace-prj_extra_119")).toBeInViewport();
-  await settings.getByTestId("workspace-prj_extra_119-more").click();
-  await expect(id("workspace-prj_extra_119-remove")).toBeVisible();
+  await expect(id("settings-page-project").getByText("Workspace 119", { exact: true })).toBeInViewport();
+  await expect(id("project-remove")).toBeVisible();
 });
 
 test("review restores a deep list and opens the recycled row's own issue", async ({ page }) => {
@@ -720,7 +719,7 @@ test("keyboard navigation reaches unmounted model search results in both directi
   await expect(first).toHaveCount(0);
 });
 
-test("provider settings reveal a deep model and filter without mounting the whole catalog", async ({ page }) => {
+test("agent settings reveal a deep model and filter without mounting the whole catalog", async ({ page }) => {
   await longModelList(page);
   const id = (key: string) => page.getByTestId(key);
   await id("nav-settings").click();
@@ -729,6 +728,7 @@ test("provider settings reveal a deep model and filter without mounting the whol
   await expect(id("model-fake-catalog-199")).toBeInViewport();
   await expect(id("model-fake-catalog-100")).toHaveCount(0);
   await id("models-fake-search").locator("input").fill("Catalog choice 1");
+  await id("model-fake-catalog-1").scrollIntoViewIfNeeded();
   await expect(id("model-fake-catalog-1")).toBeInViewport();
   await expect(id("model-fake-catalog-0")).toHaveCount(0);
 });
@@ -748,7 +748,8 @@ test("worktree settings render the viewport and retain the branch for a recycled
   });
   await openSeededThread(page);
   await page.getByTestId("nav-settings").click();
-  await page.getByTestId("settings-nav-workspaces").click();
+  await page.getByTestId("settings-nav-worktrees").click();
+  await page.getByTestId("worktree-list-open").click();
   await page.getByTestId("worktree-bulk-prj_many").scrollIntoViewIfNeeded();
   const row = (n: number) => page.getByTestId(`managed-worktree-/worktrees/${n}`);
   await expect(row(0)).toBeAttached();

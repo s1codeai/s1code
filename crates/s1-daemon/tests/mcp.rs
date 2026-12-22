@@ -1776,7 +1776,7 @@ async fn worktree_tools_follow_t3() {
     assert_eq!(moved["baseRef"], "main");
     assert_eq!(moved["startedFromOrigin"], false);
     assert!(moved.get("setupScript").is_none());
-    assert_eq!(moved["retention"], "keep_after_thread_deletion");
+    assert_eq!(moved["retention"], "delete_with_thread");
     assert_eq!(
         moved["continuation"],
         json!({ "status": "scheduled", "delivery": "queued" })
@@ -1785,7 +1785,7 @@ async fn worktree_tools_follow_t3() {
         moved["note"]
             .as_str()
             .unwrap()
-            .contains("Delete-with-thread is off.")
+            .contains("Delete-with-thread is enabled.")
     );
     assert!(
         moved["note"]

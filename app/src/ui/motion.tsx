@@ -676,6 +676,7 @@ function sharedLoop(duration: number, frameRate: number): () => AnimatedValue {
 }
 
 export const haloPhase = sharedLoop(2400, 30);
+export const travelPhase = sharedLoop(2600, 30);
 
 function Sweep(props: { class?: string; glow: JSX.Element; children: JSX.Element }) {
   const width = signal(0);

@@ -137,7 +137,7 @@ function Engine(props: { disabled: boolean; env: string }) {
     <>
       <SelectRow entry={sourceEntry} testID="setting-browser-source" disabled={props.disabled || manage.busy()}
         value={source()} description={hint(status())}
-        options={(Object.keys(labels) as BrowserSource[]).map((value) => ({ value, label: labels[value]() }))}
+        options={(Object.keys(labels) as BrowserSource[]).filter((value) => value !== "disabled").map((value) => ({ value, label: labels[value]() }))}
         save={async (source) => {
           if (source === "executable" || source === "connected") {
             custom.set(source);
@@ -176,7 +176,7 @@ function Engine(props: { disabled: boolean; env: string }) {
 }
 
 export function AgentBrowserSource(props: { disabled: boolean }) {
-  return <Each of={[settingsTarget()]} key={(env) => env}>
+  return <Each of={current().source === "disabled" ? [] : [settingsTarget()]} key={(env) => env}>
     {(env) => <Engine env={env()} disabled={props.disabled} />}
   </Each>;
 }

@@ -13,6 +13,7 @@ import { Pressable } from "../../ui/Pressable";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { Txt } from "../../ui/Txt";
 import { favoriteIcon } from "../settings/favoriteIcon";
+import { accountInitials, accountName } from "../settings/providers/accounts";
 import { agentBrand } from "../settings/providers/runtime";
 import { DockLabel, dockHover, type DockLabelItem } from "./DockLabel";
 import { favoritesTab } from "./pickerState";
@@ -64,9 +65,11 @@ export function ModelDock(props: ModelDockProps) {
     if (agent.available) return locked(agent) ? t("picker.locked") : undefined;
     return agent.probePending ? t("settings.provider.checking") : t("settings.provider.unavailable");
   };
+  const initials = computed(() => accountInitials(props.catalog));
+  const title = (agent: AgentView) => initials().has(agent.agentId) ? accountName(agent) : agentBrand(agent);
   const labels = computed<DockLabelItem[]>(() => [
     { id: favoritesTab, text: props.favorites ? t("picker.favorites") : t("picker.noFavorites") },
-    ...props.catalog.map((agent) => ({ id: agent.agentId, text: agentBrand(agent), note: note(agent) })),
+    ...props.catalog.map((agent) => ({ id: agent.agentId, text: title(agent), note: note(agent) })),
   ]);
   let settled = false;
   const aim = computed(() => `${props.focus}/${place()?.x}/${place()?.width}/${edges.size()}`);
@@ -80,12 +83,13 @@ export function ModelDock(props: ModelDockProps) {
     });
   });
   const slide = glide(() => `${place()?.x}/${place()?.width}`, () => place() !== undefined);
-  const tile = (id: string, label: string, name: string, art: (lit: boolean) => JSX.Element, options: { disabled: () => boolean; detail: () => string | undefined }) => {
+  const tile = (id: string, label: string, name: string, art: (lit: boolean) => JSX.Element, options: { disabled: () => boolean; detail: () => string | undefined; mark?: () => string | undefined }) => {
     const on = () => props.focus === id;
+    const narrow = () => props.compact && !options.mark?.();
     return (
       <View
         class="h-full shrink-0"
-        classList={{ "min-w-8": !props.compact, "min-w-6.5": props.compact, "max-w-[52px] grow basis-0": !(on() && props.named), "px-2": on() && props.named, "rounded-(--radius-card) hover:bg-surface-2": !options.disabled() && !on() }}
+        classList={{ "min-w-8": !narrow(), "min-w-6.5": narrow(), "max-w-[52px] grow basis-0": !(on() && props.named), "px-2": on() && props.named, "rounded-(--radius-card) hover:bg-surface-2": !options.disabled() && !on() }}
         onMouseEnter={() => hover.enter(id)}
         onMouseLeave={() => hover.leave(id)}
         onFocusIn={() => {
@@ -111,6 +115,9 @@ export function ModelDock(props: ModelDockProps) {
             <View class="absolute inset-0 transition-opacity duration-90" classList={{ "opacity-0": on() }}>{art(false)}</View>
             <View class="absolute inset-0 transition-opacity duration-90" classList={{ "opacity-0": !on() }} style={materialShade()}>{art(true)}</View>
           </View>
+          <If when={props.named && on() ? undefined : options.mark?.()}>
+            {(mark) => <View class="-ml-1" accessibilityElementsHidden><Txt size="kbd" weight="semibold" tone={on() ? "on-material" : "3"}>{mark()}</Txt></View>}
+          </If>
           <If when={props.named && on()}>
             <View style={materialShade()}><Txt tone="on-material" weight="medium" lines={1}>{name}</Txt></View>
           </If>
@@ -137,7 +144,10 @@ export function ModelDock(props: ModelDockProps) {
           <Each of={props.catalog} key={(agent) => agent.agentId}>
             {(agent) => {
               const other = () => agent().agentId !== props.current;
-              return tile(agent().agentId, agent().name, agentBrand(agent()), (lit) => <AgentLogo kind={agent().kind} size={18} mono={lit ? "on-material" : undefined} pulse={agent().probePending} />, {
+              return tile(agent().agentId, agent().name, title(agent()), (lit) => (
+                <AgentLogo kind={agent().kind} size={18} mono={lit ? "on-material" : undefined} pulse={agent().probePending} />
+              ), {
+                mark: () => initials().get(agent().agentId),
                 disabled: () => !agent().available || locked(agent()),
                 detail: () => {
                   if (agent().probePending) return t("settings.status.checking");
