@@ -411,7 +411,7 @@ export function HistoryPanel(props: { active: boolean }) {
                     <LoadMoreRow lanes={lanes()} busy={loadingMore()} failure={more()?.key === owner() ? more()?.failure ?? null : null} onPress={loadMore} />
                   </If>
                   <If when={!page().next && page().commits.length > 0}>
-                    <View class="pb-1 pr-3 pt-2.5" style={{ paddingLeft: graphWidth(lanes().columns, lanes().step) + 8 }}>
+                    <View class="pb-1 pr-3 pt-2.5" style={{ paddingLeft: graphWidth(lanes().columns, lanes().step) + 4 }}>
                       <Txt testID="history-end" size="small" tone="4">{page().limited ? t("history.limit") : t("history.beginning")}</Txt>
                     </View>
                   </If>

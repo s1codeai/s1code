@@ -480,7 +480,7 @@ function ItemBody(props: MenuItemProps & { probe: boolean; onClip: (clipped: boo
         <View class="shrink-0 flex-row items-center gap-1.5 self-center pl-2">{props.trailing}</View>
       </If>
       <If when={props.checkable === true || props.checkSlot === true}>
-        <View class="w-3 shrink-0 items-center justify-center self-center">
+        <View class="w-4 shrink-0 items-center justify-center self-center">
           <If when={props.checked === true}>
             <Icon name="check" size={12} tone="1" />
           </If>
@@ -609,7 +609,7 @@ function SubRow(props: SubMenuProps) {
       <If when={props.dot}>
         <View class="size-[5px] shrink-0 rounded-full bg-fg-3" />
       </If>
-      <Icon name="chevron-right" size={12} tone="3" />
+      <View class="w-4 shrink-0 items-center"><Icon name="chevron-right" size={12} tone="3" /></View>
     </>
   );
 }

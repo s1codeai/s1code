@@ -21,7 +21,7 @@ export const corner = {
   roundEnd: "rounded-r-full",
 } as const;
 
-export type ControlHeight = 20 | 24 | 28 | 32 | 36;
+type ControlHeight = 20 | 24 | 28 | 32 | 36;
 type ControlSpec = { height: string; min: string; square: string; corner: string; pad: string; iconPad: string; trailPad: string };
 
 export const control: Record<ControlHeight, ControlSpec> = {

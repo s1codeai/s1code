@@ -2,6 +2,7 @@ import { View, type JSX } from "nsh";
 import { Sheet as BaseSheet } from "nsh/base";
 import { ownInput } from "../lib/input";
 import { corner } from "./control";
+import { FreshRow } from "./ControlRow";
 import { DialogNotices } from "./TopNotice";
 
 export type SheetProps = {
@@ -39,7 +40,7 @@ export function Sheet(props: SheetProps) {
       }
     >
       <View testID={props.testID} class="min-h-0 flex-col" classList={{ "flex-1 h-full": side() === "left" }} {...ownInput}>
-        {props.children}
+        <FreshRow>{props.children}</FreshRow>
       </View>
       <If when={props.open}><DialogNotices /></If>
     </BaseSheet>

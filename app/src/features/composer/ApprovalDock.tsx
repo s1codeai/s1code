@@ -62,7 +62,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
       <If when={!reachable()}>
         <View class="px-3 pb-2 pl-8.5"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
       </If>
-      <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
+      <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.75">
         <Button label={t("approval.deny")} busy={props.deciding("deny")} failed={props.refused("deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
         <View class="min-w-0 flex-1 flex-row items-center justify-end">
           <If when={offersSession()}>

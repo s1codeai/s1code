@@ -9,7 +9,7 @@ import { control } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
-import { focusRing, pressScale, type Tone, rowHover } from "../../ui/styles";
+import { focusRing, pressScale, type Tone, rowHover, rowSelected } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
@@ -265,7 +265,7 @@ export function RailButton(props: {
       accessibilityState={{ disabled: props.disabled === true, expanded: props.expanded }}
       tooltip={props.tip ? <Tip label={props.label} placement="left" /> : undefined}
       class={`group relative shrink-0 items-center justify-center ${control[28].square} ${control[28].corner} ${focusRing}`}
-      classList={{ "bg-surface-3": props.active,
+      classList={{ [rowSelected]: props.active,
         [rowHover]: !props.active, "opacity-40": props.disabled === true, [pressScale]: props.disabled !== true }}
       onLayout={({ bounds }) => props.onLayout?.(bounds.origin.y)}
       onMouseLeave={props.onLeave}

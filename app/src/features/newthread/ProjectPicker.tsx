@@ -15,6 +15,7 @@ import { placeSlot, StatusMark, StatusText } from "../composer/PlaceLabel";
 import { placeStatus } from "../composer/placeStatus";
 import { contextTriggerFrame } from "../../ui/Menu";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
+import { ControlRow } from "../../ui/ControlRow";
 import { CapsuleControls, contextClear, contextGroupFill } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
@@ -290,7 +291,7 @@ export function ProjectPicker(props: {
       </Popover>
       <If when={clearable()}>
         <View class={contextClear}>
-          <MicroButton icon="close" round tip={false} label={t("new.clearWorkspace")} testID="new-project-clear" onPress={props.onClear} />
+          <ControlRow height={24}><MicroButton icon="close" round tip={false} label={t("new.clearWorkspace")} testID="new-project-clear" onPress={props.onClear} /></ControlRow>
         </View>
       </If>
     </View>

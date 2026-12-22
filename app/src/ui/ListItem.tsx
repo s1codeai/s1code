@@ -19,7 +19,7 @@ export type Disclosure = {
   onToggle: () => void;
 };
 
-export type RowEdge = "sidebar" | "panel" | "content";
+type RowEdge = "sidebar" | "panel" | "content";
 
 const rowEdges = {
   sidebar: { pads: "pl-2 pr-1.5", overlay: "overlay" },
@@ -250,7 +250,7 @@ function ListButton(props: ListItemProps) {
         <View class="shrink-0 flex-row items-center gap-1">
           <If when={props.mark}>
             {(mark) => (
-              <View testID="row-mark" class="size-4 shrink-0 items-center justify-center">
+              <View testID="row-mark" class="size-4 shrink-0 items-center justify-center" classList={{ "mr-2": props.trailing !== undefined }}>
                 <If when={showActions() && mark().action} else={mark().rest}>{(action) => <ControlRow height={24}>{action()}</ControlRow>}</If>
               </View>
             )}

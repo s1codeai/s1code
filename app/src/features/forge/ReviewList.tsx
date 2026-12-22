@@ -32,7 +32,7 @@ import { rowOpen } from "./listState";
 
 import { listFailure } from "./failures";
 import { scrollbarTheme } from "../../ui/scrollbar";
-import { fieldFocus, type Tone, insetCard, rowShell, searchFrame } from "../../ui/styles";
+import { fieldFocus, type Tone, insetCard, rowSelected, rowShell, searchFrame } from "../../ui/styles";
 
 function Skeleton() {
   return (
@@ -165,7 +165,7 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
   const status = computed(() => rowStatus(props.row));
   return (
     <View class={rowShell}
-      classList={{ "bg-surface-3": props.selected }} testID="forge-row" onMouseMove={(event) => props.speed.move(props.row, event)}>
+      classList={{ [rowSelected]: props.selected }} testID="forge-row" onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
         <View class="min-w-0 flex-1 flex-row items-start gap-2 px-2 py-1.5">
           <LineMark><Icon name={glyph().icon} size={16} tone={glyph().tone} /></LineMark>

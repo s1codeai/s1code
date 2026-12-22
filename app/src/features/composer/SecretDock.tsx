@@ -127,7 +127,7 @@ export function SecretDock(props: SecretDockProps) {
         </Each>
         <StatusLine status={errorStatus(error(), { testID: "secret-error" })} multiline />
       </View>
-      <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
+      <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.75">
         <Button label={t("secret.decline")} disabled={locked()} onPress={() => run(props.onDecline)} testID="secret-decline" />
         <View class="min-w-0 flex-1 flex-row items-center justify-end">
           <If when={props.card.page}>

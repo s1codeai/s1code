@@ -6,7 +6,7 @@ import { dropScroll, keptList, keptView } from "../../lib/scroll";
 import { pending } from "../../lib/timers";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { corner } from "../../ui/control";
+import { control, corner } from "../../ui/control";
 import { ControlRow } from "../../ui/ControlRow";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
@@ -28,7 +28,7 @@ export type PaneFile = Pick<DiffFile, "path" | "status" | "added" | "deleted"> &
 export type FileSelection = { path: string; side: DiffLineRange["side"]; start: number; end: number };
 export type DiffNote = { id: string; side: DiffLineRange["side"]; line: number; content: () => JSX.Element };
 
-const row = "h-7 w-full min-w-0 flex-row items-center gap-1 pl-3 pr-4.5";
+const row = `${control[28].height} w-full min-w-0 flex-row items-center gap-1 pl-3 pr-4.5`;
 const treeRail = 180;
 const headerHeight = 28;
 const lineHeight = 20;

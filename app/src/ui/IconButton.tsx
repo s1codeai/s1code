@@ -126,7 +126,7 @@ export function CornerBadge(props: { place: BadgePlace; children: JSX.Element })
   return <View class={classes("items-center justify-center bg-raised", control[20].square, badgePlaces[props.place])}>{props.children}</View>;
 }
 
-export type MicroButtonProps = {
+type MicroButtonProps = {
   icon: MicroIconName;
   label: string;
   round?: boolean;
@@ -140,6 +140,7 @@ export type MicroButtonProps = {
 };
 
 export function MicroButton(props: MicroButtonProps) {
+  const row = rowSlot();
   const failure = props.failure ?? failureSlot();
   const failed = () => props.busy === true ? undefined : failure.text();
   const tooltip = () => {
@@ -149,7 +150,7 @@ export function MicroButton(props: MicroButtonProps) {
   };
   return (
     <BaseButton testID={props.testID} disabled={props.disabled} busy={props.busy} accessibilityLabel={props.label} accessibilityDescription={failed()}
-      hitSlop={isNarrow() ? 12 : 0} onPress={() => pressing(failure, props.onPress)} tooltip={tooltip()}
+      hitSlop={isNarrow() ? row.hitSlop(12) : 0} onPress={() => pressing(failure, props.onPress)} tooltip={tooltip()}
       class={classes(glyphBox, "hover:bg-surface-3 disabled:opacity-40", focusRing, pressScale, control[20].square, props.round ? corner.round : control[20].corner)}>
       <If when={props.busy || failed()} else={<Icon name={props.icon} size={12} tone={props.tone ?? "3"} hoverTone={props.tone ? undefined : "1"} />}>
         <If when={props.busy} else={<Icon name="alert-circle" size={14} tone="destructive" />}><Spinner size={14} tone={props.tone ?? "3"} /></If>

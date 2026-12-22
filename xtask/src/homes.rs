@@ -51,7 +51,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "control-table",
-        pattern: r"\b(?:const (?:corner|besideIcon)\b|function (?:ControlRow|FreshRow|rowSlot)\b)",
+        pattern: r"\bexport (?:const (?:control|corner|besideIcon)\b|function (?:ControlRow|FreshRow|rowSlot)\b)",
         scan: APP,
         extensions: TSX,
         code: Code::All,
@@ -1813,7 +1813,7 @@ mod tests {
     #[test]
     fn shared_controls_are_detected_outside_their_modules() {
         for (name, source) in [
-            ("control-table", "const corner = { row: rounded };"),
+            ("control-table", "export const control = { 28: row };"),
             ("split-button", "function MergeSplitButton(props) {}"),
             ("thread-tools", "export function toggleThreadWorkbench() {}"),
             ("context-ring", "export function MeterGlyph() {}"),

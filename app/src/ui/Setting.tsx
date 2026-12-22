@@ -103,7 +103,7 @@ export function SettingRow(props: SettingRowProps) {
           {props.detail}
         </View>
         <If when={props.children}>
-          <ControlRow height={28} spacing="buttons">{props.children}</ControlRow>
+          <ControlRow height={28} spacing="buttons" class={isNarrow() ? "ml-auto" : undefined}>{props.children}</ControlRow>
         </If>
       </View>
       <If when={props.body}>
