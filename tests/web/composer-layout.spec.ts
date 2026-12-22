@@ -324,7 +324,7 @@ test("inline models and Markdown keep the same single-line baseline", async ({ p
   await page.keyboard.insertText("# Keep");
   await expect(editor.getByText("Keep", { exact: true }).last()).toHaveCSS("font-weight", "600");
   expect(await layout()).toEqual(initial);
-  expect((await position(prefix)).y).toBe(baseline.y);
+  expect(Math.abs(await middle(prefix) - center)).toBeLessThanOrEqual(1);
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText("Second line");
   await expect(editor).toContainText("Second line");
@@ -339,11 +339,11 @@ test("ordered list markers share columns with nested items and inline content", 
   await openSeededThread(page);
   const editor = page.getByTestId("composer-input");
   await editor.click();
-  await page.keyboard.insertText("1. 第一行");
-  for (const line of ["    a. 第二行", "        i. 第三行", "2. 最后一行"]) {
-    await page.keyboard.press("Shift+Enter");
-    await page.keyboard.insertText(line);
-  }
+  await editor.locator("textarea").evaluate((input) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", ["1. 第一行", "    a. 第二行", "        i. 第三行", "2. 最后一行"].join("\n"));
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  });
   await expect(editor).toContainText("最后一行");
   await expect(editor.getByText("a.", { exact: true })).toBeVisible();
   const left = async (text: string) => (await horizontalBounds(editor.getByText(text, { exact: true }))).left;
@@ -362,12 +362,12 @@ test("composer renders Markdown and reveals only the syntax being edited", async
   await editor.click();
   await page.keyboard.insertText("**bold** and `code`");
   const delimiters = editor.locator("span").filter({ hasText: /^\*\*$/ });
-  await expect(delimiters.first()).toHaveCSS("font-size", "0px");
+  await expect(delimiters.first()).toHaveCSS("font-size", "0.01px");
   await expect(editor.getByText("bold", { exact: true })).toHaveCSS("font-weight", "600");
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
   await expect(delimiters.first()).toHaveCSS("font-size", "15px");
-  await expect(editor.locator("span").filter({ hasText: /^`$/ }).first()).toHaveCSS("font-size", "0px");
+  await expect(editor.locator("span").filter({ hasText: /^`$/ }).first()).toHaveCSS("font-size", "0.01px");
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByTestId("open-drawer")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+a");

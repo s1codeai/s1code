@@ -16,10 +16,11 @@ import {
   type LayoutAnimationAnimation,
   type MotionSpec,
   type ViewRef,
+  type ViewStyle,
 } from "nsh";
 import { Collapsible } from "nsh/base";
 import { clamp } from "../lib/collections";
-import { watch } from "../lib/reactive";
+import { latest, watch } from "../lib/reactive";
 import { later, pending } from "../lib/timers";
 import { Icon } from "./Icon";
 import type { Tone } from "./styles";
@@ -367,6 +368,119 @@ export function glide(change: () => unknown, identity?: () => unknown, motion: S
   return (view) => {
     target = view;
   };
+}
+
+const morphMs = 300;
+const morphCurve = [0.2, 0.8, 0.2, 1] as const;
+
+const morphFade = 100;
+
+type Fold = { x: number; y: number; bottom: number };
+type MorphPose = { flow: "rest" | "panel"; rest: boolean; panel: boolean; fold: Fold | null; moving: boolean; fading: boolean };
+
+const unfolded: Fold = { x: 0, y: 0, bottom: -24 };
+const morphStill = (open: boolean): MorphPose => ({ flow: open ? "panel" : "rest", rest: !open, panel: open, fold: null, moving: false, fading: false });
+
+export function Morph(props: {
+  open: boolean;
+  identity: unknown;
+  class?: string;
+  tint: string;
+  rest: (surface: (view: ViewRef) => void) => JSX.Element;
+  children: () => JSX.Element;
+}) {
+  let box: ViewRef | undefined;
+  let surface: ViewRef | undefined;
+  let panel: ViewRef | undefined;
+  const pose = signal(morphStill(untracked(() => props.open)));
+  const animate = changeGate(() => props.identity, () => props.open);
+  const step = pending();
+  const run = latest();
+  const measureFold = async (): Promise<Fold | null> => {
+    const [cell, from, to] = await Promise.all([box?.measure(), surface?.measure(), panel?.measure()]);
+    if (!cell || !from || !to) return null;
+    return {
+      x: from.pagePosition.x - cell.pagePosition.x,
+      y: from.pagePosition.y - cell.pagePosition.y,
+      bottom: to.bounds.size.height - from.bounds.size.height,
+    };
+  };
+  const play = (open: boolean) => {
+    const current = run();
+    const rest = morphStill(open);
+    const playing = { rest: true, panel: true, fading: false };
+    pose.set({ ...playing, flow: open ? "rest" : "panel", fold: open ? null : unfolded, moving: false });
+    step.frame(() => void measureFold().then((fold) => {
+      if (!current()) return;
+      if (!fold) return pose.set(rest);
+      if (open) pose.update((now) => ({ ...now, fold }));
+      step.frame(() => step.frame(() => {
+        box?.animateLayout({ type: "bezier", duration: morphMs, bezier: [...morphCurve] });
+        pose.set({ ...playing, flow: rest.flow, fold: open ? unfolded : fold, moving: true });
+        if (open) return step.after(morphMs, () => pose.set(rest));
+        step.after(morphMs - morphFade, () => {
+          pose.update((now) => ({ ...now, fading: true }));
+          step.after(morphFade, () => pose.set(rest));
+        });
+      }));
+    }));
+  };
+  const target = computed(() => ({ identity: props.identity, open: props.open }), { equals: (a, b) => a.identity === b.identity && a.open === b.open });
+  changes(target, ({ open }) => {
+    if (untracked(animate)) return play(open);
+    run();
+    step.cancel();
+    pose.set(morphStill(open));
+  });
+  const timing = (): ViewStyle => ({
+    transitionDuration: pose().moving ? morphMs : 0,
+    transitionTimingFunction: `cubic-bezier(${morphCurve.join(", ")})`,
+  });
+  const clip = (bottom: number) => `inset(0px 0px ${bottom}px 0px round 20px)`;
+  const frameStyle = (): ViewStyle => {
+    const { fold } = pose();
+    return fold ? { ...timing(), transitionProperty: "clip-path", clipPath: clip(fold.bottom - fold.y) } : {};
+  };
+  const panelStyle = (): ViewStyle => {
+    const { fold } = pose();
+    if (!fold) return {};
+    return {
+      ...timing(),
+      transitionProperty: "clip-path, transform",
+      transform: [{ translateX: fold.x }, { translateY: fold.y }],
+      clipPath: clip(fold.bottom),
+    };
+  };
+  const resting = () => pose().flow === "rest";
+  const closing = () => resting() && pose().moving;
+  return (
+    <View ref={(view) => { box = view; }} class={`relative ${props.class ?? ""}`}>
+      <If when={pose().rest}>
+        <View class="w-full transition-opacity duration-120 ease-out" disabled={!resting()} accessibilityElementsHidden={!resting()}
+          classList={{ "pointer-events-none absolute inset-x-0 top-0 opacity-0": !resting() }}>
+          {props.rest((view) => { surface = view; })}
+        </View>
+      </If>
+      <If when={pose().panel}>
+        <View class="w-full" disabled={closing()} accessibilityElementsHidden={closing()}
+          classList={{
+            "pointer-events-none absolute inset-x-0 top-0": resting(),
+            "opacity-0": resting() && !pose().moving,
+            "opacity-0 transition-opacity duration-100 ease-out": pose().fading,
+          }}>
+          <View class="w-full" style={frameStyle()}>
+            <View ref={(view) => { panel = view; }} class="w-full" style={panelStyle()}>
+              {props.children()}
+              <If when={pose().fold}>
+                <View class={`pointer-events-none absolute inset-0 ${props.tint}`}
+                  style={{ ...timing(), transitionProperty: "opacity", opacity: resting() ? 1 : 0 }} />
+              </If>
+            </View>
+          </View>
+        </View>
+      </If>
+    </View>
+  );
 }
 
 export function animatedValue(value: () => number, identity?: () => unknown, spring: SpringName | (() => SpringName | false) = "smooth"): AnimatedValue {

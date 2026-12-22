@@ -275,7 +275,7 @@ test("editing and resending keeps the original attachment and its inline positio
   await app.press("id:edit-send");
   await app.waitFor("id:edit-composer", { state: "gone" });
   await app.waitUntil(() => app.count(chip) === 2, { timeout: 10000 });
-  await app.waitFor("id:pending-user-message", { state: "gone" });
+  await app.waitFor("id:conversation >> id:queued-message");
   expect(app.count(chip)).toBe(2);
 });
 

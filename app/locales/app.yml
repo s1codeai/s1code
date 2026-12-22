@@ -636,6 +636,10 @@ queue.edit:
   en: "Edit queued message"
   zh-CN: "编辑待发消息"
 
+queue.keepsPlace:
+  en: "Stays in the queue"
+  zh-CN: "保存后仍在排队"
+
 queue.remove:
   en: "Remove queued message"
   zh-CN: "移除待发消息"

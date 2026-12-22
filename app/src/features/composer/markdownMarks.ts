@@ -1,6 +1,6 @@
-import { markdownClasses, markdownWidgets, type MarkdownStyle, type RichDecoration, type RichNodeJSON, type RichRange } from "../../ui/RichEditor";
+import { markdownBlocks, markdownClasses, markdownWidgets, type MarkdownBlock, type MarkdownStyle, type RichDecoration, type RichNodeJSON, type RichRange } from "../../ui/RichEditor";
 
-export type MarkdownSpan = { from: number; to: number; style: MarkdownStyle; widget?: "quote" | "bullet" };
+export type MarkdownSpan = { from: number; to: number; style: MarkdownStyle; widget?: "bullet"; block?: MarkdownBlock };
 
 export const OBJECT = String.fromCodePoint(0xfffc);
 
@@ -70,6 +70,10 @@ function punctuationSpans(line: string, base: number, out: MarkdownSpan[]) {
   }
 }
 
+const headings = ["heading1", "heading2", "heading3"] as const;
+const LIST = /^(\s*)([-*+]|\d{1,9}[.)]|(?<=\s)(?:[a-z]|[ivx]{2,5})\.)(\s+)(\[[ xX]\]\s+)?/;
+const CJK_LIST = /^(\s*)(\d{1,9}、)(\s*)/;
+
 export function markdownSpans(lines: string[], offsets: number[], selection?: RichRange): MarkdownSpan[] {
   const out: MarkdownSpan[] = [];
   let fence: string | null = null;
@@ -80,23 +84,23 @@ export function markdownSpans(lines: string[], offsets: number[], selection?: Ri
     const fenceRun = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
     if (fence !== null) {
       if (fenceRun !== null && fenceRun[0] === fence[0] && fenceRun.length >= fence.length && line.trim() === fenceRun) {
-        out.push({ from: base, to: end, style: "syntax" });
+        out.push({ from: base, to: end, style: "syntax", block: "fenceBottom" });
         fence = null;
-      } else if (line.length > 0) {
-        out.push({ from: base, to: end, style: "fence" });
+      } else {
+        out.push({ from: base, to: end, style: "fence", block: index === lines.length - 1 ? "fenceBottom" : "fence" });
       }
       return;
     }
     if (fenceRun !== null) {
       fence = fenceRun;
-      out.push({ from: base, to: end, style: "syntax" });
+      out.push({ from: base, to: end, style: "syntax", block: index === lines.length - 1 ? "fenceOnly" : "fenceTop" });
       return;
     }
-    const heading = /^#{1,6}\s+(?=\S)/.exec(line);
+    const heading = /^(#{1,6})\s+(?=\S)/.exec(line);
     if (heading) {
       const marker = heading[0].length;
       out.push({ from: base, to: base + marker, style: syntax(selection, base, end) });
-      out.push({ from: base + marker, to: end, style: "heading" });
+      out.push({ from: base + marker, to: end, style: headings[(heading[1] ?? "").length - 1] ?? "strong" });
       inlineSpans(line.slice(marker), base + marker, out, selection);
       return;
     }
@@ -104,13 +108,13 @@ export function markdownSpans(lines: string[], offsets: number[], selection?: Ri
     if (quote) {
       const marker = quote[0].length;
       if (end > base + marker && syntax(selection, base, base + marker) === "concealed") {
-        out.push({ from: base, to: base + marker, style: "concealed", widget: "quote" });
+        out.push({ from: base, to: base + marker, style: "concealed", block: "quote" });
       } else out.push({ from: base, to: base + marker, style: "syntax" });
       if (end > base + marker) out.push({ from: base + marker, to: end, style: "quote" });
       inlineSpans(line.slice(marker), base + marker, out, selection);
       return;
     }
-    const list = /^(\s*)([-*+]|\d{1,9}[.)]|(?<=\s)(?:[a-z]|[ivx]{2,5})\.)(\s+)(\[[ xX]\]\s+)?/.exec(line);
+    const list = LIST.exec(line) ?? CJK_LIST.exec(line);
     if (list && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
       const [, lead = "", bullet = "", gap = ""] = list;
       const indent = lead.length;
@@ -137,12 +141,15 @@ export function markdownSpans(lines: string[], offsets: number[], selection?: Ri
     }
     inlineSpans(line, base, out, selection);
   });
-  return out.filter((span) => span.to > span.from);
+  return out.filter((span) => span.to > span.from || span.block);
 }
 
-export function documentLines(doc: RichNodeJSON): { lines: string[]; offsets: number[] } {
+export type DocumentLines = { lines: string[]; offsets: number[]; blocks: ReadonlyMap<number, number> };
+
+export function documentLines(doc: RichNodeJSON): DocumentLines {
   const lines: string[] = [];
   const offsets: number[] = [];
+  const blocks = new Map<number, number>();
   let pos = 0;
   for (const block of doc.content ?? []) {
     let line = "";
@@ -166,14 +173,18 @@ export function documentLines(doc: RichNodeJSON): { lines: string[]; offsets: nu
     }
     lines.push(line);
     offsets.push(lineStart);
+    if (lineStart === pos + 1) blocks.set(lineStart, cursor);
     pos = cursor + 1;
   }
-  return { lines, offsets };
+  return { lines, offsets, blocks };
 }
 
-function decorations(spans: MarkdownSpan[]): RichDecoration[] {
+function decorations(spans: MarkdownSpan[], blocks: ReadonlyMap<number, number>): RichDecoration[] {
   const result: RichDecoration[] = [];
-  for (const { from, to, style, widget } of spans) {
+  for (const { from, to, style, widget, block } of spans) {
+    const end = block && blocks.get(from);
+    if (block && end !== undefined) result.push({ from: from - 1, to: end + 1, kind: "node", attrs: { class: markdownBlocks[block] } });
+    if (to === from) continue;
     if (widget) result.push({ from, kind: "widget", widget, side: -1, spec: { class: markdownWidgets[widget] } });
     result.push({ from, to, kind: "inline", attrs: { class: markdownClasses[style] } });
   }
@@ -181,23 +192,24 @@ function decorations(spans: MarkdownSpan[]): RichDecoration[] {
 }
 
 export function createMarkdownDecorations() {
-  let source: ReturnType<typeof documentLines> | undefined;
+  let source: DocumentLines | undefined;
   let selection: RichRange | undefined;
   let previous: MarkdownSpan[] = [];
-  return (range: RichRange, doc?: RichNodeJSON): RichDecoration[] | undefined => {
-    if (doc) source = documentLines(doc);
-    if (!source || (!doc && selection?.from === range.from && selection.to === range.to)) return;
+  return (range: RichRange, changed?: DocumentLines): RichDecoration[] | undefined => {
+    if (changed) source = changed;
+    if (!source || (!changed && selection?.from === range.from && selection.to === range.to)) return;
     selection = range;
-    const next = markdownSpans(source.lines, source.offsets, range);
+    const { lines, offsets, blocks } = source;
+    const next = markdownSpans(lines, offsets, range);
     if (!next.length) {
       source = undefined;
       if (!previous.length) return;
     }
-    if (!doc && next.length === previous.length && next.every(({ from, to, style, widget }, index) => {
+    if (!changed && next.length === previous.length && next.every(({ from, to, style, widget, block }, index) => {
       const last = previous[index];
-      return last?.from === from && last.to === to && last.style === style && last.widget === widget;
+      return last?.from === from && last.to === to && last.style === style && last.widget === widget && last.block === block;
     })) return;
     previous = next;
-    return decorations(next);
+    return decorations(next, blocks);
   };
 }

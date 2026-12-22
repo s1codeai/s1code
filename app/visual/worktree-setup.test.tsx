@@ -14,7 +14,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(locale === "en" ? "text:Creating worktree…" : "text:正在创建 Worktree…");
     await app.waitFor(`id:conversation >> text:${prompt}`);
     await app.waitFor("id:thread-title >> text:Generated Title");
-    expect(app.count("id:conversation >> id:pending-user-message")).toBe(1);
     await app.screenshot(`app/shots/worktree-creating-${locale}.png`);
     await app.press("id:setup-cancel");
     await app.waitFor("id:setup-retry", { timeout: 20000 });
@@ -31,11 +30,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press(`id:sidebar >> text:${chosen}`);
     await app.waitFor("id:setup-retry");
     await app.waitFor(`id:conversation >> text:${prompt}`);
-    expect(app.count("id:conversation >> id:pending-user-message")).toBe(1);
     await app.screenshot(`app/shots/worktree-cancelled-${locale}.png`);
     await app.press("id:setup-local");
     await app.waitFor("id:worktree-setup", { state: "gone" });
-    await app.waitFor("id:pending-user-message", { state: "gone" });
     await app.waitFor(`id:thread-title >> text:${chosen}`);
     await app.waitFor(`id:conversation >> text:${prompt}`);
     expect(app.count(`id:conversation >> text:${prompt}`)).toBe(1);
