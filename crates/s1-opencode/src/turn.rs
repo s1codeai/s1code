@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
+use s1_protocol::context::ContextReport;
 use s1_protocol::event::{DeltaChannel, Usage};
-use s1_provider::EventSink;
+use s1_provider::{EventSink, Generated};
 use serde_json::Value;
 
 #[derive(Clone, Copy)]
@@ -40,6 +41,10 @@ pub(crate) struct TurnState {
     steps: HashSet<String>,
     model: Option<String>,
     closed_text: HashSet<String>,
+    first_token: Option<i64>,
+    streamed: Option<i64>,
+    cached_tokens: u64,
+    last_output: u64,
 }
 
 impl TurnState {
@@ -92,8 +97,42 @@ impl TurnState {
                     .saturating_add(reasoning),
             );
         }
+        self.cached_tokens = tokens["cache"]["read"].as_u64().unwrap_or(0);
+        self.last_output = output;
         self.total.context_tokens = Some(input.saturating_add(output));
         self.total.context_window = self.context_window(catalog);
+    }
+
+    pub fn first_token(&mut self, at: &Value) {
+        self.first_token = at.as_i64();
+        self.streamed = None;
+    }
+
+    pub fn streamed(&mut self, at: &Value) {
+        self.streamed = at.as_i64();
+    }
+
+    pub fn generated(&mut self, tokens: &Value) -> Option<Generated> {
+        let span = self.first_token.take().zip(self.streamed.take());
+        let ms = span.and_then(|(first, last)| u64::try_from(last - first).ok())?;
+        let count = |key: &str| tokens[key].as_u64().unwrap_or(0);
+        Generated::new(
+            self.model.clone(),
+            count("output").saturating_add(count("reasoning")),
+            ms,
+        )
+    }
+
+    pub fn context_report(&self) -> Option<ContextReport> {
+        let used = self.total.context_tokens?;
+        ContextReport::from_turn_tokens(
+            used,
+            self.total.context_window.unwrap_or(0),
+            self.cached_tokens,
+            used.saturating_sub(self.last_output),
+            self.last_output,
+            0,
+        )
     }
 
     pub fn context_window(&self, catalog: &Value) -> Option<u64> {

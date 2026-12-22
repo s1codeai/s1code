@@ -73,7 +73,7 @@ impl ContextReport {
         output: u64,
         reasoning: u64,
     ) -> Option<Self> {
-        if used == 0 || window == 0 {
+        if used == 0 {
             return None;
         }
         let mut slices = Vec::new();
@@ -98,7 +98,7 @@ impl ContextReport {
         if counted > used {
             slices.clear();
         }
-        if !slices.is_empty() {
+        if window > 0 && !slices.is_empty() {
             slices.push(ContextSlice {
                 kind: ContextKind::FreeSpace,
                 tokens: window.saturating_sub(used),
@@ -167,9 +167,17 @@ mod tests {
     }
 
     #[test]
-    fn missing_window_or_usage_reports_nothing() {
+    fn a_missing_window_keeps_the_amount_and_missing_usage_reports_nothing() {
         assert_eq!(ContextReport::from_turn_tokens(0, 10, 0, 0, 0, 0), None);
-        assert_eq!(ContextReport::from_turn_tokens(10, 0, 0, 10, 0, 0), None);
+        let windowless = ContextReport::from_turn_tokens(10, 0, 0, 10, 0, 0).unwrap();
+        assert_eq!((windowless.used, windowless.window), (10, 0));
+        assert_eq!(
+            windowless.slices,
+            [ContextSlice {
+                kind: ContextKind::NewInput,
+                tokens: 10
+            }]
+        );
     }
 
     #[test]

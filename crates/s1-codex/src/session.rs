@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::SystemCode;
@@ -8,7 +8,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::InteractionMode;
 use s1_provider::json::str_of;
-use s1_provider::{DriverCommand, DriverEvent, EventSink, Prompt, SessionConfig};
+use s1_provider::{DriverCommand, DriverEvent, EventSink, OutputPace, Prompt, SessionConfig};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -158,6 +158,7 @@ struct Session {
     items: Items,
     published: Vec<s1_provider::BackgroundTask>,
     usage: TurnUsage,
+    pace: OutputPace,
     approvals: HashMap<String, Pending>,
     questions: HashMap<String, Value>,
     turn: Option<Turn>,
@@ -201,6 +202,7 @@ pub fn spawn(parts: Parts) {
         input_tx,
         events,
         usage: TurnUsage::default(),
+        pace: OutputPace::default(),
         approvals: HashMap::new(),
         questions: HashMap::new(),
         turn: None,
@@ -448,6 +450,7 @@ impl Session {
                 turn.native_id = Some(turn_id.to_owned());
                 turn.started |= started;
                 self.usage.begin(turn_id, !turn.continuation);
+                self.pace.reset();
                 self.events.emit(DriverEvent::TurnCursor {
                     native_id: turn_id.to_owned(),
                 });
@@ -622,6 +625,7 @@ impl Session {
         }
         if Items::is_progress(method, params) {
             self.complete_retry();
+            self.pace.touch(Instant::now());
         }
         if matches!(method, "item/started" | "item/completed")
             && let Some((key, questions)) = ask::async_questions(&params["item"])
@@ -661,7 +665,10 @@ impl Session {
                     params.get("turnId").and_then(Value::as_str),
                     params.get("tokenUsage"),
                 ) {
-                    self.usage.update(turn_id, token_usage);
+                    if let Some(tokens) = self.usage.update(turn_id, token_usage) {
+                        let model = self.turn.as_ref().and_then(|turn| turn.model.clone());
+                        self.events.generated(self.pace.finish(model, tokens));
+                    }
                     if let Some(report) = crate::usage::context_report(token_usage) {
                         self.events.emit(DriverEvent::Context(report));
                     }

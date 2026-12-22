@@ -401,6 +401,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
         PRIMARY KEY(thread_id, item_id),
         FOREIGN KEY(thread_id, item_id) REFERENCES thread_items(thread_id, item_id) ON DELETE CASCADE);")),
     (47, Step::Sql("ALTER TABLE projects ADD COLUMN tracked_folders TEXT NOT NULL DEFAULT '[]';")),
+    (48, Step::Sql("ALTER TABLE turns ADD COLUMN stream_tokens INTEGER;")),
 ];
 
 fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {

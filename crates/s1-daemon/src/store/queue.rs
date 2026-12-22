@@ -824,7 +824,8 @@ impl Store {
         let boundary = reset || handoff.is_some();
         tx.execute(
             "UPDATE threads SET context_agent_id = agent_id,
-             agent_session_id = CASE WHEN ?2 THEN NULL ELSE agent_session_id END
+             agent_session_id = CASE WHEN ?2 THEN NULL ELSE agent_session_id END,
+             context_report = CASE WHEN ?2 THEN NULL ELSE context_report END
              WHERE thread_id = ?1",
             params![thread, reset],
         )?;
@@ -1066,6 +1067,29 @@ mod tests {
             .unwrap();
         assert_eq!(summary.updated_at, 7);
         assert_eq!(last_send(), Some(6));
+    }
+
+    #[test]
+    fn a_fresh_context_drops_the_old_context_report() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let report = s1_protocol::context::ContextReport {
+            used: 90_000,
+            window: 200_000,
+            updated_at: 1,
+            ..Default::default()
+        };
+        store.set_context_report(&id, Some(&report)).unwrap();
+        let next = push(&store, &id, "Continue", Placement::Back);
+        store.deliver_queued(&next, &next.turn_id, 2).unwrap();
+        assert_eq!(store.context_report(&id).unwrap(), Some(report));
+        let fresh = QueuedMessage {
+            fresh_context: true,
+            ..push(&store, &id, "Start over", Placement::Back)
+        };
+        store.deliver_queued(&fresh, &fresh.turn_id, 3).unwrap();
+        assert_eq!(store.context_report(&id).unwrap(), None);
+        assert_eq!(store.thread(&id).unwrap().context_updated_at, None);
     }
 
     #[test]

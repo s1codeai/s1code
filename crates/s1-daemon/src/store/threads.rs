@@ -482,9 +482,9 @@ impl Store {
     pub fn set_context_report(
         &self,
         id: &ThreadId,
-        report: &ContextReport,
+        report: Option<&ContextReport>,
     ) -> StoreResult<ThreadSummary> {
-        let value = serde_json::to_string(report)?;
+        let value = report.map(serde_json::to_string).transpose()?;
         self.conn.locked().execute(
             "UPDATE threads SET context_report = ?2 WHERE thread_id = ?1",
             params![id.as_str(), value],

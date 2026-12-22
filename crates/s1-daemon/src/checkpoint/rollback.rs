@@ -102,6 +102,7 @@ pub async fn roll_back(
                 shared.checkpoints.finish(cwd, thread_id, restored).await;
             }
             shared.hub.publish_thread(thread_id, seq, &event);
+            shared.hub.thread_upserted(&store.thread(thread_id)?);
         }
         Err(err) => {
             if let Some(restored) = restored {

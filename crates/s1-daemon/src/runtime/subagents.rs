@@ -265,6 +265,7 @@ impl Runtime {
                 | DriverEvent::ApprovalWithdrawn { .. }
                 | DriverEvent::TurnEnded { .. }
                 | DriverEvent::Context(_)
+                | DriverEvent::Generated(_)
                 | DriverEvent::Question { .. }
                 | DriverEvent::QuestionWithdrawn { .. }
                 | DriverEvent::MessageQuestion { .. }) => {
@@ -306,7 +307,7 @@ impl Runtime {
         }
         self.announce_turn(&turn_id, TurnTrigger::User, at);
         self.turn = Some(turn_id);
-        self.output_window = None;
+        self.generated = None;
         self.last_message = None;
         self.set_status(ThreadStatus::Running);
         true

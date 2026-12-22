@@ -266,6 +266,7 @@ impl Printer {
             }
             ThreadEvent::TurnStarted { .. }
             | ThreadEvent::TurnEnded { .. }
+            | ThreadEvent::TurnProgress { .. }
             | ThreadEvent::UserMsg { .. }
             | ThreadEvent::QueuedMessageRemoved { .. }
             | ThreadEvent::Permission { .. }

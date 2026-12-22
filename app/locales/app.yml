@@ -2805,8 +2805,8 @@ sidebar.markAllRead:
   zh-CN: "全部标为已读"
 
 context.tokensUsed:
-  en: "%{used} tokens of context used"
-  zh-CN: "上下文已用 %{used} Token"
+  en: "%{used} tokens"
+  zh-CN: "%{used} Token"
 
 context.compact:
   en: "Compact conversation"
@@ -2831,6 +2831,14 @@ step.compacting:
 step.compacted:
   en: "Compacted conversation"
   zh-CN: "已压缩对话"
+
+step.compactFailed:
+  en: "Couldn't compact conversation"
+  zh-CN: "未能压缩对话"
+
+step.compactStopped:
+  en: "Stopped compacting"
+  zh-CN: "已停止压缩"
 
 settings.page.usage:
   en: "Usage"
@@ -3714,6 +3722,10 @@ tools.compact:
 tools.autoCompactsAt:
   en: "Auto-compacts at %{percent}"
   zh-CN: "用到 %{percent} 时自动压缩"
+
+tools.autoCompactOff:
+  en: "Auto-compact off"
+  zh-CN: "自动压缩已关闭"
 
 tools.meter:
   en: "Context & usage"

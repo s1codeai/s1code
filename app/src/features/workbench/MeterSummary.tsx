@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { report as reportResult } from "../../shared/feedback";
-import { isOnline } from "../../store/session";
+import { agentOf, isOnline } from "../../store/session";
 import type { ContextReportView, ThreadView } from "../../store/types";
 import { drainLevel, fillLevel, GaugeRing, StackedBar, Swatch, type BarSegment, type GaugeLevel } from "../../ui/ContextBar";
 import { Icon } from "../../ui/Icon";
@@ -14,7 +14,7 @@ import { Txt } from "../../ui/Txt";
 import { refreshUsageLimits } from "../../store/workbench";
 import { formatSpeed, resetsIn, windowPeriod, windowScope, type LimitRow } from "../usage/usage";
 import { compactReady, compactSupported, compactThread } from "./compact";
-import { contextOf, contextUsage, kindLabel, orderedSlices, sectionOf, toneOf, type ContextTone } from "./context";
+import { autoCompactOf, contextReport, freeSpace, kindLabel, orderedSlices, sectionOf, toneOf, type ContextTone } from "./context";
 import { SummaryBody, SummaryDivider, SummaryIcon, SummaryItem } from "./DetailsParts";
 import { contextShare, limitLeft, meterLimits, meterSpeed } from "./meter";
 
@@ -44,7 +44,7 @@ function ContextBreakdown(props: { report: ContextReportView }) {
   const used = computed(() => ordered().filter(slice => sectionOf(slice.kind) === "used").sort((a, b) => b.tokens - a.tokens));
   const shown = () => used().slice(0, SHOWN_KINDS);
   const rest = () => used().slice(SHOWN_KINDS).reduce((sum, slice) => sum + slice.tokens, 0);
-  const free = () => Math.max(0, props.report.window - props.report.used);
+  const reserved = () => ordered().find((slice) => slice.kind === "autocompactBuffer");
   const segments = (): BarSegment[] => {
     const measured = used();
     const { used: usedTokens, window } = props.report;
@@ -69,7 +69,10 @@ function ContextBreakdown(props: { report: ContextReportView }) {
       <If when={rest() > 0}>
         <UsageRow tone="muted" label={t("context.kind.other")} tokens={rest()} testID="context-slice-rest" />
       </If>
-      <UsageRow tone="free" label={t("context.kind.freeSpace")} tokens={free()} testID="context-slice-free" muted />
+      <If when={reserved()}>
+        {(slice) => <UsageRow tone={toneOf(slice().kind)} label={kindLabel(slice().kind)} tokens={slice().tokens} testID="context-slice-reserved" muted />}
+      </If>
+      <UsageRow tone="free" label={t("context.kind.freeSpace")} tokens={freeSpace(props.report)} testID="context-slice-free" muted />
     </View>
   );
 }
@@ -78,16 +81,10 @@ function limitKey(row: LimitRow) {
   return [row.kind, row.durationMinutes, row.scope, row.budget?.id].filter(Boolean).join("-");
 }
 
-function autoCompactShare(thread: ThreadView): number | undefined {
-  const report = contextOf(thread)?.report;
-  const buffer = report?.slices.find((slice) => slice.kind === "autocompactBuffer")?.tokens ?? 0;
-  return report && buffer > 0 ? (report.window - buffer) / report.window : undefined;
-}
-
 const valueTones: Record<GaugeLevel, Tone> = { base: "2", warning: "warning", destructive: "destructive" };
 
 function MeterRow(props: {
-  testID: string; label: string; share: number | null; level: GaugeLevel; value: string; detail?: string; tooltip?: JSX.Element;
+  testID: string; label: string; share: number | null; level: GaugeLevel; value: string; tone?: Tone; detail?: string; tooltip?: JSX.Element;
 }) {
   return (
     <View testID={props.testID} class="h-7 w-full flex-row items-center gap-[9px] px-2" tooltip={props.tooltip}
@@ -95,31 +92,36 @@ function MeterRow(props: {
       <GaugeRing share={props.share} level={props.level} />
       <Txt grow lines={1}>{props.label}</Txt>
       <If when={props.detail}>{(detail) => <Txt size="small" tone="4" lines={1} shrink tabular>{detail()}</Txt>}</If>
-      <Txt size="small" tone={props.share === null ? "4" : valueTones[props.level]} lines={1} tabular>{props.value}</Txt>
+      <Txt size="small" tone={props.tone ?? (props.share === null ? "4" : valueTones[props.level])} lines={1} tabular>{props.value}</Txt>
     </View>
   );
 }
 
 function ContextRow(props: { thread: ThreadView }) {
-  const gauge = () => contextOf(props.thread);
-  const report = () => gauge()?.report ?? undefined;
+  const report = () => contextReport(props.thread);
+  const itemized = () => {
+    const known = report();
+    return known && known.window > 0 && known.slices.length > 0 ? known : undefined;
+  };
   const share = () => contextShare(props.thread);
-  const tokens = () => {
-    const known = gauge();
-    if (known) return t("context.ratio", { used: tokensText(known.used), max: tokensText(known.window) });
-    const usage = contextUsage();
-    return usage ? t("context.tokensUsed", { used: tokensText(usage.used) }) : undefined;
+  const ratio = () => {
+    const known = report();
+    return known && known.window > 0 ? t("context.ratio", { used: tokensText(known.used), max: tokensText(known.window) }) : undefined;
+  };
+  const amount = () => {
+    const known = report();
+    return known && known.window <= 0 ? t("context.tokensUsed", { used: tokensText(known.used) }) : undefined;
   };
   const breakdown = () => {
-    const shown = report();
-    if (!shown) return share() === null ? <Tip label={t("tools.noContext")} placement="left" /> : undefined;
+    const shown = itemized();
+    if (!shown) return report() ? undefined : <Tip label={t("tools.noContext")} placement="left" />;
     return isNarrow() ? undefined : <HintPanel size="small"><ContextBreakdown report={shown} /></HintPanel>;
   };
   return (
     <>
-      <MeterRow testID="meter-context" label={t("details.context")} share={share()} level={fillLevel(share())} detail={tokens()}
-        value={share() === null ? "—" : percentText(share() ?? 0)} tooltip={breakdown()} />
-      <If when={isNarrow() ? report() : undefined}>{(shown) => <ContextBreakdown report={shown()} />}</If>
+      <MeterRow testID="meter-context" label={t("details.context")} share={share()} level={fillLevel(share())} detail={ratio()}
+        tone={amount() ? "2" : undefined} value={amount() ?? (share() === null ? "—" : percentText(share() ?? 0))} tooltip={breakdown()} />
+      <If when={isNarrow() ? itemized() : undefined}>{(shown) => <ContextBreakdown report={shown()} />}</If>
     </>
   );
 }
@@ -152,8 +154,10 @@ function SpeedRow(props: { thread: ThreadView }) {
 
 function CompactRow(props: { thread: ThreadView }) {
   const automatic = () => {
-    const share = autoCompactShare(props.thread);
-    return share === undefined ? undefined : t("tools.autoCompactsAt", { percent: percentText(share) });
+    const setting = agentOf(props.thread.agentId, props.thread.envId)?.capabilities.autoCompact
+      ? autoCompactOf(contextReport(props.thread)) : undefined;
+    if (!setting) return undefined;
+    return setting.on ? t("tools.autoCompactsAt", { percent: percentText(setting.share) }) : t("tools.autoCompactOff");
   };
   return (
     <If when={compactSupported(props.thread)}>

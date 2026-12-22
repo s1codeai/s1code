@@ -292,6 +292,37 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     second_group.ended().await;
 }
 
+fn context_used(event: &DriverEvent) -> Option<u64> {
+    match event {
+        DriverEvent::Context(report) => Some(report.used),
+        _ => None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn context_is_read_after_each_request_and_compaction_and_before_a_stop() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    handle.send(DriverCommand::prompt("meter"));
+    let events = until(&mut handle, turn_ended).await;
+    let used: Vec<_> = events.iter().filter_map(context_used).collect();
+    assert_eq!(used, [1000, 300], "{events:?}");
+
+    handle.send(DriverCommand::prompt("meter-stop"));
+    until(&mut handle, |event| {
+        matches!(event, DriverEvent::Text { .. })
+    })
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let events = until(&mut handle, turn_ended).await;
+    let used: Vec<_> = events.iter().filter_map(context_used).collect();
+    assert_eq!(used, [700], "{events:?}");
+    shutdown(handle).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
     let harness = Harness::new();

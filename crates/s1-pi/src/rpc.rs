@@ -42,6 +42,15 @@ pub(crate) fn answers(frame: &Value, id: &str, command: &str) -> bool {
         }
 }
 
+fn selected_window(frame: &Value) -> Option<u64> {
+    let model = match frame["command"].as_str()? {
+        "get_state" => &frame["data"]["model"],
+        "set_model" => &frame["data"],
+        _ => return None,
+    };
+    model["contextWindow"].as_u64()
+}
+
 pub(crate) async fn request<W, R>(
     io: &mut JsonLines<W, R>,
     id: &str,
@@ -73,6 +82,7 @@ pub(crate) struct Peer<W, R> {
     io: JsonLines<W, R>,
     pub dialect: Dialect,
     pub serial: u64,
+    pub context_window: u64,
 }
 
 impl<W, R> Peer<W, R>
@@ -91,6 +101,7 @@ where
             io,
             dialect,
             serial: 0,
+            context_window: 0,
         }
     }
 
@@ -128,10 +139,13 @@ where
     }
 
     pub async fn receive(&mut self) -> io::Result<Value> {
-        self.io
-            .next()
-            .await?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "pi RPC connection closed"))
+        let frame = self.io.next().await?.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::UnexpectedEof, "pi RPC connection closed")
+        })?;
+        if let Some(window) = selected_window(&frame) {
+            self.context_window = window;
+        }
+        Ok(frame)
     }
 
     async fn init_state(&mut self, config: &SessionConfig) -> io::Result<String> {

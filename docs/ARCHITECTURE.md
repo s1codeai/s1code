@@ -537,8 +537,9 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 - 手动移入「已完成」时，客户端通过 `thread.update` 写入 `settled`，与 `MCP` 的 `settle` 共用 `engine/settle.rs` 的阻塞条件与状态变换。被阻塞时返回 `settle_blocked` 和类型化的 `reason`，文案由客户端给出。手动整理会结束线程的全部拉取请求监听。`Agent` 整理本线程后又在同一轮开始的监听优先，这次整理作废。任何新消息入队都会清除整理状态，置顶一个已完成的线程也会把它放回。
 - 自动完成由对话所属机器的 `Daemon` 执行，与手动完成共用阻塞检查和状态变换，保留原有更新时间。启动、规则变更、事件落后和定期检查都会重新读取候选对话。闲置时间从最后一次用户发送、轮次结束或稍后提醒唤醒算起。合并依据是 `GitHub` 的合并时间，补关联的历史 `PR` 和新消息之前的合并不触发。仍有打开的关联项时只检查闲置时间。自动完成跳过置顶、手动放回、仍在监听 `PR` 或终端有前台进程的对话。写入前在同一事务内复核对话、队列、审批、轮次和委派状态，避免覆盖并发操作。
 - `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。
+- 输出速度由驱动按每次模型请求上报 `DriverEvent::Generated`：只计模型从开始输出到停止输出的时间，不含首字等待和工具执行，token 数与时长成对。Daemon 累加到当前轮次，写入 `stream_ms` 与 `stream_tokens` 并发布 `turn_progress`，因此轮次进行中和重连后都有值。Codex 没有请求边界，取两次用量通知之间首末输出信号的间隔；ACP 只有整轮用量，因此只测没有调用工具的轮次。量不出的请求不计入，不估算。
 - 设置页的用量摘要（`usage.summary`）与对话上下文分开：它读各 Agent 的原生会话记录，因此包含 s1code 之外的用量；缺少原生读取器的 Agent 只贡献 s1code 记录的轮次。扫描在后台线程增量进行。
-- 上下文明细是另一条通路：驱动上报 `ContextReport`，Daemon 只存每个线程最新的一份，经线程摘要的 `context_updated_at` 广播变化，客户端看到时间戳变化再用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字；没有报告的 Agent 不显示上下文模块，换 Agent 时清空。
+- 上下文明细是另一条通路：驱动上报 `ContextReport`，Daemon 只存每个线程最新的一份，经线程摘要的 `context_updated_at` 广播变化，客户端看到时间戳变化再用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字；它是界面上唯一的上下文来源，轮次里的 `context_tokens` 只作记录。不知道窗口大小时 `window` 为 0，界面只显示数量。换 Agent、清空上下文、恢复会话失败和回退之后都要清空。
 
 ---
 

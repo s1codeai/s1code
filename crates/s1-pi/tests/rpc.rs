@@ -7,7 +7,7 @@ use s1_protocol::permission::Decision;
 use s1_protocol::permission::PermissionMode;
 #[cfg(unix)]
 use s1_provider::testing::install_script;
-use s1_provider::testing::{pipe, user_prompt};
+use s1_provider::testing::{pipe, turn_ended, until, user_prompt};
 use s1_provider::{DriverCommand, DriverEvent, SessionConfig, TurnOptions};
 use s1_provider::{Env, LaunchCommand, Provider};
 use serde_json::{Value, json};
@@ -130,6 +130,9 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
         )
         .await;
         agent
+            .write(&json!({"type": "message_end", "message": {"role": "assistant", "usage": {"input": 120, "output": 15, "totalTokens": 135}}}))
+            .await;
+        agent
             .write(&json!({"type": "agent_settled", "aborted": false}))
             .await;
     });
@@ -217,6 +220,136 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
     assert_eq!(saw_text, "All green.");
     assert!(saw_steer_rejected);
     assert!(saw_cmd_done);
+    handle.send(DriverCommand::Shutdown);
+    server.await.unwrap();
+}
+
+async fn answered(agent: &mut s1_provider::testing::AgentEnd, command: &str, data: Value) {
+    let request = agent.read().await;
+    assert_eq!(request["type"], command);
+    agent
+        .write(&json!({"id": request["id"], "type": "response", "command": command, "success": true, "data": data}))
+        .await;
+}
+
+fn assistant_usage(input: u64, output: u64) -> Value {
+    json!({"input": input, "output": output, "cacheRead": 1_000, "cacheWrite": 0, "totalTokens": input + output + 1_000})
+}
+
+#[tokio::test]
+async fn usage_adds_up_across_requests_and_compaction_reports_its_progress() {
+    let (mut agent, client_w, client_r) = pipe();
+    let server = tokio::spawn(async move {
+        answered(
+            &mut agent,
+            "get_state",
+            json!({"sessionId": "s", "model": {"contextWindow": 200_000}}),
+        )
+        .await;
+        answered(&mut agent, "prompt", json!({"disposition": "started"})).await;
+        for (input, output) in [(39_000, 30), (41_000, 70)] {
+            agent
+                .write(&json!({"type": "message_start", "message": {"role": "assistant"}}))
+                .await;
+            agent
+                .write(&json!({"type": "message_end", "message": {"role": "assistant", "provider": "p", "model": "m", "usage": assistant_usage(input, output)}}))
+                .await;
+        }
+        agent
+            .write(&json!({"type": "message_end", "message": {"role": "assistant", "stopReason": "error", "errorMessage": "context overflow"}}))
+            .await;
+        agent
+            .write(&json!({"type": "compaction_start", "reason": "overflow"}))
+            .await;
+        agent
+            .write(&json!({"type": "compaction_end", "reason": "overflow", "aborted": false, "willRetry": true, "result": {"summary": "s", "estimatedTokensAfter": 1_465}}))
+            .await;
+        agent
+            .write(&json!({"type": "agent_settled", "aborted": false}))
+            .await;
+
+        let compact = agent.read().await;
+        assert_eq!(compact["type"], "compact");
+        agent
+            .write(&json!({"type": "compaction_start", "reason": "manual"}))
+            .await;
+        agent
+            .write(&json!({"type": "compaction_end", "reason": "manual", "aborted": false, "willRetry": false, "errorMessage": "Compaction failed: Nothing to compact"}))
+            .await;
+        agent
+            .write(&json!({"id": compact["id"], "type": "response", "command": "compact", "success": false, "error": "Nothing to compact"}))
+            .await;
+    });
+    let mut handle = session::start_io(base_config(), client_w, client_r, Dialect::Current)
+        .await
+        .unwrap();
+    let rows = |events: &[DriverEvent]| {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Tool { body, status, .. } => Some((*status, body.clone())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    handle.send(DriverCommand::prompt("Go"));
+    let events = until(&mut handle, turn_ended).await;
+    let context: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Context(report) => Some((report.used, report.window)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        context,
+        [(40_030, 200_000), (42_070, 200_000), (1_465, 200_000)]
+    );
+    assert_eq!(
+        rows(&events),
+        [
+            (ItemStatus::Running, ItemBody::compaction()),
+            (ItemStatus::Completed, ItemBody::compaction())
+        ]
+    );
+    let Some(DriverEvent::TurnEnded {
+        usage,
+        failure: None,
+        ..
+    }) = events.last()
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!(
+        (
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cache_read_tokens
+        ),
+        (Some(82_000), Some(100), Some(2_000))
+    );
+
+    handle.send(DriverCommand::prompt("/compact"));
+    let events = until(&mut handle, turn_ended).await;
+    assert_eq!(
+        rows(&events),
+        [
+            (ItemStatus::Running, ItemBody::compaction()),
+            (
+                ItemStatus::Failed,
+                ItemBody::compaction_failed(Some("Compaction failed: Nothing to compact"))
+            )
+        ]
+    );
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            failure: None,
+            ..
+        })
+    ));
     handle.send(DriverCommand::Shutdown);
     server.await.unwrap();
 }

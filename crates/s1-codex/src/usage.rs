@@ -92,13 +92,11 @@ impl TurnUsage {
         }
     }
 
-    pub fn update(&mut self, turn_id: &str, token_usage: &Value) {
-        let Some(current) = Breakdown::from(token_usage.get("total")) else {
-            return;
-        };
+    pub fn update(&mut self, turn_id: &str, token_usage: &Value) -> Option<u64> {
+        let current = Breakdown::from(token_usage.get("total"))?;
         if self.active.as_deref() != Some(turn_id) {
             self.baseline = Some(current);
-            return;
+            return None;
         }
         let last = Breakdown::from(token_usage.get("last")).unwrap_or_default();
         if last.input > 0 {
@@ -124,6 +122,7 @@ impl TurnUsage {
         self.total.cache_write += delta.cache_write;
         self.total.output += delta.output;
         self.total.reasoning += delta.reasoning;
+        Some(delta.output)
     }
 
     pub fn complete(&mut self) -> Usage {
@@ -236,10 +235,11 @@ mod tests {
             .map(|s| s.tokens)
             .sum();
         assert_eq!(total, 21000);
-        assert_eq!(
-            context_report(&json!({"last": {"inputTokens": 5}, "modelContextWindow": null})),
-            None
-        );
+        let windowless =
+            context_report(&json!({"last": {"inputTokens": 5}, "modelContextWindow": null}))
+                .unwrap();
+        assert_eq!((windowless.used, windowless.window), (5, 0));
+        assert_eq!(context_report(&json!({"last": {}})), None);
     }
 
     fn usage(total: (u64, u64), last: (u64, u64)) -> Value {
@@ -256,8 +256,12 @@ mod tests {
     fn first_update_uses_last_then_deltas_of_total() {
         let mut state = TurnUsage::default();
         state.begin("t1", true);
-        state.update("t1", &usage((22438, 288), (22438, 288)));
-        state.update("t1", &usage((45221, 315), (22783, 27)));
+        let outputs = [
+            state.update("t1", &usage((22438, 288), (22438, 288))),
+            state.update("t1", &usage((45221, 315), (22783, 27))),
+            state.update("other", &usage((45221, 315), (22783, 27))),
+        ];
+        assert_eq!(outputs, [Some(288), Some(27), None]);
         assert_eq!(
             state.complete(),
             Usage {

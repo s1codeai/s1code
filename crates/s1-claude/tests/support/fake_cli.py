@@ -147,6 +147,30 @@ while True:
         tool_turn("req-1", False)
     elif text == "cancel":
         tool_turn("req-2", True)
+    elif text in ("meter", "meter-stop"):
+        def usage(tokens):
+            while True:
+                m = read()
+                if m["type"] == "control_request" and m["request"]["subtype"] == "get_context_usage":
+                    break
+            assert m["request"]["detail"] == "summary"
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {"totalTokens": tokens, "maxTokens": 200000, "categories": [{"id": "messages", "tokens": tokens}]}}})
+        init()
+        stream(0, "msg_meter", ["working"])
+        if text == "meter":
+            out({"type": "stream_event", "event": {"type": "message_delta", "delta": {}, "usage": {"output_tokens": 40}}, "parent_tool_use_id": None, "session_id": session})
+            usage(1000)
+            out({"type": "system", "subtype": "compact_boundary", "uuid": "cb", "session_id": session})
+            usage(300)
+            result("metered")
+        else:
+            usage(700)
+            while True:
+                m = read()
+                if m["type"] == "control_request" and m["request"]["subtype"] == "interrupt":
+                    break
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {}}})
+            result("stopped")
     elif text == "ask":
         init()
         ask = {"questions": [{"question": "Which database?", "header": "Storage", "options": [{"label": "SQLite", "description": "Local file"}, {"label": "Postgres"}], "multiSelect": False}]}
