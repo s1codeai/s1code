@@ -1,4 +1,4 @@
-import { cleanup, context, inputModality, keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
@@ -66,10 +66,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
     if (next >= 0 && next < pages().length) index.set(next);
   };
   let closeButton: ViewRef | undefined;
-  nextFrame(() => {
-    closeButton?.focus();
-    if (!props.reader.byKeyboard) closeButton?.blur();
-  });
+  if (props.reader.byKeyboard) nextFrame(() => closeButton?.focus());
   keymap.bind("escape", props.close, { when: "always", overFocused: true });
   keymap.bind("arrowleft", () => turn(-1), { when: "always", overFocused: true });
   keymap.bind("arrowright", () => turn(1), { when: "always", overFocused: true });
@@ -151,7 +148,12 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
   const open = (next: Opening) => {
     dismissResult();
     dismiss = clear;
-    reader.set({ ...next, byKeyboard: inputModality() === "keyboard" });
+    const byKeyboard = inputModality() === "keyboard";
+    if (!byKeyboard) {
+      Keyboard.dismiss();
+      next.trigger?.blur();
+    }
+    reader.set({ ...next, byKeyboard });
   };
   watch(() => props.scope, clear);
   cleanup(clear);

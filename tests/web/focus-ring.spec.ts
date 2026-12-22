@@ -80,6 +80,8 @@ test("Tab types a tab in the composer and Shift+Tab still leaves it", async ({ p
 const ring = (control: Locator) => control.evaluate((node) => getComputedStyle(node).boxShadow);
 
 async function sendImages(page: Page, names: string[]) {
+  const chat = page.getByTestId("conversation");
+  await expect(chat).toContainText("No attachments or file mentions.");
   const input = page.getByTestId("composer-input");
   await input.click();
   await input.locator("textarea").evaluate((field, files) => {
@@ -90,13 +92,13 @@ async function sendImages(page: Page, names: string[]) {
   }, names);
   for (const name of names) await expect(input).toContainText(name);
   await page.getByTestId("send").click();
+  for (const name of names) await expect(chat).toContainText(`${name} (image/png`);
+  return page.getByRole("button", { name: `Preview ${names[0]}` });
 }
 
 scenarioTest("images opened with the pointer page and close without a focus ring", async ({ page, startChat }) => {
-  await startChat("markdown", "Show images without a ring");
-  await expect(page.getByTestId("copy-answer")).toBeVisible();
-  await sendImages(page, ["one.png", "two.png", "three.png"]);
-  const thumb = page.getByRole("button", { name: "Preview one.png" });
+  await startChat("attach", "Show images without a ring");
+  const thumb = await sendImages(page, ["one.png", "two.png", "three.png"]);
   const close = page.getByTestId("dialog-close");
   const count = page.getByTestId("result-page");
 
@@ -121,10 +123,8 @@ scenarioTest("images opened with the pointer page and close without a focus ring
 });
 
 scenarioTest("images opened with the keyboard keep the focus in view and give it back", async ({ page, startChat }) => {
-  await startChat("markdown", "Show images from the keyboard");
-  await expect(page.getByTestId("copy-answer")).toBeVisible();
-  await sendImages(page, ["one.png", "two.png"]);
-  const thumb = page.getByRole("button", { name: "Preview one.png" });
+  await startChat("attach", "Show images from the keyboard");
+  const thumb = await sendImages(page, ["one.png", "two.png"]);
   await thumb.press("Enter");
   const close = page.getByTestId("dialog-close");
   await expect(close).toBeFocused();
