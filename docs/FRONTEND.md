@@ -366,6 +366,8 @@ Git 工作区的新对话页显示分支和 Worktree 开关。未发送的草稿
 - NSH 0.9.0 起，桌面端贴着锚点的弹层（菜单、弹出框、提示、悬停卡片）各在一个随窗口移动的子窗口里，可以伸出应用窗口；`margin` 在桌面端量的是到屏幕工作区边缘的距离，Web 上仍是到窗口边缘。弹层打开时 AppKit 会把键盘焦点给它里面第一个可聚焦的视图，NSH 0.10.1 没有拦住，由 `s1-native` 的 `popup/Focus.swift` 拦下，所以打开弹层不会移动焦点。弹层里要一打开就能打字的输入框用 `autoFocus`；不要在打开它的同一次更新里对单行输入框调用 `focus()`，它会收不到按键。由别处的按键驱动的列表（输入框上方的提及与命令列表）仍给行设 `focusable={false}`，不进 Tab 顺序。
 - 壳层根视图带 `antialiased`：macOS 上文字用灰度抗锯齿，深色主题下不再发粗，与 Cursor 的观感一致。子树继承这一设置；原生 `Input` 仍用 AppKit 自己的渲染。
 - `Scroll` 两端的渐隐用 NSH 的 `fadingEdgeLength`，长度取 `scrollEdges().fade()`，不在 `Scroll` 上挂 `maskImage`：遮罩会把滚动条一起淡掉，而且每次滚动都要经过应用重算样式。`maskImage` 只留给不是 `Scroll` 的视图（跑马灯标签、模型条、文字渐隐）。
+- 内容可能不满一屏的侧栏和面板，`Scroll` 写 `bounces={edges.limit() > 0}`：macOS 默认允许不足一屏的内容橡皮筋回弹，看起来像能滚动。
+- 对话列表在 `onScrollEnd` 停在底部时再滚到底一次（`restAtEnd`）：NSH 0.10.1 的 macOS 宿主在滑行或回弹期间内容变短时，会停在内容末尾之外，整屏空白，直到下次触碰。原生指示条淡出时会顺带拉回，我们用自绘滚动条，没有这层兜底。上游修复是 `longbridge/nsh#7322`，升级到带它的版本后删掉 `restAtEnd`。
 - `ui/TitleBar` 自己给窗口按钮留避让：调用方用 `left`、`right` 声明这条标题栏是否贴着窗口左、右缘，避让宽度在渲染时同步取自 `titleBar()`。padding 写在内层 `View` 上，外层的 padding 就是这份避让。`nsh/base` 的 `TitleBar` 自 0.10 起在同一批次内测量，首帧不再跳动，但仍不换：它不对外给出避让宽度，而 `DetailsCard` 要靠 `TitleBarClearance` 在 Windows 标题按钮旁贴住窗口边缘；它读的是宿主上报的窗口控件区，无头测试里 `nsh/desktop` 的 `titleBar` 桩只对 TSX 生效，标题栏用例会失去覆盖。
 
 ### 8.2 领域组件（`src/features/`）

@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { batch, signal, type ScrollEvent } from "nsh";
 import type { Row } from "./rows";
-import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, rowText, shiftWithinRow } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, restAtEnd, rowText, shiftWithinRow } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
@@ -136,6 +136,17 @@ test("long navigation jumps only animate the approach and reduced motion lands d
   expect(requests.splice(0)).toEqual([{ offset: 400, animated: false }, { animated: true }]);
   jumpToEnd(list, scroll(0), false);
   expect(requests).toEqual([{ animated: false }]);
+});
+
+test("a scroll that comes to rest at the end lands there again, and one resting above it stays", () => {
+  const requests: unknown[] = [];
+  const list = { scrollToEnd: (value: unknown) => requests.push(value) };
+  restAtEnd(list, scroll(590), { x: 0, y: 600 });
+  restAtEnd(list, scroll(0, 300), { x: 0, y: 0 });
+  expect(requests.splice(0)).toEqual([{ animated: false }, { animated: false }]);
+  restAtEnd(list, scroll(600), { x: 0, y: 590 });
+  restAtEnd(list, undefined, { x: 0, y: 600 });
+  expect(requests).toEqual([]);
 });
 
 test("opening estimates allow for long replies without inflating short chat tails", () => {

@@ -24,6 +24,10 @@ export function openingRowSize(rows: readonly Row[], text: (id: string) => strin
 
 export const distanceToEnd = (event: ScrollEvent) => event.contentSize.height - event.size.height - event.offset.y;
 
+export function restAtEnd(list: Pick<ListRef, "scrollToEnd">, last: ScrollEvent | undefined, offset: ScrollEvent["offset"]) {
+  if (last && distanceToEnd({ ...last, offset }) <= endSlack) list.scrollToEnd({ animated: false });
+}
+
 export function followsEnd(last: ScrollEvent | undefined, event: ScrollEvent, pinned: boolean, frameHeight?: number): boolean {
   const atEnd = distanceToEnd(event) <= endSlack || (frameHeight !== undefined && event.offset.y + event.size.height >= frameHeight - endSlack);
   if (!last) return atEnd || (pinned && frameHeight === undefined && event.offset.y <= endSlack);
