@@ -18,6 +18,8 @@ mod host;
 mod issues;
 mod live;
 mod onboarding;
+#[cfg(target_os = "macos")]
+mod popup;
 mod pr_panel;
 mod pr_thread;
 mod reads;
@@ -42,5 +44,7 @@ use client::Client;
 
 #[native_module("s1-native")]
 fn native(registry: &mut Registry) {
+    #[cfg(target_os = "macos")]
+    popup::keep_focus();
     registry.module::<Client>();
 }
