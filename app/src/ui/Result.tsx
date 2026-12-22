@@ -17,7 +17,7 @@ type Reader = Opening & { byKeyboard: boolean };
 
 export type ResultFormat = "code" | "table" | "mermaid" | "command" | "output" | "diff" | "text" | "html" | "image";
 
-export type ResultQuote = { itemId: string; format: ResultFormat; title: string; value: string; materialize?: () => Promise<string> };
+export type ResultQuote = { itemId: string; threadId?: string; format: ResultFormat; title: string; value: string; materialize?: () => Promise<string> };
 export const ResultSource = context<() => string>(() => "");
 export type ResultPosition = (format: ResultFormat, text: () => string, view: ViewRef) => Promise<boolean>;
 export const ResultLocator = context<() => ResultPosition | undefined>(() => undefined);

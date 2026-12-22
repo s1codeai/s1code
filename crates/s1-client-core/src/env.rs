@@ -1278,7 +1278,7 @@ mod tests {
 
     #[test]
     fn running_subagents_count_only_subagents_during_and_after_the_turn() {
-        use crate::background::{pending, running_subagents};
+        use crate::background::{pending, running_children, running_subagents};
         use serde_json::json;
 
         let mut summary = thread("parent", None, 0);
@@ -1294,10 +1294,12 @@ mod tests {
         summary.pull_requests.push(watched_pr());
         assert!(pending(&summary, summary.status).is_empty());
         assert_eq!(running_subagents(&summary), 2);
+        assert_eq!(running_children(&summary), [ThreadId::from_raw("child-a")]);
         summary.status = ThreadStatus::Completed;
         assert_eq!(running_subagents(&summary), 2);
         summary.background.retain(|work| work.task_id != "review");
         assert_eq!(running_subagents(&summary), 1);
+        assert!(running_children(&summary).is_empty());
     }
 
     #[test]

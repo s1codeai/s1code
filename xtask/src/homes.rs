@@ -131,6 +131,15 @@ const HOMES: &[Home] = &[
         fix: "share work by key with shareInFlight from app/src/lib/reactive.ts",
     },
     Home {
+        name: "kept-scroll",
+        pattern: r"\bcontentOffset\s*[=:]|\.setScrollOffset\(|\bviewOffset:\s*-saved\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/scroll.ts"],
+        fix: "return a panel to where it was left with keptScroll, keptView or keptList from app/src/lib/scroll.ts",
+    },
+    Home {
         name: "recent-views",
         pattern: r"\bfunction rememberRecent\b",
         scan: APP,
@@ -1856,6 +1865,11 @@ mod tests {
                 "workbench-terminal-open",
                 "await openTerminal(thread, env)",
                 "reopenTerminal()",
+            ),
+            (
+                "kept-scroll",
+                "<Scroll contentOffset={{ y: saved.get(key()) ?? 0 }}>",
+                "<Scroll {...keptScroll(() => key())}>",
             ),
             (
                 "workbench-opening",

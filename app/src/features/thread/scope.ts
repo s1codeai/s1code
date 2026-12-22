@@ -1,4 +1,4 @@
-import { context, signal, type Signal } from "nsh";
+import { context, signal, type Signal, type ViewRef } from "nsh";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
 import { answerQuestion, answerSecret, cancelRun, declineSecret, dismissQuestion, implementPlan, stageMessage, updatePermission } from "../../store/threads";
 import type { ActionResult, AnswerView, ItemView, PermissionMode, SecretValueView, ThreadRef, ThreadView, TurnView } from "../../store/types";
@@ -28,6 +28,7 @@ export type ThreadScope = {
   declineSecret: (itemId: string) => Promise<ActionResult>;
   history: ThreadFeed["history"];
   toLatest: Signal<(() => void) | undefined>;
+  viewport: Signal<ViewRef | undefined>;
 };
 
 const missing = (): Promise<ActionResult> => Promise.resolve({ ok: false, code: "unknownThread" });
@@ -76,6 +77,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     declineSecret: withThread(({ envId, threadId }, itemId: string) => declineSecret(envId, threadId, itemId)),
     history: feed.history,
     toLatest: signal<(() => void) | undefined>(undefined),
+    viewport: signal<ViewRef | undefined>(undefined),
   };
 }
 

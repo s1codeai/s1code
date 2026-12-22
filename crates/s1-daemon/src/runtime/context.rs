@@ -87,13 +87,18 @@ fn payload(record: &ContextRecord) -> String {
             file.name, file.mime_type, file.size_bytes, file.attachment_id
         ),
         ContextRecord::Result {
+            thread_id,
             item_id,
             format,
             text,
             ..
         } => {
+            let source = thread_id
+                .as_ref()
+                .map(|id| format!("threadId: {id}\n"))
+                .unwrap_or_default();
             format!(
-                "itemId: {item_id}\nformat: {format}\nQuoted result:\n{}",
+                "{source}itemId: {item_id}\nformat: {format}\nQuoted result:\n{}",
                 indent(text)
             )
         }

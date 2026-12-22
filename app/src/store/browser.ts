@@ -15,7 +15,7 @@ export const browserOptions = (view: WebViewRef, zoom: number, appearance: Brows
   Client.browserOptions(view, zoom, appearance, refresh);
 
 type BrowserPatch =
-  | { kind: "agent_access" | "floating_preview"; enabled: boolean }
+  | { kind: "agent_access"; enabled: boolean }
   | { kind: "project_access"; project_id: string; enabled: boolean | null }
   | { kind: "add_profile"; name: string }
   | { kind: "rename_profile"; id: string; name: string }

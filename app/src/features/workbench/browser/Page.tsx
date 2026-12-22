@@ -128,7 +128,7 @@ export function Page(props: { feed: BrowserFeed; notes?: Notes }) {
       colors: annotationColors(), routes: feed.routes() };
   }, (state) => { if (state) feed.inject("update", state); });
   return (
-    <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-1" onLayout={({ bounds }) => area.set(bounds.size)}>
+    <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-1" onLayout={({ bounds }) => { if (bounds.size.width) area.set(bounds.size); }}>
       <If when={!!feed.source()}>
         <View class="absolute overflow-hidden bg-background"
           style={{ left: frame().x, top: frame().y, width: frame().width, height: frame().height }}>

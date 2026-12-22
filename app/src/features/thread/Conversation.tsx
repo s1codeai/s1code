@@ -432,6 +432,7 @@ export function Conversation(props: { inset?: number }) {
           testID={scopedTestId(scope, "conversation")}
           ref={(node) => {
             list = node;
+            scope.viewport.set(node);
           }}
           each={rows()}
           keyExtractor={(row) => row.key}

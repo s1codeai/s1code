@@ -2,6 +2,7 @@ import { computed, List, signal, View, type JSX, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
+import { dropScroll, keptList, keptView } from "../../lib/scroll";
 import { pending } from "../../lib/timers";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { DiffCounts } from "../../shared/DiffCounts";
@@ -63,9 +64,12 @@ function estimatedHeight(patch: string) {
   return Math.max(1, lines) * lineHeight;
 }
 
+const rowKey = (entry: { file: PaneFile; kind: "header" | "body" }) => `${entry.kind}:${entry.file.path}`;
+
 const hasBody = (file: PaneFile) => file.tooLarge === true || file.patch.includes("\n@@ ");
 
 export function useDiffFiles(files: () => PaneFile[], fold: {
+  place: () => string | null;
   closed: (file: PaneFile, index: number) => boolean;
   set: (path: string, closed: boolean) => void;
 }) {
@@ -75,16 +79,20 @@ export function useDiffFiles(files: () => PaneFile[], fold: {
   const closed = computed(() => new Set(files().flatMap((file, index) => !hasBody(file) || fold.closed(file, index) ? [file.path] : [])));
   const rows = computed(() => files().flatMap((file): { file: PaneFile; kind: "header" | "body" }[] =>
     closed().has(file.path) ? [{ file, kind: "header" }] : [{ file, kind: "header" }, { file, kind: "body" }]));
+  const kept = keptList(list, fold.place, () => rows().map(rowKey));
+  const filePlace = (path: string) => JSON.stringify([fold.place(), path]);
   const sticky = computed(() => rows().flatMap((entry, index) => entry.kind === "header" ? [index] : []));
   const countWidth = computed(() => files().reduce((width, file) =>
     Math.max(width, 8 * (1 + String(Math.max(file.added, file.deleted)).length)), 32));
   return {
-    files, rows, sticky, countWidth, list, viewportHeight,
+    files, rows, sticky, countWidth, list, viewportHeight, scrolled: kept.scrolled, filePlace, place: fold.place,
     closed: (path: string) => closed().has(path),
     allClosed: () => files().length > 0 && closed().size === files().length,
     toggle: (path: string) => fold.set(path, !closed().has(path)),
     reveal(path: string) {
       fold.set(path, false);
+      dropScroll(filePlace(path));
+      kept.leave();
       reveal.frame(() => {
         const index = rows().findIndex((entry) => entry.file.path === path);
         if (index >= 0) list()?.scrollToIndex({ index, animated: false });
@@ -167,10 +175,11 @@ type CodeMarks = {
   addLabel?: string;
 };
 
-function DiffCode(props: CodeLook & CodeMarks & { file: PaneFile; viewportHeight: number }) {
+function DiffCode(props: CodeLook & CodeMarks & { file: PaneFile; viewportHeight: number; place: string }) {
   const measured = signal(0);
   const height = () => measured() || estimatedHeight(props.file.patch);
   const ref = signal<DiffViewRef | null>(null);
+  const scrolled = keptView(() => props.place, ref);
   const relocate = pending();
   const lines = computed(() => diffLines([props.file.patch]));
   const gaps = computed(() => hunkGaps(props.file.patch));
@@ -222,7 +231,8 @@ function DiffCode(props: CodeLook & CodeMarks & { file: PaneFile; viewportHeight
       }}>
         <PatchView workbench patch={props.file.patch} softWrap={props.wrap} colorScheme={props.colorScheme} ignoreWhitespace={props.ignoreWhitespace}
           layout={props.split || singleSide() ? "split" : "unified"}
-          viewRef={ref.set} onContentHeight={(next) => measured.set(Math.max(lineHeight, next))}
+          viewRef={ref.set}
+          onScroll={(event) => { measured.set(Math.max(lineHeight, event.contentSize.height)); scrolled(event); }}
           onSelectionChange={(range) => { if (range) select(range); }}
           annotations={annotations()}
           renderAnnotation={(annotation) => <View class="font-[family-name:system-ui]">{notes().find((note) => note.annotation.id === annotation.id)?.content()}</View>}
@@ -258,21 +268,24 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
 }) {
   const state = props.state;
   const pickTree = (path: string) => state.reveal(path);
+  const treePlace = () => `tree:${state.place()}`;
   return (
     <View class="relative min-h-0 min-w-0 flex-1 flex-row">
       <If when={props.tree.shown && !props.tree.overlay}>
         <View class="shrink-0 border-r border-line-1" style={{ width: treeRail }}>
-          <DiffFileTree files={state.files()} onPick={pickTree} accessory={props.trailing} />
+          <DiffFileTree files={state.files()} onPick={pickTree} accessory={props.trailing} place={treePlace()} />
         </View>
       </If>
-      <List ref={state.list.set} testID={props.testID} each={state.rows()} keyExtractor={(entry) => `${entry.kind}:${entry.file.path}`}
+      <List ref={state.list.set} testID={props.testID} each={state.rows()} keyExtractor={rowKey} onScroll={state.scrolled}
         class="min-h-0 min-w-0 flex-1" stickyHeaderIndices={state.sticky()} estimatedItemSize={headerHeight} scrollbar={scrollbarTheme} smoothWheel
         contentStyle={{ paddingBottom: props.bottomInset ?? 0 }}
         onLayout={({ bounds }) => state.viewportHeight.set(Math.max(20, bounds.size.height - headerHeight))}>
         {(entry) => <If when={entry().kind === "header"} else={
           <If when={entry().file.patch} else={props.large?.(entry().file)}>
-            <DiffCode file={entry().file} split={props.split} wrap={props.wrap} ignoreWhitespace={props.ignoreWhitespace} colorScheme={props.colorScheme}
-              viewportHeight={state.viewportHeight()} selection={props.selection} onSelection={props.onSelection} notes={props.notes} addLabel={props.addLabel} />
+            <Each of={[entry().file]} key={(file) => file.path}>
+              {(file) => <DiffCode file={file()} place={state.filePlace(file().path)} split={props.split} wrap={props.wrap} ignoreWhitespace={props.ignoreWhitespace} colorScheme={props.colorScheme}
+                viewportHeight={state.viewportHeight()} selection={props.selection} onSelection={props.onSelection} notes={props.notes} addLabel={props.addLabel} />}
+            </Each>
           </If>
         }>
           <FileHeader file={entry().file} closed={state.closed(entry().file.path)} countWidth={state.countWidth()}
@@ -291,7 +304,7 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
             <Txt size="small" tone="3">{tn("diff.files", state.files().length)}</Txt>
             <IconButton icon="close" size="small" label={t("common.close")} onPress={props.tree.toggle} />
           </View>
-          <DiffFileTree files={state.files()} accessory={props.trailing} onPick={(path) => { props.tree.toggle(); pickTree(path); }} />
+          <DiffFileTree files={state.files()} accessory={props.trailing} place={treePlace()} onPick={(path) => { props.tree.toggle(); pickTree(path); }} />
         </View>
       </If>
     </View>

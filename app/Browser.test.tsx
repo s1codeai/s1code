@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
@@ -28,37 +28,97 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
-test("hiding a browser shows a floating WebView and closing the tab removes both surfaces", async () => {
+const openPage = async (app: App, address: string) => {
+  await app.waitFor("id:browser-address");
+  await app.type("id:browser-address", address);
+  await app.keyboard.press("enter");
+  await app.waitFor("id:browser-location");
+};
+
+const addPage = async (app: App, address: string) => {
+  await app.press("id:workbench-add-trigger");
+  await app.waitFor("id:add-browser");
+  await app.press("id:add-browser");
+  await openPage(app, address);
+};
+
+test("a hidden panel and another chat keep the page alive, and closing its tab removes it", async () => {
   const app = await open("./App.tsx", { platform: "macos", reducedMotion: true, ...wide });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.press("id:toggle-workbench");
   await app.waitFor("id:launch-browser");
   await app.press("id:launch-browser");
-  await app.waitFor("id:browser-address");
-  await app.type("id:browser-address", "localhost:3000/review");
-  await app.keyboard.press("enter");
-  await app.waitFor("id:browser-location");
+  await openPage(app, "localhost:3000/review");
   const tab = "id:workbench >> text:http://localhost:3000/review";
   await app.waitFor(tab);
+  await app.press("id:browser-devtools");
+  await app.waitFor("id:browser-diagnostics");
   await app.press("id:close-workbench");
-  await app.waitFor("id:browser-mini >> id:browser-surface");
-  expect(app.shows("id:browser-panel")).toBe(false);
-  await app.press("id:browser-mini-expand");
-  await app.waitFor("id:browser-location");
-  await app.waitFor("id:browser-mini", { state: "gone" });
+  await app.waitFor("id:workbench", { state: "gone" });
+  expect(app.shows("id:browser-surface")).toBe(false);
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:browser-diagnostics");
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  expect(app.shows("id:browser-surface")).toBe(false);
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:browser-diagnostics");
   await app.press("id:browser-more");
   await app.waitFor("id:browser-open-incognito");
   await app.press("id:browser-open-incognito");
   await app.waitFor("id:browser-address");
   await app.keyboard.press("mod+w");
-  await app.waitFor("id:browser-location");
-  expect(app.texts().some((text) => text.includes("localhost:3000"))).toBe(true);
+  await app.waitFor("id:browser-diagnostics");
   await app.rightClick(tab);
   await app.waitFor("id:tab-menu-close");
   await app.press("id:tab-menu-close");
   await app.waitFor("id:workbench", { state: "gone" });
   expect(app.count("id:browser-surface")).toBe(0);
-  expect(app.count("id:browser-mini")).toBe(0);
+  await app.keyboard.press("mod+shift+t");
+  await app.waitFor(tab);
+  await app.waitFor("id:browser-location");
+  expect(app.shows("id:browser-diagnostics")).toBe(false);
+});
+
+test("Settings and the Review page keep the page alive underneath", async () => {
+  const app = await open("./App.tsx", { platform: "macos", reducedMotion: true, ...wide });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:launch-browser");
+  await app.press("id:launch-browser");
+  await openPage(app, "localhost:3000/review");
+  await app.press("id:browser-devtools");
+  await app.waitFor("id:browser-diagnostics");
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings");
+  expect(app.shows("id:browser-surface")).toBe(false);
+  await app.press("id:settings-back");
+  await app.waitFor("id:browser-diagnostics");
+  await app.press("id:nav-review");
+  await app.waitFor("id:forge-page-all");
+  expect(app.shows("id:browser-surface")).toBe(false);
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:browser-diagnostics");
+  expect(app.shows("id:browser-surface")).toBe(true);
+});
+
+test("the page viewed longest ago reloads once more than five are open", async () => {
+  const app = await open("./App.tsx", { platform: "macos", reducedMotion: true, ...wide });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:launch-browser");
+  await app.press("id:launch-browser");
+  await openPage(app, "localhost:3000/a");
+  await app.press("id:browser-devtools");
+  await app.waitFor("id:browser-diagnostics");
+  for (const name of ["b", "c", "d", "e"]) await addPage(app, `localhost:3000/${name}`);
+  const first = "id:workbench >> text:http://localhost:3000/a";
+  await app.press(first);
+  await app.waitFor("id:browser-diagnostics");
+  for (const name of ["f", "g", "h", "i", "j"]) await addPage(app, `localhost:3000/${name}`);
+  await app.press(first);
+  await app.waitFor("id:browser-location");
+  expect(app.shows("id:browser-diagnostics")).toBe(false);
 });
 
 for (const locale of ["en", "zh-CN"]) {

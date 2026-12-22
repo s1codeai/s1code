@@ -1,5 +1,6 @@
 import { computed, openUrl, Scroll, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { keptScroll } from "../../lib/scroll";
 import { progressiveResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
@@ -258,7 +259,7 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
   const canManage = () => canManageLinks(props.thread);
   return (
     <View class="@container min-h-0 min-w-0 flex-1" testID="linked-items">
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="pb-2">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="pb-2" {...keptScroll(() => `linked:${threadKey(props.thread)}`)}>
         <SectionHead label={t("forge.pullRequests")} count={props.thread.pullRequests.length} addLabel={t("pr.link")}
           addTestID="linked-add-pr" canAdd={canManage()} onAdd={() => showPullRequests(props.thread)}
           extra={<If when={!empty()}>

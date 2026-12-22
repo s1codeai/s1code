@@ -1,4 +1,5 @@
 import { computed, Scroll, View, type JSX } from "nsh";
+import { keptScroll } from "../../lib/scroll";
 import type { DiffFile } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
@@ -19,10 +20,10 @@ export const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone 
 
 type TreeFile = Pick<DiffFile, "path" | "status">;
 
-export function DiffFileTree<T extends TreeFile>(props: { files: T[]; onPick: (path: string) => void; accessory?: (file: T) => JSX.Element }) {
+export function DiffFileTree<T extends TreeFile>(props: { files: T[]; place: string; onPick: (path: string) => void; accessory?: (file: T) => JSX.Element }) {
   const rows = computed(() => groupDiffFiles(props.files));
   return (
-    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="diff-tree" class="min-h-0 flex-1" contentClass="px-2 pb-2">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="diff-tree" class="min-h-0 flex-1" contentClass="px-2 pb-2" {...keptScroll(() => props.place)}>
       <VirtualRows each={rows()} keyExtractor={(row) => row.kind === "directory" ? `dir:${row.path}` : `file:${row.file.path}`} estimatedItemSize={28}>
         {(row) => {
           const directory = () => { const value = row(); return value.kind === "directory" ? value.path : undefined; };

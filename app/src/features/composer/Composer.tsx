@@ -8,7 +8,7 @@ import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { currentThread } from "../../store/selection";
-import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isScratchThread, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isRelayed, isScratchThread, projectOf, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
@@ -252,7 +252,7 @@ export function followUpFor(thread: ThreadView | undefined, compact: boolean): F
   if (!thread?.busy) return undefined;
   const next = pendingModel(thread);
   if (!compact && next && (next.agentId !== thread.agentId || next.modelId !== thread.modelId)) return undefined;
-  const canSteer = !compact && !next && agentOf(thread.agentId, thread.envId)?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
+  const canSteer = !compact && !next && !isRelayed(thread) && agentOf(thread.agentId, thread.envId)?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
   const mode: FollowUp = canSteer ? projectFollowUp(thread) : "queue";
   return { mode, canSteer };
 }
@@ -333,7 +333,11 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     if (isClearCommand(draft()) || (scope === mainScope && sideQuestion(draft()) !== null)) return undefined;
     return followUpFor(scope.thread(), isCompact(draft()));
   });
-  const placeholder = () => props.floating && !scope.thread()?.hasActivity && !busy() ? props.floating.placeholder() : followUpPlaceholder(followUp());
+  const relayed = () => isRelayed(scope.thread());
+  const placeholder = () => {
+    if (props.floating && !scope.thread()?.hasActivity && !busy()) return props.floating.placeholder();
+    return relayed() ? t("composer.queueForSubagent") : followUpPlaceholder(followUp());
+  };
   const id = (name: string) => scopedTestId(scope, name);
   const identity = scope.threadId;
   const worktree = worktreeChip(scope.thread, identity, id("worktree-restore"));
@@ -404,7 +408,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
           }}
           placeholder={answering() ? requests.flow.placeholder() : placeholder()}
           followUp={answering() ? undefined : followUp()}
-          showStop={busy() && !sendable(draft())}
+          showStop={busy() && !relayed() && !sendable(draft())}
           disabled={!!props.opening || (answering() ? requests.questionLocked() : !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable())}
           onSend={(text, mode) => (answering() ? requests.flow.advance() : send(text, mode))}
           actions={answering() ? () => (

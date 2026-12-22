@@ -2,7 +2,7 @@ import { computed, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../../shared/failures";
 import { environmentName } from "../../../shared/names";
-import type { BrowserPane } from "../../../shared/panes";
+import { activeWorkbenchPane, paneViewKey, type BrowserPane } from "../../../shared/panes";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../../store/feed";
 import type { FailureCode, ItemView } from "../../../store/types";
 import { outputLinks } from "../../thread/WebLinks";
@@ -18,6 +18,7 @@ import { annotations } from "./picking";
 import { Page } from "./Page";
 import { watch } from "../../../lib/reactive";
 import { Toolbar } from "./Toolbar";
+import { paneFor } from "./state";
 import { browserFeed, type BrowserFeed } from "./surface";
 import { scrollbarTheme } from "../../../ui/scrollbar";
 
@@ -96,7 +97,19 @@ function ServerLinks(props: { feed: BrowserFeed }) {
   );
 }
 
-export function BrowserPanel(props: { pane: BrowserPane; width: number; active: boolean }) {
+export function BrowserPages(props: { pages: BrowserPane[]; covered: boolean }) {
+  const width = signal(540);
+  const shown = () => props.covered ? undefined : paneFor(activeWorkbenchPane())?.id;
+  return (
+    <View class="min-h-0 w-full flex-1" classList={{ hidden: !shown() }} onLayout={({ bounds }) => { if (shown()) width.set(bounds.size.width); }}>
+      <Each of={props.pages} key={paneViewKey}>
+        {(browser) => <BrowserPanel pane={browser()} width={width()} active={browser().id === shown()} />}
+      </Each>
+    </View>
+  );
+}
+
+function BrowserPanel(props: { pane: BrowserPane; width: number; active: boolean }) {
   const feed = browserFeed(props.pane);
   const notes = annotations(feed);
   const tools = signal(false);

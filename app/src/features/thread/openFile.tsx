@@ -4,7 +4,7 @@ import { desktopText } from "../../i18n/locale";
 import { task } from "../../lib/reactive";
 import { copyFeedback, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { browserPane, openAssetPanel, openFileInWorkbench, putBrowserPane, workbenchPanes } from "../../shared/panes";
+import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, workbenchPanes } from "../../shared/panes";
 import { assetResource, fileAction, fileKey, fileKind, filePath, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -99,14 +99,14 @@ function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
 
 const TEXT_LIMIT = 256 * 1024;
 
-function AssetText(props: { asset: AssetView; name: string; mermaid: boolean; line?: number }) {
+function AssetText(props: { asset: AssetView; name: string; mermaid: boolean; line?: number; place: string }) {
   const text = resource(() => props.asset.url, async (url, { signal }) => {
     if (!props.asset.sizeBytes) return "";
     const reply = await fetch(url, { headers: { Range: `bytes=0-${TEXT_LIMIT - 1}` }, signal });
     if (!reply.ok) throw new Error("File preview unavailable");
     return reply.text();
   });
-  const code = (content: string) => <CodeView path={props.name} testID="file-text" line={props.line} text={content} wrap={false} />;
+  const code = (content: string) => <CodeView path={props.name} testID="file-text" line={props.line} place={props.place} text={content} wrap={false} />;
   return (
     <View class="h-full w-full min-h-0">
       <If when={text.error()} else={
@@ -143,7 +143,7 @@ function AssetBody(props: { subject: FileSubject; asset: AssetView; area: Area; 
     case "mermaid":
     case "text":
       if (props.binary) return <InfoCard subject={props.subject} asset={props.asset} />;
-      return <AssetText asset={props.asset} name={name} mermaid={kind === "mermaid"}
+      return <AssetText asset={props.asset} name={name} mermaid={kind === "mermaid"} place={JSON.stringify(props.subject)}
         line={props.subject.kind === "workspace" ? props.subject.line : undefined} />;
     case "model":
     case "file":
@@ -231,10 +231,10 @@ function openHtml(subject: FileSubject) {
   if (!nativeBrowser || !subject.threadId) return openAssetPanel(subject);
   const key = fileKey(subject);
   const existing = workbenchPanes().find((pane) => pane.kind === "browser" && pane.asset && fileKey(pane.asset) === key);
-  if (existing?.kind === "browser") return putBrowserPane(existing, true);
+  if (existing?.kind === "browser") return openBrowserPane(existing);
   const pane = browserPane({ envId: subject.envId, threadId: subject.threadId }, "", true);
   pane.location.update((location) => ({ ...location, file: filePath(subject) }));
-  putBrowserPane({ ...pane, asset: subject }, true);
+  openBrowserPane({ ...pane, asset: subject });
 }
 
 export function openFile(request: OpenFileRequest) {

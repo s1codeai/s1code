@@ -59,6 +59,12 @@ const display = () => {
 };
 export const loaded = () => display()?.view;
 export const displayedDiffKey = () => display()?.key ?? null;
+export const displayedPlace = computed(() => {
+  const key = displayedDiffKey();
+  if (key === null) return null;
+  const [thread, root, options]: [string, string | null, GitDiffOptions] = JSON.parse(key);
+  return JSON.stringify(["diff", thread, root, { ...options, ignoreWhitespace: undefined }]);
+});
 export const firstLoadFinished = () => loaded() !== undefined || diffError() !== undefined;
 export const diffError = (): FailureCode | undefined =>
   fromHunks() && !localPatch() ? "notFound" : failures().get(comparisonKey() ?? "");

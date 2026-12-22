@@ -129,6 +129,7 @@ pub struct SelectionContextView {
     pub context_id: String,
     pub attachment_id: Option<String>,
     pub result_format: Option<ResultFormat>,
+    pub source_thread_id: Option<String>,
     pub source_item_id: Option<String>,
     pub browser_tab_id: Option<String>,
     pub title: String,
@@ -142,6 +143,7 @@ pub struct SelectionContextView {
 impl From<&ContextRecord> for SelectionContextView {
     fn from(record: &ContextRecord) -> Self {
         let mut result_format = None;
+        let mut source_thread_id = None;
         let mut source_item_id = None;
         let mut browser_tab_id = None;
         let (title, range, excerpt, line_start, line_end) = match record {
@@ -151,10 +153,12 @@ impl From<&ContextRecord> for SelectionContextView {
             ContextRecord::Result {
                 label,
                 format,
+                thread_id,
                 item_id,
                 text,
                 ..
             } => {
+                source_thread_id.clone_from(thread_id);
                 result_format = Some((*format).into());
                 source_item_id = Some(item_id.clone());
                 (label.clone(), String::new(), text.clone(), None, None)
@@ -202,6 +206,7 @@ impl From<&ContextRecord> for SelectionContextView {
             context_id: record.context_id().to_owned(),
             attachment_id: record.attachment_id().map(str::to_owned),
             result_format,
+            source_thread_id,
             source_item_id,
             browser_tab_id,
             title,
@@ -798,6 +803,7 @@ mod tests {
                 version: 1,
                 context_id: "ref_1".into(),
                 label: "Example".into(),
+                thread_id: None,
                 item_id: source.into(),
                 format: format.into(),
                 text: "flowchart LR\nA --> B".into(),

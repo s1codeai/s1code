@@ -103,6 +103,27 @@ test("a refresh keeps every loaded page and the expanded commit in place", async
   await expect(graph.getByTestId("history-detail")).toBeAttached();
 });
 
+test("the graph comes back to the commit it was left at", async ({ page }) => {
+  await routeHistory(page, (request) => request.reply(historyPage(request.cursor)));
+  const graph = await openGraph(page);
+  const row = (index: number) => graph.getByTestId(`history-commit-c${index}`).filter({ visible: true });
+  await expect(row(0)).toBeVisible();
+  await graph.hover();
+  await page.mouse.wheel(0, 400);
+  await expect(row(0)).not.toBeInViewport();
+  await expect(row(20)).toBeInViewport();
+  let left = 0;
+  await expect.poll(async () => {
+    const last = left;
+    left = (await row(20).boundingBox())!.y;
+    return Math.abs(left - last);
+  }).toBeLessThan(1);
+  await page.getByTestId("close-workbench").click();
+  await expect(graph).toHaveCount(0);
+  await page.getByTestId("toggle-workbench").click();
+  await expect.poll(async () => Math.abs((await row(20).boundingBox())!.y - left)).toBeLessThan(1);
+});
+
 test("a first-load failure offers Retry and a failed refresh keeps the graph marked stale", async ({ page }) => {
   let failNext = true;
   await routeHistory(page, (request) => {
