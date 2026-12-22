@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
-import type { WorktreeProtection } from "../../store/types";
+import type { ActionResult, WorktreeProtection } from "../../store/types";
+import { removeWorktree } from "../../store/worktrees";
 
 const protections: Record<WorktreeProtection, () => string> = {
   removalIncomplete: () => t("worktree.protection.removalIncomplete"),
@@ -29,4 +30,10 @@ const protections: Record<WorktreeProtection, () => string> = {
 
 export function protectionText(reason: WorktreeProtection | null | undefined): string {
   return reason ? protections[reason]() : "";
+}
+
+export async function removeCheckout(path: string, envId: string, closeSessions = false): Promise<ActionResult & { recoveredBytes: number }> {
+  const result = await removeWorktree(path, envId, closeSessions);
+  if (result?.outcome === "removed") return { ok: true, recoveredBytes: result.recoveredBytes };
+  return { ok: false, detail: result?.detail || protectionText(result?.reason) || null, recoveredBytes: 0 };
 }

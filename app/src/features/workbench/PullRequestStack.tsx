@@ -79,6 +79,33 @@ const linkedMarks = (thread: ThreadView, pr: PullRequestView, number: number) =>
   link.number === number && link.host.toLowerCase() === pr.host.toLowerCase()
     && link.repository.toLowerCase() === pr.repository.toLowerCase());
 
+export function openStackLayer(props: { thread: ThreadView; pr: PullRequestView; stack: PullRequestPanelStackView }, number: number) {
+  const inRepository = (link: PullRequestView) => link.host.toLowerCase() === props.pr.host.toLowerCase()
+    && link.repository.toLowerCase() === props.pr.repository.toLowerCase();
+  const findLayer = (thread: ThreadView) => thread.pullRequests.find((link) => inRepository(link) && link.number === number);
+  const linked = findLayer(props.thread);
+  if (linked) {
+    openPullRequest(props.thread, linked);
+    return;
+  }
+  if (props.stack.kind === "native") {
+    const anchor = props.thread.pullRequests.find((link) =>
+      inRepository(link) && props.stack.layers.some((layer) => layer.number === link.number));
+    if (anchor) {
+      openPullRequest(props.thread, { number, url: `https://${anchor.host}/${anchor.repository}/pull/${number}` }, anchor.url);
+    }
+    return;
+  }
+  for (const thread of allThreads()) {
+    if (thread.envId !== props.thread.envId) continue;
+    const pr = findLayer(thread);
+    if (!pr) continue;
+    openThread(thread.threadId, thread.envId);
+    openPullRequest(thread, pr);
+    return;
+  }
+}
+
 export function PullRequestStack(props: {
   thread: ThreadView;
   pr: PullRequestView;
@@ -118,32 +145,6 @@ export function PullRequestStack(props: {
     confirmed.set(null);
     void run(request);
   }
-  function openLayer(number: number) {
-    const inRepository = (link: PullRequestView) => link.host.toLowerCase() === props.pr.host.toLowerCase()
-      && link.repository.toLowerCase() === props.pr.repository.toLowerCase();
-    const findLayer = (thread: ThreadView) => thread.pullRequests.find((link) => inRepository(link) && link.number === number);
-    const linked = findLayer(props.thread);
-    if (linked) {
-      openPullRequest(props.thread, linked);
-      return;
-    }
-    if (props.stack.kind === "native") {
-      const anchor = props.thread.pullRequests.find((link) =>
-        inRepository(link) && props.stack.layers.some((layer) => layer.number === link.number));
-      if (anchor) {
-        openPullRequest(props.thread, { number, url: `https://${anchor.host}/${anchor.repository}/pull/${number}` }, anchor.url);
-      }
-      return;
-    }
-    for (const thread of allThreads()) {
-      if (thread.envId !== props.thread.envId) continue;
-      const pr = findLayer(thread);
-      if (!pr) continue;
-      openThread(thread.threadId, thread.envId);
-      openPullRequest(thread, pr);
-      return;
-    }
-  }
   return (
     <View class="shrink-0" testID="pr-stack">
       <StackHead stack={props.stack} action={(
@@ -157,7 +158,7 @@ export function PullRequestStack(props: {
       <Each of={props.stack.layers} key={(layer) => layer.number}>
         {(layer) => <StackRow layer={layer()} first={layer().number === props.stack.layers[0]?.number}
           active={layer().number === props.pr.number} marks={linkedMarks(props.thread, props.pr, layer().number)}
-          open={() => openLayer(layer().number)} />}
+          open={() => openStackLayer(props, layer().number)} />}
       </Each>
       <If when={props.stack.kind === "native" && !props.stack.fresh}>
         <View class="px-3 pt-1"><Txt size="small" tone="3">{t("pr.stackStale")}</Txt></View>

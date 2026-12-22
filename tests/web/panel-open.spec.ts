@@ -117,7 +117,9 @@ test("view conflicts opens the diff immediately and uses its own file list", asy
   await openSeededThread(page);
   await page.getByTestId("details-changes").click();
   await expect(page.getByTestId("changes-summary-file-conflict.txt")).toBeVisible();
-  const action = page.getByTestId("tools-git-action-primary");
+  await expect(page.getByTestId("tools-git-resolve")).toHaveText("Ask agent to resolve conflicts");
+  await page.getByTestId("tools-git-resolve-menu").click();
+  const action = page.getByTestId("tools-git-view-conflicts");
   await expect(action).toHaveAccessibleName("View conflicts");
   clicked = true;
   await action.click();
@@ -127,6 +129,23 @@ test("view conflicts opens the diff immediately and uses its own file list", asy
   send({ files: [{ path: "conflict.txt", status: "conflicted", additions: 1, deletions: 0 }],
     patch: "diff --git a/conflict.txt b/conflict.txt\n--- a/conflict.txt\n+++ b/conflict.txt\n@@ -0,0 +1 @@\n+change\n" });
   await expect(page.getByTestId("diff-file-conflict.txt")).toBeVisible();
+});
+
+test("the changes card commits with the message typed in place", async ({ page }) => {
+  const commit = Promise.withResolvers<Record<string, unknown>>();
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "git.action.info") reply({ ...gitInfo, can_generate: true });
+    else if (op === "git.runStackedAction") commit.resolve(params);
+    else forward();
+  }, undefined, 1);
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await id("details-changes").click();
+  await expect(id("details-panel")).toContainText("Uncommitted · 1 file");
+  await id("changes-commit-message").locator("textarea").fill("Fold the rail cards");
+  await id("tools-git-action-primary").click();
+  expect((await commit.promise).commitMessage).toBe("Fold the rail cards");
+  await expect(id("changes-commit-message")).toBeVisible();
 });
 
 test("reviewing worktrees opens immediately but only the current preview enables removal", async ({ page }) => {

@@ -22,6 +22,8 @@ export type ButtonProps = {
   trailing?: JSX.Element;
   keys?: string;
   wrap?: boolean;
+  fill?: boolean;
+  steady?: boolean;
   disabled?: boolean;
   selected?: boolean;
   busy?: boolean;
@@ -81,10 +83,11 @@ export function Button(props: ButtonProps) {
       tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
-      class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
+      class={classes("group flex-row items-center justify-center gap-1.5", !props.steady && "disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
       classList={{
         "h-7 shrink-0": !props.wrap && props.size !== "small",
         "h-6 shrink-0": !props.wrap && props.size === "small",
+        "min-w-0 flex-1": props.fill === true,
         "min-h-7 min-w-0 max-w-full shrink py-1 text-center": props.wrap === true,
       }}
     >

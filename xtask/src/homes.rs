@@ -1373,6 +1373,27 @@ const HOMES: &[Home] = &[
         fix: "use `failureSlot`, `pressing` and `FailureMark` from app/src/ui/failure.tsx to show a failure on the control that caused it",
     },
     Home {
+        name: "checkout-removal",
+        pattern: r"\bremoveWorktree\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/settings/worktreeProtection.ts",
+            "app/src/store/worktrees.ts",
+        ],
+        fix: "remove a checkout with `removeCheckout` from app/src/features/settings/worktreeProtection.ts, which also names the reason a removal was refused",
+    },
+    Home {
+        name: "review-draft-submit",
+        pattern: r"\bfunction submitReviewDraft\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/forge/reviewDrafts.ts"],
+        fix: "send a review with `submitReviewDraft` from app/src/features/forge/reviewDrafts.ts, which keeps comments added while it was sending",
+    },
+    Home {
         name: "tooltip-primitive",
         pattern: r"\b(?:Tooltip as BaseTooltip|HoverCard as BaseHoverCard|function (?:HoverCard|HintText))\b",
         scan: APP,
@@ -1692,6 +1713,11 @@ mod tests {
             ("thread-tools", "export function toggleThreadWorkbench() {}"),
             ("context-ring", "export function MeterGlyph() {}"),
             ("context-ring", "export function GaugeArc() {}"),
+            ("checkout-removal", "await removeWorktree(path, envId);"),
+            (
+                "review-draft-submit",
+                "async function submitReviewDraft() {}",
+            ),
         ] {
             let rule = HOMES.iter().find(|home| home.name == name).unwrap();
             let pattern = Regex::new(rule.pattern).unwrap();

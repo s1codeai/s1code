@@ -8,10 +8,9 @@ import { workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { isOnline, localOnline } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { tn } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { isNarrow } from "../../ui/layout";
+import { isNarrow, panelWidths } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
@@ -20,6 +19,7 @@ import { scrollEdges } from "../../ui/scrollEdges";
 import { floating, type Tone } from "../../ui/styles";
 import { Float } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
+import { cancelReviewConfirmation } from "../forge/confirmation";
 import { crewStatus } from "./AgentCrew";
 import { ChangeCounts, changesNote } from "./ChangesSummary";
 import { attentionNote } from "./DetailsParts";
@@ -48,11 +48,7 @@ const WINDOW_RESERVE = 70;
 
 function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: number }) {
   const notes: Record<ToolPanel, () => string | undefined> = {
-    changes: () => {
-      const dirty = thread.gitStatus?.dirtyFiles ?? 0;
-      const scope = changesNote(thread);
-      return scope === t("details.uncommitted") && dirty > 0 ? [scope, tn("tools.files", dirty)].join(" · ") : scope;
-    },
+    changes: () => changesNote(thread),
     links: () => linkedNote(thread),
     crew: () => attentionNote(crew, crew.count === 1 ? t("tools.task") : t("tools.tasks", { count: crew.count }))?.text,
     tasks: () => tasksNote(thread),
@@ -64,19 +60,23 @@ function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: nu
 
 function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { count: number }; maxHeight: number; onSize: (height: number) => void }) {
   const edges = scrollEdges();
+  const head = () => props.kind !== "links" || !detailsRowVisible("pr") || props.thread.pullRequests.length === 0;
+  const width = () => props.kind === "links" || props.kind === "changes" ? panelWidths.large : PANEL_WIDTH;
   return (
     <View testID="details-panel" class="min-h-0 overflow-hidden"
       classList={{ [`rounded-(--radius-card) shadow-lg ${floating}`]: !isNarrow() }}
-      style={{ width: isNarrow() ? undefined : PANEL_WIDTH, maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
-      <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 px-3">
-        <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
-        <View class="min-w-0 flex-1">
-          <Txt testID={props.kind === "changes" ? "details-changes-scope" : undefined} size="small" tone="3" lines={1}>
-            {cardNote(props.kind, props.thread, props.crew)}
-          </Txt>
+      style={{ width: isNarrow() ? undefined : width(), maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
+      <If when={head()} else={<View class="h-1 shrink-0" />}>
+        <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 px-3">
+          <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
+          <View class="min-w-0 flex-1">
+            <Txt testID={props.kind === "changes" ? "details-changes-scope" : undefined} size="small" tone="3" lines={1}>
+              {cardNote(props.kind, props.thread, props.crew)}
+            </Txt>
+          </View>
+          <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} small /></If>
         </View>
-        <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} /></If>
-      </View>
+      </If>
       <Scroll scrollbar={scrollbarTheme} smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
         <View class="min-w-0" onLayout={edges.content}>
           <SummaryContent thread={props.thread} kind={props.kind} />
@@ -211,6 +211,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
   const card = () => expanded() ? null : toolPanel();
   const dismissible = () => temporaryTools() || temporaryExpanded() || card() !== null;
   const cancel = () => {
+    if (cancelReviewConfirmation()) return;
     const kind = toolPanel();
     if (kind && !expanded()) {
       toolPanel.set(null);
