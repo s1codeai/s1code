@@ -94,17 +94,17 @@ export function CheckRow(props: { check: Check; onFix?: (check: Check) => void; 
     return props.check.status === "failure" || props.check.status === "success" ? "" : state();
   };
   return <ListItem label={props.check.name} focusable={!!fix() || !!props.check.url}
-    leading={<CheckMark status={props.check.status} size={14} />}
+    leading={<CheckMark status={props.check.status} size={16} />}
     tooltip={<Tip label={props.check.name} detail={detail()} />} actionsOverlay
     trailingLabel={<View class="items-end" classList={{ "min-w-16": !!fix() }}>
       <Txt size="small" tone="3" tabular>{rest()}</Txt>
     </View>}
     actions={fix() || props.check.url ? <>
       <If when={fix()}>
-        <Button size="small" variant="outline" testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
+        <Button variant="outline" testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
       </If>
       <If when={props.check.url}>
-        {(url) => <IconButton size={24} iconSize={14} icon="external" label={t("pr.checkExternal")} onPress={() => openWeb(url())} />}
+        {(url) => <IconButton icon="external" label={t("pr.checkExternal")} onPress={() => openWeb(url())} />}
       </If>
     </> : undefined} />;
 }

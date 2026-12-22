@@ -2,7 +2,7 @@ import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { projectKey, workspacesIn } from "../../../store/session";
 import { RadioRows } from "../../../ui/Radio";
-import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingGroup, SettingRow, SettingsHeader, RowArrow } from "../../../ui/Setting";
 import { Icon } from "../../../ui/Icon";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
@@ -48,7 +48,7 @@ export function PermissionsPage() {
               <SettingRow title={row().project.name} testID={`permission-project-${row().project.projectId}`} leading={<Icon name="folder" size={16} tone="3" />}
                 onPress={() => openProjectSettings(row().project.envId, row().project.projectId)}>
                 <Txt size="small" tone="3" lines={1}>{row().label}</Txt>
-                <Icon name="chevron-right" size={14} tone="4" />
+                <RowArrow />
               </SettingRow>
             )}
           </Each>

@@ -66,7 +66,7 @@ function historyKey(thread: ThreadView) {
 
 function FailureLine(props: { code: FailureCode; testID: string; onRetry: () => void }) {
   return (
-    <View testID={props.testID} class="flex-row items-center gap-2 py-2 pl-3 pr-3">
+    <View testID={props.testID} class="flex-row items-center gap-2 py-2 pl-4 pr-3.5">
       <Txt size="small" tone="3" lines={1} grow shrink>{failureText(props.code)}</Txt>
       <Button variant="outline" label={t("history.retry")} testID={`${props.testID}-retry`} onPress={props.onRetry} />
     </View>
@@ -93,7 +93,7 @@ function CommitFiles(props: { files: GitDiffView | null; failure: FailureCode | 
     <View testID="history-files" class="-ml-3">
       <If when={props.files} else={
         <If when={props.failure} else={
-          <View testID="history-files-skeleton" class="h-7 flex-row items-center gap-1.5 pl-3 pr-2" accessibilityElementsHidden>
+          <View testID="history-files-skeleton" class="h-7 flex-row items-center gap-1.5 pl-3 pr-2.5" accessibilityElementsHidden>
             <SkeletonBar class="h-2.5 w-24" fill="soft" />
           </View>
         }>
@@ -102,7 +102,7 @@ function CommitFiles(props: { files: GitDiffView | null; failure: FailureCode | 
       }>
         {(loaded) => (
           <If when={!loaded().error} else={<FailureLine code={loaded().error ?? "internal"} testID="history-files-failed" onRetry={props.onRetry} />}>
-            <View class="h-6 flex-row items-center gap-2 pl-3 pr-2">
+            <View class="h-6 flex-row items-center gap-2 pl-3 pr-2.5">
               <Txt size="small" tone="3">{tn("history.fileCount", loaded().files.length)}</Txt>
               <If when={loaded().files.length > 0}>
                 <DiffCounts added={added()} removed={removed()} compact />
@@ -348,11 +348,11 @@ export function HistoryPanel(props: { active: boolean }) {
   return (
     <View testID="history-panel" class="min-h-0 flex-1" classList={{ hidden: !props.active }}
       onLayout={(event) => width.set(event.bounds.size.width)}>
-      <PanelBar testID="history-toolbar">
+      <PanelBar testID="history-toolbar" lead="icon">
         <View class="size-6 shrink-0 items-center justify-center">
-          <Icon name="branch" size={14} tone="3" />
+          <Icon name="branch" size={16} tone="3" />
         </View>
-        <View class="-ml-0.5 min-w-0 flex-1" tooltip={<Tip label={t("history.currentBranch")} />}>
+        <View class="min-w-0 flex-1" tooltip={<Tip label={t("history.currentBranch")} />}>
           <Txt testID="history-branch" weight="medium" lines={1} shrink>{title()}</Txt>
         </View>
         <If when={ahead() > 0 || behind() > 0}>
@@ -382,7 +382,7 @@ export function HistoryPanel(props: { active: boolean }) {
               smoothWheel
               testID="history-scroll"
               class="min-h-0 flex-1"
-              contentClass="px-1 pb-2"
+              contentClass="px-2 pb-2"
               estimatedItemSize={28}
               each={page().commits}
               keyExtractor={(item) => item.commit.sha}

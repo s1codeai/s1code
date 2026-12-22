@@ -12,6 +12,7 @@ import type { ActionResult, EnvironmentView, ProjectView, TrackedFolderView } fr
 import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
+import { corner } from "../../ui/control";
 import { Dialog, DialogField } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { contextTriggerFrame } from "../../ui/Menu";
@@ -19,7 +20,7 @@ import { PickField } from "../../ui/PickField";
 import { Popover, popoverMargin } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { errorStatus, StatusLine } from "../../ui/Status";
-import { CapsuleControls, focusRing } from "../../ui/styles";
+import { CapsuleControls, focusRing, contextFill } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -91,14 +92,14 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
   const machines = () => [...environments()].sort((a, b) => Number(online(b)) - Number(online(a)));
   const items = (): CommandItem[] => machines().map((env) => ({ id: env.envId, label: machineName(env), disabled: !online(env), checked: env.envId === props.envId }));
   return (
-    <Popover open={open()} placement="bottom" align="end" size="medium" margin={popoverMargin()} onOpenChange={(value) => { open.set(value); query.set(""); }}
+    <Popover open={open()} placement="bottom" align="end" size="medium" picker margin={popoverMargin()} onOpenChange={(value) => { open.set(value); query.set(""); }}
       onClose={() => {
         if (!pairing) return;
         pairing = false;
         later(0, props.onPair);
       }} trigger={
       <View testID="add-project-machine" accessibilityLabel={t("addProject.machine")}
-        class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+        class={`${contextTriggerFrame(capsule)} ${contextFill}`}>
         <EnvIndicator envId={props.envId} />
         <Txt size="small" tone="2" lines={1} shrink>{placeName(props.envId)}</Txt>
         <Icon name="chevron-down" size={12} tone="3" />
@@ -133,7 +134,7 @@ function Hint(props: { tone: "error" | "neutral"; text: string; action?: { label
       <Txt size="small" tone={props.tone === "error" ? "destructive" : "3"} lines={2} shrink>{props.text}</Txt>
       <If when={props.action}>
         {(action) => (
-          <View role="button" focusable testID={action().testID} accessibilityLabel={action().label} class={`rounded-(--radius-compact) ${focusRing}`} onPress={action().onPress}>
+          <View role="button" focusable testID={action().testID} accessibilityLabel={action().label} class={`${corner.glyph} ${focusRing}`} onPress={action().onPress}>
             <Txt size="small" tone="link" lines={1}>{action().label}</Txt>
           </View>
         )}
@@ -191,9 +192,9 @@ function RepositoryPicker(props: { envId: string; repo: Repo | null; existing: (
     settled.set("");
   };
   return (
-    <Popover open={open()} placement="bottom" align="start" size="large" margin={popoverMargin()} onOpenChange={(value) => { if (value) open.set(true); else close(); }}
+    <Popover open={open()} placement="bottom" align="start" size="large" picker margin={popoverMargin()} onOpenChange={(value) => { if (value) open.set(true); else close(); }}
       trigger={
-        <PickField leading={<GitHubLogo size={14} tone="3" />} testID="add-project-repository" text={props.repo?.label ?? null} placeholder={t("addProject.chooseRepository")}
+        <PickField leading={<GitHubLogo size={16} tone="3" />} testID="add-project-repository" text={props.repo?.label ?? null} placeholder={t("addProject.chooseRepository")}
           tags={props.repo?.private ? [t("addProject.private")] : []} onPress={() => open.set(true)} />
       }>
       <If when={open()}>

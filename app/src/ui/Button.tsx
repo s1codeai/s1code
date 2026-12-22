@@ -6,18 +6,18 @@ import { Kbd } from "./Kbd";
 import { turn, Spinner, Swap } from "./motion";
 import { isNarrow } from "./layout";
 import { failureSlot, pressing } from "./failure";
+import { besideIcon, control, corner, rowSlot, type ControlSize } from "./control";
 import { classes, focusRing, pressScale, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
 export type ButtonVariant = "solid" | "ghost" | "outline" | "danger" | "update";
-export type ButtonSize = "regular" | "small";
 
 export type ButtonProps = {
   label: string;
   labels?: readonly string[];
   variant?: ButtonVariant;
-  size?: ButtonSize;
+  size?: ControlSize;
   icon?: IconName;
   trailing?: JSX.Element;
   keys?: string;
@@ -48,16 +48,12 @@ const looks: Record<ButtonVariant, string> = {
 
 const failedLook = "bg-destructive/10 hover:bg-destructive/15";
 
-const pads: Record<ButtonVariant, string> = { solid: "px-3.5", update: "px-3.5", danger: "px-3.5", ghost: "px-2.5", outline: "px-3" };
-
-const sizes: Record<ButtonSize, (variant: ButtonVariant, round: boolean) => string> = {
-  regular: (variant, round) => `${round ? "rounded-full" : "rounded-(--radius-row)"} ${pads[variant]}`,
-  small: (_, round) => `${round ? "rounded-full" : "rounded-(--radius-compact)"} px-2`,
-};
-
 export function Button(props: ButtonProps) {
   const variant = () => props.variant ?? "ghost";
   const filled = () => variant() === "solid" || variant() === "danger" || variant() === "update";
+  const row = rowSlot();
+  const height = () => row.height(props.size);
+  const small = () => height() === 24;
   const slot = failureSlot();
   const reason = () => props.failed ?? slot.text();
   const overlaid = () => props.busy === true && !icon();
@@ -68,6 +64,11 @@ export function Button(props: ButtonProps) {
     if (failed()) return "destructive";
     if (variant() === "update") return "on-material";
     return filled() ? "on-ink" : "2";
+  };
+  const pad = () => {
+    const spec = control[height()];
+    if (icon()) return spec.iconPad;
+    return props.trailing ? spec.trailPad : spec.pad;
   };
   const iconTone = (): Tone => failed() || filled() ? tone() : "3";
   return (
@@ -83,20 +84,20 @@ export function Button(props: ButtonProps) {
       tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
-      class={classes("group flex-row items-center justify-center gap-1.5", !props.steady && "disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
+      class={classes("group flex-row items-center justify-center gap-1.5", !props.steady && "disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], pad(), props.round ? corner.round : control[height()].corner)}
       classList={{
-        "h-7 shrink-0": !props.wrap && props.size !== "small",
-        "h-6 shrink-0": !props.wrap && props.size === "small",
+        [`${control[28].height} shrink-0`]: !props.wrap && !small(),
+        [`${control[24].height} shrink-0`]: !props.wrap && small(),
         "min-w-0 flex-1": props.fill === true,
-        "min-h-7 min-w-0 max-w-full shrink py-1 text-center": props.wrap === true,
+        [`${control[28].min} min-w-0 max-w-full shrink py-1 text-center`]: props.wrap === true,
       }}
     >
       <If when={icon()}>
         {(name) => (
           <Swap value={props.busy ? "busy" : name()}>
-            <If when={!props.busy} else={<Spinner tone={iconTone()} />}>
+            <If when={!props.busy} else={<Spinner size={besideIcon[height()]} tone={iconTone()} />}>
               <View class={turn} classList={{ "rotate-90": props.turned === true }}>
-                <Icon name={name()} size={14} tone={iconTone()} hoverTone={filled() || failed() ? undefined : "1"} />
+                <Icon name={name()} size={besideIcon[height()]} tone={iconTone()} hoverTone={filled() || failed() ? undefined : "1"} />
               </View>
             </If>
           </Swap>
@@ -104,7 +105,7 @@ export function Button(props: ButtonProps) {
       </If>
       <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
         <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
-          <Txt shrink={props.wrap} size={props.size === "small" ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
+          <Txt shrink={props.wrap} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
             tone={tone()} hoverTone={filled() || failed() ? undefined : "1"}>
             {props.label}
           </Txt>
@@ -112,7 +113,7 @@ export function Button(props: ButtonProps) {
         <Each of={props.labels ?? []}>
           {(label) => (
             <View class="h-0 overflow-hidden opacity-0" importantForAccessibility="no-hide-descendants">
-              <Txt size={props.size === "small" ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
+              <Txt size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
             </View>
           )}
         </Each>
@@ -124,7 +125,7 @@ export function Button(props: ButtonProps) {
       </View>
       {props.trailing}
       <If when={isNarrow() ? undefined : props.keys}>
-        {(keys) => <View class="-mr-1 pl-0.5"><Kbd keys={keys()} tone={filled() ? "on-ink" : "default"} /></View>}
+        {(keys) => <View class="pl-0.5" classList={{ "-mr-2": !small(), "-mr-1.5": small() }}><Kbd keys={keys()} tone={filled() ? "on-ink" : "default"} /></View>}
       </If>
     </BaseButton>
   );

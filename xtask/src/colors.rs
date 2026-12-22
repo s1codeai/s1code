@@ -265,7 +265,7 @@ struct ColorClass<'w> {
     sets_text: bool,
 }
 
-fn words(text: &str) -> Vec<(usize, &str)> {
+pub(crate) fn words(text: &str) -> Vec<(usize, &str)> {
     let mut found = Vec::new();
     let mut begin = None;
     for (index, ch) in text.char_indices() {
@@ -285,7 +285,7 @@ fn words(text: &str) -> Vec<(usize, &str)> {
     found
 }
 
-fn utility(word: &str) -> &str {
+pub(crate) fn utility(word: &str) -> &str {
     let mut depth = 0i32;
     let mut cut = 0;
     for (index, ch) in word.char_indices() {
@@ -310,11 +310,11 @@ fn focus_indicator(word: &str) -> bool {
             .any(|name| class == *name || class.starts_with(&format!("{name}-")))
 }
 
-fn is_view(element: &JSXOpeningElement) -> bool {
+pub(crate) fn is_view(element: &JSXOpeningElement) -> bool {
     matches!(&element.name, JSXElementName::IdentifierReference(name) if name.name == "View")
 }
 
-fn focus_stop(element: &JSXOpeningElement) -> bool {
+pub(crate) fn focus_stop(element: &JSXOpeningElement) -> bool {
     let mut presses = false;
     let mut focusable = None;
     for item in &element.attributes {

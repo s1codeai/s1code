@@ -9,17 +9,17 @@ import {
 } from "nsh/base";
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
-import type { IconName, MicroIconName } from "./icons";
+import type { IconName } from "./icons";
 import { hoverWidth, isNarrow, menuWidths, popupMargin } from "./layout";
-import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, InPopover, pressScale, sheetPress, type IconFit } from "./styles";
-import { iconSlot } from "./IconGroup";
+import { besideIcon, control, corner, RowControls, rowSlot, type ControlSize } from "./control";
+import { CapsuleControls, classes, controlCorner, focusRing, floating, InPopover, pressScale, sheetPress } from "./styles";
 import { popupFade, popupStart } from "./motion";
 import { ClipText, Tip } from "./Tip";
 import { LineMark, Txt } from "./Txt";
 import { noteInput } from "../lib/input";
 import { watch } from "../lib/reactive";
 
-const popupInset = 5;
+const popupInset = 4;
 const submenuOffset = 4;
 const ruleMargin = 4;
 
@@ -176,8 +176,8 @@ export type MenuProps = {
   children: JSX.Element;
 };
 
-const popupLook = `rounded-(--radius-card) ${floating} p-1 shadow-lg ${popupFade}`;
-const sheetLook = "max-h-[80%] rounded-t-(--radius-dock) border-t border-line-1 bg-raised px-2 pb-4 shadow-xl";
+const popupLook = `${corner.card} ${floating} p-[3px] shadow-lg ${popupFade}`;
+const sheetLook = `max-h-[80%] ${corner.sheet} border-t border-line-1 bg-raised px-2 pb-4 shadow-xl`;
 
 export function Menu(props: MenuProps) {
   const open = signal(false);
@@ -211,7 +211,9 @@ export function Menu(props: MenuProps) {
         grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
       >
         <LevelContext.Provider value={level}>
-          <LevelBox level={level} fit={{ wide: props.wide, minWidth: trigger() }}>{props.children}</LevelBox>
+          <RowControls.Provider value={undefined}>
+            <LevelBox level={level} fit={{ wide: props.wide, minWidth: trigger() }}>{props.children}</LevelBox>
+          </RowControls.Provider>
         </LevelContext.Provider>
       </BaseMenu>
     </TriggerContext.Provider>
@@ -249,7 +251,9 @@ export function ContextMenu(props: ContextMenuProps) {
         popupStartingClass={popupStart()}
       >
         <LevelContext.Provider value={level}>
-          <LevelBox level={level} fit={{}}>{props.children}</LevelBox>
+          <RowControls.Provider value={undefined}>
+            <LevelBox level={level} fit={{}}>{props.children}</LevelBox>
+          </RowControls.Provider>
         </LevelContext.Provider>
       </BaseContextMenu>
     </TriggerContext.Provider>
@@ -281,31 +285,29 @@ export type MenuTriggerProps = {
   ref?: (view: ViewRef) => void;
 };
 
-const triggerLooks: Record<MenuTriggerVariant, { frame: string; height: 24 | 28; clipped: boolean; quiet: boolean; chevron: boolean }> = {
+const triggerLooks: Record<MenuTriggerVariant, { frame: string; height?: 24; clipped: boolean; quiet: boolean; chevron: boolean }> = {
   picker: {
-    frame: "h-6 max-w-[240px] shrink gap-1 pl-2 pr-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
-    height: 24,
+    frame: "max-w-60 shrink pl-2 pr-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
     clipped: true,
     quiet: false,
     chevron: true,
   },
-  control: { frame: "h-7 gap-1.5 px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", height: 28, clipped: false, quiet: true, chevron: true },
+  control: { frame: "gap-1.5 pl-3 pr-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", clipped: false, quiet: true, chevron: true },
   toolbar: {
-    frame: "h-6 min-w-0 shrink gap-1 px-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
-    height: 24,
+    frame: "min-w-0 shrink gap-1 pl-2 pr-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
     clipped: true,
     quiet: true,
     chevron: true,
   },
   inline: {
-    frame: "-mx-1.5 h-6 min-w-0 shrink gap-1 px-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    frame: "-ml-2 -mr-1.5 min-w-0 shrink gap-1 pl-2 pr-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
     height: 24,
     clipped: true,
     quiet: true,
     chevron: true,
   },
   context: {
-    frame: "h-6 min-w-0 shrink gap-1.5 px-1.5 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    frame: "min-w-0 shrink gap-1.5 pl-[5px] pr-2 hover:bg-surface-2 aria-expanded:bg-surface-3",
     height: 24,
     clipped: true,
     quiet: true,
@@ -313,7 +315,7 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; height: 24 | 28;
   },
 };
 
-export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 px-1.5 ${controlRadius(24, capsule)} ${focusRing}`;
+export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 pl-[5px] pr-2 ${controlCorner(24, capsule)} ${focusRing}`;
 
 export function MenuTrigger(props: MenuTriggerProps) {
   const look = () => triggerLooks[props.variant];
@@ -321,6 +323,8 @@ export function MenuTrigger(props: MenuTriggerProps) {
   const warning = () => props.detailTone === "warning";
   const picker = () => props.variant === "picker";
   const capsule = CapsuleControls();
+  const slot = rowSlot();
+  const height = () => look().height ?? (capsule ? 24 : slot.height());
   const refused = TriggerContext().claim();
   const reason = () => refused?.text();
   return (
@@ -330,18 +334,18 @@ export function MenuTrigger(props: MenuTriggerProps) {
       accessibilityLabel={picker() ? [props.label, props.detail, props.detailIcon?.label].filter(Boolean).join(", ") : undefined}
       accessibilityDescription={reason()}
       tooltip={reason() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
-      class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)} ${focusRing}`}
-      classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
+      class={`group flex-row items-center ${look().frame} ${control[height()].height} ${controlCorner(height(), capsule)} ${focusRing}`}
+      classList={{ "min-w-0 max-w-full shrink": props.truncate === true, "gap-1": picker() && height() === 24, "gap-1.5": picker() && height() === 28 }}
     >
       <If when={reason()} else={
-        <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
+        <If when={props.icon}>{(name) => <Icon name={name()} size={besideIcon[height()]} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
       }>
-        <Icon name="alert-circle" size={14} tone="destructive" />
+        <Icon name="alert-circle" size={besideIcon[height()]} tone="destructive" />
       </If>
       {props.leading}
       <If when={props.label}>
         <View class="min-w-0 shrink" classList={{ "hidden @[450px]:flex": props.compactLabel !== undefined }}>
-          <Txt size={look().quiet ? "small" : "ui"} tone={look().quiet ? "3" : "2"}
+          <Txt size={look().quiet && height() === 24 ? "small" : "ui"} tone={look().quiet ? "3" : "2"}
             weight={picker() && props.detail ? "medium" : "normal"} lines={clipped() ? 1 : undefined}
             shrink={clipped()} hoverTone={look().clipped ? undefined : "1"}>
             {props.label}
@@ -354,7 +358,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
       {props.trailing}
       <If when={props.detail}>
         {(detail) => (
-          <View class="min-w-0 flex-row items-center" classList={{ "ml-1 max-w-[96px] shrink": picker() }}>
+          <View class="min-w-0 flex-row items-center" classList={{ "ml-1 max-w-24 shrink": picker() }}>
             <Txt size={warning() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={1} shrink testID={props.detailTestID}>
               {detail()}
             </Txt>
@@ -369,9 +373,9 @@ export function MenuTrigger(props: MenuTriggerProps) {
 
 type MenuIconTriggerVariant = "plain" | "row" | "round";
 
-type MenuIconGlyph = ({ icon: IconName } & IconFit) | { icon: MicroIconName; iconSize: 12; size: 20 | 24 | 26 };
-
-export type MenuIconTriggerProps = MenuIconGlyph & {
+export type MenuIconTriggerProps = {
+  icon: IconName;
+  size?: ControlSize;
   variant?: MenuIconTriggerVariant;
   active?: boolean;
   tone?: "warning";
@@ -385,14 +389,15 @@ export type MenuIconTriggerProps = MenuIconGlyph & {
 const iconTriggerLooks: Record<MenuIconTriggerVariant, string> = {
   plain: "hover:bg-surface-2 aria-expanded:bg-surface-3",
   row: "hover:bg-surface-3 aria-expanded:bg-surface-3",
-  round: "rounded-full hover:bg-surface-2 aria-expanded:bg-surface-3",
+  round: "hover:bg-surface-2 aria-expanded:bg-surface-3",
 };
 
 export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const variant = () => props.variant ?? "plain";
   const menu = TriggerContext();
   const label = () => props.label ?? menu.label;
-  const slot = iconSlot();
+  const slot = rowSlot();
+  const height = () => slot.height(props.size);
   const refused = menu.claim();
   const reason = () => refused?.text();
   const tone = () => props.tone ?? (props.active === true ? "1" : "3");
@@ -409,17 +414,13 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       tooltip={tip()}
       accessibilityDescription={reason() ?? props.description}
       hitSlop={slot.hitSlop(props.hitSlop ?? 0)}
-      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()], focusRing)}
+      class={classes("group shrink-0 items-center justify-center", control[height()].square, variant() === "round" ? corner.round : control[height()].corner, iconTriggerLooks[variant()], focusRing)}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <If when={reason()} else={
-        <If when={props.iconSize === 12 ? props.icon : undefined} else={
-          <Icon name={props.icon} size={props.iconSize === 14 ? 14 : 16} tone={tone()} hoverTone={hoverTone()} />
-        }>
-          {(micro) => <Icon name={micro()} size={12} tone={tone()} hoverTone={hoverTone()} />}
-        </If>
+        <Icon name={props.icon} size={16} tone={tone()} hoverTone={hoverTone()} />
       }>
-        <Icon name="alert-circle" size={14} tone="destructive" />
+        <Icon name="alert-circle" size={16} tone="destructive" />
       </If>
     </View>
   );
@@ -489,7 +490,7 @@ function ItemBody(props: MenuItemProps & { probe: boolean; onClip: (clipped: boo
   );
 }
 
-const rowLook = "group flex-row gap-2 rounded-(--radius-row) px-2 disabled:opacity-40";
+const rowLook = `group flex-row gap-2 px-2 disabled:opacity-40 ${corner.row}`;
 
 const popupRow: Record<"start" | "center", string> = {
   start: "min-h-7 items-start py-[5px] hover:bg-surface-2 focus:bg-surface-2",
@@ -618,7 +619,7 @@ function SubTrigger(props: SubMenuProps) {
   return (
     <View
       testID={props.testID}
-      class="group flex-row items-center gap-2 rounded-(--radius-row) px-2"
+      class={`group flex-row items-center gap-2 px-2 ${corner.row}`}
       classList={{
         "min-h-7 py-[5px] hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
         [`min-h-11 py-2 ${sheetPress}`]: sheet(),
@@ -633,7 +634,7 @@ function SubBack(props: { label: string; sheet: boolean }) {
   return (
     <View
       class="flex-row items-center gap-2"
-      classList={{ [`min-h-11 rounded-(--radius-row) px-2 py-2 ${sheetPress}`]: props.sheet }}
+      classList={{ [`min-h-11 px-2 py-2 ${corner.row} ${sheetPress}`]: props.sheet }}
     >
       <View class="w-4 shrink-0 items-center">
         <Icon name="chevron-left" size={12} tone="3" />
@@ -741,7 +742,7 @@ export function SubMenu(props: SubMenuProps) {
 export function MenuHeader(props: { label: string; action?: string; testID?: string; onAction?: () => void }) {
   const hidden = covered(LevelContext());
   return (
-    <View class="h-7 flex-row items-center pl-2 pr-1" classList={{ hidden: hidden() }}>
+    <View class="h-7 flex-row items-center pl-2 pr-0.5" classList={{ hidden: hidden() }}>
       <Txt size="small" tone="3" grow>
         {props.label}
       </Txt>
@@ -751,7 +752,7 @@ export function MenuHeader(props: { label: string; action?: string; testID?: str
             testID={props.testID}
             accessibilityLabel={action()}
             onPress={() => props.onAction?.()}
-            class={`group h-6 items-center justify-center rounded-(--radius-compact) px-1.5 hover:bg-surface-2 ${pressScale}`}
+            class={`group items-center justify-center px-1.5 hover:bg-surface-2 ${control[24].height} ${control[24].corner} ${pressScale}`}
           >
             <Txt size="small" tone="3" hoverTone="1">
               {action()}

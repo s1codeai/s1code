@@ -34,6 +34,7 @@ import type { NewDraft } from "../../store/newDrafts";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectCloneView, ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
@@ -273,9 +274,9 @@ function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent
             dense
             tone="3"
             trailing={preview().step === "more" ? (
-              <View class="-mr-1">
-                <Button size="small" label={t("sidebar.less")} testID={`workspace-less-${props.id}`} onPress={() => go("preview")} />
-              </View>
+              <ControlRow height={24} place="end">
+                <Button label={t("sidebar.less")} testID={`workspace-less-${props.id}`} onPress={() => go("preview")} />
+              </ControlRow>
             ) : undefined}
             onPress={() => go(next())}
           />

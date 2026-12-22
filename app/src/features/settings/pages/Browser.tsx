@@ -13,7 +13,7 @@ import { Button } from "../../../ui/Button";
 import { Dialog, DialogField, DialogNotice } from "../../../ui/Dialog";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
-import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { RowEnd, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { settingsSubpage } from "../../../shared/dialogs";
@@ -117,11 +117,11 @@ function ProfilesPage() {
                   <Txt size="small" tone="3">{t("settings.browser.profileInUse")}</Txt>
                 </If>
                 <If when={canEdit()}>
-                  <Menu label={t("browser.profileMenu", { name: profile().name })} align="end"
-                    trigger={<MenuIconTrigger icon="more" testID={`browser-profile-${profile().id}`} size={26} iconSize={14} />}>
+                  <RowEnd><Menu label={t("browser.profileMenu", { name: profile().name })} align="end"
+                    trigger={<MenuIconTrigger icon="more" testID={`browser-profile-${profile().id}`} />}>
                     <MenuItem label={t("more.rename")} testID="browser-profile-rename" disabled={disabled()} onSelect={() => edit.set({ kind: "name", profile: profile() })} />
                     <MenuItem label={t("browser.removeProfile")} testID="browser-profile-remove" disabled={disabled()} destructive onSelect={() => void removeProfile(profile())} />
-                  </Menu>
+                  </Menu></RowEnd>
                 </If>
               </SettingRow>
             );
@@ -165,7 +165,7 @@ function Browsing() {
           }} />
         <If when={current().searchEngine === "custom"}>
           <SettingRow title={t("browser.searchUrl")} description={current().customSearchUrl} disabled={disabled()} onPress={() => edit.set({ kind: "search" })}>
-            <Icon name="rename" size={14} tone="3" />
+            <Icon name="rename" size={16} tone="3" />
           </SettingRow>
         </If>
         <SwitchRow entry={rows.floating} description={t("browser.floatingHint")} testID="setting-browser-floating" disabled={disabled()}

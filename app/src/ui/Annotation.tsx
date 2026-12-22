@@ -1,5 +1,6 @@
 import { createMotion, token, untracked, View, type MotionSpec } from "nsh";
 import { watch } from "../lib/reactive";
+import { corner } from "./control";
 import { motionEnabled } from "./motion";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
@@ -19,7 +20,7 @@ const pickAccent = (tint: number) => accents[tint % accents.length] ?? accents[0
 
 export function AnnotationChip(props: { tint: number; label: string; name: string; selector: string; testID: string; measure: (width: number) => void }) {
   const color = () => pickAccent(props.tint);
-  return <View testID={props.testID} class={`mx-0.5 h-5 max-w-[116px] flex-row items-center rounded-(--radius-glyph) px-2 ${color().chip}`}
+  return <View testID={props.testID} class={`mx-0.5 h-5 max-w-[116px] flex-row items-center px-2 ${corner.glyph} ${color().chip}`}
     onLayout={({ bounds }) => props.measure(bounds.size.width)}
     accessibilityLabel={props.name} tooltip={<Tip label={props.name} detail={props.selector} />}>
     <Txt size="ui" color={token(color().ink)} lines={1} shrink>{props.label}</Txt>

@@ -12,14 +12,14 @@ import { browserFeed } from "./surface";
 function Mini(props: { pane: BrowserPane }) {
   const feed = browserFeed(props.pane);
   return (
-    <View testID="browser-mini" class={`absolute bottom-24 right-4 z-20 w-[286px] overflow-hidden shadow-md ${panel}`}>
+    <View testID="browser-mini" class={`absolute bottom-24 right-4 z-20 w-71.5 overflow-hidden shadow-md ${panel}`}>
       <View class="h-8 shrink-0 flex-row items-center gap-1.5 pl-2.5 pr-1">
         <Icon name="web" size={14} />
         <Txt size="small" tone="2" grow lines={1}>{browserLabel(props.pane)}</Txt>
-        <IconButton icon="maximize" size={24} iconSize={14} label={t("browser.expandPreview")} testID="browser-mini-expand" onPress={() => showBrowser(props.pane)} />
-        <IconButton icon="close" size={24} iconSize={14} label={t("browser.hidePreview")} testID="browser-mini-dismiss" onPress={() => dismissPreview(props.pane.id)} />
+        <IconButton icon="maximize" size="small" label={t("browser.expandPreview")} testID="browser-mini-expand" onPress={() => showBrowser(props.pane)} />
+        <IconButton icon="close" size="small" label={t("browser.hidePreview")} testID="browser-mini-dismiss" onPress={() => dismissPreview(props.pane.id)} />
       </View>
-      <View class="h-[170px] overflow-hidden bg-surface-1">
+      <View class="h-42.5 overflow-hidden bg-surface-1">
         <Page feed={feed} />
       </View>
     </View>

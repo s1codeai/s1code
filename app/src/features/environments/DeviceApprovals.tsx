@@ -7,6 +7,7 @@ import { approveConnectDevice, connectHost, denyConnectDevice, waitConnectHost }
 import { environmentOf, environments, hasPermission } from "../../store/session";
 import type { ConnectDeviceView, ConnectHostView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { corner } from "../../ui/control";
 import { raised } from "../../ui/styles";
 import { pressedSlot } from "../../ui/failure";
 import { report } from "../../shared/feedback";
@@ -77,7 +78,7 @@ export function DeviceApprovalHost() {
         };
         const name = () => request().device.label ?? t("connect.device.unnamed");
         return (
-          <View testID="connect-approval-prompt" class={`absolute bottom-4 right-4 z-20 w-[340px] gap-2 rounded-(--radius-card) ${raised} p-3 shadow-lg`}>
+          <View testID="connect-approval-prompt" class={`absolute bottom-4 right-4 z-20 w-85 gap-2 p-3 shadow-lg ${corner.card} ${raised}`}>
             <Txt weight="medium">{t("connect.approval.title", { env: envName() })}</Txt>
             <Txt size="small" tone="3">
               {request().device.verificationCode

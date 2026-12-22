@@ -133,7 +133,7 @@ export function ForgeDetail(props: {
       slots={{
         primary: (detail) => <View class="shrink-0 pl-1">
           <If when={chats().length} else={<If when={canStart() && open(detail?.state ?? props.entry.row?.issueState)}>
-            <Button size="small" variant="solid" icon="new-chat" label={t("review.startWork")} testID="forge-start-thread" onPress={startWork} />
+            <Button variant="solid" icon="new-chat" label={t("review.startWork")} testID="forge-start-thread" onPress={startWork} />
           </If>}>
             <OpenLinkedChat linked={chats()} url={props.entry.url} quiet={!open(detail?.state ?? props.entry.row?.issueState)} />
           </If>

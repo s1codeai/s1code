@@ -402,7 +402,7 @@ export function PullRequestDetail(props: DetailProps) {
         </View>
         <Menu label={t("pr.options")} align="end"
           onOpenChange={(open) => { if (!open) { actions?.onMenuClose?.(); review.menuClosed(); } }}
-          trigger={<MenuIconTrigger icon="more" label={t("pr.options")} iconSize={14} size={24} testID="pr-panel-options" />}>
+          trigger={<MenuIconTrigger icon="more" label={t("pr.options")} testID="pr-panel-options" />}>
           <MenuItem label={t("pr.openOnGitHub")} onSelect={() => void openUrl(props.url)} />
           <MenuItem label={t("pr.copyLink")} testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
           <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />

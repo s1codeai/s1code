@@ -33,16 +33,16 @@ function LimitReading(props: MeterProps & { row: LimitRow }) {
   return (
     <View testID={`${props.testID}-${limitKey(props.row)}`} accessibilityLabel={[title(), reset()].filter(Boolean).join(" · ")}
       tooltip={props.compact ? <Tip label={title()} detail={reset()} placement="top" /> : undefined}
-      classList={{ "min-w-[58px] flex-1 items-center gap-1": props.compact, "gap-1.5": !props.compact }}>
+      classList={{ "min-w-14.5 flex-1 items-center gap-1": props.compact, "gap-1.5": !props.compact }}>
       <If when={props.compact} else={
         <>
           <View class="min-h-9 flex-row items-center gap-3">
-            <View classList={{ "w-[212px] shrink-0": isWide(), "min-w-0 flex-1": !isWide() }}>
+            <View classList={{ "w-53 shrink-0": isWide(), "min-w-0 flex-1": !isWide() }}>
               <Txt weight="medium">{label()}</Txt>
               <If when={reset()}>{(text) => <Txt size="small" tone="3" tabular>{text()}</Txt>}</If>
             </View>
             <If when={isWide()}><View class="min-w-0 flex-1"><If when={remaining() !== null}>{bar()}</If></View></If>
-            <View class="min-w-[88px] items-end">
+            <View class="min-w-22 items-end">
               <Txt size={remaining() === null ? "small" : "heading"} weight="semibold" tabular
                 tone={remaining() === null ? "warning" : limitTone(props.row.used ?? 0) ?? "1"}>{status()}</Txt>
             </View>
@@ -107,7 +107,7 @@ export function TightestLimit(props: { agent: AgentView; now: number; testID: st
             <If when={isWide() && !spent()}>
               <View class="w-13"><UsageShare hue={usageHue(props.agent.agentId, props.agent.kind)} share={(100 - limit().used) / 100} /></View>
             </If>
-            <View classList={{ "min-w-[108px]": isWide() && !spent() }}>
+            <View classList={{ "min-w-27": isWide() && !spent() }}>
               <Txt size="small" tone={limitTone(limit().used) ?? "3"} lines={1} tabular>{text()}</Txt>
             </View>
           </View>

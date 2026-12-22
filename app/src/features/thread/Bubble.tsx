@@ -1,5 +1,7 @@
+import { ControlRow } from "../../ui/ControlRow";
 import { Mention } from "../../ui/Mention";
 import { Popover } from "../../ui/Popover";
+import { bubbleFrame } from "../../ui/styles";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
 import { computed, createMotion, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
@@ -86,7 +88,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
           {(tab) => <BrowserReference tabId={tab()} onOpen={() => open.set(false)} />}
         </If>
         <If when={props.record.excerpt}>
-          <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[240px]">
+          <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-60">
             <View selectable><Txt tone="2" size="code">{props.record.excerpt}</Txt></View>
           </Scroll>
         </If>
@@ -169,9 +171,9 @@ export function rowAttachments(parts: MessagePart[], attachments: AttachmentView
 
 function BubbleActions(props: { testID?: string; hidden?: boolean; children: JSX.Element }) {
   return (
-    <View testID={props.testID} class="min-h-6 flex-row items-center justify-end gap-0.5 pr-[7px] focus-within:opacity-100"
+    <View testID={props.testID} class="min-h-6 flex-row items-center justify-end focus-within:opacity-100"
       classList={{ "opacity-0 group-hover:opacity-100": props.hidden === true && !isNarrow() }}>
-      {props.children}
+      <ControlRow height={24} place="messageEnd">{props.children}</ControlRow>
     </View>
   );
 }
@@ -231,7 +233,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
         />
       </If>
       <If when={text().length > 0}>
-        <View ref={surface} testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
+        <View ref={surface} testID={scopedTestId(scope, `bubble-${props.itemId}`)} class={bubbleFrame}>
           <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
         </View>
       </If>
@@ -254,11 +256,11 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </ContextMenu>
           <If when={!pending()} else={<If when={!undelivered()}><View class="h-6" /></If>}>
             <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
-              <View class="pr-1"><Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt></View>
-              <CopyIconButton iconSize={14} size={24} label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
+              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt>
+              <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
                 testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
               <If when={editable()}>
-                <IconButton icon="rename" iconSize={14} size={24} label={t("edit.message")}
+                <IconButton icon="rename" label={t("edit.message")}
                   tooltip={<Tip label={t("edit.message")} placement="bottom" />}
                   onPress={startEdit} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} />
               </If>
@@ -335,22 +337,22 @@ export function QueuedBubble(props: { itemId: string }) {
               />
             </If>
             <If when={(value()?.text ?? "").length > 0}>
-              <View ref={surface} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
+              <View ref={surface} class={bubbleFrame}>
                 <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
               </View>
             </If>
           </View>
           <BubbleActions testID={scopedTestId(scope, `queue-actions-${props.itemId}`)}>
-            <View class="pr-1"><Txt size="small" tone="4">{busy() ? t("delegation.queued") : t("queue.pending")}</Txt></View>
+            <Txt size="small" tone="4">{busy() ? t("delegation.queued") : t("queue.pending")}</Txt>
             <If when={!busy() || canSteer()}>
-              <IconButton testID={scopedTestId(scope, "queue-send")} icon={busy() ? "steer" : "arrow-up"} iconSize={14} size={24} tip={{ placement: "bottom" }}
+              <IconButton testID={scopedTestId(scope, "queue-send")} icon={busy() ? "steer" : "arrow-up"} tip={{ placement: "bottom" }}
                 label={busy() ? t("composer.steerMessage") : t("composer.send")} disabled={disabled()} onPress={() => void act(busy() ? "steer" : "send")} />
             </If>
             <If when={value()?.text && value()?.text.trim().toLowerCase() !== "/compact"}>
-              <IconButton testID={scopedTestId(scope, "queue-edit")} icon="rename" iconSize={14} size={24} tip={{ placement: "bottom" }}
+              <IconButton testID={scopedTestId(scope, "queue-edit")} icon="rename" tip={{ placement: "bottom" }}
                 label={t("queue.edit")} disabled={disabled()} onPress={() => edit.set(value()?.text)} />
             </If>
-            <IconButton testID={scopedTestId(scope, "queue-remove")} icon="trash" iconSize={14} size={24} tip={{ placement: "bottom" }}
+            <IconButton testID={scopedTestId(scope, "queue-remove")} icon="trash" tip={{ placement: "bottom" }}
               label={t("queue.remove")} disabled={disabled()} onPress={() => void act("remove")} />
           </BubbleActions>
         </View>

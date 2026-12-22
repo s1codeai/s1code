@@ -12,7 +12,7 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Popover, popoverMargin, popoverRoom, type PopoverSide } from "../../ui/Popover";
 import { ContextMenu, contextTriggerFrame, MenuItem } from "../../ui/Menu";
-import { CapsuleControls } from "../../ui/styles";
+import { CapsuleControls, contextFill, tag } from "../../ui/styles";
 import { Spinner } from "../../ui/motion";
 import { failureSlot, pressedSlot, pressing, type FailureSlot } from "../../ui/failure";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -89,7 +89,7 @@ function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: 
         </If>
         <Txt grow lines={1} middle>{props.entry.name}</Txt>
         <If when={badge()}>
-          {(label) => <View class="shrink-0 rounded-(--radius-glyph) bg-surface-2 px-1.5"><Txt size="kbd" tone="3">{label()}</Txt></View>}
+          {(label) => <View class={`shrink-0 px-1.5 ${tag}`}><Txt size="kbd" tone="3">{label()}</Txt></View>}
         </If>
         <If when={props.selected}><Icon name="check" size={14} tone="2" /></If>
       </View>}
@@ -303,7 +303,7 @@ export function BranchPopover(props: { thread: ThreadView; trigger: (ref: (view:
     }
   });
   return (
-    <Popover open={active() !== null} placement={fit().placement} size="large" margin={popoverMargin()} onOpenChange={open} trigger={props.trigger(room.ref)}>
+    <Popover open={active() !== null} placement={fit().placement} size="large" picker margin={popoverMargin()} onOpenChange={open} trigger={props.trigger(room.ref)}>
       <If when={active()}>
         {(checkout) => <Picker checkout={checkout()} anchored maxHeight={fit().height} close={close} />}
       </If>
@@ -317,7 +317,7 @@ export function BranchStatus(props: { thread: ThreadView; testID: string; slotte
     <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
       <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
         class={contextTriggerFrame(capsule)}
-        classList={{ "opacity-40": !canOpenBranchPicker(props.thread), "hover:bg-surface-2": canOpenBranchPicker(props.thread) }}>
+        classList={{ "opacity-40": !canOpenBranchPicker(props.thread), [contextFill]: canOpenBranchPicker(props.thread) }}>
         <Icon name={gitWorktreeOf(props.thread) ? "worktree" : "branch"} size={14} tone="3" />
         <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
       </View>

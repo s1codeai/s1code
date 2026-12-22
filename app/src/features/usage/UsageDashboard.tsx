@@ -15,7 +15,7 @@ import { Tip } from "../../ui/Tip";
 import { isNarrow, isWide } from "../../ui/layout";
 import { SegmentedTabs } from "../../ui/Segmented";
 import { Select } from "../../ui/Select";
-import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
+import { HeadEnd, SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { SkeletonIcon, SkeletonTxt } from "../../ui/Skeleton";
 import { StatusLine, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
@@ -69,9 +69,9 @@ const periodLabels: Record<Period, () => string> = {
 const PERIODS: Period[] = ["1", "7", "30", "90"];
 
 const cellWidths = {
-  64: "w-[64px] shrink-0 items-end",
-  84: "w-[84px] shrink-0 items-end",
-  88: "w-[88px] shrink-0 items-end",
+  64: "w-16 shrink-0 items-end",
+  84: "w-21 shrink-0 items-end",
+  88: "w-22 shrink-0 items-end",
 } as const;
 
 function Cell(props: { width: keyof typeof cellWidths; children: JSX.Element }) {
@@ -180,7 +180,7 @@ function AgentBreakdown(props: { row: UsageRow; metric: UsageMetric; detail: str
   const count = () => tn("picker.modelCount", models().length);
   return (
     <SettingBlock testID={`usage-agent-${usage().agentId}`}>
-      <Pressable shape="row" label={[name(), count()].join(" · ")} expanded={state.open()} onPress={state.toggle}
+      <Pressable shape="block" label={[name(), count()].join(" · ")} expanded={state.open()} onPress={state.toggle}
         testID={`usage-expand-${usage().agentId}`}>
         <View class="flex-row items-center gap-3">
           <View class="min-w-0 flex-1 gap-0.5">
@@ -188,7 +188,7 @@ function AgentBreakdown(props: { row: UsageRow; metric: UsageMetric; detail: str
               <AgentLogo kind={props.row.info?.kind ?? usage().agentId} size={16} />
               <Txt shrink lines={1} weight="medium">{name()}</Txt>
               <If when={isWide()}><Txt size="small" tone="3">{count()}</Txt></If>
-              <Chevron open={state.open()} size={12} />
+              <Chevron open={state.open()} size={16} tone="4" />
             </View>
             <If when={isWide()}>
               <View class="pl-6"><Txt size="small" tone="3" tabular>{props.detail}</Txt></View>
@@ -356,8 +356,8 @@ export function UsageDashboard(props: {
         </SettingGroup>
       </Target>
       <SettingGroup raised label={t("usage.summary.limits")} testID="usage-summary-limits"
-        trailing={<Button size="small" label={t("usage.summary.allLimits")} trailing={<Icon name="chevron-right" size={12} tone="3" />}
-          onPress={() => props.onTab("limits")} testID="usage-view-limits" />}>
+        trailing={<HeadEnd height={24}><Button label={t("usage.summary.allLimits")} trailing={<Icon name="chevron-right" size={16} tone="3" />}
+          onPress={() => props.onTab("limits")} testID="usage-view-limits" /></HeadEnd>}>
         {limits(true)}
       </SettingGroup>
     </>
@@ -478,8 +478,10 @@ export function UsageDashboard(props: {
               ]}
               onChange={props.onTab}
             />
-            <IconButton icon="refresh" label={t("usage.refresh")} busy={props.refreshing} disabled={props.reachable.length === 0}
-              onPress={props.onRefresh} testID="usage-refresh" />
+            <HeadEnd>
+              <IconButton icon="refresh" label={t("usage.refresh")} busy={props.refreshing} disabled={props.reachable.length === 0}
+                onPress={props.onRefresh} testID="usage-refresh" />
+            </HeadEnd>
           </>
         }
       />

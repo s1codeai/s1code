@@ -7,6 +7,7 @@ import { isUploading, retryUpload, uploadPercent, watchUploads } from "../../sto
 import { draftAttachments, uploadFailure, type AttachmentRefusal } from "../../shared/drafts";
 import { sustained, watch } from "../../lib/reactive";
 import { AudioPreview, mediaTime } from "../../ui/AudioPreview";
+import { control, corner } from "../../ui/control";
 import { failureSlot } from "../../ui/failure";
 import { Pressable } from "../../ui/Pressable";
 import { ResultContext } from "../../ui/Result";
@@ -16,7 +17,7 @@ import { ImagePreview } from "../../ui/ImagePreview";
 import { Mention } from "../../ui/Mention";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
+import { CornerBadge, MicroButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -121,18 +122,23 @@ function UploadProgress(props: { name: string; upload: UploadView | undefined; t
 function UploadFailure(props: { item: DraftItem; upload: UploadView; testID: string }) {
   const reason = () => uploadFailure(props.upload, props.item.name);
   return (
-    <View class="absolute -bottom-1.5 -left-1.5 rounded-full bg-raised">
-      <IconButton
-        icon={props.upload.retryable ? "refresh" : "alert-circle"}
-        size={20}
-        iconSize={14}
-        tone="warning"
-        label={props.upload.retryable ? t("attachment.retry", { name: props.item.name }) : reason()}
-        tip={{ detail: props.upload.retryable ? reason() : undefined, placement: "top" }}
-        testID={`${props.testID}-retry`}
-        onPress={props.upload.retryable ? () => retryUpload(props.item.id) : undefined}
-      />
-    </View>
+    <CornerBadge place="bottom">
+      <If when={props.upload.retryable} else={
+        <View testID={`${props.testID}-retry`} role="image" accessibilityLabel={reason()} tooltip={<Tip label={reason()} placement="top" />}>
+          <Icon name="alert-circle" size={16} tone="warning" />
+        </View>
+      }>
+        <MicroButton
+          icon="refresh"
+          round
+          tone="warning"
+          label={t("attachment.retry", { name: props.item.name })}
+          tip={{ detail: reason(), placement: "top" }}
+          testID={`${props.testID}-retry`}
+          onPress={() => retryUpload(props.item.id)}
+        />
+      </If>
+    </CornerBadge>
   );
 }
 
@@ -142,7 +148,7 @@ function DraftAttachment(props: { envId: string; item: DraftItem; upload: Upload
   return (
     <View class="relative h-16" classList={{ "w-16": props.item.kind === "image" }}>
       <If when={props.item.kind === "image"} else={
-        <View testID={props.testID} class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-line-2 bg-surface-1 px-2">
+        <View testID={props.testID} class={`h-16 min-w-24 max-w-40 items-center justify-center gap-1 border border-line-2 bg-surface-1 px-2 ${corner.box}`}>
           <If when={uploading()} else={<FileIcon path={props.item.name} />}>{progress()}</If>
           <View class="w-full flex-row justify-center">
             <Txt size="small" lines={1} middle shrink>{props.item.name}</Txt>
@@ -154,7 +160,7 @@ function DraftAttachment(props: { envId: string; item: DraftItem; upload: Upload
           threadId={null}
           attachment={props.item}
           thumbnail={props.item.thumbnail}
-          class="size-16 rounded-(--radius-box) border border-line-2"
+          class={`size-16 border border-line-2 ${corner.box}`}
           fit="cover"
           testID={props.testID}
         >
@@ -166,17 +172,16 @@ function DraftAttachment(props: { envId: string; item: DraftItem; upload: Upload
       <If when={props.upload?.stage === "failed" ? props.upload : undefined}>
         {(upload) => <UploadFailure item={props.item} upload={upload()} testID={props.testID} />}
       </If>
-      <View class="absolute -right-1.5 -top-1.5 rounded-full bg-raised">
-        <IconButton
+      <CornerBadge place="top">
+        <MicroButton
           icon="close"
-          size={20}
-          iconSize={14}
+          round
           label={t("attachment.remove", { name: props.item.name })}
           tip={false}
           testID={`${props.testID}-remove`}
           onPress={props.onRemove}
         />
-      </View>
+      </CornerBadge>
     </View>
   );
 }
@@ -185,14 +190,14 @@ function RefusedAttachment(props: { refusal: AttachmentRefusal; testID: string; 
   return (
     <View class="relative h-16">
       <View testID={props.testID} role="image" accessibilityLabel={props.refusal.text()} tooltip={<Tip label={props.refusal.text()} placement="top" />}
-        class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-destructive/35 bg-surface-1 px-2">
+        class={`h-16 min-w-24 max-w-40 items-center justify-center gap-1 border border-destructive/35 bg-surface-1 px-2 ${corner.box}`}>
         <Icon name="alert-circle" size={16} tone="destructive" />
         <Txt size="small" tone="3" lines={1} middle shrink>{props.refusal.name}</Txt>
       </View>
-      <View class="absolute -right-1.5 -top-1.5 rounded-full bg-raised">
-        <IconButton icon="close" size={20} iconSize={14} label={t("attachment.remove", { name: props.refusal.name })} tip={false}
+      <CornerBadge place="top">
+        <MicroButton icon="close" round label={t("attachment.remove", { name: props.refusal.name })} tip={false}
           testID={`${props.testID}-dismiss`} onPress={props.onDismiss} />
-      </View>
+      </CornerBadge>
     </View>
   );
 }
@@ -246,11 +251,11 @@ function VideoTile(props: { url: string; onError: () => void }) {
     <View class="relative h-full w-full items-center justify-center pointer-events-none">
       <Video testID="asset-poster" class="absolute inset-0 object-cover" src={props.url} paused muted controls={false}
         onLoad={(event) => duration.set(event.duration)} onError={props.onError} />
-      <View class="size-[34px] items-center justify-center rounded-full bg-black/50 pl-0.5">
-        <Icon name="play" size={14} tone="on-material" />
+      <View class={`items-center justify-center bg-black/50 pl-0.5 ${control[36].square} ${corner.round}`}>
+        <Icon name="play" size={18} tone="on-material" />
       </View>
       <If when={duration() !== undefined}>
-        <View class="absolute bottom-1.5 right-1.5 rounded-(--radius-glyph) bg-black/55 px-1">
+        <View class={`absolute bottom-1.5 right-1.5 justify-center bg-black/55 px-1.5 ${control[20].height} ${control[20].corner}`}>
           <Txt size="kbd" tone="on-material" tabular>{mediaTime(duration() ?? 0)}</Txt>
         </View>
       </If>
@@ -275,9 +280,9 @@ function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSub
   const hovered = signal(false);
   const label = () => t("files.preview", { name: file().name });
   const size = () => {
-    if (kind() === "audio") return "h-[90px] w-[272px] max-w-full";
+    if (kind() === "audio") return "h-22.5 w-68 max-w-full";
     if (props.single) return props.selections ? "aspect-[2/1] w-full" : "aspect-[4/3] w-full";
-    return props.selections ? "h-14 w-[84px]" : "h-[90px] w-[120px]";
+    return props.selections ? "h-14 w-21" : "h-22.5 w-30";
   };
   let trigger: ViewRef | undefined;
   const open = () => {
@@ -317,7 +322,7 @@ function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSub
   };
   return (
     <FileMenu subject={props.subject} failure={failure} open={open} trigger={
-      <View testID={`${props.testID}-tile`} class={`group relative shrink-0 items-center justify-center overflow-hidden rounded-(--radius-box) bg-surface-2 shadow-sm ${size()}`}
+      <View testID={`${props.testID}-tile`} class={`group relative shrink-0 items-center justify-center overflow-hidden bg-surface-2 shadow-sm ${corner.box} ${size()}`}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
         tooltip={<Tip label={file().name} detail={mark() ? detail() : undefined} />}>
         <If when={!mark()} else={card()}>
@@ -326,14 +331,14 @@ function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSub
           </If>
         </If>
         <If when={hovered() || failure.text() || mark()}>
-          <View class="absolute right-[5px] top-[5px] size-5 items-center justify-center rounded-(--radius-compact) bg-raised shadow-sm">
+          <CornerBadge place="inset">
             <If when={hovered() || failure.text()} else={
               <Icon name={asset.offline() ? "cloud" : "alert-circle"} size={14} tone={asset.offline() ? "3" : "warning"}
                 testID={`${props.testID}-${asset.offline() ? "offline" : "failed"}`} />
             }>
               <DownloadButton corner testID={`${props.testID}-download`} subject={props.subject} failure={failure} />
             </If>
-          </View>
+          </CornerBadge>
         </If>
       </View>
     } />
@@ -350,7 +355,7 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
   };
   return (
     <View class="max-w-full items-end" classList={{
-      "w-[256px]": single() && !props.selections, "w-48": single() && !!props.selections,
+      "w-64": single() && !props.selections, "w-48": single() && !!props.selections,
     }} testID={props.testID}>
       <View classList={{ "w-full": single(), "max-w-full flex-row flex-wrap justify-end gap-1.5": !single() }}>
         <Each of={subjects()} key={(subject) => subject.attachment.id}>

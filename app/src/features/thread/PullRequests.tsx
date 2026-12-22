@@ -7,8 +7,10 @@ import { canManageLinks, threadOf } from "../../store/session";
 import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
 import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
+import { rowShell } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
@@ -108,7 +110,7 @@ function ManagePullRequests(props: { thread: ThreadView }) {
         <View class="-mx-2">
       <Each of={props.thread.pullRequests} key={(pr) => pr.url}>
         {(pr) => (
-          <View class="min-w-0 flex-row items-center gap-1 rounded-(--radius-row) py-1 pl-2 pr-1 hover:bg-surface-2" testID="thread-pr-row">
+          <View class={`gap-1 py-1 pl-2 pr-1 ${rowShell}`} testID="thread-pr-row">
             <Pressable shape="fill" label={t("pr.openPanel")} onPress={() => {
               openThread(props.thread.threadId, props.thread.envId);
               openPullRequest(props.thread, pr());
@@ -121,9 +123,11 @@ function ManagePullRequests(props: { thread: ThreadView }) {
                 })}</Txt>
               </View>
             </Pressable>
-            <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => void openUrl(pr().url)} />
-            <Button label={t("pr.unlink")} disabled={!writable() || busy()} testID="thread-pr-unlink"
-              onPress={() => void update(pr())} />
+            <ControlRow height={28} spacing="mixed">
+              <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => void openUrl(pr().url)} />
+              <Button label={t("pr.unlink")} disabled={!writable() || busy()} testID="thread-pr-unlink"
+                onPress={() => void update(pr())} />
+            </ControlRow>
           </View>
         )}
       </Each>

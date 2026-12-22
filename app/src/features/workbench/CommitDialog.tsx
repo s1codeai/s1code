@@ -15,7 +15,7 @@ import { fileTotals } from "./diff";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { errorText, type GitActionsState } from "./gitFlow";
 import { scrollbarTheme } from "../../ui/scrollbar";
-import { fieldFocus } from "../../ui/styles";
+import { fieldFocus, cardInset, rowShell, textFrame } from "../../ui/styles";
 
 export function CommandOutput(props: { result: GitActionView }) {
   return (
@@ -124,7 +124,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
     >
       <If when={git.retryBranch()} else={
         <>
-          <View class={`min-w-0 rounded-(--radius-box) border border-line-2 bg-raised ${fieldFocus}`}>
+          <View class={`min-w-0 border-line-2 ${textFrame} ${fieldFocus}`}>
             <View class="min-w-0 flex-row">
               <TextField testID="git-commit-message" value={git.message()} disabled={git.busy()} multiline width="full" variant="bare" autoFocus
                 label={t("git.action.message")}
@@ -132,7 +132,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
                 onEdit={(value) => git.message.set(value)} />
             </View>
             <If when={git.dialogInfo()?.canGenerate}>
-              <View class="flex-row justify-end px-1 pb-1">
+              <View class={`flex-row justify-end ${cardInset.body}`}>
                 <Button icon="zap" label={t("git.action.generate")} testID="git-commit-generate" disabled={git.busy() || !git.canGenerateMessage()}
                   onPress={() => void git.generate()} />
               </View>
@@ -166,10 +166,10 @@ export function CommitDialog(props: { git: GitActionsState }) {
               </View>}
             </If>
             <If when={git.files().length > 0}>
-              <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[196px]">
+              <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-49">
                 <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-px">
                   {(file) => (
-                    <View class="min-h-7 min-w-0 flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2">
+                    <View class={`min-h-7 gap-2 px-2 ${rowShell}`}>
                       <If when={fileEditable()}>
                         <Checkbox label={t("git.action.includeFile", { path: file().path })}
                           checked={isSelected(file().path)} disabled={git.busy()}

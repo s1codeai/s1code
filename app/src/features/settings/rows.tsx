@@ -4,11 +4,11 @@ import { translate } from "../../i18n/locale";
 import type { SettingsSubpage } from "../../shared/dialogs";
 import { persist } from "../../shared/feedback";
 import type { ActionResult } from "../../store/types";
-import { Icon } from "../../ui/Icon";
+import { corner } from "../../ui/control";
 import { IconButton } from "../../ui/IconButton";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { Select, type SelectOption } from "../../ui/Select";
-import { SettingRow, type SettingRowProps } from "../../ui/Setting";
+import { RowArrow, RowEnd, SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
 import { focusOnRequest, targetRow } from "./navigation";
@@ -70,19 +70,19 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
           {props.children}
           <If when={props.reset?.visible ? props.reset : undefined}>
             {(reset) => (
-              <IconButton
-                icon="refresh"
-                size={26}
-                iconSize={14}
-                label={resetLabel()}
-                tip={{ placement: "top" }}
-                testID={`${id()}-reset`}
-                disabled={reset().disabled}
-                onPress={() => {
-                  view?.focus();
-                  persist(reset().save());
-                }}
-              />
+              <RowEnd>
+                <IconButton
+                  icon="refresh"
+                  label={resetLabel()}
+                  tip={{ placement: "top" }}
+                  testID={`${id()}-reset`}
+                  disabled={reset().disabled}
+                  onPress={() => {
+                    view?.focus();
+                    persist(reset().save());
+                  }}
+                />
+              </RowEnd>
             )}
           </If>
         </>
@@ -148,7 +148,7 @@ export function Target(props: { entry: SettingEntry; shrink?: boolean; children:
       focusable={targetRow() === props.entry.id}
       accessibilityLabel={props.entry.label()}
       class={targetFocus}
-      classList={{ "min-w-0 shrink rounded-full": props.shrink === true }}
+      classList={{ [`min-w-0 shrink ${corner.row}`]: props.shrink === true }}
     >
       {props.children}
     </View>
@@ -171,7 +171,7 @@ export function LinkRow(props: { entry: SettingEntry; description?: string; deta
     >
       {props.children}
       <If when={props.detail}>{(text) => <Txt size="small" tone="3" lines={1}>{text()}</Txt>}</If>
-      <Icon name="chevron-right" size={14} tone="4" />
+      <RowArrow />
     </SettingRow>
   );
 }

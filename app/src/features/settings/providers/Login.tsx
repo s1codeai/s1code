@@ -37,7 +37,7 @@ export function LoginTerminal(props: {
   }, envId);
   watch(feed.view, (view) => view?.focus());
   return (
-    <View class="h-[200px] min-w-0 bg-background">
+    <View class="h-50 min-w-0 bg-background">
       <Terminal
         testID="provider-login-terminal"
         label={t("settings.provider.authentication")}

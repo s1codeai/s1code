@@ -9,13 +9,16 @@ import { browseFolders, pickLocalFolder } from "../../store/threads";
 import type { FolderBrowseView, TrackedFolderView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
+import { control, corner } from "../../ui/control";
+import { ControlRow } from "../../ui/ControlRow";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
+import { Pressable } from "../../ui/Pressable";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
-import { focusRing } from "../../ui/styles";
+import { pickerHead, pickerList } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { choosesFolderNatively } from "./actions";
 import { PickerRow } from "./ProjectPicker";
@@ -23,11 +26,11 @@ import { folderOf, isPathQuery, leafOf, workspaceLookup } from "./projectQuery";
 
 const SEARCH_DELAY = 200;
 const SLOW_AFTER = 3000;
-const LIST_HEIGHT = 264;
+const LIST_HEIGHT = 266;
 const CRUMBS_SHOWN = 3;
 const HIDDEN_CRUMBS = "…";
 const TRACKED_FOLDERS_MAX = 128;
-const SKELETON_WIDTHS = ["w-[92px]", "w-[64px]", "w-[120px]", "w-[78px]", "w-[104px]", "w-[56px]"];
+const SKELETON_WIDTHS = ["w-23", "w-16", "w-30", "w-19.5", "w-26", "w-14"];
 
 export type FolderChoice = {
   envId: string;
@@ -85,8 +88,8 @@ function Crumbs(props: { path: string; onGo: (path: string) => void }) {
   };
   const parent = () => crumbs().at(-2);
   return (
-    <View class="h-9 min-w-0 flex-row items-center gap-0.5 border-b border-line-1 px-2">
-      <IconButton icon="arrow-up" size={24} iconSize={14} label={t("addProject.up")} testID="folder-chooser-up" disabled={!parent()}
+    <View class={pickerHead}>
+      <IconButton icon="arrow-up" size="small" label={t("addProject.up")} testID="folder-chooser-up" disabled={!parent()}
         onPress={() => {
           const up = parent();
           if (up) props.onGo(up.path);
@@ -99,10 +102,9 @@ function Crumbs(props: { path: string; onGo: (path: string) => void }) {
               {(place) => {
                 const current = () => place().path === crumbs().at(-1)?.path;
                 return (
-                  <View role="button" focusable testID={`folder-chooser-crumb-${place().label}`} accessibilityLabel={place().label}
-                    class={`h-6 min-w-0 flex-row items-center rounded-(--radius-compact) px-1 hover:bg-surface-2 ${focusRing}`} onPress={() => props.onGo(place().path)}>
+                  <Pressable shape="branch" testID={`folder-chooser-crumb-${place().label}`} label={place().label} onPress={() => props.onGo(place().path)}>
                     <Txt size="small" tone={current() ? "1" : "3"} weight={current() ? "medium" : "normal"} lines={1} shrink>{place().label}</Txt>
-                  </View>
+                  </Pressable>
                 );
               }}
             </If>
@@ -115,10 +117,10 @@ function Crumbs(props: { path: string; onGo: (path: string) => void }) {
 
 function Skeleton() {
   return (
-    <View class="gap-1 p-1">
+    <View class={pickerList}>
       <Each of={SKELETON_WIDTHS} key={(width) => width}>
         {(width) => (
-          <View class="h-8 flex-row items-center gap-2 px-2">
+          <View class="h-8 flex-row items-center gap-2 px-2.5">
             <SkeletonIcon />
             <SkeletonBar class={`h-2.5 ${width()}`} fill="soft" />
           </View>
@@ -202,7 +204,7 @@ export function FolderBrowser(props: {
       return (
         <View class="flex-1">
           <If when={slow()}>
-            <View class="h-8 flex-row items-center gap-2 px-3">
+            <View class="h-8 flex-row items-center gap-2 px-4">
               <Spinner size={14} />
               <Txt size="small" tone="3" grow>{t("addProject.slow")}</Txt>
               <Button size="small" label={t("addProject.retry")} testID="folder-chooser-retry" onPress={() => listing.refetch()} />
@@ -227,14 +229,14 @@ export function FolderBrowser(props: {
       <PickerRow testID={`folder-chooser-row-${entry.name}`} icon="folder" label={entry.name}
         detail={added() ?? (entry.repository ? t("addProject.git") : undefined)}
         trailing={
-          <If when={highlighted() === path} else={<Icon name="chevron-right" size={14} tone="4" />}>
-            <Button size="small" label={t("addProject.pick")} testID={`folder-chooser-pick-${entry.name}`} onPress={() => props.onChoose(entry.fullPath)} />
+          <If when={highlighted() === path} else={<Icon name="chevron-right" size={16} tone="4" />}>
+            <ControlRow height={24} place="optionEnd"><Button label={t("addProject.pick")} testID={`folder-chooser-pick-${entry.name}`} onPress={() => props.onChoose(entry.fullPath)} /></ControlRow>
           </If>
         } />
     );
   };
   return (
-    <View testID="folder-chooser" class="relative min-w-0 overflow-hidden rounded-(--radius-card) border border-line-1">
+    <View testID="folder-chooser" class={`relative min-w-0 overflow-hidden border border-line-1 ${corner.dock}`}>
       <CommandPalette
         open
         anchored
@@ -263,10 +265,10 @@ export function FolderBrowser(props: {
 
 export function TrackedFolderLine(props: { folder: TrackedFolderView; testID: string; disabled?: boolean; onRemove: () => void }) {
   return (
-    <View class="h-7 min-w-0 flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 pl-[9px] pr-0.5" testID={props.testID}>
-      <Icon name="folder" size={14} tone="3" />
+    <View class={`min-w-0 flex-row items-center gap-2 bg-surface-1 pl-2 pr-0.5 ${control[28].height} ${control[28].corner}`} testID={props.testID}>
+      <Icon name="folder" size={16} tone="3" />
       <Txt lines={1} middle grow>{shortPath(props.folder.path)}</Txt>
-      <IconButton icon="close" size={24} iconSize={14} label={t("addProject.removeExtra", { name: props.folder.name })} testID={`${props.testID}-remove`}
+      <IconButton icon="close" size="small" label={t("addProject.removeExtra", { name: props.folder.name })} testID={`${props.testID}-remove`}
         disabled={props.disabled} onPress={props.onRemove} />
     </View>
   );

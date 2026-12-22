@@ -1,8 +1,9 @@
 import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { control, corner } from "./control";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
-type PressableShape = "filter" | "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "card" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
+type PressableShape = "filter" | "media" | "line" | "link" | "branch" | "row" | "block" | "band" | "inline" | "reference" | "fill" | "option" | "choice" | "dockHead" | "cardFill" | "cardText" | "card" | "dock" | "dockCompact" | "reel" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
 
 export type PressableProps = {
   label: string;
@@ -25,34 +26,38 @@ export type PressableProps = {
 };
 
 const shapes: Record<PressableShape, string> = {
-  media: "h-full w-full rounded-(--radius-glyph)",
-  line: "self-start max-w-full rounded-(--radius-glyph)",
-  link: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-glyph)",
-  branch: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-compact) px-1 hover:bg-surface-2",
-  inline: "rounded-(--radius-glyph)",
-  reference: `rounded-(--radius-glyph) ${linkCursor} ${referenceHover}`,
-  fill: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph)",
-  row: "w-full rounded-(--radius-row) hover:bg-surface-2",
+  media: `h-full w-full ${corner.box}`,
+  line: `self-start max-w-full ${corner.glyph}`,
+  link: `min-w-0 max-w-full shrink flex-row items-center ${corner.glyph}`,
+  branch: `min-w-0 max-w-full shrink flex-row items-center px-1 hover:bg-surface-2 ${control[24].height} ${control[24].corner}`,
+  inline: corner.glyph,
+  reference: `${corner.glyph} ${linkCursor} ${referenceHover}`,
+  fill: `h-full min-w-0 flex-1 flex-row items-center gap-1 ${corner.row}`,
+  row: `w-full hover:bg-surface-2 ${corner.row}`,
+  block: `-mx-2 -my-1.5 px-2 py-1.5 hover:bg-surface-2 ${corner.row}`,
   band: "w-full hover:bg-surface-2",
-  option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
-  card: "rounded-(--radius-row)",
-  tile: `size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
-  dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
-  round: `size-6 shrink-0 items-center justify-center rounded-full ${pressScale}`,
-  float: `size-9 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 ${pressScale}`,
-  knob: `size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-surface-4 selected:bg-knob ${pressScale}`,
+  option: `w-full shrink-0 flex-row items-center gap-2 px-2.5 hover:bg-surface-2 ${control[32].height} ${control[32].corner}`,
+  choice: `w-full hover:bg-surface-2 ${corner.box}`,
+  dockHead: `w-full flex-row items-center gap-2 pl-2 pr-2 hover:bg-surface-2 ${control[32].height} ${control[32].corner}`,
+  cardFill: `h-7 min-w-0 flex-1 flex-row items-center px-2 hover:bg-surface-2 ${corner.row}`,
+  cardText: `h-7 min-w-0 flex-1 flex-row items-center px-2 ${corner.row}`,
+  card: corner.card,
+  dock: `relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${corner.card}`,
+  dockCompact: `relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${corner.row}`,
+  float: `shrink-0 items-center justify-center hover:bg-surface-2 ${control[36].square} ${control[36].corner} ${pressScale}`,
+  knob: `shrink-0 items-center justify-center bg-surface-3 hover:bg-surface-4 selected:bg-knob ${control[28].square} ${corner.round} ${pressScale}`,
   reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
-  emote: `size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
-  chip: `h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
-  filter: `h-[22px] min-w-0 max-w-full flex-row items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1.5 hover:bg-surface-3 ${pressScale}`,
-  context: `min-w-0 shrink rounded-full hover:bg-surface-2 ${pressScale}`,
+  emote: `items-center justify-center hover:bg-surface-2 selected:bg-surface-3 ${control[28].square} ${control[28].corner} ${pressScale}`,
+  chip: `flex-row items-center px-2 hover:bg-surface-2 selected:bg-surface-3 ${control[28].height} ${control[28].corner} ${pressScale}`,
+  filter: `min-w-0 max-w-full flex-row items-center gap-1 bg-surface-2 pl-2.5 pr-1.5 hover:bg-surface-3 ${control[24].height} ${corner.round} ${pressScale}`,
+  context: `min-w-0 shrink hover:bg-surface-2 ${corner.round} ${pressScale}`,
   mark: "h-3 w-6 justify-center pl-1",
-  rowMark: `-mx-[5px] size-6 shrink-0 items-center justify-center rounded-(--radius-compact) hover:bg-surface-2 ${pressScale}`,
-  header: "h-full min-w-0 flex-1 flex-row items-center rounded-(--radius-glyph) px-1",
-  buttonPrimary: `min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2 ${pressScale}`,
-  buttonArrow: "shrink-0 rounded-r-(--radius-row)",
-  rowPrimary: `min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 ${pressScale}`,
-  rowArrow: "shrink-0 rounded-r-(--radius-row)",
+  rowMark: `-mx-1 shrink-0 items-center justify-center hover:bg-surface-2 ${control[24].square} ${control[24].corner} ${pressScale}`,
+  header: `h-full min-w-0 flex-1 flex-row items-center px-1 ${corner.row}`,
+  buttonPrimary: `min-w-0 shrink hover:bg-surface-2 ${corner.compactStart} ${pressScale}`,
+  buttonArrow: `shrink-0 ${corner.compactEnd}`,
+  rowPrimary: `min-w-0 flex-1 hover:bg-surface-2 ${corner.rowStart} ${pressScale}`,
+  rowArrow: `shrink-0 ${corner.rowEnd}`,
   nextPrimary: `min-w-0 flex-1 hover:bg-surface-3 ${pressScale}`,
   nextArrow: "shrink-0",
   softPrimary: `min-w-0 flex-1 hover:bg-surface-4 ${pressScale}`,

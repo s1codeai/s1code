@@ -1,4 +1,5 @@
 import { nativeBrowser } from "../../store/browser";
+import { corner } from "../../ui/control";
 import { ResultContext } from "../../ui/Result";
 import { batch, cleanup, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
@@ -16,7 +17,7 @@ import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
 import { TitleBarClearance } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
-import { floating, type Tone } from "../../ui/styles";
+import { floating, type Tone, cardInset } from "../../ui/styles";
 import { Float } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { cancelReviewConfirmation } from "../forge/confirmation";
@@ -41,7 +42,7 @@ import { scrollbarTheme } from "../../ui/scrollbar";
 
 const EDGE = 8;
 const RAIL_WIDTH = 36;
-const RAIL_HEADER = 30;
+const RAIL_HEADER = 28;
 const CARD_GAP = 8;
 const RIGHT_SLACK = 4;
 const WINDOW_RESERVE = 70;
@@ -66,10 +67,10 @@ function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { coun
   return (
     <View testID="details-panel" class="min-h-0 overflow-hidden"
       onFocusIn={() => props.onFocusWithin(true)} onFocusOut={() => props.onFocusWithin(false)}
-      classList={{ [`rounded-(--radius-card) shadow-lg ${floating}`]: !isNarrow() }}
+      classList={{ [`shadow-lg ${corner.card} ${floating}`]: !isNarrow() }}
       style={{ width: isNarrow() ? undefined : width(), maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
-      <If when={head()} else={<View class="h-1 shrink-0" />}>
-        <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 px-3">
+      <If when={head()} else={<View class={cardInset.top} />}>
+        <View class={cardInset.head}>
           <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
           <View class="min-w-0 flex-1">
             <Txt testID={props.kind === "changes" ? "details-changes-scope" : undefined} size="small" tone="3" lines={1}>
@@ -255,7 +256,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
       onSize={(size) => cardHeights.update((all) => all[kind] === size ? all : { ...all, [kind]: size })} />
   );
   return (
-    <View ref={(view) => { anchor = view; }} class="shrink-0 flex-row items-center gap-1"
+    <View ref={(view) => { anchor = view; }} class="shrink-0 flex-row items-center"
       style={{ marginRight: -RIGHT_SLACK - clearance.right(), paddingRight: RIGHT_SLACK + clearance.right() }}>
       <GitActionDialogs controls={git} />
       <If when={!railPinned()}>
@@ -279,7 +280,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
                 onFocusIn={() => { toolsFocused = true; }} onFocusOut={() => { toolsFocused = false; }}
                 style={{ pointerEvents: "box-none", ...(expanded() ? { width: PANEL_WIDTH, height: height() } : {}) }}>
                 <If when={!isNarrow()}>
-                  <View class="absolute right-1 top-[5px] z-10">
+                  <View class="absolute right-1 top-1 z-10">
                     <ContextMenu trigger={
                       <RailButton testID={expanded() ? "tools-collapse" : "tools-expand"} label={expanded() ? t("tools.collapse") : t("tools.expand")}
                         active={false} tip={toolPanel() === null && !swapped()} expanded={expanded()} onPress={togglePanel} onLeave={() => swapped.set(false)}>
@@ -291,7 +292,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
                   </View>
                 </If>
                 <If when={expanded()}>
-                  <View testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-lg ${floating}`}
+                  <View testID="tools-surface" class={`overflow-hidden shadow-lg ${corner.card} ${floating}`}
                     style={{ width: PANEL_WIDTH, maxHeight: height() }}>
                     <ToolsPanel state={state} maxHeight={height() - 2} />
                   </View>

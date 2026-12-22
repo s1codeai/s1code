@@ -8,6 +8,7 @@ import { agentsIn, canSend } from "../../store/session";
 import { isDelivering } from "../../store/threads";
 import type { ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { composerGutter, readingPane } from "../../ui/layout";
@@ -54,9 +55,9 @@ export function ReviewChat(props: { chat: ReviewChatState }) {
   return (
     <View class="absolute inset-0 z-20" style={{ pointerEvents: "box-none" }} onLayout={({ bounds }) => area.set(bounds.size)}>
       <Grow open={!chat.open() && chat.blocked() === null} origin="bottom right" class="absolute bottom-3 right-3">
-        <View class={`relative rounded-full shadow-md ${floating}`}>
+        <View class={`relative shadow-md ${corner.round} ${floating}`}>
           <Pressable shape="float" label={label()} tooltip={<Tip label={label()} placement="left" />} testID="pr-chat-open" onPress={chat.show}>
-            <Icon name="chat" size={16} tone="2" hoverTone="1" />
+            <Icon name="chat" size={18} tone="2" hoverTone="1" />
           </Pressable>
           <If when={state()}>
             {(value) => <View class="pointer-events-none absolute right-0 top-0 rounded-full bg-raised">
@@ -101,16 +102,16 @@ function ChatPanel(props: { chat: ReviewChatState; width: number; room: number; 
   return (
     <ThreadScopeContext.Provider value={sideScope}>
       <View ref={flow} testID="pr-chat" accessibilityLabel={props.label}
-        class={`flex-col overflow-hidden rounded-(--radius-dock) border border-line-2 bg-background shadow-lg ${readingPane}`}
+        class={`flex-col overflow-hidden border border-line-2 bg-background shadow-lg ${corner.dock} ${readingPane}`}
         style={{ width: props.width, height: talking() ? height() : undefined, maxHeight: height() }}
         onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
         <PanelBar>
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5 pl-1.5">
+          <View class="min-w-0 flex-1 flex-row items-center gap-1.5 pl-2">
             <Txt size="small" tone="2" lines={1} shrink testID="pr-chat-title">{title()}</Txt>
             <If when={chat.starting() || thread()?.busy || chat.launch()}><Spinner size={14} /></If>
           </View>
           <If when={talking() ? thread() : undefined}>{(current) => <ChatMenu chat={chat} thread={current()} title={title()} />}</If>
-          <IconButton icon="chevron-down" size={24} iconSize={14} label={t("pr.chatHide")} tip={{ shortcut: "escape" }} testID="pr-chat-hide" onPress={chat.hide} />
+          <IconButton icon="chevron-down" label={t("pr.chatHide")} tip={{ shortcut: "escape" }} testID="pr-chat-hide" onPress={chat.hide} />
         </PanelBar>
         <If when={thread() ? undefined : chat.launch()} else={
           <If when={thread() || opening()} else={<ChatStart chat={chat} />}>
@@ -147,7 +148,7 @@ function ChatMenu(props: { chat: ReviewChatState; thread: ThreadView; title: str
     else openThread(threadId, envId);
   });
   return (
-    <Menu label={t("pr.chatOptions")} align="end" trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("pr.chatOptions")} testID="pr-chat-options" />}>
+    <Menu label={t("pr.chatOptions")} align="end" trigger={<MenuIconTrigger icon="more" label={t("pr.chatOptions")} testID="pr-chat-options" />}>
       <MenuItem icon="new-chat" label={t("pr.chatNew")} testID="pr-chat-new" disabled={props.thread.busy} onSelect={props.chat.renew} />
       <MenuItem icon="external" label={t("pr.chatOpenFull")} testID="pr-chat-full" onSelect={openFull} />
       <If when={side()}>

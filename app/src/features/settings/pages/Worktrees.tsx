@@ -10,7 +10,7 @@ import { saveWorktreeCleanup, supportsAutomaticCleanup } from "../../../store/wo
 import { Button } from "../../../ui/Button";
 import { failureSlot } from "../../../ui/failure";
 import type { SelectOption } from "../../../ui/Select";
-import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
+import { RowEnd, SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { errorStatus, warningStatus } from "../../../ui/Status";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
@@ -67,8 +67,8 @@ function Location() {
       <TextField testID="worktrees-location" label={rows.location.label()} placeholder={t("settings.worktree.defaultLocation")}
         value={scopedSettings().worktreesDirectory} width="small" mono disabled={!settingsWritable()} failure={refused} onCommit={save} />
       <If when={scopedSettings().worktreesDirectory !== ""}>
-        <Button label={t("settings.worktree.reset")} accessibilityLabel={t("settings.worktree.resetLocation")}
-          testID="worktrees-location-reset" disabled={!settingsWritable()} onPress={() => save("")} />
+        <RowEnd><Button label={t("settings.worktree.reset")} accessibilityLabel={t("settings.worktree.resetLocation")}
+          testID="worktrees-location-reset" disabled={!settingsWritable()} onPress={() => save("")} /></RowEnd>
       </If>
     </Row>
   );

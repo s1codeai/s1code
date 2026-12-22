@@ -8,11 +8,12 @@ import { composerDrafts, MAX_MEMORY_BYTES, type AttachTarget, type Chosen } from
 import type { AttachOutcome, FollowUp, ProjectView } from "../../store/types";
 import { composerSearch } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
+import { control, corner } from "../../ui/control";
 import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
-import { CapsuleControls } from "../../ui/styles";
+import { CapsuleControls, composerEnd, plusPlace } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, type PastedFiles } from "../../ui/RichEditor";
 import { composerInset, isNarrow } from "../../ui/layout";
@@ -36,11 +37,11 @@ import { modelSuggestions, pathSuggestion, sideCommands, sideQuestion, slashSugg
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
-    <View class="size-7 shrink-0 rounded-full bg-surface-2">
+    <View class={`shrink-0 bg-surface-2 ${control[28].square} ${corner.round}`}>
       <Menu
         label={t("composer.add")}
         placement="top"
-        trigger={<MenuIconTrigger icon="plus" size={28} variant="round" hitSlop={isNarrow() ? 8 : 0} testID={props.testID} />}
+        trigger={<MenuIconTrigger icon="plus" variant="round" hitSlop={isNarrow() ? 8 : 0} testID={props.testID} />}
       >
         <If when={props.onPickFiles}>{(pick) => <MenuItem label={t("composer.addFiles")} onSelect={() => pick()()} />}</If>
         <MenuItem label={t("composer.addImages")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
@@ -90,7 +91,6 @@ function SendButton(props: {
         <IconButton
           icon={props.action?.icon ?? props.mode ?? "arrow-up"}
           variant="solid"
-          size={28}
           label={label()}
           tooltip={<Tip label={label()} detail={detail()} shortcut={shortcut()} placement="top" />}
           disabled={props.disabled}
@@ -99,7 +99,7 @@ function SendButton(props: {
           testID={props.testID}
         />
       }>
-        <IconButton icon="stop" variant="solid" size={28} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
+        <IconButton icon="stop" variant="solid" label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
       </If>
     </View>
   );
@@ -369,7 +369,7 @@ export function ComposerBar(props: {
     <CapsuleControls.Provider value={true}>
       <View
         ref={(view) => bar.set(view)}
-        class="relative w-full rounded-(--radius-composer)"
+        class={`relative w-full ${corner.composer}`}
         classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
         onLayout={({ bounds }) => width.set(bounds.size.width)}
         onKeyDown={trackModifier}
@@ -406,7 +406,7 @@ export function ComposerBar(props: {
             />
           </Scroll>
           <If when={props.attachments}>
-            <View class="absolute bottom-[7px] left-[7px] shrink-0">
+            <View class={plusPlace}>
               <PlusButton
                 testID={props.plusID}
                 onDelegate={canDelegate() ? startDelegation : undefined}
@@ -420,7 +420,7 @@ export function ComposerBar(props: {
             class="min-h-7 min-w-0 shrink-0 flex-row items-center justify-end gap-1"
             classList={{
               "max-w-[35%]": !tall(),
-              "max-w-full self-end pr-[7px]": tall(),
+              [`max-w-full self-end ${composerEnd}`]: tall(),
               "pl-11": tall() && props.attachments === true,
               "pl-2": tall() && props.attachments !== true,
             }}
@@ -473,7 +473,7 @@ export function ComposerBar(props: {
           </View>
         </Frame>
         <If when={props.controlsBelow}>
-          <View testID={props.controlsTestID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingLeft: composerInset + 1, paddingRight: composerInset }}>
+          <View testID={props.controlsTestID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingLeft: composerInset + 2, paddingRight: composerInset }}>
             <View class="min-w-0 flex-1 flex-row items-center gap-1">
               {props.statusLeading}
             </View>

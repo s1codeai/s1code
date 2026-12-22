@@ -2,6 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { AgentSettingsView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
+import { RowEnd } from "../../../ui/Setting";
 import { IconButton } from "../../../ui/IconButton";
 import { TextField } from "../../../ui/TextField";
 import { report } from "../../../shared/feedback";
@@ -40,7 +41,9 @@ export function EnvironmentEditor(props: { values: Variables; disabled?: boolean
               onCommit={(name) => replace(pair().key, { key: name.trim() })} />
             <TextField mono width="full" disabled={props.disabled} label={t("settings.agent.envValue")} placeholder={t("settings.agent.envValuePlaceholder")} value={pair().value}
               onCommit={(next) => replace(pair().key, { value: next })} />
-            <IconButton icon="close" size={26} iconSize={14} label={t("settings.agent.removeVar")} disabled={props.disabled} onPress={() => props.save(props.values.filter(({ key }) => key !== pair().key))} />
+            <RowEnd>
+              <IconButton icon="close" label={t("settings.agent.removeVar")} disabled={props.disabled} onPress={() => props.save(props.values.filter(({ key }) => key !== pair().key))} />
+            </RowEnd>
           </View>
         )}
       </Each>
@@ -48,8 +51,10 @@ export function EnvironmentEditor(props: { values: Variables; disabled?: boolean
         <View class="flex-row items-center gap-1.5">
           <TextField mono width="small" label={t("settings.agent.envKey")} placeholder={t("settings.agent.envKeyPlaceholder")} value={key()} onEdit={key.set} />
           <TextField mono width="full" label={t("settings.agent.envValue")} placeholder={t("settings.agent.envValuePlaceholder")} value={value()} onEdit={value.set} />
-          <IconButton icon="plus" size={26} iconSize={14} label={t("settings.agent.addVar")} disabled={!key().trim()} onPress={add} />
-          <IconButton icon="close" size={26} iconSize={14} label={t("common.cancel")} onPress={() => adding.set(false)} />
+          <RowEnd>
+            <IconButton icon="plus" label={t("settings.agent.addVar")} disabled={!key().trim()} onPress={add} />
+            <IconButton icon="close" label={t("common.cancel")} onPress={() => adding.set(false)} />
+          </RowEnd>
         </View>
       </If>
       <If when={!adding()}>

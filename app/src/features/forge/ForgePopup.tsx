@@ -22,7 +22,7 @@ export function ForgePopup(props: {
     <Button opensPopup label={props.label} icon={props.icon} trailing={props.trailing} variant="outline"
       selected={props.selected ?? props.open} testID={props.testID} onPress={press} />
   }>
-    <IconButton opensPopup size={24} iconSize={14} icon={props.icon} label={props.label} selected={props.open} testID={props.testID} onPress={press} />
+    <IconButton opensPopup icon={props.icon} label={props.label} selected={props.open} testID={props.testID} onPress={press} />
   </If>;
   return <If when={isNarrow()} else={
     <Popover open={props.open} trigger={trigger()} align="end" size={props.size} onOpenChange={props.onOpenChange}>

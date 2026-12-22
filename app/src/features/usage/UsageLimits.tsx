@@ -82,7 +82,7 @@ function CompactSkeleton() {
               <View class="w-full flex-row">
                 <Each of={Array.from({ length: windows() }, (_, index) => index)}>
                   {() => (
-                    <View class="min-w-[58px] flex-1 items-center gap-1">
+                    <View class="min-w-14.5 flex-1 items-center gap-1">
                       <UsageDial hue="other" remaining={0} text="" />
                       <SkeletonTxt loading bar="w-8" size="small" />
                     </View>
@@ -111,12 +111,12 @@ function CardSkeleton() {
           <Each of={[0, 1]}>
             {() => (
               <View class="min-h-9 flex-row items-center gap-3">
-                <View classList={{ "w-[212px] shrink-0": isWide(), "min-w-0 flex-1": !isWide() }}>
+                <View classList={{ "w-53 shrink-0": isWide(), "min-w-0 flex-1": !isWide() }}>
                   <SkeletonTxt loading bar="w-16" />
                   <SkeletonTxt loading bar="w-28" size="small" />
                 </View>
                 <If when={isWide()}><View class="min-w-0 flex-1"><UsageShare hue="other" share={0} limit /></View></If>
-                <View class="min-w-[88px] items-end"><SkeletonTxt loading bar="w-16" size="heading" /></View>
+                <View class="min-w-22 items-end"><SkeletonTxt loading bar="w-16" size="heading" /></View>
               </View>
             )}
           </Each>

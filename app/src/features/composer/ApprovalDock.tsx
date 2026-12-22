@@ -43,7 +43,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
           {(title) => <View class="max-w-[40%] shrink"><Txt size="small" tone="3" lines={1}>{title()}</Txt></View>}
         </If>
       </View>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel testID="approval-details" class="max-h-30" contentClass="px-3 pb-2.5">
         <View class="min-w-0 flex-row items-start gap-2">
           <LineMark size="code"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></LineMark>
           <View class="min-w-0 flex-1 gap-1">
@@ -60,7 +60,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
         </View>
       </Scroll>
       <If when={!reachable()}>
-        <View class="px-3 pb-2 pl-[34px]"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
+        <View class="px-3 pb-2 pl-8.5"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
       </If>
       <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
         <Button label={t("approval.deny")} busy={props.deciding("deny")} failed={props.refused("deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />

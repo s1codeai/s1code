@@ -5,7 +5,7 @@ import { isNarrow } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { Chevron, Shimmer } from "../../ui/motion";
 import type { StepText } from "./describe";
-import { focusRing, type Tone } from "../../ui/styles";
+import { focusRing, type Tone, traceLine } from "../../ui/styles";
 
 export type StepLineProps = {
   text: StepText;
@@ -64,7 +64,7 @@ function Line(props: StepLineProps) {
         )}
       </If>
       <If when={(props.text.added ?? 0) > 0 || (props.text.removed ?? 0) > 0}>
-        <View class="shrink-0 flex-row gap-[5px]">
+        <View class="shrink-0 flex-row gap-1.5">
           <If when={(props.text.added ?? 0) > 0}>
             <Txt size="step" tone="success" tabular>
               {t("diff.added", { count: props.text.added ?? 0 })}
@@ -96,7 +96,7 @@ function Line(props: StepLineProps) {
           class="shrink-0 transition-opacity duration-120 ease-out"
           classList={{ "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100": quiet() }}
         >
-          <Chevron open={open()} size={12} tone="4" />
+          <Chevron open={open()} size={14} tone="4" />
         </View>
       </If>
     </View>
@@ -116,7 +116,7 @@ export function StepLine(props: StepLineProps) {
         <View
           role="button"
           focusable
-          class={`group -mx-1 self-start max-w-full rounded-(--radius-glyph) px-1 ${focusRing}`}
+          class={`group ${traceLine} ${focusRing}`}
           testID={props.testID}
           accessibilityLabel={label()}
           accessibilityState={{ expanded: props.open === true }}

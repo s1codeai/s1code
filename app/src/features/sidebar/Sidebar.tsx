@@ -8,6 +8,7 @@ import type { ThreadView } from "../../store/types";
 import { noteInput } from "../../lib/input";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
+import { ControlRow } from "../../ui/ControlRow";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
@@ -117,8 +118,8 @@ export function Sidebar() {
             <DoneSection />
           </View>
         </Scroll>
-        <View class="min-h-7 flex-row items-center gap-1.5 pl-[3px] pr-0.5">
-          <View class="shrink-0 flex-row items-center gap-0.5">
+        <View class="min-h-7 flex-row items-center gap-1.5">
+          <ControlRow height={28} place="navLead">
             <IconButton
               testID="nav-settings"
               icon="settings"
@@ -130,7 +131,7 @@ export function Sidebar() {
               }}
             />
             <HostPressureButton />
-          </View>
+          </ControlRow>
           <View class="@container min-w-0 flex-1 flex-row items-center justify-end gap-1.5">
             <UpdatedStrip />
             <SidebarUpdate />

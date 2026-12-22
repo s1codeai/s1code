@@ -21,6 +21,7 @@ import type {
   WorktreeCleanupReportView,
   WorktreeListView,
 } from "../../../store/types";
+import { corner } from "../../../ui/control";
 import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
@@ -293,7 +294,7 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
           <If when={entries()?.length === 0}><Txt tone="3">{t("worktree.empty")}</Txt></If>
           <If when={entries()?.length}>
             <Txt size="small" tone="3">{t("worktree.bulk.description")}</Txt>
-            <View class="overflow-hidden rounded-(--radius-row) border border-line-1">
+            <View class={`overflow-hidden border border-line-1 ${corner.box}`}>
               <VirtualRows each={entries() ?? []} keyExtractor={entry => entry.path} estimatedItemSize={88}>
                 {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
                   detail={<Txt size="small" tone={entry().ticket ? "destructive" : "3"}>{entry().ticket ? t("worktree.bulk.willRemove")
@@ -303,7 +304,7 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
           </If>
         </>}>
           {(results) => (
-            <View class="overflow-hidden rounded-(--radius-row) border border-line-1">
+            <View class={`overflow-hidden border border-line-1 ${corner.box}`}>
               <VirtualRows each={results()} keyExtractor={entry => entry.path} estimatedItemSize={66}>
                 {(entry) => <SettingRow title={entry().path}
                   description={entry().detail || protectionText(entry().reason) || outcomes[entry().outcome]()} />}

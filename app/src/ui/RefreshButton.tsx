@@ -44,8 +44,6 @@ export function RefreshButton(props: Freshness & { label?: string; disabled?: bo
       <IconButton
         icon="refresh"
         label={props.label ?? t("refresh.label")}
-        size={24}
-        iconSize={14}
         tone={since() !== null ? "warning" : undefined}
         busy={props.refreshing}
         disabled={props.disabled === true || props.offline === true}

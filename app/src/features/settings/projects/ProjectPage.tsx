@@ -14,7 +14,7 @@ import { IconButton } from "../../../ui/IconButton";
 import { InlineInput } from "../../../ui/InlineInput";
 import { Menu, MenuItem } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
-import { SettingBlock, SettingGroup } from "../../../ui/Setting";
+import { AddRow, RowEnd, SettingGroup } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { FolderChooserDialog, trackFolder, TrackedFolderLine, type FolderChoice } from "../../newthread/FolderChooser";
 import { folderOf } from "../../newthread/projectQuery";
@@ -87,8 +87,10 @@ function OverrideRow(props: { project: ProjectView; name: OverrideKey }) {
         onChange={(next) => persist(item().save(props.project, next === inherit ? null : next))}
       />
       <If when={optional()}>
-        <IconButton icon="close" size={26} iconSize={14} disabled={!writable()} testID={`project-setting-${props.name}-remove`}
-          label={t("settings.project.useMachine", { setting: item().entry.label() })} onPress={() => persist(item().save(props.project, null))} />
+        <RowEnd>
+          <IconButton icon="close" disabled={!writable()} testID={`project-setting-${props.name}-remove`}
+            label={t("settings.project.useMachine", { setting: item().entry.label() })} onPress={() => persist(item().save(props.project, null))} />
+        </RowEnd>
       </If>
     </Row>
   );
@@ -110,21 +112,15 @@ function MoreSettings(props: { project: ProjectView }) {
   const rest = () => optionalOverrides.filter((key) => projectOverrides[key].value(props.project) === null);
   return (
     <If when={rest().length > 0}>
-      <SettingBlock>
-        <View class="-ml-2 flex-row">
-          <Menu label={t("settings.project.more")} trigger={
-            <Button icon="plus" opensPopup label={t("settings.project.more")} testID="project-setting-add" />
-          }>
-            <Each of={rest()} key={(key) => key}>
-              {(key) => (
-                <MenuItem label={projectOverrides[key()].entry.label()} testID={`project-setting-add-${key()}`}
-                  disabled={!overrideWritable(key(), props.project.envId)}
-                  onSelect={() => persist(projectOverrides[key()].save(props.project, projectOverrides[key()].machine(props.project.envId)))} />
-              )}
-            </Each>
-          </Menu>
-        </View>
-      </SettingBlock>
+      <Menu label={t("settings.project.more")} trigger={<AddRow label={t("settings.project.more")} testID="project-setting-add" />}>
+        <Each of={rest()} key={(key) => key}>
+          {(key) => (
+            <MenuItem label={projectOverrides[key()].entry.label()} testID={`project-setting-add-${key()}`}
+              disabled={!overrideWritable(key(), props.project.envId)}
+              onSelect={() => persist(projectOverrides[key()].save(props.project, projectOverrides[key()].machine(props.project.envId)))} />
+          )}
+        </Each>
+      </Menu>
     </If>
   );
 }

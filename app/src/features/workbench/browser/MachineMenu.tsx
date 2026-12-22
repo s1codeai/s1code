@@ -21,7 +21,7 @@ function blocked(env: EnvironmentView) {
 
 export function MachineLabel(props: Place) {
   return (
-    <View testID="browser-machine-label" class="max-w-[112px] shrink flex-row items-center gap-1 px-1.5"
+    <View testID="browser-machine-label" class="max-w-28 shrink flex-row items-center gap-1 px-1.5"
       tooltip={<Tip label={nameOf(props.machine)} detail={props.note} />}>
       <EnvIndicator envId={props.machine} />
       <If when={!props.compact}><Txt lines={1} shrink size="small" tone="3">{nameOf(props.machine)}</Txt></If>
@@ -31,15 +31,15 @@ export function MachineLabel(props: Place) {
 
 export function MachineMenu(props: Place & { machines: EnvironmentView[]; mapped?: string; choose: (envId: string) => void }) {
   return (
-    <View class="max-w-[152px] shrink flex-row">
+    <View class="max-w-38 shrink flex-row">
       <Menu label={t("browser.machine")} trigger={
         <MenuTrigger variant="toolbar" testID="browser-machine" truncate leading={<EnvIndicator envId={props.machine} />}
           label={props.compact || props.machine === LOCAL ? undefined : nameOf(props.machine)}
-          trailing={<If when={props.mapped}><View testID="browser-mapped" class="size-[5px] shrink-0 rounded-full bg-fg-3" /></If>}
+          trailing={<If when={props.mapped}><View testID="browser-mapped" class="size-1.25 shrink-0 rounded-full bg-fg-3" /></If>}
           tooltip={<Tip label={nameOf(props.machine)} detail={props.note} />} />
       }>
         <Each of={props.machines} key={(env) => env.envId}>
-          {(env) => <MenuItem checkable checked={env().envId === props.machine} leading={<EnvIndicator envId={env().envId} />}
+          {(env) => <MenuItem checkable checked={env().envId === props.machine} leading={<EnvIndicator envId={env().envId} size={16} />}
             label={environmentName(env())} description={blocked(env())} disabled={!!blocked(env())}
             testID={`browser-machine-${env().envId}`} onSelect={() => props.choose(env().envId)} />}
         </Each>

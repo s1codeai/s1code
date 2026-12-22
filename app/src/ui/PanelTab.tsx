@@ -1,5 +1,6 @@
 import { signal, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { control } from "./control";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { FileIcon } from "./FileIcon";
@@ -41,7 +42,7 @@ export function PanelTab(props: PanelTabProps) {
         onPress={props.onPress}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
-        class={`group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) pl-1.5 pr-2.5 hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
+        class={`group min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 pl-2 pr-2.5 ${control[28].height} ${control[28].corner} hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
       >
         <View class="relative size-4 shrink-0 items-center justify-center">
           <If
@@ -49,11 +50,11 @@ export function PanelTab(props: PanelTabProps) {
             else={
               <>
                 <If when={props.file} else={
-                  <Icon name={props.icon} size={14} tone={props.iconTone ?? (props.selected ? "1" : "3")}
+                  <Icon name={props.icon} size={16} tone={props.iconTone ?? (props.selected ? "1" : "3")}
                     testID={props.iconTone === "merged" && props.testID ? `${props.testID}-merged` : undefined}
                     hoverTone={props.iconTone ? undefined : "1"} />
                 }>
-                  {(file) => <FileIcon path={file()} size={14} />}
+                  {(file) => <FileIcon path={file()} size={16} />}
                 </If>
                 <If when={props.badge}>
                   {(badge) => (
@@ -73,7 +74,7 @@ export function PanelTab(props: PanelTabProps) {
               onMouseEnter={() => closeHovered.set(true)}
               onMouseLeave={() => closeHovered.set(false)}
               onPress={props.onClose}
-              class={`size-4 items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3 ${pressScale}`}
+              class={`-m-0.5 items-center justify-center hover:bg-surface-3 ${control[20].square} ${control[20].corner} ${pressScale}`}
             >
               <Icon name="close" size={12} tone="2" />
             </BaseButton>

@@ -2,6 +2,7 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
+import { corner } from "../../ui/control";
 import { preparingRepair } from "../forge/handoff";
 import { checkoutFailure } from "./checkoutFailure";
 import { Spinner } from "../../ui/motion";
@@ -109,7 +110,7 @@ function CheckoutDialog(props: { intent: Intent }) {
       </View>
       <If when={pull()}>
         {(pr) => (
-          <View class="min-w-0 flex-row items-start gap-2.5 rounded-(--radius-row) bg-surface-2 px-2.5 py-2" testID="pr-thread-preview">
+          <View class={`min-w-0 flex-row items-start gap-2.5 bg-surface-2 px-2.5 py-2 ${corner.box}`} testID="pr-thread-preview">
             <LineMark><Icon name={pullRequestIcon(pr())} size={16} tone={pullRequestTone({ state: pr().state, isDraft: false })} /></LineMark>
             <View class="min-w-0 flex-1 gap-0.5">
               <Txt lines={2} weight="medium">{t("prThread.preview", { number: pr().number, title: pr().title })}</Txt>

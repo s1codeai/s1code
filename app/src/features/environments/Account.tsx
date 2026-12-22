@@ -14,7 +14,8 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { SettingCard, SettingRow } from "../../ui/Setting";
+import { HeadEnd, RowEnd, SettingCard, SettingRow } from "../../ui/Setting";
+import { valueFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { account, accountName, cancelSignIn, signedIn, signIn, signInAttempt, signInError, signOut } from "./accountState";
@@ -116,7 +117,7 @@ export function SignInDialog() {
           <Txt size="small" tone="3">{t("connect.signInHint")}</Txt>
           <If when={attempt()?.userCode}>
             {(code) => (
-              <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
+              <View class={valueFrame}>
                 <Txt testID="connect-code" size="title" weight="medium" grow>{code()}</Txt>
                 <CopyButton label={t("connect.copyCode")} text={code} />
               </View>
@@ -154,7 +155,7 @@ function RegisteredRow(props: { env: ConnectEnvironmentView }) {
       title={props.env.currentHost ? t("connect.thisMachineNamed", { name: props.env.label }) : props.env.label}
       description={linked()}
     >
-      <Button label={t("connect.deregister")} onPress={() => void deregister()} testID={`connect-deregister-${props.env.envId}`} />
+      <RowEnd><Button label={t("connect.deregister")} onPress={() => void deregister()} testID={`connect-deregister-${props.env.envId}`} /></RowEnd>
     </SettingRow>
   );
 }
@@ -247,7 +248,7 @@ export function AccountDialog() {
       <View class="gap-2">
         <View class="flex-row items-center gap-2">
           <Txt size="small" tone="3" grow>{t("connect.accountHint")}</Txt>
-          <IconButton icon="refresh" size={26} iconSize={14} label={t("connect.refresh")} onPress={refreshList} testID="connect-account-refresh" />
+          <HeadEnd><IconButton icon="refresh" label={t("connect.refresh")} onPress={refreshList} testID="connect-account-refresh" /></HeadEnd>
         </View>
         <If when={loaded() && !loaded()?.error ? loaded() : undefined}>
           {(view) => <TunnelUsage used={view().tunnelsInUse} limit={view().tunnelLimit} />}

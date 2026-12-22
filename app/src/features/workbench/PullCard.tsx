@@ -10,11 +10,13 @@ import { pullRequestRunAction, pullRequestSubmitReview } from "../../store/forge
 import type { PullRequestChecksState, PullRequestMergeMethod, PullRequestView, SubmitReviewView, ThreadView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
+import { control, corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { MenuHeader, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Spinner, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
+import { SplitRow } from "../../ui/SplitRow";
 import type { Tone } from "../../ui/styles";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
@@ -29,7 +31,7 @@ import { removeCheckout } from "../settings/worktreeProtection";
 import { markDoneWithUndo } from "../shell/done";
 import { checkLooks } from "../sidebar/LinkLines";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
-import { SplitRow, SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
+import { SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 import { openStackLayer } from "./PullRequestStack";
 import { openPullRequestAt, pullRequestKey } from "./pullRequestStatus";
 import { pullStep, type PullAction, type PullStep } from "./pullStep";
@@ -83,8 +85,8 @@ function PullHead(props: Props & { step: PullStep }) {
   const removed = () => shown().deletions;
   return (
     <Pressable shape="row" label={title()} testID="details-pr-open" onPress={() => openPullRequest(props.thread, props.pr)}>
-      <View class="gap-1 px-2 pb-2 pt-[7px]">
-        <View class="h-[18px] flex-row items-center gap-[9px]">
+      <View class="gap-0.5 px-2 pb-1.5 pt-1">
+        <View class="h-5 flex-row items-center gap-2">
           <SummaryIcon>
             <Swap value={`${pullRequestIcon(shown())}:${pullRequestTone(shown())}`} identity={props.pr.url}>
               <Icon name={pullRequestIcon(shown())} size={16} tone={pullRequestTone(shown())} />
@@ -107,7 +109,7 @@ function PullHead(props: Props & { step: PullStep }) {
             </View>
           </View>
         </View>
-        <View class="pl-[25px]"><Txt weight="semibold" lines={2}>{title()}</Txt></View>
+        <View class="pl-6"><Txt weight="semibold" lines={2}>{title()}</Txt></View>
       </View>
     </Pressable>
   );
@@ -126,7 +128,7 @@ function FailedChecks(props: Props & { step: PullStep }) {
       <Each of={failed().slice(0, SHOWN_FAILURES)} key={(check) => check.runId ?? check.name}>
         {(check) => (
           <Pressable shape="row" label={t("pull.logOf", { check: check().name })} testID="pull-failed-check" onPress={() => open(check().url)}>
-            <View class="h-[26px] min-w-0 flex-row items-center gap-2 pl-[33px] pr-2">
+            <View class="h-7 min-w-0 flex-row items-center gap-2 pl-8 pr-2">
               <Txt size="small" tone="2" lines={1} grow middle>{check().name}</Txt>
               <Txt size="small" tone="3" hoverTone="1">{t("pull.log")}</Txt>
             </View>
@@ -135,7 +137,7 @@ function FailedChecks(props: Props & { step: PullStep }) {
       </Each>
       <If when={failed().length > SHOWN_FAILURES}>
         <Pressable shape="row" label={t("forge.checksFailed")} onPress={() => open()}>
-          <View class="h-[26px] flex-row items-center pl-[33px] pr-2">
+          <View class="h-7 flex-row items-center pl-8 pr-2">
             <Txt size="small" tone="3" hoverTone="1">{t("tools.more", { count: failed().length - SHOWN_FAILURES })}</Txt>
           </View>
         </Pressable>
@@ -466,8 +468,8 @@ function PullFooter(props: Props & { step: PullStep; review: Review }) {
     }),
     waiting: () => (
       <View class="flex-row items-center gap-1.5" testID="details-pr-waiting">
-        <View class="h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-row) bg-surface-2 px-2.5">
-          <Icon name="check" size={14} tone="2" />
+        <View class={`min-w-0 flex-1 flex-row items-center justify-center gap-1.5 bg-surface-2 px-2.5 ${control[28].height} ${corner.row}`}>
+          <Icon name="check" size={16} tone="2" />
           <If when={decisions.automatic()}>
             {(automatic) => <Txt lines={1} shrink weight="medium">{automaticText(automatic(), step.current().reviewDecision === "reviewRequired" && step.current().checksState !== "pending")}</Txt>}
           </If>
@@ -490,10 +492,10 @@ function PullFooter(props: Props & { step: PullStep; review: Review }) {
   };
   const shown = computed<Stage>(stage);
   return <If when={shown() !== "none"}>
-    <View class="px-1 pb-1 pt-1" testID="pull-footer">
+    <View class="pt-1" testID="pull-footer">
       <Each of={[shown()]} key={(name) => name}>{(name) => <>{views[name()]()}</>}</Each>
       <If when={review.composing() === null && review.failure()}>
-        <View class="px-1 pt-1.5"><StatusLine status={errorStatus(review.failure())} multiline /></View>
+        <View class="px-2 pt-1.5"><StatusLine status={errorStatus(review.failure())} multiline /></View>
       </If>
     </View>
   </If>;

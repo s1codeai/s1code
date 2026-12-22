@@ -12,7 +12,7 @@ import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
-import { SettingCard, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingCard, SettingRow, SettingsHeader, RowArrow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { settingsTarget as env } from "../../environments/target";
 import { AgentMaintenanceRows, agentUpdate, AgentUpdateButton } from "../../updates/SettingsUpdates";
@@ -26,7 +26,8 @@ import { locateAgent } from "../providers/selection";
 import { accountProblem, checkedLabel, missing, providerSummary, signedOut } from "../providers/status";
 import { supportsLogin } from "../providers/Login";
 import { LinkRow, SelectRow, settingText, SwitchRow } from "../rows";
-import { SettingsScope } from "../SettingsScope";
+import { ControlRow } from "../../../ui/ControlRow";
+import { settingsMachineChoice, SettingsScope } from "../SettingsScope";
 
 const rows = {
   add: settingText("settings.agents.add", { keywords: ["ACP", "API key", "provider"] }),
@@ -48,9 +49,10 @@ function AccountRow(props: { agent: AgentView; nested: boolean; now: number }) {
       title={props.nested ? accountTitle(props.agent) : props.agent.name}
       status={problem()}
       description={providerSummary(props.agent, false)}
+      nested={props.nested}
       leading={
         <If when={props.nested} else={<AgentLogo kind={props.agent.kind} size={18} />}>
-          <View class="ml-[34px]"><Avatar name={accountInitial(props.agent)} size={20} square /></View>
+          <Avatar name={accountInitial(props.agent)} size={20} square />
         </If>
       }
       onPress={() => open(props.agent)}
@@ -76,7 +78,7 @@ function AccountRow(props: { agent: AgentView; nested: boolean; now: number }) {
         disabled={!writable()}
         onChange={(enabled) => persist(saveProvider("patch", id(), props.agent.kind, { enabled }, env()))}
       />
-      <Icon name="chevron-right" size={14} tone="4" />
+      <RowArrow />
     </SettingRow>
   );
 }
@@ -124,8 +126,10 @@ function AgentList() {
         title={t("settings.page.agents")}
         trailing={
           <>
-            <IconButton icon="refresh" label={t("settings.agent.checkNow")} tip={{ detail: checked() ? checkedLabel(checked(), now()) : undefined }}
-              busy={checking()} disabled={!writable() || checking()} onPress={checkAll} testID="providers-check-all" />
+            <ControlRow height={28} place={settingsMachineChoice() ? "flow" : "headEnd"}>
+              <IconButton icon="refresh" label={t("settings.agent.checkNow")} tip={{ detail: checked() ? checkedLabel(checked(), now()) : undefined }}
+                busy={checking()} disabled={!writable() || checking()} onPress={checkAll} testID="providers-check-all" />
+            </ControlRow>
             <SettingsScope machineTestID="providers-target" />
           </>
         }

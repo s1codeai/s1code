@@ -12,7 +12,7 @@ import { Input } from "../../ui/Input";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { Chevron, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { fieldFocus } from "../../ui/styles";
+import { fieldFocus, headingFill, insetCard, noteField } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
@@ -42,15 +42,15 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   const resolve = task(() => props.review.resolve({ threadId: props.thread.id, resolved: !props.thread.resolved }));
   const open = () => !props.thread.resolved || expanded();
   const writing = () => (reply() ?? "").length > 0;
-  const body = () => <View class="min-w-0 rounded-(--radius-box) border border-line-1 bg-raised" testID="pr-review-thread">
-    <View class="group h-8 min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-1.5">
+  const body = () => <View class={`min-w-0 ${insetCard}`} testID="pr-review-thread">
+    <View class="group h-8 min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-1">
       <If when={props.thread.resolved}><Icon name="check-circle" size={14} tone="success" /></If>
       <View class="min-w-0 flex-1" tooltip={<Tip label={location()} maxWidth={440} />}>
         <Txt size="small" lines={1} shrink ellipsisStart tone="3">{props.inline && !props.thread.resolved ? t("review.threadComments", { count: props.thread.comments.length }) : location()}</Txt>
       </View>
       <If when={props.review.ask}>
         {(ask) => <View class="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-          <IconButton size={24} iconSize={14} icon="chat" label={t("review.addToChat")} testID="pr-thread-ask" onPress={() => ask()(discussionContext(props.thread))} />
+          <IconButton size="small" icon="chat" label={t("review.addToChat")} testID="pr-thread-ask" onPress={() => ask()(discussionContext(props.thread))} />
         </View>}
       </If>
       <If when={props.thread.outdated}><Txt size="small" tone="warning">{t("review.outdated")}</Txt></If>
@@ -65,7 +65,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
         </Each>
         <View class="min-h-7 flex-row items-end gap-1">
           <If when={props.review.permission() || reply() !== null} else={<View class="flex-1" />}>
-            <View class={`min-w-0 flex-1 flex-row rounded-(--radius-row) border border-line-1 px-2 py-0.5 ${fieldFocus}`}>
+            <View class={`min-w-0 flex-1 flex-row ${noteField} ${fieldFocus}`}>
               <Input small variant="line" value={reply() ?? ""} placeholder={t("review.reply")} testID="pr-thread-reply" onChange={reply.set}
                 disabled={send.busy()} onShortcutSubmit={() => void send()} />
             </View>
@@ -150,9 +150,9 @@ function Commits(props: { items: ReviewCommitView[]; time: string; open: boolean
     </View>
   }>
     <View class="group">
-      <View class="h-8 flex-row">
+      <View class="h-8 flex-row items-center">
         <Pressable shape="fill" label={tn("pr.commitCount", props.items.length)} expanded={props.open} testID="pr-commits-toggle" onPress={props.toggle}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-2">
+          <View class={`${headingFill} gap-2`}>
             <Txt size="small" tone="2">{tn("pr.commitCount", props.items.length)}</Txt>
             <Txt size="small" tone="3" tabular>{ageOf(props.time, "ago")}</Txt>
             <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" classList={{ "opacity-100": props.open }}>
@@ -223,7 +223,7 @@ export function ReviewTimeline(props: {
       }}
     </VirtualRows>
     <If when={props.review.activityValue()?.eventsTruncated}>
-      <View class="pl-[38px] pt-1"><Txt tone="3" size="small">{t("review.eventsTruncated")}</Txt></View>
+      <View class="pl-10 pt-1"><Txt tone="3" size="small">{t("review.eventsTruncated")}</Txt></View>
     </If>
   </View>;
 }

@@ -1,5 +1,5 @@
 import { computed, signal, untracked, View, type JSX, type ViewRef } from "nsh";
-import { IconGroup } from "../../ui/IconGroup";
+import { ControlRow } from "../../ui/ControlRow";
 import { Chevron, FoldCount, glide, HoverFade, moving, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
@@ -10,7 +10,7 @@ export function SectionHeader(props: { label: string; open: boolean; count: numb
   const focused = signal(false);
   return (
     <View
-      class="min-h-8 flex-row items-center pl-1 pr-2"
+      class="min-h-8 flex-row items-center pl-1 pr-1.5"
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onFocusIn={() => focused.set(true)}
@@ -28,7 +28,7 @@ export function SectionHeader(props: { label: string; open: boolean; count: numb
         </HoverFade>
       </Pressable>
       <If when={props.trailing}>
-        <IconGroup>{props.trailing}</IconGroup>
+        <ControlRow height={24} place="end">{props.trailing}</ControlRow>
       </If>
     </View>
   );

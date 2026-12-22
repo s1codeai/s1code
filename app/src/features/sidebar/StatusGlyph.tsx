@@ -43,8 +43,8 @@ export function StatusGlyph(props: { state: RowState; label?: string; plan?: boo
       <If
         when={glyph()}
         else={
-          <View testID={props.testID} accessibilityLabel={label()} class="size-3.5 shrink-0 items-center justify-center">
-            <If when={icon()}>{(current) => <Icon name={current().icon} size={14} tone={current().tone} />}</If>
+          <View testID={props.testID} accessibilityLabel={label()} class="size-4 shrink-0 items-center justify-center">
+            <If when={icon()}>{(current) => <Icon name={current().icon} size={16} tone={current().tone} />}</If>
           </View>
         }
       >

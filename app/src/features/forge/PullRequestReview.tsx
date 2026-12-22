@@ -16,7 +16,7 @@ import { MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailState } from "./PullRequestDetail";
-import { BlockedMerge, chooseReviewMergeMethod, mergeLabel, MergeMethodMenu, reviewMergeMethod } from "./PullRequestActions";
+import { BlockedMerge, chooseReviewMergeMethod, mergeLabel, MergeMethodMenu, MergeSplit, reviewMergeMethod } from "./PullRequestActions";
 import { labelCandidate } from "./ReviewFields";
 import { settleDelay, settleLimit } from "./pullRequestReads";
 import { setRowOverride } from "./listState";
@@ -385,7 +385,7 @@ export function usePullRequestReview(options: {
         return armed("approve", "primary") ? t("review.confirmApprove") : t("review.approve");
       };
       return confirmPress("approve", () => void sendReview("approve", true), (press) =>
-        <Button size="small" label={label()} labels={[t("review.approve"), t("review.confirmApprove"), t("pr.approving")]}
+        <Button label={label()} labels={[t("review.approve"), t("review.confirmApprove"), t("pr.approving")]}
           icon="check" busy={sendReview.busy()} variant="solid" disabled={!writable() || busy()} testID="pr-approve" onPress={press} />);
     }
     const action = value;
@@ -404,9 +404,9 @@ export function usePullRequestReview(options: {
       const chosen = method();
       void mutate(action, action === "merge" || action === "enableAutoMerge" ? chosen ?? undefined : undefined, version);
     };
-    return <View class="shrink-0 flex-row items-center" classList={{ "rounded-(--radius-compact) bg-surface-2": action === "merge" && methods().length > 1 }} tooltip={!detail.online?.() ? <Tip label={t("refresh.offline")} /> : undefined}>
+    return <MergeSplit split={action === "merge" && methods().length > 1} tooltip={!detail.online?.() ? <Tip label={t("refresh.offline")} /> : undefined}>
       {confirmPress(action, run, (press) =>
-        <Button size="small" selected={armed(action, "primary")} variant={action === "disableAutoMerge" ? "outline" : "solid"}
+        <Button selected={armed(action, "primary")} variant={action === "disableAutoMerge" ? "outline" : "solid"}
           icon={action === "merge" ? "merged" : "check"} label={label()}
           labels={[idle(), busyLabel[action](), ...(confirmLabels[action] ? [confirmLabels[action]?.() ?? idle()] : []),
             ...(action === "merge" ? methods().map((choice) => mergeLabel[choice]()) : [])]}
@@ -416,7 +416,7 @@ export function usePullRequestReview(options: {
         <MergeMethodMenu methods={methods()} value={method()} disabled={!writable() || busy()}
           choose={(value) => chooseReviewMergeMethod(options.target(), value)} />
       </If>
-    </View>;
+    </MergeSplit>;
   };
   const menuActionLabel = (action: Action) => {
     if (actionPending() === action) return busyLabel[action]();
@@ -467,7 +467,7 @@ export function usePullRequestReview(options: {
       <Each of={primaryChoices()} key={(choice) => choice.action}>
         {(choice) => primaryControl(choice().action)}
       </Each>
-    }><Button size="small" variant="outline" icon="refresh" label={t("pr.refresh")} testID="pr-verify-write"
+    }><Button variant="outline" icon="refresh" label={t("pr.refresh")} testID="pr-verify-write"
       disabled={!detail.online?.() || detail.refreshing()} busy={detail.refreshing()} onPress={() => detail.refresh(true)} /></If>,
     status: () => {
       const target = running()?.merge;

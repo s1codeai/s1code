@@ -5,12 +5,14 @@ import { diffPrefs, setDiffPrefs } from "../../../shared/diffPrefs";
 import type { DiffColorScheme } from "../../../store/types";
 import {
   chatColumn, chatWidth, chooseTheme, codeFont, codeMetrics, codeSize, codeSizes, themeChoice, type ChatWidth, type ThemeChoice, themeColors } from "../../../ui/appearance";
+import { corner } from "../../../ui/control";
 import { isNarrow } from "../../../ui/layout";
 import { diffColors, PatchView } from "../../../ui/PatchView";
 import { Pressable } from "../../../ui/Pressable";
 import type { SegmentedOption } from "../../../ui/Segmented";
 import type { SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingsHeader } from "../../../ui/Setting";
+import { bubbleFrame } from "../../../ui/styles";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { Row, SegmentedRow, SelectRow, settingText } from "../rows";
@@ -32,7 +34,7 @@ const themes: { value: ThemeChoice; label: () => string; looks: ("light" | "dark
 ];
 
 function Stroke(props: { color: string; class: string }) {
-  return <View class={`h-[3px] rounded-full ${props.class}`} style={{ backgroundColor: props.color }} />;
+  return <View class={`h-0.75 rounded-full ${props.class}`} style={{ backgroundColor: props.color }} />;
 }
 
 function Miniature(props: { look: "light" | "dark" }) {
@@ -61,7 +63,7 @@ function ThemeCards() {
           return (
             <Pressable shape="card" testID={`theme-${theme().value}`} label={theme().label()} selected={chosen()} onPress={() => persist(chooseTheme(theme().value))}>
               <View class="items-center gap-1.5 p-1">
-                <View class="h-12 w-[76px] flex-row overflow-hidden rounded-(--radius-row) border"
+                <View class={`h-12 w-19 flex-row overflow-hidden border ${corner.row}`}
                   classList={{ "border-ink": chosen(), "border-line-2": !chosen() }}>
                   <Each of={theme().looks}>{(look) => <Miniature look={look()} />}</Each>
                 </View>
@@ -138,9 +140,9 @@ function Preview() {
     <SettingCard>
       <View class="mx-3 items-center border-t border-line-1 py-4" testID="appearance-preview">
         <View class="w-full gap-3" style={{ maxWidth: Math.round(chatColumn() * 0.72) }}>
-          <View class="max-w-full self-end rounded-(--radius-bubble) bg-bubble px-3 py-2"><Txt>{t("settings.preview.question")}</Txt></View>
+          <View class={`self-end ${bubbleFrame}`}><Txt>{t("settings.preview.question")}</Txt></View>
           <Txt>{t("settings.preview.answer")}</Txt>
-          <View class="overflow-hidden rounded-(--radius-box) border border-line-1 bg-background" style={{ height: codeMetrics(12, 20).lineHeight * (sampleRows + 1) + sampleHeader }}>
+          <View class={`overflow-hidden border border-line-1 bg-background ${corner.box}`} style={{ height: codeMetrics(12, 20).lineHeight * (sampleRows + 1) + sampleHeader }}>
             <PatchView patch={samplePatch} layout="unified" softWrap={false} workbench colorScheme={diffPrefs().colorScheme} renderFileHeader={(file) => (
               <View class="flex-row items-center px-3" style={{ height: sampleHeader }}><Txt size="small" tone="2">{file.path}</Txt></View>
             )} />

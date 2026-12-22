@@ -109,7 +109,7 @@ export function SecretDock(props: SecretDockProps) {
           <Txt testID="secret-privacy" size="small" tone="3" lines={1}>{secretPrivacy(props.card)}</Txt>
         </View>
       </View>
-      <View class="min-w-0 gap-2 pb-2.5 pl-[34px] pr-3">
+      <View class="min-w-0 gap-2 pb-2.5 pl-8.5 pr-3">
         <If when={props.card.reason}>
           {(reason) => <Txt testID="secret-reason" size="small" tone="2">{reason()}</Txt>}
         </If>

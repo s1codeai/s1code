@@ -1,16 +1,17 @@
 import { t } from "nsh/i18n";
-import { Button, type ButtonSize, type ButtonVariant } from "../ui/Button";
+import { Button, type ButtonVariant } from "../ui/Button";
+import type { ControlSize } from "../ui/control";
 import { IconButton } from "../ui/IconButton";
-import type { IconFit } from "../ui/styles";
 import type { TipProps } from "../ui/Tip";
 import { copyFeedback } from "./feedback";
 
 type CopyIconButtonProps = {
   label: string;
   text: () => string;
+  size?: ControlSize;
   tip?: Omit<TipProps, "label">;
   testID?: string;
-} & IconFit;
+};
 
 export function CopyIconButton(props: CopyIconButtonProps) {
   const copy = copyFeedback();
@@ -30,7 +31,7 @@ type CopyButtonProps = {
   label: string;
   text: () => string;
   variant?: ButtonVariant;
-  size?: ButtonSize;
+  size?: ControlSize;
   testID?: string;
 };
 

@@ -24,7 +24,7 @@ export function DraftRow(props: { draft: NewDraft; motion?: Motion; grouped?: bo
       label={draftTitle(props.draft)}
       dense
       selected={selectedDraft()?.choice.key === props.draft.choice.key}
-      leading={<View class="w-[18px] shrink-0 items-center"><StatusGlyph state="draft" /></View>}
+      leading={<View class="w-4.5 shrink-0 items-center"><StatusGlyph state="draft" /></View>}
       actions={
         <IconButton
           icon="trash"

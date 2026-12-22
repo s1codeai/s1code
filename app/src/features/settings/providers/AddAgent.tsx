@@ -10,9 +10,8 @@ import { saveProvider } from "../../../store/settings";
 import type { AgentKind, AgentView, RegistryAgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
-import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
-import { SettingBlock, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { SettingBlock, SettingGroup, SettingRow, RowArrow } from "../../../ui/Setting";
 import { pressedSlot } from "../../../ui/failure";
 import { StatusLine } from "../../../ui/Status";
 import { TextField } from "../../../ui/TextField";
@@ -67,7 +66,7 @@ function Choice(props: { title: string; hint?: string; leading?: JSX.Element; te
   return (
     <SettingRow title={props.title} description={props.hint} leading={props.leading} testID={props.testID} disabled={props.disabled} onPress={props.onPress}>
       {props.children}
-      <Icon name="chevron-right" size={14} tone="4" />
+      <RowArrow />
     </SettingRow>
   );
 }
@@ -113,7 +112,7 @@ function ChooseAgent(props: { creation: Creation; writable: boolean }) {
             {(kind) => (
               <Choice title={driverName(kind())} leading={<AgentLogo kind={kind()} size={18} />} disabled={!props.writable || props.creation.busy()}
                 testID={`provider-driver-${kind()}`} onPress={() => openAbsent(kind())}>
-                <IconButton icon="external" size={26} iconSize={14} label={t("settings.provider.installGuide")} onPress={() => void openUrl(installGuides[kind()])} />
+                <IconButton icon="external" label={t("settings.provider.installGuide")} onPress={() => void openUrl(installGuides[kind()])} />
               </Choice>
             )}
           </Each>

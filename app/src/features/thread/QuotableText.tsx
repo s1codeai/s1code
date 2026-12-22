@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { currentThread } from "../../store/selection";
 import { Button } from "../../ui/Button";
 import { ResultContext, ResultSource } from "../../ui/Result";
-import { floating } from "../../ui/styles";
+import { toolbarFrame } from "../../ui/styles";
 import { isSideChat, launcherBlocked, sideChatTarget } from "../workbench/actions";
 import { appendQuote, selectionTitle } from "./ThreadResults";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -49,7 +49,7 @@ export function QuotableText(props: { children: JSX.Element }) {
         {(value) => (
           <Overlay anchor={value().bounds} placement="top" align="start" offset={6} margin={8}
             onPressOutside={() => picked.set(null)} onCancel={done}>
-            <View testID={scopedTestId(scope, "selection-bar")} class={`flex-row items-center gap-0.5 rounded-(--radius-box) p-0.5 shadow-md ${floating}`}>
+            <View testID={scopedTestId(scope, "selection-bar")} class={`flex-row items-center gap-0.5 shadow-md ${toolbarFrame}`}>
               <Button variant="ghost" size="small" label={t("files.addToChat")} testID={scopedTestId(scope, "selection-add-to-chat")} onPress={toChat} />
               <If when={sideAllowed()}>
                 <Button variant="ghost" size="small" label={t("context.addToSideChat")} testID={scopedTestId(scope, "selection-add-to-side-chat")}

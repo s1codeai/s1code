@@ -3,17 +3,19 @@ import { t } from "nsh/i18n";
 import { copyFeedback } from "../../shared/feedback";
 import type { ForgeTargetView, PullRequestPanelView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
+import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { Pop } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
+import { StatusPill } from "../../ui/StatusPill";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
+import { ForgeReference } from "./ForgeReference";
 import { ageOf } from "./PullRequestContent";
 import type { DetailProps } from "./PullRequestDetail";
 import type { PullRequestReview } from "./PullRequestReview";
-import { ForgeReference, StatusPill } from "./StatusPill";
 import { ReviewEdit } from "./ReviewFields";
 
 function BranchName(props: { name: string; testID: string }) {
@@ -46,18 +48,18 @@ export function PullRequestHeader(props: {
   const { review } = props;
   return (
     <View class="gap-2.5">
-      <View class="h-[22px] min-w-0 flex-row items-center gap-2">
+      <View class="h-6 min-w-0 flex-row items-center gap-2">
         <If when={state()?.state ? state() : undefined}>
           {(value) => <StatusPill testID="pr-state" icon={pullRequestIcon(value())} tone={pullRequestTone(value())} label={prState(value())} />}
         </If>
         <ForgeReference url={props.url} repository={props.target.repository} number={t("pr.number", { number: props.target.number })} testID="pr-open-web" />
-        <If when={props.action}><View class="min-w-0 flex-1" /><View class="shrink-0">{props.action}</View></If>
+        <If when={props.action}><View class="min-w-0 flex-1" /><ControlRow height={24}>{props.action}</ControlRow></If>
       </View>
       <ReviewEdit label={t("review.editTitle")} value={props.title} testID="pr-title-input" scope={review.scope()} hoverEdit
         allowed={review.writable() && props.panel?.permissions?.canEdit === true} save={(value) => review.update({ title: value.trim() })}>
         <Txt size="heading" weight="semibold" lines={2} shrink testID="pr-title">{props.title}</Txt>
       </ReviewEdit>
-      <View class="min-h-[22px] min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+      <View class="min-h-6 min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
         <If when={author()}>
           {(login) => <>
             <Avatar size={20} name={login()} src={props.panel?.avatarUrl} />
@@ -65,7 +67,7 @@ export function PullRequestHeader(props: {
           </>}
         </If>
         <If when={ageOf(props.panel?.updatedAt ?? props.updatedAt, "ago")}>{(age) => <Txt size="small" tone="3">{age()}</Txt>}</If>
-        <If when={props.panel} else={<If when={props.loading}><View class="h-[22px] justify-center"><SkeletonBar class="h-2 w-40" /></View></If>}>
+        <If when={props.panel} else={<If when={props.loading}><View class="h-6 justify-center"><SkeletonBar class="h-2 w-40" /></View></If>}>
           {(value) => <View class="-ml-1 min-w-0 max-w-full shrink flex-row items-center gap-0.5" testID="pr-branches">
             <BranchName name={value().headBranch} testID="pr-head-branch" />
             <Icon name="arrow-right" size={14} tone="4" />

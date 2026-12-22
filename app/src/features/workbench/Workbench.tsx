@@ -6,6 +6,7 @@ import { loadForgePullRequest } from "../../store/forge";
 import type { ThreadView } from "../../store/types";
 import { currentThread, openThread } from "../../store/selection";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
@@ -248,11 +249,12 @@ function Strip(props: { overlay: boolean }) {
           </Each>
           <Menu
             label={t("workbench.openPanel")}
-            trigger={<MenuIconTrigger icon="plus" size={26} testID="workbench-add-trigger" />}
+            trigger={<MenuIconTrigger icon="plus" testID="workbench-add-trigger" />}
           >
             <LaunchItems testPrefix="add" />
           </Menu>
         </Scroll>
+        <ControlRow height={28}>
         <IconButton
           icon={workbenchIsMaximized() ? "minimize" : "maximize"}
           label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
@@ -263,6 +265,7 @@ function Strip(props: { overlay: boolean }) {
         <If when={props.overlay || workbenchIsMaximized() ? currentThread() : undefined} else={<WorkbenchToggle />}>
           {(thread) => <ThreadTools thread={thread()} width={0} workbenchToggle />}
         </If>
+        </ControlRow>
       </TitleBar>
     </View>
   );
@@ -275,7 +278,7 @@ function Launcher() {
   );
   return (
     <View testID="workbench-launcher" class="min-h-0 flex-1 items-center justify-center p-6">
-      <View class="w-full max-w-[260px] gap-0.5">
+      <View class="w-full max-w-65 gap-0.5">
         <View class="items-center pb-2">
           <Txt weight="medium">{t("workbench.openPanel")}</Txt>
         </View>
@@ -316,10 +319,10 @@ function SideChat(props: { pane: ChatPane }) {
       >
         <ThreadResults>
           <PanelBar>
-            <If when={siblings().length > 1} else={<Txt size="small" tone="2" lines={1} grow testID="side-chat-title">{title()}</Txt>}>
+            <If when={siblings().length > 1} else={<View class="min-w-0 flex-1 pl-2"><Txt size="small" tone="2" lines={1} testID="side-chat-title">{title()}</Txt></View>}>
               <View class="min-w-0 flex-1 items-start">
                 <Menu label={t("workbench.sideChat")} trigger={<MenuTrigger variant="toolbar" label={title()} testID="side-chat-title" />}>
-                  <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[260px]">
+                  <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-65">
                     <Each of={siblings()} key={threadKey}>
                       {(chat) => (
                         <MenuItem label={chat().title || t("sideChat.untitled")} checkable checked={chat().threadId === props.pane.threadId}
@@ -333,8 +336,7 @@ function SideChat(props: { pane: ChatPane }) {
             <If when={side()}>
               <IconButton
                 icon="reply"
-                size={24}
-                iconSize={14}
+                size="small"
                 label={t("sideChat.bringBack")}
                 tip={{ detail: t("sideChat.bringBackDetail") }}
                 disabled={sideChatAnswer().length === 0}
@@ -345,8 +347,7 @@ function SideChat(props: { pane: ChatPane }) {
             <If when={!side()}>
               <IconButton
                 icon="external"
-                size={24}
-                iconSize={14}
+                size="small"
                 label={t("workbench.openInMain")}
                 tip
                 onPress={() => openChatInMain(props.pane)}

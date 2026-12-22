@@ -1,5 +1,6 @@
 import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { control, corner } from "./control";
 import { Icon } from "./Icon";
 import type { MicroIconName } from "./icons";
 import { isNarrow } from "./layout";
@@ -8,7 +9,7 @@ import { focusRing, pressScale } from "./styles";
 
 export function Tag(props: { label: string; testID?: string }) {
   return (
-    <View class="shrink-0 rounded-full bg-surface-2 px-2 py-0.5">
+    <View class={`shrink-0 bg-surface-2 px-2 py-0.5 ${corner.round}`}>
       <Txt size="kbd" weight="medium" tone="2" testID={props.testID}>{props.label}</Txt>
     </View>
   );
@@ -35,7 +36,7 @@ export function Chip(props: {
       disabled={props.disabled}
       hitSlop={isNarrow() ? 10 : 0}
       onPress={props.onPress}
-      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 disabled:opacity-40 ${focusRing} ${pressScale}`}
+      class={`group shrink-0 flex-row items-center gap-1 pl-2 disabled:opacity-40 ${control[24].height} ${corner.round} ${focusRing} ${pressScale}`}
       classList={{
         "pr-1.5": props.trailingIcon !== undefined,
         "pr-2": props.trailingIcon === undefined,

@@ -1,6 +1,7 @@
 import { cleanup, Overlay, signal, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { visibleTimer } from "../lib/windowFocus";
+import { control } from "./control";
 import { Icon } from "./Icon";
 import { hoverWidth, isNarrow } from "./layout";
 import { Float } from "./motion";
@@ -54,11 +55,11 @@ function Chip(props: { notice: Notice }) {
         onMouseLeave={() => timer.hold(false)}
         onFocusIn={() => timer.hold(true)}
         onFocusOut={() => timer.hold(false)}
-        class={`h-8 max-w-full min-w-0 flex-row items-center gap-2 rounded-(--radius-row) pl-2.5 shadow-md ${floating}`}
+        class={`max-w-full min-w-0 flex-row items-center gap-2 pl-2.5 shadow-md ${control[32].height} ${control[32].corner} ${floating}`}
         style={{ maxWidth: hoverWidth(440) }}
-        classList={{ "pr-1": props.notice.action !== undefined, "pr-3": props.notice.action === undefined }}
+        classList={{ "pr-[3px]": props.notice.action !== undefined, "pr-3": props.notice.action === undefined }}
       >
-        <Icon name={props.notice.icon} size={14} tone={tones[props.notice.kind]} />
+        <Icon name={props.notice.icon} size={16} tone={tones[props.notice.kind]} />
         <Txt lines={1} shrink testID="notice-text">{props.notice.text(props.notice.parts.length)}</Txt>
         <If when={props.notice.action}>
           {(action) => (
@@ -67,7 +68,7 @@ function Chip(props: { notice: Notice }) {
               accessibilityLabel={action()()}
               hitSlop={isNarrow() ? 8 : 0}
               onPress={act}
-              class={`h-6 shrink-0 items-center justify-center rounded-(--radius-compact) px-2 hover:bg-surface-2 ${focusRing} ${pressScale}`}
+              class={`shrink-0 items-center justify-center px-2 hover:bg-surface-2 ${control[24].height} ${control[24].corner} ${focusRing} ${pressScale}`}
             >
               <Txt weight="medium">{action()()}</Txt>
             </BaseButton>

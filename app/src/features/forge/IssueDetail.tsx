@@ -12,6 +12,7 @@ import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuHeader, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { RefreshButton } from "../../ui/RefreshButton";
 import { SkeletonBar } from "../../ui/Skeleton";
+import { StatusPill, StatusPillTrigger } from "../../ui/StatusPill";
 import { Txt } from "../../ui/Txt";
 import { issueError } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
@@ -19,6 +20,7 @@ import { Clamp } from "./Clamp";
 import { CommentField } from "./CommentField";
 import { DetailBar, DetailScroll, HideListItem, roomFor } from "./DetailLayout";
 import { pausedUntil } from "./failures";
+import { ForgeReference } from "./ForgeReference";
 import { IssueActivity, useIssueActivityFilter } from "./IssueActivity";
 import { IssueCard, type IssueCardSection } from "./IssueCard";
 import { issueStateName, issueStatus } from "./IssueStatus";
@@ -29,7 +31,6 @@ import { ReviewChat, useReviewChat } from "./ReviewChat";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
 import { ReviewEdit, ReviewReactions } from "./ReviewFields";
 import { ReviewSection } from "./ReviewSection";
-import { ForgeReference, StatusPill, StatusPillTrigger } from "./StatusPill";
 import { reviewEntryKey } from "./targets";
 
 class IssueReadError extends Error {
@@ -102,7 +103,7 @@ function IssueHeader(props: { title: string; author?: string | null; createdAt?:
       save={(title) => writes.update({ title: title.trim() })}>
       <Txt size="heading" weight="semibold" lines={2} shrink testID="issue-title">{props.title}</Txt>
     </ReviewEdit>
-    <View class="h-[22px] min-w-0 flex-row items-center gap-2">
+    <View class="h-6 min-w-0 flex-row items-center gap-2">
       <If when={props.author}>
         {(login) => <>
           <Avatar size={20} name={login()} src={writes.avatarOf(login())} />
@@ -215,7 +216,7 @@ export function IssueDetail(props: {
         <RefreshButton label={t("issue.refresh")} testID="issue-refresh" offline={!online()} refreshing={online() && asked()}
           staleSince={data.staleSince()} onPress={refresh} />
         <Menu label={t("issue.options")} align="end"
-          trigger={<MenuIconTrigger icon="more" label={t("issue.options")} size={24} iconSize={14} testID="issue-panel-options" />}>
+          trigger={<MenuIconTrigger icon="more" label={t("issue.options")} testID="issue-panel-options" />}>
           <MenuItem label={t("pr.openOnGitHub")} onSelect={() => void openUrl(props.url)} />
           <MenuItem label={t("issue.copyLink")} testID="issue-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
           <MenuItem label={t("issue.copyNumber")} testID="issue-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />

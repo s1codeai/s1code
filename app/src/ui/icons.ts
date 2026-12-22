@@ -88,6 +88,9 @@ import microChevronDown from "../../assets/icons/micro/chevron-down.svg";
 import microChevronLeft from "../../assets/icons/micro/chevron-left.svg";
 import microChevronRight from "../../assets/icons/micro/chevron-right.svg";
 import microClose from "../../assets/icons/micro/close.svg";
+import microDownload from "../../assets/icons/micro/download.svg";
+import microPlus from "../../assets/icons/micro/plus.svg";
+import microRefresh from "../../assets/icons/micro/refresh.svg";
 
 export const icons = {
   agent,
@@ -183,6 +186,9 @@ export const microIcons = {
   "chevron-left": microChevronLeft,
   "chevron-right": microChevronRight,
   close: microClose,
+  download: microDownload,
+  plus: microPlus,
+  refresh: microRefresh,
 };
 
 export type IconName = keyof typeof icons;

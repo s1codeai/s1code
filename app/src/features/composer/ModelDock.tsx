@@ -1,3 +1,4 @@
+import { corner } from "../../ui/control";
 import { horizontalMeasurements } from "../../ui/layout";
 import { computed, Scroll, untracked, View, type JSX, type ScrollRef, type WheelEvent } from "nsh";
 import { t } from "nsh/i18n";
@@ -11,6 +12,7 @@ import { Material, materialShade } from "../../ui/Material";
 import { glide, moving } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { scrollEdges } from "../../ui/scrollEdges";
+import { rowHover } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { accountInitials, accountName } from "../settings/providers/accounts";
@@ -83,13 +85,14 @@ export function ModelDock(props: ModelDockProps) {
     });
   });
   const slide = glide(() => `${place()?.x}/${place()?.width}`, () => place() !== undefined);
+  const face = () => props.compact ? corner.row : corner.card;
   const tile = (id: string, label: string, name: string, art: (lit: boolean) => JSX.Element, options: { disabled: () => boolean; detail: () => string | undefined; mark?: () => string | undefined }) => {
     const on = () => props.focus === id;
     const narrow = () => props.compact && !options.mark?.();
     return (
       <View
         class="h-full shrink-0"
-        classList={{ "min-w-8": !narrow(), "min-w-6.5": narrow(), "max-w-[52px] grow basis-0": !(on() && props.named), "px-2": on() && props.named, "rounded-(--radius-card) hover:bg-surface-2": !options.disabled() && !on() }}
+        classList={{ "min-w-8": !narrow(), "min-w-6.5": narrow(), "max-w-13 grow basis-0": !(on() && props.named), "px-2": on() && props.named, [`${rowHover} ${face()}`]: !options.disabled() && !on() }}
         onMouseEnter={() => hover.enter(id)}
         onMouseLeave={() => hover.leave(id)}
         onFocusIn={() => {
@@ -102,7 +105,7 @@ export function ModelDock(props: ModelDockProps) {
         <Pressable
           testID={`${props.prefix}-${id === favoritesTab ? "favorites" : id}`}
           label={label}
-          shape="dock"
+          shape={props.compact ? "dockCompact" : "dock"}
           selected={on()}
           disabled={options.disabled()}
           description={options.detail()}
@@ -111,7 +114,7 @@ export function ModelDock(props: ModelDockProps) {
             props.onOpen(id);
           }}
         >
-          <View class="relative size-[18px] shrink-0">
+          <View class="relative size-4.5 shrink-0">
             <View class="absolute inset-0 transition-opacity duration-90" classList={{ "opacity-0": on() }}>{art(false)}</View>
             <View class="absolute inset-0 transition-opacity duration-90" classList={{ "opacity-0": !on() }} style={materialShade()}>{art(true)}</View>
           </View>
@@ -133,7 +136,7 @@ export function ModelDock(props: ModelDockProps) {
           <If when={place()}>
             {(spot) => (
               <View ref={slide} class="pointer-events-none absolute bottom-0 top-0.5" style={{ left: spot().x, width: spot().width }}>
-                <Material class="absolute inset-0 rounded-(--radius-card)" kind={props.kind} energy={calm.get(props.kind ?? "") ?? 0.75} />
+                <Material class={`absolute inset-0 ${face()}`} kind={props.kind} energy={calm.get(props.kind ?? "") ?? 0.75} />
               </View>
             )}
           </If>

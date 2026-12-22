@@ -115,6 +115,7 @@ family = "action"
 name = "plus"
 meaning = "添加"
 family = "action"
+micro = true
 
 [[icon]]
 name = "close"
@@ -167,6 +168,7 @@ family = "status"
 name = "refresh"
 meaning = "刷新"
 family = "action"
+micro = true
 
 [[icon]]
 name = "search"
@@ -420,6 +422,7 @@ micro = false
 name = "download"
 meaning = "下载文件"
 family = "action"
+micro = true
 
 [[icon]]
 name = "play"

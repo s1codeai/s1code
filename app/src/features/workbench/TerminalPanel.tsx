@@ -1,3 +1,4 @@
+import { corner } from "../../ui/control";
 import { outputLinks, WebLinks } from "../thread/WebLinks";
 import { Clipboard, effect, platform, signal, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
@@ -186,7 +187,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       </ContextMenu>
       <If when={!!actionSelection()}>
         <View
-          class="absolute right-2 top-2 bg-raised rounded-(--radius-row)"
+          class={`absolute right-3.5 top-2 bg-raised ${corner.compact}`}
           onTouchStart={startActionPress}
           onTouchEnd={endActionPress}
           onTouchCancel={endActionPress}
@@ -201,7 +202,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
                 actionSelection.set(selection());
               }
             }}
-            trigger={<MenuIconTrigger icon="chat" label={selectionLabel()} testID="terminal-selection-actions" />}
+            trigger={<MenuIconTrigger icon="chat" size="small" label={selectionLabel()} testID="terminal-selection-actions" />}
           >
             <SelectionMenu record={actionSelection} testID="terminal-selection" />
           </Menu>
@@ -209,7 +210,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       </If>
       <If when={exit()}>
         {(ended) => (
-          <View testID="terminal-exited" class="shrink-0 flex-row items-center gap-3 border-t border-line-1 px-3 py-2">
+          <View testID="terminal-exited" class="shrink-0 flex-row items-center gap-3 border-t border-line-1 py-2 pl-4 pr-3.5">
             <Txt size="small" tone="3" grow>
               {ended().code === null ? t("terminal.ended") : t("terminal.exited", { code: String(ended().code) })}
             </Txt>

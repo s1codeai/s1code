@@ -14,7 +14,7 @@ import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { InlineInput } from "../../../ui/InlineInput";
 import { Menu, MenuItem } from "../../../ui/Menu";
-import { SettingBlock, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { AddRow, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { errorStatus, warningStatus } from "../../../ui/Status";
 import { settingsTarget as env } from "../../environments/target";
 import { AgentMaintenanceRows } from "../../updates/SettingsUpdates";
@@ -113,7 +113,7 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
               </If>
             </>
           }>
-            <Button label={t("common.cancel")} onPress={setup.cancel} testID="provider-sign-in-cancel" />
+            <RowEnd><Button label={t("common.cancel")} onPress={setup.cancel} testID="provider-sign-in-cancel" /></RowEnd>
           </If>
         </SettingRow>
       </Target>
@@ -140,23 +140,21 @@ function ProjectsGroup(props: { agent: AgentView }) {
           <Each of={mine()} key={projectKey}>
             {(project) => (
               <SettingRow dense title={project().name} leading={<Icon name="folder" size={16} tone="3" />} testID={`provider-project-${project().projectId}`}>
-                <IconButton icon="close" size={26} iconSize={14} label={t("settings.agents.stopInProject", { project: project().name })} disabled={!operable()}
-                  onPress={() => persist(setProjectAgent(project(), ""))} />
+                <RowEnd>
+                  <IconButton icon="close" label={t("settings.agents.stopInProject", { project: project().name })} disabled={!operable()}
+                    onPress={() => persist(setProjectAgent(project(), ""))} />
+                </RowEnd>
               </SettingRow>
             )}
           </Each>
-          <SettingBlock>
-            <View class="-ml-2 flex-row">
-              <Menu label={t("settings.agents.chooseProject")} trigger={
-                <Button icon="plus" opensPopup label={t("settings.agents.chooseProject")} disabled={!operable() || !rest().length} testID="provider-project-add" />
-              }>
-                <Each of={rest()} key={projectKey}>
-                  {(project) => <MenuItem icon="folder" label={project().name} testID={`provider-project-add-${project().projectId}`}
-                    onSelect={() => persist(setProjectAgent(project(), props.agent.agentId))} />}
-                </Each>
-              </Menu>
-            </View>
-          </SettingBlock>
+          <Menu label={t("settings.agents.chooseProject")} trigger={
+            <AddRow label={t("settings.agents.chooseProject")} disabled={!operable() || !rest().length} testID="provider-project-add" />
+          }>
+            <Each of={rest()} key={projectKey}>
+              {(project) => <MenuItem icon="folder" label={project().name} testID={`provider-project-add-${project().projectId}`}
+                onSelect={() => persist(setProjectAgent(project(), props.agent.agentId))} />}
+            </Each>
+          </Menu>
         </SettingGroup>
       </Target>
     </If>

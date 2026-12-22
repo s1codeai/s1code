@@ -2,9 +2,10 @@ import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, View
 import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
+import { ControlRow } from "./ControlRow";
 import { IconButton } from "./IconButton";
 import { Pressable } from "./Pressable";
-import { floating } from "./styles";
+import { toolbarFrame } from "./styles";
 import { Txt } from "./Txt";
 import { scrollbarTheme } from "./scrollbar";
 
@@ -81,19 +82,19 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
           <View class="pointer-events-none pr-1"><Txt testID="result-page" size="small" tone="4" tabular>{t("result.page", { index: index() + 1, count: pages().length })}</Txt></View>
         </If>
         <If when={page()?.download ?? props.reader.download}>
-          {(download) => <IconButton icon="download" size={28} label={t("files.download")} testID="result-download" onPress={() => download()()} />}
+          {(download) => <IconButton icon="download" label={t("files.download")} testID="result-download" onPress={() => download()()} />}
         </If>
         <If when={props.reader.remove}>
-          {(remove) => <IconButton icon="trash" size={28} label={t("result.remove")} testID="result-remove"
+          {(remove) => <IconButton icon="trash" label={t("result.remove")} testID="result-remove"
             onPress={() => { props.close(); remove()(); }} />}
         </If>
-        <IconButton icon="close" size={28} label={t("common.close")} onPress={props.close}
+        <IconButton icon="close" label={t("common.close")} onPress={props.close}
           testID="dialog-close" buttonRef={button => { closeButton = button; }} />
       </View>
       <View class="mb-4 min-h-0 flex-1 flex-row items-center" style={{ pointerEvents: "box-none" }}>
         <View class="w-14 shrink-0 items-center" style={{ pointerEvents: "box-none" }}>
           <If when={pages().length > 1}>
-            <IconButton icon="chevron-left" size={28} label={t("result.previous")} testID="result-previous" focusable={false}
+            <IconButton icon="chevron-left" label={t("result.previous")} testID="result-previous" focusable={false}
               disabled={index() === 0} onPress={() => turn(-1)} />
           </If>
         </View>
@@ -113,7 +114,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
         </View>
         <View class="w-14 shrink-0 items-center" style={{ pointerEvents: "box-none" }}>
           <If when={pages().length > 1}>
-            <IconButton icon="chevron-right" size={28} label={t("result.next")} testID="result-next" focusable={false}
+            <IconButton icon="chevron-right" label={t("result.next")} testID="result-next" focusable={false}
               disabled={index() === pages().length - 1} onPress={() => turn(1)} />
           </If>
         </View>
@@ -123,7 +124,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
           <Each of={pages()} key="index">
             {(entry, at) => (
               <Pressable label={entry().title} shape="inline" focusable={false} testID={`result-page-${at()}`} onPress={() => index.set(at())}>
-                <View class="h-11 w-16 overflow-hidden rounded-(--radius-glyph)" classList={{ "opacity-40": at() !== index() }}>
+                <View class="h-11 w-16 overflow-hidden rounded-(--radius-compact)" classList={{ "opacity-40": at() !== index() }}>
                   {entry().thumb()}
                 </View>
               </Pressable>
@@ -220,7 +221,7 @@ export function ResultActions(props: ActionProps) {
       <If when={located()}>
         <View testID="result-location" class="pointer-events-none absolute left-0 top-0 z-10 h-6 w-0.5 rounded-full bg-reference" />
       </If>
-      <View class={`absolute right-1 z-10 flex-row items-center rounded-(--radius-compact) p-0.5 shadow-sm ${floating}`}
+      <View class={`absolute right-1 z-10 shadow-sm ${toolbarFrame}`}
         ref={view => { anchor = view; }}
         onFocusIn={() => focus.change(true)}
         onFocusOut={() => focus.change(false)}
@@ -231,26 +232,28 @@ export function ResultActions(props: ActionProps) {
           "group-hover:opacity-100": !trackingResultPointer(),
         }}
         testID={`${props.testID}-actions`}>
+        <ControlRow height={24}>
         <If when={canQuote()}>
-          <IconButton icon="reply" label={t("result.quote")} size={24} iconSize={14}
+          <IconButton icon="reply" label={t("result.quote")}
             testID={`${props.testID}-quote`}
             onPress={insert} />
         </If>
         <If when={props.text}>
           {(text) => (
-            <IconButton icon={copier?.copied() ? "check" : "copy"} label={copier?.copied() ? t("toast.copied") : t("thread.copy")} size={24} iconSize={14}
+            <IconButton icon={copier?.copied() ? "check" : "copy"} label={copier?.copied() ? t("toast.copied") : t("thread.copy")}
               testID={`${props.testID}-copy`} onPress={() => copier?.copy(text()())} />
           )}
         </If>
         <If when={props.download}>
-          {(download) => <IconButton icon="download" label={t("files.download")} size={24} iconSize={14}
+          {(download) => <IconButton icon="download" label={t("files.download")}
             testID={`${props.testID}-download`} onPress={() => download()()} />}
         </If>
         <If when={props.preview}>
-          <IconButton icon="maximize" label={t("result.enlarge")} size={24} iconSize={14}
+          <IconButton icon="maximize" label={t("result.enlarge")}
             testID={`${props.testID}-enlarge`} buttonRef={button => { trigger = button; }} onPress={enlarge} />
         </If>
         {props.children}
+        </ControlRow>
       </View>
     </If>
   );

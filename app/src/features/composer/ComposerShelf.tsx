@@ -4,7 +4,6 @@ import { FloatingIconButton } from "../../ui/IconButton";
 import { composerInset } from "../../ui/layout";
 import { glide, Pop } from "../../ui/motion";
 import { chipGap, NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
-import { Tip } from "../../ui/Tip";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
 const BUTTON = 28;
@@ -30,7 +29,7 @@ export function ComposerShelf(props: { chips: NoticeChip[] }) {
                 <FloatingIconButton
                   icon="arrow-down"
                   label={t("thread.scrollToBottom")}
-                  tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
+                  tip={{ placement: "top" }}
                   onPress={() => go()()}
                   testID={scopedTestId(scope, "scroll-bottom")}
                 />

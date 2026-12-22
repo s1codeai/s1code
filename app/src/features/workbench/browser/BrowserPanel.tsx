@@ -28,7 +28,7 @@ function Diagnostics(props: { feed: BrowserFeed; close: () => void }) {
   watch(props.feed.ready, (ready) => { if (ready) refresh(); });
   const rows = computed(() => props.feed.logs().filter((line) => (line.kind === "network") === network()));
   return (
-    <View class="h-[164px] shrink-0 border-t border-line-1" testID="browser-diagnostics">
+    <View class="h-41 shrink-0 border-t border-line-1" testID="browser-diagnostics">
       <PanelBar>
         <Button size="small" label={t("browser.console")} selected={!network()} testID="browser-console" onPress={() => network.set(false)} />
         <Button size="small" label={t("browser.network")} selected={network()} testID="browser-network" onPress={() => network.set(true)} />
@@ -36,7 +36,7 @@ function Diagnostics(props: { feed: BrowserFeed; close: () => void }) {
         <IconButton label={t("browser.refresh")} icon="refresh" onPress={refresh} />
         <IconButton label={t("common.close")} icon="close" testID="browser-hide-tools" onPress={props.close} />
       </PanelBar>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-3 py-1.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-4 py-1.5">
         <If when={!rows().length}><Txt tone="3" size="small">{t("browser.noLogs")}</Txt></If>
         <Each of={rows()} key="index">
           {(line) => <View selectable class="py-0.5">

@@ -2,7 +2,9 @@ import { signal, View, type InputRef, type JSX } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
-import { fieldFocus } from "./styles";
+import { control } from "./control";
+import { NavRows } from "./ListItem";
+import { fieldFocus, fieldFrame, textFrame } from "./styles";
 import { Tip } from "./Tip";
 
 export type TextFieldProps = {
@@ -64,10 +66,10 @@ export function TextField(props: TextFieldProps) {
       onBlur={() => commit()}
       class="min-w-0 px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
       classList={{
-        "rounded-(--radius-row) border bg-raised": props.variant !== "bare",
+        [props.multiline ? textFrame : fieldFrame]: props.variant !== "bare",
         [`border-line-2 ${fieldFocus}`]: props.variant !== "bare" && !failure.text(),
         "border-destructive": props.variant !== "bare" && Boolean(failure.text()),
-        "h-7": !props.multiline,
+        [control[28].height]: !props.multiline,
         "min-h-24 max-h-48 py-2": props.multiline === true,
         "font-mono text-[12px]": props.mono === true,
         "text-[13px]": props.mono !== true,
@@ -96,16 +98,19 @@ export type SearchFieldProps = {
 export function SearchField(props: SearchFieldProps) {
   const underline = () => props.variant === "underline";
   const plain = () => props.variant === "plain";
+  const nav = NavRows();
   return (
     <View
       class="min-w-0 flex-row items-center"
       classList={{
-        [`h-7 flex-1 gap-[7px] rounded-(--radius-row) border border-line-2 bg-raised pl-[9px] ${fieldFocus}`]: !underline() && !plain(),
-        "h-9 shrink-0 gap-2 border-b border-line-1 px-1": underline(),
-        "h-9 flex-1 gap-2 px-1": plain(),
+        [`flex-1 border-line-2 pl-2 ${fieldFrame} ${control[28].height} ${fieldFocus}`]: !underline() && !plain(),
+        "gap-2": !nav,
+        "gap-[11px]": nav,
+        "h-10 shrink-0 border-b border-line-1 px-1": underline(),
+        "h-10 flex-1 px-1": plain(),
       }}
     >
-      <Icon name="search" size={14} tone="4" />
+      <Icon name="search" tone="4" />
       <BaseInput
         ref={props.inputRef}
         testID={props.testID}

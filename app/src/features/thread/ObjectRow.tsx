@@ -2,7 +2,7 @@ import { View, type JSX, type PressEvent } from "nsh";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Chevron } from "../../ui/motion";
-import { focusRing, rowHover } from "../../ui/styles";
+import { focusRing, rowHover, traceRow } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
 export function ObjectRow(props: {
@@ -29,7 +29,7 @@ export function ObjectRow(props: {
   return (
     <View
       testID={props.testID}
-      class="-mx-2 rounded-(--radius-row) px-2 py-[3px]"
+      class={traceRow}
       classList={{ [`group ${rowHover} ${focusRing}`]: interactive() }}
       role={role()}
       focusable={interactive()}

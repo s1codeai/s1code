@@ -6,7 +6,7 @@ import { hasPermission, settingsIn } from "../../store/session";
 import { updateSettingsIn } from "../../store/settings";
 import type { EnvironmentView, SettingsView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
+import { HeadEnd, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -60,7 +60,7 @@ function PriceRows(props: { envId: string; edit?: (price: Price) => void; disabl
       {(price) => (
         <SettingRow title={price().model} description={t("usage.price.rates", { input: price().input, output: price().output })}>
           <If when={props.edit}>
-            {(edit) => <Button label={t("usage.price.edit")} testID="usage-price-edit" disabled={props.disabled} onPress={() => edit()(price())} />}
+            {(edit) => <RowEnd><Button label={t("usage.price.edit")} testID="usage-price-edit" disabled={props.disabled} onPress={() => edit()(price())} /></RowEnd>}
           </If>
         </SettingRow>
       )}
@@ -118,7 +118,7 @@ function UsagePriceEditor(props: { machine: EnvironmentView }) {
       raised
       label={t("usage.group.prices")}
       testID="usage-prices"
-      trailing={<Button label={t("usage.price.add")} icon="plus" testID="usage-price-add" disabled={draft() !== null || busy()} onPress={() => edit()} />}
+      trailing={<HeadEnd height={24}><Button label={t("usage.price.add")} icon="plus" testID="usage-price-add" disabled={draft() !== null || busy()} onPress={() => edit()} /></HeadEnd>}
     >
       <SettingBlock>
         <Txt size="small" tone="3">{t("usage.price.hint")}</Txt>

@@ -7,10 +7,12 @@ import { canManageLinks, threadOf } from "../../store/session";
 import { linkIssue, unlinkIssue } from "../../store/threads";
 import type { IssueFailure, ThreadIssueView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { rowShell } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
@@ -88,7 +90,7 @@ function ManageIssues(props: { thread: ThreadView }) {
         <View class="-mx-2">
       <Each of={props.thread.issues} key={(issue) => issue.url}>
         {(issue) => (
-          <View class="min-w-0 flex-row items-center gap-1 rounded-(--radius-row) py-1 pl-2 pr-1 hover:bg-surface-2" testID="thread-issue-row">
+          <View class={`gap-1 py-1 pl-2 pr-1 ${rowShell}`} testID="thread-issue-row">
             <Pressable shape="fill" label={t("issue.open")} onPress={() => {
               openThread(props.thread.threadId, props.thread.envId);
               openIssue(props.thread, issue());
@@ -99,8 +101,10 @@ function ManageIssues(props: { thread: ThreadView }) {
                 <Txt lines={1} tone="3" size="small">{issue().key.scope} {issue().displayKey}</Txt>
               </View>
             </Pressable>
-            <Button label={t("issue.unlink")} disabled={!writable() || update.busy()} testID="thread-issue-unlink"
-              onPress={() => void update(issue())} />
+            <ControlRow height={28} spacing="mixed">
+              <Button label={t("issue.unlink")} disabled={!writable() || update.busy()} testID="thread-issue-unlink"
+                onPress={() => void update(issue())} />
+            </ControlRow>
           </View>
         )}
       </Each>

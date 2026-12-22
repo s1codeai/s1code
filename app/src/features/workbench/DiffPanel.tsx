@@ -135,7 +135,7 @@ function LargeFileRow(props: { file: PaneFile }) {
   const state = () => largeFiles().get(props.file.path)?.kind;
   const busy = () => state() === "loading";
   return (
-    <View class="h-7 flex-row items-center gap-2 pl-[34px] pr-3" testID={`diff-large-${props.file.path}`}>
+    <View class="h-7 flex-row items-center gap-2 pl-10 pr-3.5" testID={`diff-large-${props.file.path}`}>
       <View class="min-w-0 flex-1">
         <StatusLine status={state() === "error" ? errorStatus(t("diff.unavailable")) : null} hint={t("diff.tooLarge")} />
       </View>
@@ -283,13 +283,13 @@ export function DiffPanel(props: { width: number }) {
           <RefreshButton testID="diff-refresh" label={t("diff.refresh")} refreshing={loading()} offline={diffOffline()}
             staleSince={staleSince()} disabled={refreshCommand.disabled()} onPress={refresh} />
           <If when={selection()}>
-            <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" size={24} iconSize={14}
+            <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" size="small"
               label={t("context.selectionActions")} testID="diff-selection-actions" />}>
               <SelectionMenu record={selection} testID="diff" />
             </Menu>
           </If>
           <DiffOptionsMenu layout={layout} items={options} />
-          <IconButton icon="file-tree" size={24} iconSize={14} label={treeCommand.label()} disabled={treeCommand.disabled?.()}
+          <IconButton icon="file-tree" size="small" label={treeCommand.label()} disabled={treeCommand.disabled?.()}
             selected={showTree()} onPress={treeCommand.run} testID={treeCommand.id} />
           <GitActions thread={thread()} disabled={!firstLoadFinished()} compact={props.width < 520} />
         </PanelBar>}
@@ -331,7 +331,7 @@ function DiffError(props: { error: FailureCode; retry: () => void }) {
     return t("diff.unavailable");
   };
   return (
-    <View class="flex-row items-center gap-2 px-3 py-1.5" testID="diff-error">
+    <View class="flex-row items-center gap-2 py-1.5 pl-4 pr-3.5" testID="diff-error">
       <Txt size="small" tone="warning" grow>{text()}</Txt>
       <Button label={t("files.retry")} variant="outline" size="small" testID="diff-retry" disabled={diffOffline() || loading()} onPress={props.retry} />
     </View>

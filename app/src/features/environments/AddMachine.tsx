@@ -4,7 +4,7 @@ import { connectConfigured } from "../../shared/connectConfig";
 import { CopyButton } from "../../shared/CopyButton";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { SettingGroup, SettingRow } from "../../ui/Setting";
+import { SettingGroup, SettingRow, RowArrow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { awaitMachine, HostRequests } from "./Account";
 import { accountName, signedIn, signIn } from "./accountState";
@@ -33,7 +33,7 @@ export function AddMachine() {
           </SettingRow>
         </If>
         <SettingRow title={t("machines.addLink")} description={t("machines.addLinkHint")} leading={<Icon name="web" size={16} tone="3" />} onPress={openPairDialog} testID="add-machine-link">
-          <Icon name="chevron-right" size={14} tone="4" />
+          <RowArrow />
         </SettingRow>
         <If when={connectConfigured()}>
           <SettingRow title={t("machines.addServer")} description={signedIn() ? undefined : t("machines.addServerSignIn")} leading={<Icon name="terminal" size={16} tone="3" />}

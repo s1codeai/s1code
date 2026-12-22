@@ -104,11 +104,10 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
     <View class="flex-col px-3 pb-3 pt-3" testID="picker-card">
       <View class="relative h-7 flex-row items-center gap-0.5">
         <LevelTitle text={title()} kind={kind()} energy={energy()} quiet={!adjustable()} description={effort().description} />
-        <IconButton icon="search" size={28} label={t("picker.openSearch")} tip={{ placement: "top" }} testID="picker-open-search" onPress={() => state.change({ catalog: true })} />
+        <IconButton icon="search" label={t("picker.openSearch")} tip={{ placement: "top" }} testID="picker-open-search" onPress={() => state.change({ catalog: true })} />
         <IconButton
           testID="picker-favorite"
           icon={favoriteIcon(starred())}
-          size={28}
           label={starred() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
           tip={{ placement: "top" }}
           disabled={!state.selectedRow()}
@@ -252,7 +251,7 @@ export function ModelPicker(props: ModelPickerProps) {
         placement={fit().placement}
         align="end"
         margin={popoverMargin()}
-        soft
+        picker
         size="large"
         trigger={
           <MenuTrigger

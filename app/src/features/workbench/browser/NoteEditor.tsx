@@ -5,6 +5,7 @@ import type { BrowserRect } from "../../../store/types";
 import { AnnotationChip } from "../../../ui/Annotation";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
+import { floatingNote } from "../../../ui/styles";
 import { Tip } from "../../../ui/Tip";
 import { motionEnabled } from "../../../ui/motion";
 import {
@@ -102,7 +103,7 @@ function Editor(props: { notes: Notes; edit: Accessor<Edit>; left: number; top: 
     duration: 145, easing: "easeOut", keyframes: { opacity: [0, 1], scale: [0.975, 1], translateY: [3, 0] },
   } : undefined });
   return (
-    <View testID="browser-note" class="absolute z-20 gap-1 rounded-(--radius-dock) border border-line-2 bg-pick-panel px-3 py-2 shadow-lg"
+    <View testID="browser-note" class={`absolute z-20 gap-1 bg-pick-panel shadow-lg ${floatingNote}`}
       onLayout={({ bounds }) => props.onHeight(bounds.size.height)}
       style={{ ...motion.style, left: props.left, top: props.top, width: props.width }}>
       <View class="min-h-6 min-w-0 flex-row items-start gap-1">
@@ -114,7 +115,7 @@ function Editor(props: { notes: Notes; edit: Accessor<Edit>; left: number; top: 
             </View>
           )}
         </If>
-        <IconButton size={20} iconSize={14} icon="close" label={t("common.cancel")} testID="browser-note-dismiss" onPress={dismiss} />
+        <IconButton size="small" icon="close" label={t("common.cancel")} testID="browser-note-dismiss" onPress={dismiss} />
       </View>
       <View class="min-w-0 flex-row items-center gap-1.5">
         <If when={!editing()} else={<Txt tone="2" size="ui">{t("browser.editing", { number: String((props.edit().index ?? 0) + 1) })}</Txt>}>
@@ -127,7 +128,7 @@ function Editor(props: { notes: Notes; edit: Accessor<Edit>; left: number; top: 
             <Icon name="info" size={14} tone="3" />
           </View>
         </If>
-        <IconButton icon={action()} variant="solid" size={24}
+        <IconButton icon={action()} variant="solid"
           label={batch() || editing() ? t("browser.save") : t("browser.send")} testID="browser-note-submit"
           disabled={!ready()} busy={notes.busy()} onPress={save} />
       </View>

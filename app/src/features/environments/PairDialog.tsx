@@ -7,6 +7,7 @@ import type { PairingPreview } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { callout } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -185,8 +186,8 @@ export function PairDialogHost() {
           <>
             <If when={preview()}>
               {(attempt) => (
-                <View testID="pair-preview" class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-1 px-2.5 py-2">
-                  <Icon name="cloud" size={14} tone="3" />
+                <View testID="pair-preview" class={`flex-row items-center gap-2 ${callout}`}>
+                  <Icon name="cloud" size={16} tone="3" />
                   <View class="min-w-0 flex-1">
                     <Txt weight="medium" lines={1} shrink>{attempt().label ?? attempt().origin ?? ""}</Txt>
                     <If when={attempt().origin}>

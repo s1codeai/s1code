@@ -9,10 +9,11 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Input } from "../../ui/Input";
 import { MenuItem } from "../../ui/Menu";
-import { fieldFocus } from "../../ui/styles";
+import { SplitRow } from "../../ui/SplitRow";
+import { fieldFocus, cardInset, noteField } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { askInComposer } from "../forge/handoff";
-import { SplitRow, SummaryIcon, SummaryLine } from "./DetailsParts";
+import { SummaryIcon, SummaryLine } from "./DetailsParts";
 import { GitActionButton, runGitPrimary, type GitControls } from "./GitActions";
 import { quickActions } from "./gitFlow";
 
@@ -41,7 +42,7 @@ export function ChangesFooter(props: { thread: ThreadView; controls: GitControls
     <If when={!shared()} else={
       <If when={pr()}>
         {(current) => (
-          <View class="px-1 pb-1" testID="changes-synced">
+          <View class={cardInset.body} testID="changes-synced">
             <SummaryLine>
               <SummaryIcon><Icon name="check-circle" size={16} tone="success" /></SummaryIcon>
               <Txt lines={1} grow>{t("changes.pushedTo", { number: current().number })}</Txt>
@@ -51,16 +52,16 @@ export function ChangesFooter(props: { thread: ThreadView; controls: GitControls
         )}
       </If>
     }>
-      <View testID="changes-summary-git" class="min-w-0 px-1 pb-1">
+      <View testID="changes-summary-git" class={`min-w-0 ${cardInset.body}`}>
         <If when={pushes.has(choice()) && ahead() > 0 && !busy()}>
           <SummaryLine testID="changes-unpushed">
             <SummaryIcon><Icon name="commit" size={16} tone="3" /></SummaryIcon>
             <Txt lines={1} grow>{tn("changes.unpushed", ahead())}</Txt>
           </SummaryLine>
         </If>
-        <View class="gap-1.5 px-1 pb-1 pt-1">
+        <View class="gap-1 pt-1">
           <If when={composes()}>
-            <View class={`min-h-7 flex-row items-center rounded-(--radius-row) border border-line-2 px-2 py-[3px] ${fieldFocus}`}>
+            <View class={`min-h-7 flex-row items-center ${noteField} ${fieldFocus}`}>
               <Input small variant="line" value={git.note()} disabled={busy()} testID="changes-commit-message" accessibilityLabel={t("git.action.message")}
                 placeholder={git.info()?.canGenerate === false ? t("git.action.message") : t("changes.messageHint")}
                 onChange={git.note.set} onSubmit={() => { if (git.canPrimary() && !git.busy()) runGitPrimary(props.controls); }} />

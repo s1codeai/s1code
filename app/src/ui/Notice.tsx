@@ -6,11 +6,13 @@ import type { IconName } from "./icons";
 import { IconButton } from "./IconButton";
 import { composerOverhang, isNarrow } from "./layout";
 import { Presence } from "./motion";
+import { corner } from "./control";
+import { ControlRow } from "./ControlRow";
 import { floating, focusRing, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
-export const noticeFrame = `w-full rounded-(--radius-dock) ${floating} shadow-sm`;
+const noticeFrame = `w-full ${corner.card} ${floating} shadow-sm`;
 
 export type NoticeProps = {
   glyph?: GlyphKind;
@@ -31,9 +33,9 @@ export type NoticeProps = {
 
 function Lead(props: Pick<NoticeProps, "glyph" | "icon" | "iconTone">) {
   return (
-    <View class="size-3.5 shrink-0 items-center justify-center">
+    <View class="size-4 shrink-0 items-center justify-center">
       <If when={props.glyph}>{(kind) => <Glyph kind={kind()} />}</If>
-      <If when={props.glyph ? undefined : props.icon}>{(name) => <Icon name={name()} size={14} tone={props.iconTone ?? "3"} />}</If>
+      <If when={props.glyph ? undefined : props.icon}>{(name) => <Icon name={name()} size={16} tone={props.iconTone ?? "3"} />}</If>
     </View>
   );
 }
@@ -56,9 +58,13 @@ function Body(props: NoticeProps) {
         <If when={props.detail}>{(detail) => <Txt size="small" tone="3" lines={2}>{detail()}</Txt>}</If>
       </View>
       <If when={props.trailing}>{(text) => <Txt size="small" tone="2" hoverTone="1">{text()}</Txt>}</If>
-      <If when={props.actions}><View class="shrink-0 flex-row items-center gap-0.5">{props.actions}</View></If>
-      <If when={props.dismiss}>
-        {(dismiss) => <IconButton icon="close" size={24} iconSize={14} label={dismiss().label} onPress={dismiss().onPress} />}
+      <If when={props.actions || props.dismiss}>
+        <ControlRow height={24}>
+          {props.actions}
+          <If when={props.dismiss}>
+            {(dismiss) => <IconButton icon="close" label={dismiss().label} onPress={dismiss().onPress} />}
+          </If>
+        </ControlRow>
       </If>
     </>
   );
@@ -67,7 +73,7 @@ function Body(props: NoticeProps) {
 export function Notice(props: NoticeProps) {
   const roomy = () => !props.actions && !props.dismiss;
   const layout = () => `${noticeFrame} min-h-9 flex-row items-center gap-2 py-0.5 pl-3`;
-  const spacing = () => ({ "pr-3": roomy(), "pr-1.5": !roomy(), "flex-wrap": isNarrow() });
+  const spacing = () => ({ "pr-3": roomy(), "pr-[5px]": !roomy(), "flex-wrap": isNarrow() });
   return (
     <If when={props.onPress} else={
       <View testID={props.testID} accessibilityLabel={props.label} class={layout()} classList={spacing()}>

@@ -22,6 +22,7 @@ export type LinkRowProps = {
   menu?: { label: string; testID?: string; items: () => JSX.Element };
   rail?: boolean;
   current?: boolean;
+  edge?: "panel" | "content";
   testID?: string;
   markID?: string;
   onPress: () => void;
@@ -30,8 +31,9 @@ export type LinkRowProps = {
 export function LinkRow(props: LinkRowProps) {
   const held = signal(false);
   return (
-    <View class="px-1">
+    <View class={props.edge === "content" ? "px-1" : "px-2"}>
       <ListItem
+        edge={props.edge ?? "panel"}
         label={props.title}
         accessibilityLabel={[props.reference, props.title, props.detail].filter(Boolean).join(", ")}
         testID={props.testID}
@@ -44,11 +46,11 @@ export function LinkRow(props: LinkRowProps) {
           <View class="flex-row items-center gap-2">
             <View class="relative size-4 items-center justify-center" testID={props.markID}>
               <If when={props.rail}>
-                <View class="absolute -top-3 left-[7.5px] h-3 w-px bg-line-2" />
+                <View class="absolute -top-3 left-2 h-3 -translate-x-1/2 w-px bg-line-2" />
               </If>
               <Icon name={props.icon} size={16} tone={props.tone} />
             </View>
-            <View class="min-w-[38px]">
+            <View class="min-w-9.5">
               <Txt tone="3" tabular lines={1}>{props.reference}</Txt>
             </View>
           </View>
@@ -69,7 +71,7 @@ export function LinkRow(props: LinkRowProps) {
 function WatchingMark() {
   return (
     <View class="size-4 items-center justify-center" tooltip={<Tip label={t("pr.watching")} />} testID="linked-watching">
-      <Icon name="bell" size={14} tone="3" />
+      <Icon name="bell" size={16} tone="3" />
     </View>
   );
 }
@@ -101,7 +103,7 @@ export function PullRequestRest(props: { pr: PullRequestMarks }) {
       <If when={checks()}>
         {(state) => (
           <View class="size-4 items-center justify-center" testID={`linked-checks-${state()}`}>
-            <Icon name={checkLooks[state()].icon} size={14} tone={checkLooks[state()].tone} />
+            <Icon name={checkLooks[state()].icon} size={16} tone={checkLooks[state()].tone} />
           </View>
         )}
       </If>

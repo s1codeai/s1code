@@ -4,6 +4,7 @@ import { clamp, partitionPoint } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
+import { corner } from "../../ui/control";
 import { motionEnabled } from "../../ui/motion";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { focusRing } from "../../ui/styles";
@@ -148,7 +149,7 @@ export function NavRail(props: {
           focusable={shown()}
           captureKeys={navKeys}
           accessibilityLabel={t("thread.jumpTo", { text: excerpt(ask(current()), 60) })}
-          class={`relative rounded-(--radius-glyph) ${focusRing}`}
+          class={`relative ${corner.glyph} ${focusRing}`}
           style={{ height: rail().height + 2 * PAD, width: tucked() ? TICK - 2 : TICK + 12, marginLeft: tucked() ? 0 : 8 }}
           onMouseMove={({ position, pressedButton }) => { if (pressedButton === null) point(nearest(position.y)); }}
           onMouseLeave={() => hover.set(null)}

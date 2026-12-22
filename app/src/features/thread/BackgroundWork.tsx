@@ -18,6 +18,7 @@ import { Spinner } from "../../ui/motion";
 import { DONE_MS, type ChipState, type NoticeChip } from "../../ui/NoticeChips";
 import { Pressable } from "../../ui/Pressable";
 import { ResultContext, ResultSource } from "../../ui/Result";
+import { callout, menuInset } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { isSideChat } from "../workbench/actions";
 import { backgroundEntries, entriesLabel, runningOutput, splitWork, workHeading, workName, type BackgroundEntry } from "./background";
@@ -46,7 +47,7 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
       </View>
       <If when={props.work.command}>
         {(command) => (
-          <View class="rounded-(--radius-row) bg-surface-2 px-2.5 py-2">
+          <View class={callout}>
             <ShellCommand command={command()} />
           </View>
         )}
@@ -77,8 +78,8 @@ export const backgroundDetails = signal(false);
 function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean; onPress: () => void }) {
   return (
     <Pressable shape="row" label={props.entry.name} testID={`background-row-${props.entry.id}`} onPress={props.onPress}>
-      <View class="min-h-8 w-full flex-row items-center gap-2 px-2 py-1">
-        <If when={props.live} else={<Icon name="background-waiting" size={14} tone="3" />}><Spinner /></If>
+      <View class="min-h-7 w-full flex-row items-center gap-2 px-2 py-1">
+        <If when={props.live} else={<Icon name="background-waiting" size={16} tone="3" />}><Spinner size={16} /></If>
         <View class="min-w-0 flex-1">
           <Txt tone="2" hoverTone="1" lines={1}>{props.entry.name}</Txt>
           <If when={props.entry.detail}>{(detail) => <Txt size="small" tone="3" lines={1}>{detail()}</Txt>}</If>
@@ -166,13 +167,13 @@ export function createBackgroundWork(askedFor: () => string | undefined) {
   };
   const list = () => (
     <View testID="background-work-list">
-      <View class="gap-px p-1">
+      <View class={`gap-px ${menuInset}`}>
         <Each of={entries()} key={(entry) => entry.id}>
           {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
         </Each>
       </View>
       <If when={work().length > 0}>
-        <View class="flex-row items-center justify-end border-t border-line-1 p-1">{stopButton("background-work-stop")}</View>
+        <View class={`flex-row items-center justify-end border-t border-line-1 ${menuInset}`}>{stopButton("background-work-stop")}</View>
       </If>
     </View>
   );

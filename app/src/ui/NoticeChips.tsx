@@ -4,7 +4,8 @@ import { watch } from "../lib/reactive";
 import { Elapsed } from "./Elapsed";
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
-import { IconButton } from "./IconButton";
+import { control, corner } from "./control";
+import { MicroButton } from "./IconButton";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { createFoldList, FoldShape, FoldSlot, FoldSwap, FoldText, foldMs, motionEnabled, Spinner, Swap } from "./motion";
@@ -16,7 +17,7 @@ import { breath, Txt } from "./Txt";
 export const DONE_MS = 1_400;
 export const chipGap = 6;
 const MOVED_CHIP_PRESS_DELAY_MS = 500;
-const DISMISS_WIDTH = 22;
+const DISMISS_WIDTH = 23;
 const BORDERS = 2;
 
 export type ChipState = "reply" | "action" | "warning" | "busy" | "failed" | "done";
@@ -121,7 +122,7 @@ function Chip(props: { chip: NoticeChip; identity?: unknown; tight: boolean; mov
   const state = (): ChipState => failure.text() ? "failed" : props.chip.state;
   const look = () => looks[state()];
   const tip = () => failure.text() ?? props.chip.tip;
-  const shell = () => classes("h-7 overflow-hidden rounded-full border", shape.closed() ? "w-7 shrink-0" : `min-w-0 shrink ${widest}`, look().frame);
+  const shell = () => classes("overflow-hidden border", control[28].height, corner.round, shape.closed() ? "w-7 shrink-0" : `min-w-0 shrink ${widest}`, look().frame);
   const held = () => shape.closed() ? shape.width() - chipGap - BORDERS - (props.chip.dismiss ? DISMISS_WIDTH : 0) : undefined;
   const press = (run: () => void) => {
     if (!dropped) pressing(failure, run);
@@ -180,9 +181,9 @@ function Chip(props: { chip: NoticeChip; identity?: unknown; tight: boolean; mov
   return (
     <If when={props.chip.dismiss} else={body(shell)}>
       {(dismiss) => (
-        <View class={classes(shell(), "flex-row items-center gap-0.5 pr-0.5")}>
+        <View class={classes(shell(), "flex-row items-center gap-0.5 pr-[3px]")}>
           {body(() => "h-full min-w-0 shrink rounded-full")}
-          <IconButton icon="close" size={20} iconSize={14} label={dismiss().label} onPress={dismiss().onPress}
+          <MicroButton icon="close" round label={dismiss().label} onPress={dismiss().onPress}
             testID={props.chip.testID ? `${props.chip.testID}-dismiss` : undefined} />
         </View>
       )}

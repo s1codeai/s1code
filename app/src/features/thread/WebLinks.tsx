@@ -2,6 +2,7 @@ import { Scroll, View } from "nsh";
 import { copyText } from "../../shared/feedback";
 import { workbenchPanes } from "../../shared/panes";
 import { nativeBrowser } from "../../store/browser";
+import { control, corner } from "../../ui/control";
 import type { MessageLinks } from "../../ui/MessageLinks";
 import { ThreadScopeContext } from "./scope";
 import { Button } from "../../ui/Button";
@@ -69,8 +70,8 @@ export function WebLink(props: { thread: ThreadRef; url: string; title?: string;
     <ContextMenu trigger={
       <View testID={props.testID} role={props.inline ? "link" : "button"} focusable copyText={props.inline ? props.title : undefined}
         accessibilityLabel={props.title ?? t("browser.openUrl", { url: props.url })}
-        class={`min-w-0 ${linkCursor} flex-row items-center gap-1.5 rounded-(--radius-glyph) ${referenceHover} ${focusRing}`}
-        classList={{ "h-7 max-w-[280px] px-2": !props.title, "max-w-full shrink": !!props.title }}
+        class={`min-w-0 ${linkCursor} flex-row items-center gap-1.5 ${referenceHover} ${focusRing}`}
+        classList={{ [`max-w-70 px-2 ${control[28].height} ${control[28].corner}`]: !props.title, [`max-w-full shrink ${corner.glyph}`]: !!props.title }}
         onPress={(event) => {
           const context = thread();
           if (context) openWebLink(props.url, event?.modifiers, context);

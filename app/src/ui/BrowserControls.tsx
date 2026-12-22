@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { watch } from "../lib/reactive";
 import { Txt } from "./Txt";
 import { Tip } from "./Tip";
+import { control } from "./control";
 import { fieldFocus, focusRing } from "./styles";
 
 export function BrowserAddress(props: {
@@ -49,12 +50,12 @@ export function BrowserAddress(props: {
     if (editing) return keymap.bind("escape", cancel, { when: "always", overFocused: true });
   });
   return (
-    <View class="min-w-0 flex-1 shrink flex-row items-center gap-1">
+    <View class="mx-1 min-w-0 flex-1 shrink flex-row items-center gap-1">
       {props.machine}
-      <View class="h-7 min-w-0 flex-1 flex-row items-center rounded-(--radius-row) border border-transparent hover:bg-surface-1"
+      <View class={`min-w-0 flex-1 flex-row items-center border border-transparent hover:bg-surface-1 ${control[28].height} ${control[28].corner}`}
         classList={{ "bg-surface-2": focused(), [fieldFocus]: editing() }}>
         <If when={editing()} else={
-          <View role="button" focusable testID="browser-location" class={`h-full min-w-0 flex-1 cursor-text flex-row items-center rounded-(--radius-row) px-2 ${focusRing}`}
+          <View role="button" focusable testID="browser-location" class={`h-full min-w-0 flex-1 cursor-text flex-row items-center px-2 ${control[28].corner} ${focusRing}`}
             accessibilityLabel={shown()} tooltip={<Tip label={shown()} />} onPress={activate}>
             <Txt tone="2" shrink lines={1}>{parts()?.host ?? ""}</Txt>
             <If when={parts()?.path}>{(path) => <View class="min-w-0 shrink" classList={{ "ml-2": !!props.file }}><Txt tone="4" lines={1} middle={!!props.file}>{path()}</Txt></View>}</If>

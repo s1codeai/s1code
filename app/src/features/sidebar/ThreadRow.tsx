@@ -37,7 +37,6 @@ function RowAction(props: { thread: ThreadView; action: ReturnType<typeof pinAct
     <IconButton
       icon={props.action.icon}
       label={props.action.label}
-      size={24}
       tooltip={<Tip label={props.action.label} placement="top" />}
       onPressDown={props.gate.down}
       onPress={() => {
@@ -105,13 +104,13 @@ export function RemoteMark(props: { envIds: string[]; testID?: string }) {
   const name = () => joinParts(props.envIds.map((envId) => environmentName(environmentOf(envId), envId)));
   return (
     <View testID={props.testID} role="image" accessibilityLabel={t("top.environment", { name: name() })} class="shrink-0">
-      <Icon name="cloud" size={14} tone={props.envIds.some(isInterrupted) ? "warning" : "4"} />
+      <Icon name="cloud" size={16} tone={props.envIds.some(isInterrupted) ? "warning" : "4"} />
     </View>
   );
 }
 
 export function EdgeSlot(props: { children: JSX.Element }) {
-  return <View class="min-w-7 items-center" classList={{ "-mr-1.5 ml-[3px]": !isNarrow() }}>{props.children}</View>;
+  return <View class="min-w-6 items-end">{props.children}</View>;
 }
 
 export function RowAge(props: { label: string }) {
@@ -176,7 +175,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       tone={isDone(props.thread) || child() ? "3" : "2"}
       selected={selected()}
       leading={
-        <View class="w-[18px] shrink-0 items-center">
+        <View class="w-4.5 shrink-0 items-center">
           <If when={!child()} else={<ChildMark thread={props.thread} />}>
             <StatusGlyph plan={shownPlan()} needsYou={needsYou()} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
           </If>
@@ -206,7 +205,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           {(reason) => (
             <EdgeSlot>
               <View testID={`thread-refused-${props.thread.threadId}`} role="image" accessibilityLabel={reason()}>
-                <Icon name="alert-circle" size={14} tone="destructive" />
+                <Icon name="alert-circle" size={16} tone="destructive" />
               </View>
             </EdgeSlot>
           )}

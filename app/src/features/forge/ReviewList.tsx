@@ -6,8 +6,9 @@ import { pending } from "../../lib/timers";
 import { environments } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListView, ForgeRepositoryView, ReviewScope } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
+import { IconButton, MicroButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
@@ -30,13 +31,13 @@ import { rowOpen } from "./listState";
 
 import { listFailure } from "./failures";
 import { scrollbarTheme } from "../../ui/scrollbar";
-import { fieldFocus, type Tone } from "../../ui/styles";
+import { fieldFocus, type Tone, insetCard, rowShell, searchFrame } from "../../ui/styles";
 
 function Skeleton() {
   return (
     <View class="px-2 pt-3" testID="forge-loading">
       <Each of={[0, 1, 2, 3, 4]}>
-        {() => <View class="h-[49px] flex-row items-start gap-2 px-2 pt-2">
+        {() => <View class="h-12 flex-row items-start gap-2 px-2 pt-2">
           <SkeletonIcon />
           <View class="min-w-0 flex-1 gap-2">
             <SkeletonBar class="h-2 w-[42%]" />
@@ -95,12 +96,12 @@ function EmptyList(props: {
 }) {
   return (
     <View class="min-h-0 flex-1 items-center justify-center gap-2 px-4" testID={`forge-empty-${props.state}`}>
-      <View class="mb-2 size-10 items-center justify-center rounded-(--radius-box) border border-line-1 bg-raised">
+      <View class={`mb-2 size-10 items-center justify-center ${insetCard}`}>
         <Icon name={props.state === "error" || props.state === "offline" ? "alert-circle" : "check-circle"} size={18} tone="3" />
       </View>
       <Txt size="heading" weight="semibold" shrink>{emptyTitle[props.state](props.scope)}</Txt>
       <If when={props.state === "error" && props.failure ? listFailure(props.failure) : emptyDetail[props.state](props.scope, props.query)}>
-        {(detail) => <View class="max-w-[300px] items-center text-center"><Txt tone="3" lines={3} shrink>{detail()}</Txt></View>}
+        {(detail) => <View class="max-w-75 items-center text-center"><Txt tone="3" lines={3} shrink>{detail()}</Txt></View>}
       </If>
       <View class="flex-row flex-wrap justify-center gap-1 pt-2">
         <If when={props.state === "projects"}>
@@ -162,7 +163,7 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
   };
   const status = computed(() => rowStatus(props.row));
   return (
-    <View class="min-w-0 flex-row items-center rounded-(--radius-row) hover:bg-surface-2"
+    <View class={rowShell}
       classList={{ "bg-surface-3": props.selected }} testID="forge-row" onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
         <View class="min-w-0 flex-1 flex-row items-start gap-2 px-2 py-1.5">
@@ -308,20 +309,20 @@ export function ReviewList(props: {
     <View class="@container min-h-0 min-w-0 flex-1" testID={`forge-page-${props.scope}`}
       onKeyDown={(event) => { lists.interacted(); speed.onModifiers(event); }} onKeyUp={speed.onModifiers}
       onTouchStart={lists.interacted} onMouseMove={lists.interacted} onWheel={lists.interacted}>
-      <View class="min-w-0 flex-row items-center gap-0.5 pb-1.5 pl-3 pr-2 pt-1.5">
-        <View class={`h-[30px] min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-row) border border-line-2 bg-raised pl-2 pr-1 ${fieldFocus}`}>
-          <Icon name="search" size={14} tone="3" />
+      <ControlRow height={28} class="gap-0.5 pb-1.5 pl-2 pr-2 pt-1.5">
+        <View class={`min-w-0 flex-1 flex-row items-center ${searchFrame} ${fieldFocus}`}>
+          <Icon name="search" tone="3" />
           <Input value={wanted().query} onChange={(query) => update({ query: boundFilterText(query) })} placeholder={t("review.search")} variant="line" small
             testID="forge-search" inputRef={(view) => { search = view; }} onSubmit={submit} />
           <If when={wanted().query}>
-            <IconButton icon="close" label={t("forge.clearSearch")} onPress={() => update({ query: "" })} size={20} iconSize={14} />
+            <MicroButton icon="close" label={t("forge.clearSearch")} onPress={() => update({ query: "" })} />
           </If>
         </View>
         <FilterMenu scope={props.scope} filter={wanted()} rows={lists.rows().flat()} repositories={lists.repositories()} onChange={update}
           onApply={(saved) => { reviewFilter.set(saved.filter); props.onScope(saved.scope); }} />
         <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip busy={anyOnline() && lists.loading()}
           disabled={!anyOnline()} onPress={lists.reload} />
-      </View>
+      </ControlRow>
       <FilterChips filter={wanted()} repositories={lists.repositories()} onChange={update} />
       <If when={pendingList()} else={
         <If when={anyOnline() && count()} else={<EmptyList scope={props.scope} state={state()} query={settled().query} failure={lists.failures()[0]}
@@ -337,7 +338,7 @@ export function ReviewList(props: {
             <Each of={shown()} key={(group) => group.key}>
               {(group) => <View testID={`forge-group-${group().key}`}>
                 <If when={group().label} else={<View class="h-1" />}>
-                  <View class="h-[34px] flex-row items-end gap-1.5 px-2 pb-1">
+                  <View class="h-8.5 flex-row items-end gap-1.5 px-2 pb-1">
                     <Txt tone="3" weight="medium" size="small">{group().label}</Txt>
                     <If when={group().rows.length}><Txt tone="3" size="small" tabular>{group().rows.length}</Txt></If>
                   </View>

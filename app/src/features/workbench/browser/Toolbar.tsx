@@ -108,7 +108,7 @@ export function Toolbar(props: Props) {
     </Each>
   );
   return (
-    <PanelBar testID="browser-toolbar">
+    <PanelBar testID="browser-toolbar" lead="icon" height={28}>
       <If when={picking()} else={<>
         <IconButton label={t("browser.back")} icon="arrow-left" testID="browser-back" disabled={editing() || !page().canGoBack}
           onPress={() => feed.view()?.goBack()} />
@@ -130,13 +130,13 @@ export function Toolbar(props: Props) {
         </If>
       </>}>
         <View class="absolute inset-0 bg-focus/10 pointer-events-none" />
-        <IconButton icon="close" tone="focus" size={24} iconSize={14} label={t("browser.done")} testID="browser-done" onPress={props.notes.toggle} />
+        <IconButton icon="close" tone="focus" label={t("browser.done")} testID="browser-done" onPress={props.notes.toggle} />
         <AnnotationHint label={hint()} compact={compact()} />
       </If>
       <If when={pending()} else={
         <If when={!picking()}>
           <If when={compact()} else={
-            <Button size="small" label={t("browser.annotate")} icon="rename" testID="browser-annotate" disabled={pickDisabled()} onPress={props.notes.toggle} />
+            <Button label={t("browser.annotate")} icon="rename" testID="browser-annotate" disabled={pickDisabled()} onPress={props.notes.toggle} />
           }>
             <IconButton icon="rename" label={t("browser.annotate")} testID="browser-annotate" disabled={pickDisabled()} onPress={props.notes.toggle} />
           </If>

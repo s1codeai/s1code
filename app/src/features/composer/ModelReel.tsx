@@ -3,7 +3,7 @@ import { computed, PanResponder, signal, View, type KeyEvent, type ViewRef, type
 import { AgentLogo } from "../../ui/AgentLogo";
 import { animatedValue } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { focusRing } from "../../ui/styles";
+import { focusRing, reelFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
 const notch = 26;
@@ -84,7 +84,7 @@ export function ModelReel(props: ModelReelProps) {
       {...drag.panHandlers}
       ref={props.reelRef}
       testID="picker-reel"
-      class={`h-[34px] rounded-(--radius-row) ${focusRing}`}
+      class={`${reelFrame} ${focusRing}`}
       focusable={props.items.length > 1}
       captureKeys={["ArrowLeft", "ArrowRight"]}
       onKeyDown={press}
@@ -102,7 +102,7 @@ export function ModelReel(props: ModelReelProps) {
                 return (
                   <View class="h-full shrink-0" onLayout={({ bounds }) => spots.measure(id, bounds)}>
                     <Pressable testID={item().testID} label={item().label} shape="reel" selected={on()} focusable={false} onPress={() => props.onPick(item().id)}>
-                      <If when={item().kind}>{(kind) => <AgentLogo kind={kind()} size={14} />}</If>
+                      <If when={item().kind}>{(kind) => <AgentLogo kind={kind()} size={16} />}</If>
                       <Txt size="level" tone={on() ? "1" : "4"} hoverTone="2" weight={on() ? "semibold" : "normal"}>{item().label}</Txt>
                     </Pressable>
                   </View>

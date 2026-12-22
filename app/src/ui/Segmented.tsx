@@ -6,6 +6,7 @@ import { rowHitSlop } from "./hitSlop";
 import { horizontalMeasurements, isNarrow } from "./layout";
 import { moving } from "./motion";
 import { Txt } from "./Txt";
+import { control, corner } from "./control";
 import { focusRing } from "./styles";
 
 export type SegmentedOption<V extends string = string> = { value: V; label: string; icon?: IconName; mark?: (selected: boolean) => JSX.Element; tooltip?: JSX.Element; testID?: string };
@@ -23,9 +24,9 @@ export type SegmentedProps<V extends string = string> = {
 };
 
 const segmentGap = 2;
-const track = "relative shrink-0 flex-row rounded-(--radius-row) bg-surface-2 p-0.5";
-const thumbFace = "bottom-0.5 top-0.5 rounded-(--radius-compact) border border-line-1 bg-raised shadow-sm";
-const segment = `group h-[22px] flex-row items-center justify-center gap-1 rounded-(--radius-compact) border border-transparent disabled:opacity-40 ${focusRing}`;
+const track = `relative shrink-0 flex-row bg-surface-2 p-0.5 ${corner.row}`;
+const thumbFace = `bottom-0.5 top-0.5 border border-line-1 bg-raised shadow-sm ${corner.compact}`;
+const segment = `group flex-row items-center justify-center gap-1 border border-transparent disabled:opacity-40 ${control[24].height} ${control[24].corner} ${focusRing}`;
 const idle = "hover:bg-surface-2";
 
 function segmentSlop(options: SegmentedOption[], value: string) {
