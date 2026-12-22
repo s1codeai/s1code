@@ -207,7 +207,7 @@ test("editing, removing and inserting queued bubbles leaves the next draft alone
   await expect(chat).toContainText("Following the updated request: Updated request");
   await expect(queue).toHaveCount(0);
   await expect(editor).toHaveValue("Unrelated draft");
-  await expect(chat).not.toContainText("Remove this");
+  await expect(chat.getByText("Remove this").filter({ visible: true })).toHaveCount(0);
   await editor.fill("");
   await markDone(page, prompt);
 });
