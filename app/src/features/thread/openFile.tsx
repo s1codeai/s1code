@@ -4,7 +4,7 @@ import { desktopText } from "../../i18n/locale";
 import { task } from "../../lib/reactive";
 import { copyFeedback, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { browserPane, openAssetPanel, openFileInWorkbench, putBrowserPane, workbenchPanes } from "../../shared/panes";
+import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, workbenchPanes } from "../../shared/panes";
 import { assetResource, fileAction, fileKey, fileKind, filePath, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -228,10 +228,10 @@ function openHtml(subject: FileSubject) {
   if (!nativeBrowser || !subject.threadId) return openAssetPanel(subject);
   const key = fileKey(subject);
   const existing = workbenchPanes().find((pane) => pane.kind === "browser" && pane.asset && fileKey(pane.asset) === key);
-  if (existing?.kind === "browser") return putBrowserPane(existing, true);
+  if (existing?.kind === "browser") return openBrowserPane(existing);
   const pane = browserPane({ envId: subject.envId, threadId: subject.threadId }, "", true);
   pane.location.update((location) => ({ ...location, file: filePath(subject) }));
-  putBrowserPane({ ...pane, asset: subject }, true);
+  openBrowserPane({ ...pane, asset: subject });
 }
 
 export function openFile(request: OpenFileRequest) {

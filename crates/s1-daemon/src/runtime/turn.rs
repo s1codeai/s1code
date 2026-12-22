@@ -483,11 +483,15 @@ impl Runtime {
         }
     }
 
+    fn steers(&self) -> bool {
+        !self.mirroring && self.conn.as_ref().is_some_and(|conn| conn.steer)
+    }
+
     pub(super) fn steer(&mut self) {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.as_ref().is_none_or(|conn| !conn.steer) || self.interrupting {
+        if !self.steers() || self.interrupting {
             return;
         }
         let project_id = match self.store().thread(&self.thread_id) {
@@ -571,7 +575,7 @@ impl Runtime {
                 if self.interrupting
                     || self.turn.is_none()
                     || self.turn != update.target
-                    || self.conn.as_ref().is_none_or(|conn| !conn.steer)
+                    || !self.steers()
                     || entry.fresh_context
                     || maintenance_command(&entry.text)
                 {
@@ -629,7 +633,7 @@ impl Runtime {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.as_ref().is_none_or(|conn| !conn.steer) {
+        if !self.steers() {
             return;
         }
         match self.store().queued_run(&self.thread_id, queued) {

@@ -6,7 +6,7 @@ import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
-import { agentOf, isOnline } from "../../store/session";
+import { agentOf, isOnline, isRelayed } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { report, reportAsync } from "../../shared/feedback";
 import { offerUndo } from "../../shared/notices";
@@ -296,7 +296,7 @@ export function QueuedBubble(props: { itemId: string }) {
   const busy = () => thread()?.busy === true;
   const canSteer = () => {
     const current = thread();
-    return current?.status === "running" && agentOf(current.agentId, current.envId)?.capabilities.steer
+    return current?.status === "running" && !isRelayed(current) && agentOf(current.agentId, current.envId)?.capabilities.steer
       && value()?.text.trim().toLowerCase() !== "/compact";
   };
   const act = task(async (action: QueueAction) => {

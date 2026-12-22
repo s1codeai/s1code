@@ -27,8 +27,8 @@ import { Sidebar } from "../sidebar/Sidebar";
 import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
-import { trackBrowser, floatingPane } from "../workbench/browser/state";
-import { FloatingBrowser } from "../workbench/browser/FloatingBrowser";
+import { livePages, trackBrowser } from "../workbench/browser/state";
+import { BrowserPages } from "../workbench/browser/BrowserPanel";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
@@ -285,6 +285,7 @@ function Content() {
     if (!workbenchOpen() || wide()) return undefined;
     return isNarrow() || workbenchIsMaximized() ? "full" : "edge";
   });
+  const pages = livePages();
   const maximized = () => workbenchOpen() && !overlay() && workbenchIsMaximized();
   const opening = computed<Opening | null>((last: Opening | null | undefined) => {
     const owner = workbenchOwner();
@@ -307,15 +308,15 @@ function Content() {
         first={<Main covered={!!overlay()} />}
         onResize={setWorkbenchWidth}
         second={
-          <If when={workbenchOpen()}>
-            <View class="h-full w-full" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
-              <Workbench overlay={!!overlay()} />
+          <If when={workbenchOpen() || pages().length > 0}>
+            <View class="h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
+              <If when={workbenchOpen()}><Workbench overlay={!!overlay()} /></If>
+              <BrowserPages pages={pages()} />
             </View>
           </If>
         }
       />
       <If when={maximized() || overlay() === "full"}><NoticeHost /></If>
-      <If when={!isNarrow() ? floatingPane() : null}>{(pane) => <FloatingBrowser pane={pane()} />}</If>
     </View>
   );
 }

@@ -272,6 +272,10 @@ impl Engine {
             || (params.attachments.is_empty()
                 && s1_protocol::shell::is_compact_command(&params.text))
             || mode != FollowUp::Steer
+            || thread
+                .parent_thread_id
+                .as_ref()
+                .is_some_and(|parent| self.mcp().rosters.relays(parent, &thread.thread_id))
             || !self
                 .launcher()
                 .capabilities(&thread.agent_id)

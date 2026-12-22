@@ -343,6 +343,7 @@ pub struct ThreadView {
     pub background_waiting: bool,
     pub waiting_on_user: bool,
     pub running_subagents: u32,
+    pub running_children: Vec<String>,
     pub archived: bool,
     pub settled: bool,
     pub pinned: bool,
@@ -418,6 +419,10 @@ pub fn thread(
         background_waiting: s1_client_core::background::waiting(&background),
         waiting_on_user: s1_client_core::background::waits_on_user(&background),
         running_subagents: s1_client_core::background::running_subagents(t),
+        running_children: s1_client_core::background::running_children(t)
+            .into_iter()
+            .map(s1_protocol::ids::ThreadId::into_string)
+            .collect(),
         background: background.into_iter().map(Into::into).collect(),
         env_id: env_id.to_owned(),
         thread_id: t.thread_id.to_string(),

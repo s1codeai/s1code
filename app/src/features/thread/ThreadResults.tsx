@@ -31,14 +31,14 @@ export function selectionTitle(value: string) {
   return line.length > 48 ? line.slice(0, 47).replace(/[\uD800-\uDBFF]$/, "") + "…" : line;
 }
 
-export function appendQuote(target: ThreadRef, { itemId, title, value, format }: ResultQuote) {
+export function appendQuote(target: ThreadRef, { itemId, threadId, title, value, format }: ResultQuote) {
   if (isOnline(target.envId) && !composerDrafts.supportsResult(target.envId)) {
     return report({ ok: false, code: "resultContextUnsupported" });
   }
   const text = resultExcerpt(value, format);
   const titleLine = title.replace(/\s+/g, " ").trim();
   const label = titleLine.length > 80 ? "…" + titleLine.slice(-79).replace(/^[\uDC00-\uDFFF]/, "") : titleLine;
-  const added = appendDraftContext(target, { kind: "result", version: 1, contextId: "", label, itemId, format, text });
+  const added = appendDraftContext(target, { kind: "result", version: 1, contextId: "", label, threadId, itemId, format, text });
   if (!added) return report({ ok: false, code: "invalidParams" });
   requestDraftFocus(target);
 }

@@ -147,6 +147,11 @@ export function threadOf(threadId: string, envId?: string): ThreadView | undefin
   return threadsByKey().get(threadKey({ envId, threadId }));
 }
 
+export function isRelayed(thread: ThreadView | undefined): boolean {
+  if (thread?.creationSource !== "provider" || !thread.parentThreadId) return false;
+  return threadOf(thread.parentThreadId, thread.envId)?.runningChildren.includes(thread.threadId) === true;
+}
+
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {
   if (!thread) return undefined;
   return projectsByKey().get(projectKey(thread));

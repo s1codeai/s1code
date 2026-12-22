@@ -146,6 +146,15 @@ impl Rosters {
             .is_some_and(|roster| roster.native.contains_key(key))
     }
 
+    pub fn relays(&self, thread: &ThreadId, child: &ThreadId) -> bool {
+        self.lock().get(thread).is_some_and(|roster| {
+            roster
+                .native
+                .values()
+                .any(|work| work.child_thread_id.as_ref() == Some(child))
+        })
+    }
+
     pub fn start_native(&self, thread: &ThreadId, work: BackgroundWork) {
         self.lock()
             .entry(thread.clone())

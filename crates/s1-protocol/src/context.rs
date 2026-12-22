@@ -228,7 +228,12 @@ mod message_tests {
         let link = decoded.records[0].reference();
         assert_eq!(link, "[Code](s1-context://v1/result/result_1)");
         assert_eq!(decoded.reference_offsets(&format!("🎨 {link}"))[0].1, 3);
+        let mut from_side_chat = wire.clone();
+        from_side_chat["records"][0]["threadId"] = json!("thr_side");
+        let decoded: MessageContext = serde_json::from_value(from_side_chat.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), from_side_chat);
         for (field, invalid) in [
+            ("threadId", json!("not an id")),
             ("itemId", json!("")),
             ("format", json!("script")),
             ("text", json!("   ")),
@@ -328,6 +333,8 @@ pub enum ContextRecord {
         version: u8,
         context_id: String,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread_id: Option<String>,
         item_id: String,
         format: ResultFormat,
         text: String,
@@ -467,11 +474,13 @@ impl ContextRecord {
             Self::Result {
                 version,
                 label,
+                thread_id,
                 item_id,
                 text,
                 ..
             } => {
                 *version == 1
+                    && thread_id.as_deref().is_none_or(valid_id)
                     && !label.trim().is_empty()
                     && fits(label, LABEL_LIMIT)
                     && valid_id(item_id)

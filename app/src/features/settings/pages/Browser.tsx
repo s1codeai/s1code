@@ -27,7 +27,6 @@ const rows = {
   access: settingText("browser.access", { projectScoped: true }),
   profiles: settingText("browser.profiles", { keywords: ["Cookie", "Incognito"], aliases: ["browser.addProfile", "browser.private"] }),
   links: settingText("browser.links"),
-  floating: settingText("browser.floating"),
   search: settingText("browser.searchEngine", { keywords: ["Google", "DuckDuckGo", "Bing"] }),
   viewport: settingText("browser.viewport", { aliases: ["browser.phone", "browser.tablet", "browser.desktop"] }),
   zoom: settingText("browser.zoom"),
@@ -150,8 +149,6 @@ function Browsing() {
         value={current().linkTarget} options={[{ value: "app", label: t("app.title") }, { value: "system", label: t("browser.external") }]}
         save={(target) => save({ kind: "link_target", target })}
         reset={reset(current().linkTarget !== defaults().linkTarget, { kind: "link_target", target: defaults().linkTarget })} />
-      <SwitchRow entry={rows.floating} description={t("browser.floatingHint")} testID="setting-browser-floating" disabled={disabled()}
-        checked={current().floatingPreview} save={(enabled) => save({ kind: "floating_preview", enabled })} />
       <SelectRow entry={rows.search} description={t("browser.searchHint")} testID="setting-browser-search" disabled={disabled()}
         value={current().searchEngine} options={(Object.keys(engines) as BrowserSearch[]).map((value) => ({ value, label: engines[value]() }))}
         reset={reset(current().searchEngine !== defaults().searchEngine, { kind: "search", engine: defaults().searchEngine })}

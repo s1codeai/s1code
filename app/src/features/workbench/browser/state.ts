@@ -1,14 +1,13 @@
-import { computed, signal, untracked } from "nsh";
+import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
 import { askConfirm } from "../../../shared/confirm";
 import { report } from "../../../shared/feedback";
 import { setSettingsOpen } from "../../../shared/dialogs";
 import {
-  activeSideChat, activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, workbenchActiveId, workbenchOpen,
-  workbenchOwner, workbenchPanes, type BrowserPane, type WorkbenchPane,
+  activeSideChat, activeWorkbenchPane, browserPane, openBrowserPane, recentPaneIds, workbenchHolds, workbenchOwner, workbenchPanes, type BrowserPane, type WorkbenchPane,
 } from "../../../shared/panes";
-import { browserAddress, personalBrowser, listenBrowser, nativeBrowser } from "../../../store/browser";
+import { browserAddress, listenBrowser, nativeBrowser } from "../../../store/browser";
 import { sideFeed } from "../../../store/feed";
 import { currentThread } from "../../../store/selection";
 import { environmentOf, hasPermission, isOnline, LOCAL, threadKey } from "../../../store/session";
@@ -41,8 +40,6 @@ function discardDraft(id: string) {
   });
 }
 
-const hiddenPreview = signal<string | null>(null);
-const floating = signal<BrowserPane | null>(null);
 export const browserPage = (pane: BrowserPane) => pane.location();
 export function browserLabel(pane: BrowserPane) {
   const { title, file, url } = pane.location();
@@ -77,7 +74,7 @@ function watchPreviews(selected: typeof currentThread, owner: () => string | nul
     if (!thread || !key) return;
     return listenBrowser(thread, (notice) => {
       if (eligible() !== key) return;
-      if (notice.show) launch(thread, notice.show, false, false, personalBrowser().floatingPreview && !workbenchOpen());
+      if (notice.show) launch(thread, notice.show, false);
     });
   });
 }
@@ -89,35 +86,22 @@ export function trackBrowser() {
     const side = activeSideChat();
     return side && threadKey(side) !== workbenchOwner() ? threadKey(side) : null;
   });
-  watch(workbenchOwner, () => {
-    floating.set(null);
-    hiddenPreview.set(null);
-    return releaseExternalPorts;
+  watch(workbenchOwner, () => releaseExternalPorts);
+}
+
+const LIVE_PAGES = 5;
+
+export function livePages() {
+  const shown = computed(() => paneFor(activeWorkbenchPane()));
+  return computed<BrowserPane[]>((previous: BrowserPane[] = []) => {
+    const pane = shown();
+    const open = previous.filter(({ id }) => workbenchHolds(id));
+    if (!pane || open[0]?.id === pane.id) return open.length === previous.length ? previous : open;
+    return [pane, ...open.filter(({ id }) => id !== pane.id)].slice(0, LIVE_PAGES);
   });
-  watch(workbenchOpen, (open) => {
-    if (open) {
-      floating.set(null);
-      hiddenPreview.set(null);
-    }
-  });
 }
 
-export function floatingPane() {
-  if (workbenchOpen()) return null;
-  const selected = workbenchPanes().find((pane) => pane.id === workbenchActiveId());
-  const pane = floating() ?? paneFor(selected ?? null);
-  if (!pane || hiddenPreview() === pane.id || !personalBrowser().floatingPreview) return null;
-  const page = browserPage(pane);
-  return page.url || page.file ? pane : null;
-}
-
-export const dismissPreview = (id: string) => hiddenPreview.set(id);
-
-export function showBrowser(pane: BrowserPane) {
-  putBrowserPane(pane, true);
-}
-
-function launch(ref: ThreadRef, address: string, reuse: boolean, incognito = false, mini = false) {
+function launch(ref: ThreadRef, address: string, reuse: boolean, incognito = false) {
   if (!nativeBrowser || !workbenchOwner()) return;
   const url = address ? browserAddress(address) : "";
   if (url == null) return report({ ok: false, code: "browserBlocked" });
@@ -127,14 +111,9 @@ function launch(ref: ThreadRef, address: string, reuse: boolean, incognito = fal
     const latest = recentPaneIds().map((id) => existing.find((pane) => pane.id === id)).find(Boolean);
     const same = ({ location }: BrowserPane) => location().url === url && (location().envId === ref.envId || !loopbackLink(url));
     const found = url ? existing.find(same) : latest ?? existing[0];
-    if (found) return showBrowser(found);
+    if (found) return openBrowserPane(found);
   }
-  const pane = browserPane(ref, url, incognito);
-  putBrowserPane(pane, !mini);
-  if (mini) {
-    hiddenPreview.set(null);
-    floating.set(pane);
-  }
+  openBrowserPane(browserPane(ref, url, incognito));
 }
 
 export function newBrowser(ref: ThreadRef, address = "", incognito = false) {
@@ -175,9 +154,6 @@ export async function closeBrowsers(panes: BrowserPane[]) {
     action: t("workbench.close"),
     destructive: true,
   })) return false;
-  for (const pane of panes) {
-    discardDraft(pane.id);
-    if (untracked(floating)?.id === pane.id) floating.set(null);
-  }
+  for (const pane of panes) discardDraft(pane.id);
   return true;
 }

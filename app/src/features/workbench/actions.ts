@@ -2,14 +2,14 @@ import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
 import { agentOf, allThreads, isOnline, threadFamilies, threadKey, threadOf } from "../../store/session";
-import { cancelRun, composerDrafts, discardUnusedSide, isDelivering, stageInitialMessage } from "../../store/threads";
+import { composerDrafts, discardUnusedSide, isDelivering, stageInitialMessage } from "../../store/threads";
 import { currentThread, forgePage } from "../../store/selection";
 import type { ThreadRef, ThreadView } from "../../store/types";
 import { openTerminal, pendingTerminalInput, terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
-import { askChoice, askConfirm } from "../../shared/confirm";
+import { askConfirm } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
-import { inBackground, report, reportAsync } from "../../shared/feedback";
+import { inBackground, report } from "../../shared/feedback";
 import { pressedSlot } from "../../ui/failure";
 import {
   activeWorkbenchPane,
@@ -31,6 +31,7 @@ import {
 } from "../../shared/panes";
 import { appendDraftContext, draftAttachments, draftOf, draftsChanged, setDraft, requestDraftFocus, threadDraftKey } from "../../shared/drafts";
 import { sideScope } from "../thread/scope";
+import { appendQuote } from "../thread/ThreadResults";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
@@ -339,27 +340,12 @@ async function releaseTerminals(thread: ThreadRef, panes: Extract<WorkbenchPane,
 async function closePanes(targets: WorkbenchPane[]) {
   const thread = currentThread();
   const owner = workbenchOwner();
-  const stop: ThreadView[] = [];
   const chats = targets.flatMap((pane) => pane.kind === "chat" ? [pane] : []);
-  for (const pane of chats) {
-    const side = paneThread(pane);
-    if (!side?.busy) continue;
-    const choice = await askChoice({
-      title: t("sideChat.closeTitle"),
-      target: { icon: "chat", name: side.title || t("sideChat.untitled") },
-      body: t("sideChat.closeBody"),
-      action: t("sideChat.stopAndClose"),
-      secondary: t("sideChat.keepRunning"),
-    });
-    if (choice === "cancel" || workbenchOwner() !== owner) return;
-    if (choice === "accept") stop.push(side);
-  }
   const browsers = targets.flatMap((pane) => pane.kind === "browser" ? [pane] : []);
   if (browsers.length && !await closeBrowsers(browsers)) return;
   if (owner !== workbenchOwner()) return;
   const restore = removePanes(new Set(targets.map((pane) => pane.id)));
   if (!restore) return;
-  for (const side of stop) void reportAsync(cancelRun(side.envId, side.threadId));
   for (const pane of chats) {
     const side = paneThread(pane);
     if (!side || !emptySideChat(side)) continue;
@@ -408,20 +394,15 @@ export async function addToSideChat(record: SelectionRecord, alwaysNew = false) 
   if (target) addSelection(target, record);
 }
 
-export function sideChatAnswer(): string {
+export function sideChatAnswer() {
   const { ids, item } = sideScope.rowItems();
   for (let index = ids.length - 1; index >= 0; index--) {
     const id = ids[index];
     if (!id || item(id)?.kind !== "agentMsg") continue;
-    const answer = sideScope.item(id)?.text.trim();
-    if (answer) return answer;
+    const text = sideScope.item(id)?.text.trim();
+    if (text) return { itemId: id, text };
   }
-  return "";
-}
-
-function quoteLead(draft: string): string {
-  if (draft.length === 0 || draft.endsWith("\n\n")) return "";
-  return draft.endsWith("\n") ? "\n" : "\n\n";
+  return undefined;
 }
 
 export function bringToMainChat(title: string) {
@@ -429,11 +410,5 @@ export function bringToMainChat(title: string) {
   const answer = sideChatAnswer();
   const side = sideScope.thread();
   if (!thread || !answer || !side || !isSideChat(side) || side.envId !== thread.envId || side.parentThreadId !== thread.threadId) return;
-  const quoted = answer
-    .split("\n")
-    .map((line) => (line.length > 0 ? `> ${line}` : ">"))
-    .join("\n");
-  const draft = draftOf(thread);
-  const lead = quoteLead(draft);
-  setDraft(thread, `${draft}${lead}${t("sideChat.fromSideChat", { title })}\n${quoted}\n\n`);
+  appendQuote(thread, { itemId: answer.itemId, threadId: side.threadId, title, value: answer.text, format: "text" });
 }

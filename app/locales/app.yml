@@ -1984,6 +1984,10 @@ composer.queue:
   en: "Queue a follow-up"
   zh-CN: "排队发送下一条"
 
+composer.queueForSubagent:
+  en: "Queue for when this subagent finishes"
+  zh-CN: "等这个子任务结束后再发送"
+
 failure.agentDisabled:
   en: "This agent is turned off in Settings"
   zh-CN: "这个 Agent 已在设置里停用"
@@ -3646,29 +3650,9 @@ sideChat.bringBackDetail:
   en: "Quotes the latest answer in the main chat's input"
   zh-CN: "把最新回答引用到主对话输入框"
 
-sideChat.fromSideChat:
-  en: "From side chat “%{title}”:"
-  zh-CN: "来自侧聊「%{title}」："
-
 sideChat.context:
   en: "Context from the main chat"
   zh-CN: "来自主对话的上下文"
-
-sideChat.closeTitle:
-  en: "Side chat is still running"
-  zh-CN: "侧聊仍在运行"
-
-sideChat.closeBody:
-  en: "Stop it, or close the tab and let it finish in the background."
-  zh-CN: "可以停止它，或者关闭标签让它在后台跑完。"
-
-sideChat.stopAndClose:
-  en: "Stop and close"
-  zh-CN: "停止并关闭"
-
-sideChat.keepRunning:
-  en: "Close"
-  zh-CN: "关闭"
 
 
 tools.crew:
@@ -11770,14 +11754,6 @@ browser.external:
   en: "System browser"
   zh-CN: "系统浏览器"
 
-browser.floating:
-  en: "Auto-show floating preview"
-  zh-CN: "自动显示浮动预览"
-
-browser.floatingHint:
-  en: "Preview links in a small window when the panel is hidden."
-  zh-CN: "面板收起时用小窗预览网页。"
-
 browser.searchEngine:
   en: "Search engine"
   zh-CN: "搜索引擎"
@@ -11993,14 +11969,6 @@ browser.externalOpen:
 browser.settings:
   en: "Browser settings"
   zh-CN: "浏览器设置"
-
-browser.hidePreview:
-  en: "Hide preview"
-  zh-CN: "隐藏预览"
-
-browser.expandPreview:
-  en: "Show in side panel"
-  zh-CN: "在右侧面板显示"
 
 browser.resetZoom:
   en: "Actual size"

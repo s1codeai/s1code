@@ -133,7 +133,6 @@ pub struct BrowserSettings {
     pub profiles: Vec<Profile>,
     pub default_profile: String,
     pub link_target: LinkTarget,
-    pub floating_preview: bool,
     pub search_engine: SearchEngine,
     pub custom_search_url: String,
     pub viewport: Viewport,
@@ -152,7 +151,6 @@ impl Default for BrowserSettings {
             profiles: vec![],
             default_profile: INCOGNITO.into(),
             link_target: LinkTarget::App,
-            floating_preview: true,
             search_engine: SearchEngine::Google,
             custom_search_url: String::new(),
             viewport: Viewport::Fill,
@@ -190,9 +188,6 @@ pub enum BrowserPatch {
     },
     LinkTarget {
         target: LinkTarget,
-    },
-    FloatingPreview {
-        enabled: bool,
     },
     Search {
         engine: SearchEngine,
@@ -331,7 +326,6 @@ impl BrowserSettings {
             }
             BrowserPatch::DefaultProfile { id } => next.default_profile = id,
             BrowserPatch::LinkTarget { target } => next.link_target = target,
-            BrowserPatch::FloatingPreview { enabled } => next.floating_preview = enabled,
             BrowserPatch::Search { engine, url } => {
                 if let Some(url) = url {
                     next.custom_search_url = url.trim().into();

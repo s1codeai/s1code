@@ -7,16 +7,18 @@ use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::{Dispatch, NewMessage, Store};
 use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, ThreadEvent, Usage};
-use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId};
 use s1_protocol::item::{ActionCode, CommandOutput, DelegationStatus, ItemBody, ItemStatus};
 use s1_protocol::model::{AgentKind, CreationSource};
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
-    PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
-    ThreadSubscribe, ThreadSubscribeParams, ThreadUpdateParams,
+    PermissionResolveParams, ProjectCreate, ProjectCreateParams, QueueAction, QueueUpdate,
+    QueueUpdateParams, ThreadCreate, ThreadCreateParams, ThreadSubscribe, ThreadSubscribeParams,
+    ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
+use s1_protocol::settings::FollowUp;
 use s1_provider::{
     AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
     Env, LaunchCommand, Prompt, Provider, ProviderStatus, SessionConfig, SubagentUpdate,
@@ -399,9 +401,13 @@ impl Harness {
     }
 
     async fn send(&self, thread: &ThreadId, text: &str) {
+        self.follow_up(thread, text, None).await;
+    }
+
+    async fn follow_up(&self, thread: &ThreadId, text: &str, mode: Option<FollowUp>) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
-                follow_up: None,
+                follow_up: mode,
                 title_seed: None,
                 thread_id: thread.clone(),
                 client_msg_id: ClientMsgId::new(),
@@ -459,6 +465,48 @@ impl Harness {
                 return asked;
             }
         }
+    }
+
+    async fn until_child(&mut self, busy: bool) -> ThreadId {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = self.events.recv().await.unwrap();
+                if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+                    && thread.parent_thread_id.as_ref() == Some(&self.thread)
+                    && thread.status.is_busy() == busy
+                {
+                    return thread.thread_id;
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn until_pending(&mut self, thread: &ThreadId, text: &str) -> ItemId {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = self.events.recv().await.unwrap();
+                if let Some((id, ThreadEvent::UserMsg { item })) = frame.thread_event()
+                    && id == *thread
+                    && item.status == ItemStatus::Pending
+                    && matches!(&item.body, ItemBody::UserMsg { text: sent, .. } if sent == text)
+                {
+                    return item.item_id;
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    fn prompts_ending(&self, text: &str) -> usize {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| matches!(c, DriverCommand::Prompt(prompt) if prompt.text.ends_with(text)))
+            .count()
     }
 
     fn child(&self) -> s1_protocol::model::ThreadSummary {
@@ -600,6 +648,71 @@ async fn follow_ups_seed_a_native_subagent_thread_with_its_history_once() {
         assert_eq!(prompt.matches("Parser looks fine").count(), 1, "{prompt}");
         assert!(!prompt.contains("never delivered"), "{prompt}");
         assert!(prompt.ends_with("anything else?"), "{prompt}");
+    }
+}
+
+#[tokio::test]
+async fn steering_a_native_subagent_waits_until_its_parent_stops_driving_it() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "manual").await;
+    let tx = h.next_driver().await;
+    let rounds = [
+        (
+            "sub",
+            SubagentUpdate::Started {
+                title: Some("Reviewer".into()),
+                model: None,
+            },
+            "also check empty input",
+        ),
+        (
+            "again",
+            SubagentUpdate::Resumed {
+                launch_key: "sub".into(),
+            },
+            "one more thing",
+        ),
+    ];
+    for (key, begin, text) in rounds {
+        tx.send(DriverEvent::tool(key, ItemStatus::Running, delegate(None)))
+            .unwrap();
+        for update in [begin, SubagentUpdate::Prompt("review".into())] {
+            tx.send(DriverEvent::Subagent {
+                key: key.into(),
+                update,
+            })
+            .unwrap();
+        }
+        let child = h.until_child(true).await;
+        h.client
+            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                thread_id: child.clone(),
+                after_seq: None,
+            })
+            .await
+            .unwrap();
+        h.follow_up(&child, text, Some(FollowUp::Steer)).await;
+        let item_id = h.until_pending(&child, text).await;
+        let run = h.store.runs(&child).unwrap().pop().unwrap();
+        let steered = h
+            .client
+            .request::<QueueUpdate>(&QueueUpdateParams {
+                thread_id: child.clone(),
+                item_id,
+                action: QueueAction::Steer,
+                text: None,
+                target: Some(run.turn_id),
+            })
+            .await;
+        assert!(steered.is_err());
+        assert_eq!(h.prompts_ending(text), 0);
+        tx.send(DriverEvent::subagent(key, ended(StopReason::EndTurn)))
+            .unwrap();
+        h.until_child(false).await;
+        h.until_child(true).await;
+        h.until_child(false).await;
+        assert_eq!(h.prompts_ending(text), 1);
     }
 }
 

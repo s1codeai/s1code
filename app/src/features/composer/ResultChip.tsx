@@ -2,6 +2,8 @@ import { computed, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { draftsChanged, requestDraftFocus } from "../../shared/drafts";
 import { report } from "../../shared/feedback";
+import { openSideChat } from "../../shared/panes";
+import { threadOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
 import type { ResultFormat, SelectionContextView } from "../../store/types";
 import { Mention, type MentionKind } from "../../ui/Mention";
@@ -11,6 +13,7 @@ import { ResultContext } from "../../ui/Result";
 import { Txt } from "../../ui/Txt";
 import { ThreadScopeContext } from "../thread/scope";
 import { ResultJump } from "../thread/resultNavigation";
+import { isSideChat } from "../workbench/actions";
 
 const kinds: Record<ResultFormat, MentionKind> = {
   code: "code",
@@ -34,7 +37,12 @@ export function ResultChip(props: { label: string; contextId: string; record?: S
     const key = composerDrafts.key(target.envId, target.threadId);
     return composerDrafts.contexts(key).find(item => item.contextId === props.contextId);
   });
+  const elsewhere = () => {
+    const id = context()?.sourceThreadId;
+    return id && id !== scope.threadId() ? id : undefined;
+  };
   const kind = () => {
+    if (elsewhere()) return "thread";
     const format = context()?.resultFormat;
     return format ? kinds[format] : "text";
   };
@@ -65,6 +73,12 @@ export function ResultChip(props: { label: string; contextId: string; record?: S
   };
   const locate = () => {
     const record = context();
+    const other = elsewhere();
+    if (other) {
+      const thread = threadOf(other, scope.envId() ?? undefined);
+      if (!thread || !isSideChat(thread) || thread.archived) return preview();
+      return openSideChat(thread.threadId, thread.envId, thread.parentThreadId);
+    }
     if (!jump || !record?.sourceItemId || !record.resultFormat) return preview();
     jump.set({ itemId: record.sourceItemId, format: record.resultFormat, excerpt: record.excerpt, fallback: preview });
   };
