@@ -1,6 +1,6 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
-import { markDone, openSegments, startScenario, topmostWorked } from "./scenarios";
+import { markDone, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
@@ -36,66 +36,84 @@ test("the reading inset and composer overhang stay aligned across the wide break
   expect(new Set(insets).size).toBe(1);
 });
 
-test("the navigation preview aligns with the hovered message tick", async ({ page }) => {
+async function say(page: Page, text: string) {
+  await page.getByTestId("composer-input").locator("textarea").fill(text);
+  await page.getByTestId("send").click();
+  const transcript = page.getByTestId("conversation");
+  const bottom = async (found: Locator) => Math.max(-Infinity, ...await found.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().bottom)));
+  await expect.poll(async () => {
+    const asked = await bottom(transcript.getByTestId(/^bubble-text-/).filter({ hasText: text, visible: true }));
+    const answered = await bottom(transcript.getByTestId(/^(copy-answer|worked)$/).filter({ visible: true }));
+    return answered > (Number.isFinite(asked) ? asked : 0);
+  }).toBe(true);
+}
+
+test("the message rail waits for a long chat, previews the message under the pointer and tucks away in a narrow pane", async ({ page }) => {
   const title = "Open a thread for message navigation";
-  await startScenario(page, "tools", title);
+  const rail = page.getByTestId("nav-rail");
+  const strip = page.getByTestId("nav-strip");
+  const ticks = rail.getByTestId(/^nav-mark-/);
+  await startScenario(page, "markdown", title);
   try {
-    const transcript = page.getByTestId("conversation");
-    await expect(transcript.getByTestId("worked")).toBeVisible();
-    const prompt = "Check message navigation";
-    await page.getByTestId("composer-input").locator("textarea").fill(prompt);
-    await page.getByTestId("send").click();
-    await expect(transcript.getByTestId("worked")).toHaveCount(2);
-    await expect(transcript.getByTestId("working")).toHaveCount(0);
-    const rail = page.getByTestId("nav-rail").getByRole("button");
-    const ticks = await rail.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map(({ x, y }) => ({ x, y })));
-    expect(ticks).toHaveLength(2);
-    expect(ticks[1].x).toBe(ticks[0].x);
-    expect(ticks[1].y).toBeGreaterThan(ticks[0].y);
-    const tick = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
-    const marker = await tick.getAttribute("data-testid");
-    await tick.hover();
-    const bounds = await page.waitForFunction(({ marker, prompt }) => {
-      const bar = document.querySelector(`[data-testid="${marker}"]`);
-      const preview = document.querySelector('[data-testid="nav-preview"]');
-      if (!bar || !preview?.textContent?.includes(prompt) || !preview.checkVisibility({ opacityProperty: true })) return null;
-      const box = preview.getBoundingClientRect();
-      return { y: box.y, height: box.height, top: bar.getBoundingClientRect().y };
-    }, { marker, prompt }, { timeout: 5000 });
-    const box = await bounds.jsonValue();
-    if (!box) throw new Error("Missing navigation preview bounds");
-    const bottom = page.viewportSize()!.height - 8;
-    expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, box.top))));
+    await expect(page.getByTestId("copy-answer").first()).toBeVisible();
+    await expect(rail).toHaveCount(0);
+    await say(page, "Check message navigation");
+    await expect(rail).toHaveCount(0);
+    await say(page, "Look at it once more");
+    await expect(ticks).toHaveCount(3);
+    await expect(rail).toHaveCSS("opacity", "1");
+    await expect(strip).toHaveAccessibleName("Jump to “Look at it once more”");
+    await ticks.nth(1).hover({ force: true });
+    const preview = page.getByTestId("nav-preview");
+    await expect(preview).toContainText("Check message navigation");
+    await expect(strip).toHaveAccessibleName("Jump to “Check message navigation”");
+    const tick = (await ticks.nth(1).boundingBox())!;
+    const card = (await preview.boundingBox())!;
+    expect(Math.abs(card.y - tick.y)).toBeLessThanOrEqual(8);
+    expect(card.x).toBeGreaterThan(tick.x + tick.width);
+    await page.getByTestId("thread-title").hover();
+    await expect(preview).toHaveCount(0);
+    await page.setViewportSize({ width: 700, height: 800 });
+    await expect(rail).toHaveCSS("opacity", "0");
+    const edge = (await strip.boundingBox())!;
+    await page.mouse.move(edge.x + 4, edge.y + edge.height / 2);
+    await expect(rail).toHaveCSS("opacity", "1");
+    await expect(preview).toBeVisible();
   } finally {
+    await page.setViewportSize({ width: 1200, height: 800 });
     await page.mouse.move(4, 4);
     await markDone(page, title);
   }
 });
 
-test("the navigation marks the newest message on screen and keeps a chosen one until the reader scrolls", async ({ page }) => {
+test("the message rail marks the newest message on screen and keeps a chosen one until the reader scrolls", async ({ page }) => {
   const title = "Open a thread with two short messages";
-  await startScenario(page, "tools", title);
+  await startScenario(page, "markdown", title);
   try {
-    const transcript = page.getByTestId("conversation");
-    await expect(transcript.getByTestId("worked")).toBeVisible();
-    const prompt = "Ask a second short question";
-    await page.getByTestId("composer-input").locator("textarea").fill(prompt);
-    await page.getByTestId("send").click();
-    await expect(transcript.getByTestId("worked")).toHaveCount(2);
-    await expect(transcript.getByTestId("working")).toHaveCount(0);
-    const bubbles = transcript.getByTestId(/^bubble-itm_/).filter({ visible: true });
-    await expect(bubbles).toHaveCount(2);
-    await expect(bubbles.first()).toBeInViewport();
-    const older = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${title}”` });
-    const newer = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
-    await expect(newer).toHaveAttribute("aria-selected", "true");
-    await expect(older).not.toHaveAttribute("aria-selected", "true");
-    await older.click();
-    await expect(older).toHaveAttribute("aria-selected", "true");
-    await expect(newer).not.toHaveAttribute("aria-selected", "true");
-    await transcript.hover();
+    await expect(page.getByTestId("copy-answer").first()).toBeVisible();
+    await page.getByTestId("agent-menu").click();
+    await pickScenario(page, "tools", "agent-menu");
+    await say(page, "Ask a first short question");
+    await say(page, "Then a second short question");
+    const strip = page.getByTestId("nav-strip");
+    const ticks = page.getByTestId("nav-rail").getByTestId(/^nav-mark-/);
+    const bubble = (text: string) => page.getByTestId("conversation").getByTestId(/^bubble-text-/).filter({ hasText: text, visible: true });
+    await expect(ticks).toHaveCount(3);
+    await expect(bubble("Ask a first short question")).toBeInViewport();
+    await expect(bubble("Then a second short question")).toBeInViewport();
+    await expect(strip).toHaveAccessibleName("Jump to “Then a second short question”");
+    const older = (await ticks.nth(1).boundingBox())!;
+    await page.mouse.click(older.x + 4, older.y + 1);
+    await page.getByTestId("thread-title").hover();
+    await expect(strip).toHaveAccessibleName("Jump to “Ask a first short question”");
+    await expect(bubble("Then a second short question")).toBeInViewport();
+    await page.getByTestId("conversation").hover();
     await page.mouse.wheel(0, 200);
-    await expect(newer).toHaveAttribute("aria-selected", "true");
+    await expect(strip).toHaveAccessibleName("Jump to “Then a second short question”");
+    await strip.focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect(strip).toHaveAccessibleName("Jump to “Ask a first short question”");
   } finally {
     await markDone(page, title);
   }

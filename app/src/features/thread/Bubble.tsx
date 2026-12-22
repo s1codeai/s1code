@@ -42,7 +42,8 @@ import { draftsChanged } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
-import { arrival, Morph } from "../../ui/motion";
+import { arrival, landed, Morph, moving } from "../../ui/motion";
+import { onGlance } from "./glance";
 import { task, watch } from "../../lib/reactive";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
@@ -190,6 +191,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
     const spec = enter();
     if (spec) void motion.play(spec);
   });
+  onGlance(() => props.itemId, () => { if (untracked(moving)) void motion.play(landed); });
   const value = () => scope.item(props.itemId);
   const text = rowText(props.bound, () => value()?.text);
   const catalog = ThreadCatalog();

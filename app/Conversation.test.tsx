@@ -137,7 +137,7 @@ test("a long streamed answer stays pinned to its end, and sending again brings b
   await app.waitFor("id:scroll-bottom");
   await app.type("id:composer-input", "Render it again");
   await app.press("id:send");
-  await app.waitFor("id:nav-rail >> label:/Render it again/", { timeout: 10000 });
+  await app.waitFor("id:conversation >> text:Render it again", { timeout: 10000 });
   await app.waitUntil(() => !app.shows("id:working") && atEnd(), { timeout: 20000 });
 });
 

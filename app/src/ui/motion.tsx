@@ -265,6 +265,8 @@ export function ProgressRing(props: {
 
 const fade: MotionSpec = { duration: 90, easing: "easeOut", keyframes: { opacity: [0.8, 1] } };
 
+export const landed: MotionSpec = { duration: 700, easing: "easeOut", keyframes: { opacity: [1, 0.35, 1] } };
+
 export function Swap(props: { value: unknown; identity?: unknown; class?: string; children: JSX.Element }) {
   const motion = createMotion();
   const animate = changeGate(() => props.identity, () => props.value);

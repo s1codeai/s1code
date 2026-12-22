@@ -1,4 +1,4 @@
-import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type ViewRef } from "nsh";
+import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type Size, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { moving } from "../../ui/motion";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -8,7 +8,7 @@ import { resultExcerpt } from "./ThreadResults";
 import { EdgeFade } from "./EdgeFade";
 import { IconButton } from "../../ui/IconButton";
 import { pending } from "../../lib/timers";
-import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
+import { columnWidth, isNarrow, readingGutter, readingMargin } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
@@ -16,6 +16,7 @@ import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
 import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, shiftWithinRow } from "./reading";
 import { expandedKeys, lastToggled } from "./expanded";
+import { glance } from "./glance";
 import { AgentText } from "./AgentText";
 import { Bubble, QueuedBubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
@@ -206,7 +207,7 @@ export function Conversation(props: { inset?: number }) {
   });
   const views: RowViews = new Map();
   let list: ListRef | null = null;
-  let viewport = 0;
+  const pane = signal<Size>({ width: 0, height: 0 }, { equals: (a, b) => a.width === b.width && a.height === b.height });
   let lastScroll: ScrollSample | undefined;
   let reading: Reading | undefined;
   let restore: Reading | undefined;
@@ -384,7 +385,8 @@ export function Conversation(props: { inset?: number }) {
     restore = undefined;
     beginJump();
     picked.set({ itemId: anchor.itemId, reached: false });
-    jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
+    jumpToMessage(list, anchor.index, visible(), pane().height, moving(), reading);
+    glance(anchor.itemId);
   };
   let chained: { offset: number; at: number } | undefined;
   const chainWheel = (delta: number) => {
@@ -435,7 +437,7 @@ export function Conversation(props: { inset?: number }) {
           scrollbar={menuSheetShown() ? false : scrollbarTheme}
           smoothWheel
           initialScrollAtEnd
-          onLayout={({ bounds }) => { viewport = bounds.size.height; fillWindow(); }}
+          onLayout={({ bounds }) => { pane.set(bounds.size); fillWindow(); }}
           maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
           estimatedItemSize={rowSize()}
           header={
@@ -508,7 +510,8 @@ export function Conversation(props: { inset?: number }) {
         <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />
         <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
         <If when={scope.role === "main" && !isNarrow()}>
-          <NavRail anchors={anchors()} active={active()} onJump={jump} />
+          <NavRail anchors={anchors()} active={active()} visible={visible()} overflowing={above() || below()}
+            margin={readingMargin(pane().width - inset())} height={pane().height} onJump={jump} />
         </If>
       </View>
     </ScrollChain.Provider>
