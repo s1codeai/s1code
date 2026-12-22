@@ -1,4 +1,4 @@
-import { computed, keymap, openUrl, resource, Scroll, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
+import { computed, keymap, openUrl, resource, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -16,7 +16,6 @@ import { Reveal } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { PanelBar } from "../../ui/PanelBar";
 import { RefreshButton } from "../../ui/RefreshButton";
-import { scrollbarTheme } from "../../ui/scrollbar";
 import { Txt } from "../../ui/Txt";
 import { DiffSkeleton } from "../workbench/DiffFiles";
 import { sectionOf, selectSection } from "../workbench/pullRequestStatus";
@@ -26,17 +25,18 @@ import { GuideMenuItem, GuideSection } from "./guide/Guide";
 import type { GuideJump } from "./guide/position";
 import { useGuideWriter } from "./guide/writer";
 import { PullRequestCard, type CardSection } from "./PullRequestCard";
-import { PullRequestChat, usePullRequestChat } from "./PullRequestChat";
+import { ReviewChat, useReviewChat } from "./ReviewChat";
 import { PullRequestCode } from "./PullRequestCode";
 import { PullRequestHeader } from "./PullRequestHeader";
 import { awaitsChecks, useChangeSignal, usePanelPolling, usePullRequestRead } from "./pullRequestReads";
 import { ReviewHandoff, usePullRequestReview, type Ask, type PullRequestReview } from "./PullRequestReview";
 import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
+import { chatRoom, DetailBar, DetailScroll, HideListItem, roomFor } from "./DetailLayout";
 import { CommentBox, ReviewSubmit } from "./ReviewCompose";
 import { ReviewEdit, ReviewReactions } from "./ReviewFields";
 import { ReviewSection } from "./ReviewSection";
 import { useReviewStack } from "./ReviewStack";
-import { ReviewTimeline, useActivityFilter } from "./ReviewTimeline";
+import { ReviewTimeline, usePullRequestActivityFilter } from "./ReviewTimeline";
 import { Clamp } from "./Clamp";
 import { reviewEntryKey } from "./targets";
 
@@ -59,7 +59,7 @@ export type PullRequestDetailSlots = {
   status?: () => string | undefined;
   statusTone?: () => "destructive" | "warning" | undefined;
   hasOutcome?: () => boolean;
-  afterPrimary?: (state: PullRequestDetailState) => JSX.Element;
+  checkout?: { button: () => JSX.Element; menu: () => JSX.Element };
   actions?: (state: PullRequestDetailState) => JSX.Element;
   linkMenu?: (state: PullRequestDetailState) => JSX.Element;
   writeMenu?: (state: PullRequestDetailState) => JSX.Element;
@@ -100,9 +100,6 @@ export type DetailProps = {
 const viewLabel: Record<DetailView, () => string> = { summary: () => t("pr.summary"), changes: () => t("pr.code") };
 const views = Object.keys(viewLabel) as DetailView[];
 const viewSection: Record<DetailView, PullRequestPanelTab> = { summary: "description", changes: "changes" };
-const wideDetail = 880;
-const tightDetail = 430;
-const chatRoom = 64;
 
 const askElsewhere = (handoff: (message: string) => void): Ask => (message, selection) => {
   const quoted = selection?.kind === "review-comment" ? [`${selection.filePath} ${selection.rangeLabel}`, selection.diff] : [];
@@ -241,15 +238,16 @@ export function PullRequestDetail(props: DetailProps) {
   const view = computed<DetailView>(() => sectionOf(props.scopeKey) === "changes" ? "changes" : "summary");
   const opened = computed<boolean>((before: boolean | undefined) => before || view() === "changes");
   const width = signal(0);
-  const wide = () => width() >= wideDetail;
-  const tight = () => width() > 0 && width() < tightDetail;
+  const wide = () => roomFor(width()).wide;
+  const tight = () => roomFor(width()).tight;
+  const scrolled = signal(false);
   const jump = signal<GuideJump | undefined>(undefined);
   const openCode = (location: GuideJump) => {
     jump.set(location);
     selectSection(props.scopeKey, "changes");
   };
   const actions = props.useActions?.(detail);
-  const chat = usePullRequestChat(props);
+  const chat = useReviewChat(props);
   const review = usePullRequestReview({
     target: () => props.target, detail,
     scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
@@ -320,7 +318,7 @@ export function PullRequestDetail(props: DetailProps) {
   const showSkeleton = delayedSkeleton(() => Boolean(online() && data.loading() && !panel()));
   const activitySkeleton = delayedSkeleton(() => Boolean(online() && review.activity.loading() && !review.activityValue()));
   const choose = (value: DetailView) => { jump.set(undefined); selectSection(props.scopeKey, viewSection[value]); };
-  const filter = useActivityFilter();
+  const filter = usePullRequestActivityFilter();
   const body = computed(() => review.field("body") ?? "");
   const labels = () => review.hasReviewData() ? review.labels() : props.labels ?? [];
   const added = () => panel()?.additions ?? props.additions;
@@ -336,6 +334,7 @@ export function PullRequestDetail(props: DetailProps) {
       <ReviewSubmit review={review} trigger="primary" />
     </If>
   );
+  const tightPrimary = () => tight() && Boolean(panel()) && (legacy() || review.hasPrimary());
   const card = () => <If when={panel()}>
     {(value) => <PullRequestCard panel={value()} review={review} labels={labels()} durations={durations()} bare={wide()} notes={!wide() && !tight()}
       open={isOpen} toggle={toggle} rowRef={(section, row) => { places[section] = row; }} />}
@@ -387,7 +386,7 @@ export function PullRequestDetail(props: DetailProps) {
   </>;
   return (
     <View class="@container relative min-h-0 min-w-0 flex-1" testID="pr-panel" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <PanelBar>
+      <DetailBar lined={view() === "changes" ? !tightPrimary() : scrolled()}>
         <PageTabs<DetailView> variant="pill" label={t("nav.review")} value={view()} onChange={choose}
           options={views.map((choice) => ({ value: choice, label: viewLabel[choice](), testID: `pr-tab-${choice}` }))}
           trailing={{ changes: <If when={!tight() && typeof added() === "number" && typeof removed() === "number"}>
@@ -395,7 +394,7 @@ export function PullRequestDetail(props: DetailProps) {
           </If> }} />
         <View class="min-w-0 flex-1" />
         {props.slots.actions?.(detail)}
-        {props.slots.afterPrimary?.(detail)}
+        <If when={!tight()}>{props.slots.checkout?.button()}</If>
         <View onTouchStart={(event) => event.stopPropagation()}>
           <RefreshButton label={t("pr.refresh")} testID="pr-refresh" offline={!online()}
             refreshing={online() && state.asked()} staleSince={data.staleSince() ?? review.activityStaleSince()}
@@ -408,6 +407,7 @@ export function PullRequestDetail(props: DetailProps) {
           <MenuItem label={t("pr.copyLink")} testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
           <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />
           <MenuItem label={t("forge.copyCheckout")} testID="pr-copy-checkout" onSelect={() => copyText(`gh pr checkout ${props.target.number}`, "command")} />
+          <If when={tight()}>{props.slots.checkout?.menu()}</If>
           <MenuSeparator />
           <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
           <GuideMenuItem writer={writer} onWrite={() => reveal("guide")} />
@@ -418,28 +418,23 @@ export function PullRequestDetail(props: DetailProps) {
           {actions?.linkMenu?.(detail)}
           {props.slots.closingMenu?.(detail)}
           {review.closingMenu()}
+          <HideListItem />
         </Menu>
         <If when={!tight()}><View class="shrink-0 pl-1">{primary()}</View></If>
-      </PanelBar>
-      <If when={tight() && panel() && (legacy() || review.hasPrimary())}>
+      </DetailBar>
+      <If when={view() === "changes" && tightPrimary()}>
         <PanelBar><View class="min-w-0 flex-1 flex-row justify-end">{primary()}</View></PanelBar>
       </If>
       <DetailNotice headChanged={detail.headChanged()} head={pinned()} loading={state.asked()} online={online()} loadNewHead={() => { jump.set(undefined); state.loadNewHead(); }}
         text={(legacy() ? actions?.status?.() : undefined) ?? review.status()} tone={(legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone()} />
       <View class="relative min-h-0 min-w-0 flex-1">
         <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
-          <Scroll scrollbar={scrollbarTheme} smoothWheel ref={(next) => { scroller = next; }} onScroll={({ offset }) => { scrollY = offset.y; }}
-            class="min-h-0 flex-1" testID="pr-summary" contentStyle={{ paddingBottom: chatRoom, paddingHorizontal: 16, paddingTop: 16 }}>
-            <View class="w-full flex-row justify-center gap-8">
-              <View class="min-w-0 flex-1 gap-4" style={{ maxWidth: 760 }}>
-                <PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
-                  author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review} />
-                <If when={!wide()}>{card()}</If>
-                <View class="gap-4 pt-1">{sections()}</View>
-              </View>
-              <If when={wide()}><View class="w-[256px] shrink-0">{card()}</View></If>
-            </View>
-          </Scroll>
+          <DetailScroll testID="pr-summary" wide={wide()} scrollRef={(next) => { scroller = next; }} onScroll={(y) => { scrollY = y; scrolled.set(y > 4); }}
+            card={card} header={<PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
+              author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review}
+              action={tightPrimary() ? primary() : undefined} />}>
+            {sections()}
+          </DetailScroll>
         </View>
         <If when={opened()}>
           <View class="absolute inset-0" classList={{ invisible: view() !== "changes" }} disabled={view() !== "changes"} accessibilityElementsHidden={view() !== "changes"}>
@@ -449,7 +444,7 @@ export function PullRequestDetail(props: DetailProps) {
           </View>
         </If>
       </View>
-      <PullRequestChat chat={chat} />
+      <ReviewChat chat={chat} />
     </View>
   );
 }

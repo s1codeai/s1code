@@ -368,7 +368,7 @@ test("rate limit keeps the last successful detail and list", async ({ page, base
   await expect(id("pr-refresh-note")).toBeVisible();
   await expect(id("pr-description")).toContainText("Check the marker.");
   await id("forge-refresh").click();
-  await expect(id("forge-page-pullRequests")).toContainText(/Paused until \d\d:\d\d/);
+  await expect(id("forge-page-all")).toContainText(/Paused until \d\d:\d\d/);
   await expect(id("forge-row")).toContainText(title);
 });
 
@@ -404,10 +404,10 @@ test("review shows results from a responding environment while another remains s
     await id("nav-review").click();
     await blocked.promise;
     await expect(id("forge-row")).toContainText(title);
-    await expect(id("forge-refresh")).toBeDisabled();
+    await expect(id("forge-refresh")).toHaveAttribute("aria-busy", "true");
     hold = false;
     for (const pass of waiting) pass();
-    await expect(id("forge-refresh")).toBeEnabled();
+    await expect(id("forge-refresh")).not.toHaveAttribute("aria-busy", "true");
     await expect(id("forge-row")).toHaveCount(1);
   } finally {
     await peer.stop();

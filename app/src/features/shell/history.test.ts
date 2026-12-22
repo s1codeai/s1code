@@ -79,3 +79,19 @@ test("the history keeps a bounded number of entries", () => {
   expect(current(history)).toEqual(places[149] ?? null);
   expect(history.entries[0]).toEqual(places[50]);
 });
+
+const opened = (number: number, followed: boolean): Place => ({ kind: "forge", page: "all", opened: {
+  followed, entry: { kind: "issues", url: `https://github.com/example/repo/issues/${number}`,
+    target: { envId: "local", projectId: "p", host: "github.com", repository: "example/repo", number } },
+} });
+
+test("choosing rows on the Review page replaces its place", () => {
+  const history = walk(a, opened(1, false), opened(2, false));
+  expect(history.entries).toEqual([a, opened(2, false)]);
+});
+
+test("following a link inside the Review page can be undone", () => {
+  const history = walk(a, opened(1, false), opened(2, true));
+  const returned = back(history, always);
+  expect(returned && current(returned)).toEqual(opened(1, false));
+});

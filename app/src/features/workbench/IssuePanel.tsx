@@ -1,18 +1,16 @@
 import { computed } from "nsh";
 import { t } from "nsh/i18n";
-import { hideWorkbench, openPullRequest, openWorkbench } from "../../shared/panes";
+import { openPullRequest } from "../../shared/panes";
 import { canWriteSourceControl, isOnline } from "../../store/session";
 import { loadIssue, loadIssueComments } from "../../store/threads";
 import type { ThreadIssueView, ThreadView } from "../../store/types";
-import { MenuItem } from "../../ui/Menu";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { IssueDetail, useIssueRead } from "../forge/IssueDetail";
-import { IssueLinkButton, LinkedThreadsButton, useLinkedForgeThreads } from "../forge/LinkedThreads";
+import { IssueLinkItem, LinkedThreadsButton, useLinkedForgeThreads } from "../forge/LinkedThreads";
 import { pullRequestFromUrl } from "../forge/targets";
 import { openForgePage } from "../shell/navigation";
 import { showIssues } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
-
-export { issueStateName } from "../forge/IssueDetail";
 
 type Target = { thread: ThreadView; issue: ThreadIssueView };
 
@@ -30,23 +28,21 @@ export function IssuePanel(props: Target) {
   });
   const linked = useLinkedForgeThreads(() => "issues", target);
   return (
-    <IssueDetail target={target()} envId={props.thread.envId} url={props.issue.url} reference={t("forge.crumb", { repository: props.issue.key.scope, key: props.issue.displayKey })}
-      title={props.issue.title} readKey={() => issueReadKey(props)} read={(key) => loadIssue(props.thread, props.issue, key)}
+    <IssueDetail chatParent={props.thread} target={target()} url={props.issue.url} title={props.issue.title}
+      readKey={() => issueReadKey(props)} read={(key) => loadIssue(props.thread, props.issue, key)}
       loadOlder={(cursor) => loadIssueComments(props.thread, props.issue, cursor)} writable={canWriteSourceControl(props.thread)}
-      onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench}
       onPullRequest={(pr) => {
         const reference = pullRequestFromUrl(pr.url);
         if (reference) openPullRequest(props.thread, { url: pr.url, number: reference.number }, undefined, props.issue.url);
         else openWebLink(pr.url);
       }}
       slots={{
-        actions: () => <>
-          <LinkedThreadsButton count={linked().length} url={props.issue.url} />
-          <IssueLinkButton thread={props.thread} url={props.issue.url} />
-        </>,
+        actions: () => <LinkedThreadsButton count={linked().length} url={props.issue.url} />,
         menu: () => <>
-          <MenuItem label={t("forge.viewAllIssues")} icon="arrow-right" testID="issue-view-all" onSelect={() => openForgePage("issues")} />
-          <MenuItem label={t("issue.manage")} icon="info" testID="issue-panel-manage" onSelect={() => showIssues(props.thread)} />
+          <MenuSeparator />
+          <IssueLinkItem thread={props.thread} url={props.issue.url} />
+          <MenuItem label={t("issue.manage")} testID="issue-panel-manage" onSelect={() => showIssues(props.thread)} />
+          <MenuItem label={t("forge.viewAllIssues")} testID="issue-view-all" onSelect={() => openForgePage("issues")} />
         </>,
       }} />
   );

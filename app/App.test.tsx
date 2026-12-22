@@ -201,7 +201,7 @@ test("Review switches lists and returns to the chat from either segment", async 
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitFor("id:thread-title", { timeout: 10000 });
   await app.press("id:nav-review");
-  await app.waitFor("id:forge-page-pullRequests");
+  await app.waitFor("id:forge-page-all");
   await app.keyboard.press("mod+f");
   await app.waitFor("id:forge-search");
   await app.press("id:review-issues");

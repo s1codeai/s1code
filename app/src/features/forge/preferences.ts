@@ -2,7 +2,9 @@ import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
 import { environmentName } from "../../shared/names";
 import { environmentOf, LOCAL } from "../../store/session";
-import type { ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView } from "../../store/types";
+import type { ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView, ReviewScope } from "../../store/types";
+
+export type ReviewFilter = Omit<ForgeListOptions, "kind">;
 
 export const repositoryKey = (repository: Pick<ForgeRepositoryView, "envId" | "projectId">) =>
   `${repository.envId}/${repository.projectId}`;
@@ -16,34 +18,57 @@ export function repositoryLabel(repository: ForgeRepositoryView): string {
 
 const projectKeyOf = (value: string) => value.includes("/") ? value : `${LOCAL}/${value}`;
 
-export const listTitle: Record<ForgeListKind, () => string> = {
+export const scopeTitle: Record<ReviewScope, () => string> = {
+  all: () => t("forge.all"),
   pullRequests: () => t("forge.pullRequests"),
   issues: () => t("forge.issues"),
 };
+export const reviewScopes = Object.keys(scopeTitle) as ReviewScope[];
 
-export const states: Record<ForgeListKind, ForgeListOptions["state"][]> = {
-  pullRequests: ["open", "closed", "merged", "all"],
-  issues: ["open", "closed", "all"],
+const everyState: ReviewFilter["state"][] = ["open", "closed", "merged", "all"];
+export const states: Record<ReviewScope, ReviewFilter["state"][]> = {
+  all: everyState, pullRequests: everyState, issues: ["open", "closed", "all"],
 };
 
-export const involvements: Record<ForgeListKind, ForgeListOptions["involvement"][]> = {
-  pullRequests: ["all", "reviewing", "authored"],
-  issues: ["all", "assigned", "authored", "mentioned"],
+const everyInvolvement: ReviewFilter["involvement"][] = ["all", "reviewing", "assigned", "authored", "mentioned"];
+export const involvements: Record<ReviewScope, ReviewFilter["involvement"][]> = {
+  all: everyInvolvement, pullRequests: everyInvolvement, issues: ["all", "assigned", "authored", "mentioned"],
 };
 
-export const sorts: Record<ForgeListKind, ForgeListSort[]> = {
-  pullRequests: ["ready", "blocked", "updated", "newest", "oldest", "largest", "smallest"],
-  issues: ["updated", "newest"],
+const sharedSorts: ForgeListSort[] = ["updated", "newest"];
+export const sorts: Record<ReviewScope, ForgeListSort[]> = {
+  all: sharedSorts, issues: sharedSorts,
+  pullRequests: [...sharedSorts, "oldest", "ready", "blocked", "largest", "smallest"],
 };
 
-export function defaults(kind: ForgeListKind): ForgeListOptions {
+const kinds: ForgeListKind[] = ["pullRequests", "issues"];
+const reviewChoices = ["approved", "changes_requested", "required", "none"];
+const checkChoices = ["success", "failure"];
+
+export const emptyFilter: ReviewFilter = {
+  state: "open", involvement: "all", sort: "updated", query: "", excludedProjects: [], labels: [],
+};
+
+const pullRequestOnly = (filter: ReviewFilter) => filter.state === "merged" || filter.involvement === "reviewing"
+  || filter.draft != null || Boolean(filter.review || filter.checks);
+
+export const listedKinds = (filter: ReviewFilter): ForgeListKind[] => pullRequestOnly(filter) ? ["pullRequests"] : kinds;
+
+export function filterFor(scope: ReviewScope, filter: ReviewFilter): ReviewFilter {
+  const sort = sorts[scope].includes(filter.sort) ? filter.sort : "updated";
+  if (scope !== "issues" || !pullRequestOnly(filter)) return { ...filter, sort };
   return {
-    kind, state: "open", involvement: "all", sort: kind === "issues" ? "updated" : "ready",
-    query: "", excludedProjects: [], labels: [],
+    ...filter, sort, state: filter.state === "merged" ? "closed" : filter.state,
+    involvement: filter.involvement === "reviewing" ? "all" : filter.involvement,
+    draft: undefined, review: undefined, checks: undefined,
   };
 }
 
-export type SavedView = { id: string; name: string; options: ForgeListOptions };
+export function listOptions(kind: ForgeListKind, scope: ReviewScope, filter: ReviewFilter): ForgeListOptions {
+  return { ...filter, kind, sort: sorts[kind === "issues" ? "issues" : scope].includes(filter.sort) ? filter.sort : "updated" };
+}
+
+export type SavedView = { id: string; name: string; scope: ReviewScope; filter: ReviewFilter };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,44 +93,44 @@ export const labelLimit = 10;
 const list = (value: unknown, limit: number): string[] =>
   Array.isArray(value) ? value.flatMap((item) => text(item) ?? []).slice(0, limit) : [];
 
-function readOptions(kind: ForgeListKind, value: unknown): ForgeListOptions | undefined {
-  if (!isRecord(value) || value.kind !== kind) return undefined;
-  const state = option(states[kind], value.state);
-  const involvement = option(involvements[kind], value.involvement);
-  const sort = option(sorts[kind], value.sort);
+function readFilter(scope: ReviewScope, value: unknown): ReviewFilter | undefined {
+  if (!isRecord(value)) return undefined;
+  const state = option(states[scope], value.state);
+  const involvement = option(involvements[scope], value.involvement);
+  const sort = option(sorts[scope], value.sort);
   if (!state || !involvement || !sort || typeof value.query !== "string") return undefined;
   const project = text(value.projectId);
   return {
-    kind, state, involvement, sort, query: boundFilterText(value.query),
+    state, involvement, sort, query: boundFilterText(value.query),
     projectId: project === undefined ? undefined : projectKeyOf(project),
     excludedProjects: list(value.excludedProjects, 100).map(projectKeyOf),
     host: text(value.host), draft: typeof value.draft === "boolean" ? value.draft : undefined,
-    review: option(["approved", "changes_requested", "required", "none"], value.review),
-    checks: option(["success", "failure"], value.checks),
-    author: text(value.author), assignee: text(value.assignee), labels: list(value.labels, kind === "issues" ? 20 : labelLimit),
+    review: option(reviewChoices, value.review), checks: option(checkChoices, value.checks),
+    author: text(value.author), assignee: text(value.assignee), labels: list(value.labels, labelLimit),
   };
 }
 
-function settings(kind: ForgeListKind) {
-  return {
-    options: persisted(`forge-${kind}-options`, defaults(kind), json((value) => readOptions(kind, value))),
-    views: persisted<SavedView[]>(`forge-${kind}-views`, [], json((value) => {
-      if (!Array.isArray(value)) return undefined;
-      return value.flatMap((entry) => {
-        if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") return [];
-        const options = readOptions(kind, entry.options);
-        return options ? [{ id: entry.id, name: entry.name, options }] : [];
-      });
-    })),
-  };
+function readView(entry: unknown, scope: ReviewScope | undefined, filter: (entry: Record<string, unknown>) => unknown): SavedView[] {
+  if (!scope || !isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") return [];
+  const saved = readFilter(scope, filter(entry));
+  return saved ? [{ id: entry.id, name: entry.name, scope, filter: saved }] : [];
 }
 
-export const preferences = { pullRequests: settings("pullRequests"), issues: settings("issues") };
+const viewsPerKind = kinds.map((kind) => persisted<SavedView[]>(`forge-${kind}-views`, [], json((value) =>
+  Array.isArray(value) ? value.flatMap((entry) => readView(entry, kind, ({ options }) => options)) : undefined)));
 
-export function viewKey(options: ForgeListOptions): string {
+const savedViews = persisted<SavedView[] | null>("review-views", null, json((value) =>
+  Array.isArray(value) ? value.flatMap((entry) => readView(entry, isRecord(entry) ? option(reviewScopes, entry.scope) : undefined, ({ filter }) => filter)) : undefined));
+
+export const reviewFilter = persisted<ReviewFilter>("review-filter", emptyFilter, json((value) => readFilter("pullRequests", value)));
+export const reviewViews = () => savedViews() ?? viewsPerKind.flatMap((views) => views());
+export const updateReviewViews = (change: (views: SavedView[]) => SavedView[]) => savedViews.set(change(reviewViews()));
+
+export function filterKey(filter: ReviewFilter): string {
   return JSON.stringify([
-    options.kind, options.state, options.involvement, options.sort, options.query,
-    options.projectId, [...options.excludedProjects].sort(), options.host, options.draft,
-    options.review, options.checks, options.author, options.assignee, [...options.labels].sort(),
+    filter.state, filter.involvement, filter.sort, filter.query, filter.projectId, [...filter.excludedProjects].sort(), filter.host,
+    filter.draft, filter.review, filter.checks, filter.author, filter.assignee, [...filter.labels].sort(),
   ]);
 }
+
+export const isFiltered = (filter: ReviewFilter) => filterKey({ ...filter, query: "", sort: "updated" }) !== filterKey(emptyFilter);

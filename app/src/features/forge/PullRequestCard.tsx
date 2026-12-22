@@ -1,4 +1,4 @@
-import { computed, signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import type { PullRequestPanelTab, PullRequestPanelView } from "../../store/types";
@@ -7,50 +7,16 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { IconButton } from "../../ui/IconButton";
-import { Chevron, Pop, Reveal, Spinner, Swap } from "../../ui/motion";
-import { Pressable } from "../../ui/Pressable";
+import { Reveal, Spinner, Swap } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
 import type { IconName } from "../../ui/icons";
 import { checkKey, CheckMark, CheckRow, checksHeadline, checksState, reviewStatus, skippedChecks, sortedChecks } from "./PullRequestContent";
 import type { PullRequestReview } from "./PullRequestReview";
 import { failingCheck } from "./handoff";
-import { CandidatePicker, LabelDot, usePicking } from "./ReviewFields";
+import { CardPanel, CardRow, LabelsRow } from "./DetailCard";
+import { CandidatePicker, usePicking } from "./ReviewFields";
 import { ReviewSubmit } from "./ReviewCompose";
-
-function CardRow(props: {
-  lead: JSX.Element; label: string; note?: string; open?: boolean; onPress?: () => void; tail?: JSX.Element; children?: JSX.Element;
-  first?: boolean; bare: boolean; testID: string; rowRef?: (view: ViewRef) => void;
-}) {
-  return (
-    <View testID={props.testID} ref={props.rowRef}>
-      <If when={!props.first}><View class="h-px bg-line-1" classList={{ "mx-3": !props.bare }} /></If>
-      <View class="group h-[38px] min-w-0 flex-row items-center gap-1" classList={{ "pl-3 pr-2": !props.bare }}>
-        <Pressable shape="fill" label={props.label} expanded={props.open} disabled={!props.onPress} keepDisabledOpacity
-          testID={`${props.testID}-toggle`} onPress={() => props.onPress?.()}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-            <View class="size-4 shrink-0 items-center justify-center">{props.lead}</View>
-            <View class="min-w-0 shrink flex-row items-center gap-1.5">
-              <Txt lines={1} shrink>{props.label}</Txt>
-              <Txt size="small" tone="3" lines={1} shrink tabular>{props.note}</Txt>
-              <If when={props.open !== undefined}>
-                <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" classList={{ "opacity-100": props.open === true }}>
-                  <Chevron open={props.open === true} size={12} />
-                </View>
-              </If>
-            </View>
-          </View>
-        </Pressable>
-        {props.tail}
-      </View>
-      <If when={props.open !== undefined}>
-        <Reveal open={props.open === true} animate content={
-          <View class="pb-2" classList={{ "pl-[38px] pr-2": !props.bare }}>{props.children}</View>
-        } />
-      </If>
-    </View>
-  );
-}
 
 function FixLink(props: { label: string; review: PullRequestReview; testID: string; onPress: () => void }) {
   return <If when={props.review.handoff}>
@@ -153,39 +119,6 @@ function ReviewersRow(props: { panel: PullRequestPanelView; review: PullRequestR
   );
 }
 
-function LabelsRow(props: { labels: string[]; review: PullRequestReview; open: boolean; toggle: () => void; bare: boolean }) {
-  const { review } = props;
-  const picking = usePicking({
-    get values() { return props.labels; }, get allowed() { return review.canLabel(); }, save: review.saveLabels,
-  });
-  const color = (name: string) => review.labelColors().find((label) => label.name === name)?.color;
-  const press = () => {
-    if (props.labels.length) return props.toggle;
-    return review.canLabel() ? () => picking.setOpen(true) : undefined;
-  };
-  const empty = () => review.canLabel() ? t("pr.addLabels") : t("pr.noLabels");
-  return (
-    <CardRow testID="pr-labels-row" bare={props.bare} label={props.labels.length ? tn("pr.labelCount", props.labels.length) : empty()}
-      lead={<Icon name="tag" size={16} tone="3" />} open={props.labels.length ? props.open : undefined} onPress={press()}
-      tail={<If when={review.canLabel()}>
-        <CandidatePicker label={t("pr.addLabels")} testID="pr-labels" picking={picking} load={review.loadLabels} />
-      </If>}>
-      <View class="flex-row flex-wrap gap-1.5">
-        <Each of={props.labels} key={(name) => name}>
-          {(name) => <Pop class="group h-6 min-w-0 max-w-full flex-row items-center gap-1.5 rounded-full bg-surface-2 pl-2.5 pr-1">
-            <LabelDot color={color(name())} />
-            <Txt size="small" tone="2" lines={1} shrink>{name()}</Txt>
-            <If when={review.canLabel()} else={<View class="w-1" />}>
-              <IconButton size={20} iconSize={14} icon="close" label={t("pr.removeLabel", { name: name() })}
-                onPress={() => void review.saveLabels(props.labels.filter((label) => label !== name()), props.labels)} />
-            </If>
-          </Pop>}
-        </Each>
-      </View>
-    </CardRow>
-  );
-}
-
 export type CardSection = Extract<PullRequestPanelTab, "checks" | "reviews"> | "labels";
 
 export function PullRequestCard(props: {
@@ -196,7 +129,7 @@ export function PullRequestCard(props: {
   const conflicting = () => props.panel.state === "open" && (props.panel.focus === "conflicts" || props.panel.mergeability === "conflicting");
   const { review } = props;
   return (
-    <View testID="pr-card" classList={{ "rounded-(--radius-card) border border-line-1 bg-surface-1": !props.bare }}>
+    <CardPanel testID="pr-card" bare={props.bare}>
       <If when={conflicting()}>
         <CardRow testID="pr-conflicts" first bare={props.bare} label={t("pr.conflictsWith", { base: props.panel.baseBranch })}
           lead={<Icon name="alert-circle" size={16} tone="destructive" />}
@@ -206,7 +139,8 @@ export function PullRequestCard(props: {
         open={props.open("reviews")} toggle={() => props.toggle("reviews")} rowRef={(view) => props.rowRef("reviews", view)} />
       <ChecksRow panel={props.panel} review={review} durations={props.durations} bare={props.bare} notes={props.notes}
         open={props.open("checks")} toggle={() => props.toggle("checks")} rowRef={(view) => props.rowRef("checks", view)} />
-      <LabelsRow labels={props.labels} review={review} bare={props.bare} open={props.open("labels")} toggle={() => props.toggle("labels")} />
-    </View>
+      <LabelsRow testID="pr-labels" labels={props.labels} colors={review.labelColors()} allowed={review.canLabel()} load={review.loadLabels} save={review.saveLabels}
+        bare={props.bare} open={props.open("labels")} toggle={() => props.toggle("labels")} />
+    </CardPanel>
   );
 }

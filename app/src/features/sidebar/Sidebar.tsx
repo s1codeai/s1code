@@ -98,7 +98,7 @@ export function Sidebar() {
           />
           <If when={!hiddenNavigationEntries().includes("review")}>
             <ListItem testID="nav-review" icon="check-circle" label={t("nav.review")}
-              selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
+              selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "all")} />
           </If>
         </View>
         <Scroll testID="sidebar-scroll" scrollbar={scrollbarTheme} smoothWheel bounces={edges.limit() > 0} class="-mx-2 min-h-0 flex-1"

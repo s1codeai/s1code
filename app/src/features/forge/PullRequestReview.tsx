@@ -21,6 +21,7 @@ import { labelCandidate } from "./ReviewFields";
 import { settleDelay, settleLimit } from "./pullRequestReads";
 import { setRowOverride } from "./listState";
 import { reviewDraft, reviewEditorDraft, submitReviewDraft, updateReviewDraft } from "./reviewDrafts";
+import { useOptimistic } from "./optimistic";
 import type { SelectionRecord } from "../workbench/selection";
 import { forgeWritable, runReviewWrite, type ReviewOutcome } from "./writes";
 
@@ -136,15 +137,9 @@ export function usePullRequestReview(options: {
     | { kind: "resolution"; change: Parameters<typeof pullRequestSetThreadResolution>[2] }
     | { kind: "reaction"; change: Parameters<typeof pullRequestSetReaction>[2] }
     | { kind: "comment"; body: string; at: string; known: ReadonlySet<string> };
-  const overlay = signal<{ change: Preview; saved: boolean }>();
-  const preview = () => overlay()?.change;
-  const optimistic = async (change: Preview, send: () => Promise<boolean>) => {
-    if (!writable()) return false;
-    overlay.set({ change, saved: false });
-    const ok = await send();
-    overlay.set(ok ? { change, saved: true } : undefined);
-    return ok;
-  };
+  const local = useOptimistic<Preview>();
+  const { preview } = local;
+  const optimistic = async (change: Preview, send: () => Promise<boolean>) => writable() && await local.run(change, send);
   const overlayReactions = (reactions: ForgeReactionView[], id?: string) => {
     const change = preview();
     return change?.kind === "reaction" && (change.change.subjectId ?? undefined) === id
@@ -154,23 +149,23 @@ export function usePullRequestReview(options: {
   const activityValue = () => {
     const loaded = activity() ?? heldActivity();
     const value = loaded?.scope === options.scope() ? loaded.value : undefined;
-    const local = preview();
-    if (!value || !local) return value;
-    if (local.kind === "comment") {
+    const change = preview();
+    if (!value || !change) return value;
+    if (change.kind === "comment") {
       const viewer = permissions()?.viewer;
-      if (value.comments.some((comment) => !local.known.has(comment.id) && comment.author === viewer && comment.body === local.body)) return value;
+      if (value.comments.some((comment) => !change.known.has(comment.id) && comment.author === viewer && comment.body === change.body)) return value;
       const draft: PullRequestActivityView["comments"][number] = {
-        id: sendingComment, kind: "issueComment", author: viewer ?? null, avatarUrl: avatars().get(viewer?.toLowerCase() ?? "") ?? null, body: local.body, createdAt: local.at,
+        id: sendingComment, kind: "issueComment", author: viewer ?? null, avatarUrl: avatars().get(viewer?.toLowerCase() ?? "") ?? null, body: change.body, createdAt: change.at,
         reviewState: null, commitSha: null, reactions: [],
       };
       return { ...value, comments: [...value.comments, draft] };
     }
-    if (local.kind === "resolution") return {
-      ...value, threads: value.threads.map((thread) => thread.id === local.change.threadId ? { ...thread, resolved: local.change.resolved } : thread),
+    if (change.kind === "resolution") return {
+      ...value, threads: value.threads.map((thread) => thread.id === change.change.threadId ? { ...thread, resolved: change.change.resolved } : thread),
     };
-    if (local.kind === "reaction") {
+    if (change.kind === "reaction") {
       const update = (comment: PullRequestActivityView["comments"][number]) =>
-        comment.id === local.change.subjectId ? { ...comment, reactions: overlayReactions(comment.reactions, comment.id) } : comment;
+        comment.id === change.change.subjectId ? { ...comment, reactions: overlayReactions(comment.reactions, comment.id) } : comment;
       return {
         ...value, reactions: overlayReactions(value.reactions), comments: value.comments.map(update),
         threads: value.threads.map((thread) => ({ ...thread, comments: thread.comments.map(update) })),
@@ -179,19 +174,15 @@ export function usePullRequestReview(options: {
     return value;
   };
   watch(() => [detail.refreshing(), activity.loading(), detail.readFailed?.(), activity.error()] as const,
-    ([refreshing, activityLoading, failed, activityError]) => {
-      const local = overlay();
-      if (!local?.saved) return;
-      const readActivity = local.change.kind === "resolution" || local.change.kind === "reaction" || local.change.kind === "comment";
-      if (readActivity ? !activityLoading && !activityError : !refreshing && !failed) overlay.set(undefined);
-    });
+    ([refreshing, activityLoading, failed, activityError]) => local.settle(({ kind }) =>
+      kind === "resolution" || kind === "reaction" || kind === "comment" ? !activityLoading && !activityError : !refreshing && !failed));
   const field = (name: "title" | "body") => {
-    const local = preview();
-    return local?.kind === "fields" ? local.change[name] ?? panel()?.[name] : panel()?.[name];
+    const change = preview();
+    return change?.kind === "fields" ? change.change[name] ?? panel()?.[name] : panel()?.[name];
   };
   const metadata = (name: "labels" | "reviewers") => {
-    const local = preview();
-    return local?.kind === name ? local.values : permissions()?.[name] ?? [];
+    const change = preview();
+    return change?.kind === name ? change.values : permissions()?.[name] ?? [];
   };
   const reviewsByAuthor = computed(() => {
     const statuses = new Map<string, { login: string; state: string }>();

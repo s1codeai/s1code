@@ -4,8 +4,8 @@ use std::num::NonZeroU32;
 use futures::{StreamExt, stream};
 use nsh_core::prelude::*;
 use s1_client_core::forge_list::{
-    EnvironmentListings, ForgeListStep, linked_threads, merge_environments,
-    merge_filter_candidates, pull_request_group,
+    EnvironmentListings, ForgeListStep, attention, forge_group, linked_threads, merge_environments,
+    merge_filter_candidates,
 };
 use s1_protocol::ProjectId;
 use s1_protocol::forge_list::{
@@ -144,12 +144,14 @@ pub struct ForgeEntryView {
     pub assignees: Vec<String>,
     pub comment_count: Option<u32>,
     pub updated_at: Option<String>,
+    pub created_at: String,
     pub issue_state: Option<IssueStateView>,
     pub pull_request_state: Option<PullRequestState>,
     pub draft: bool,
     pub viewer: Option<String>,
     pub viewer_review_requested: bool,
-    pub group: Option<crate::codes::PullRequestGroup>,
+    pub group: Option<crate::codes::ForgeGroup>,
+    pub attention: Option<crate::codes::ForgeAttention>,
     pub head_sha: Option<String>,
     pub stack_number: Option<u32>,
     pub stack_member: bool,
@@ -169,7 +171,8 @@ fn row(
     filters: &ForgeListFilters,
     members: &std::collections::HashSet<String>,
 ) -> ForgeEntryView {
-    let group = pull_request_group(&entry, viewers, filters).bridge();
+    let group = forge_group(&entry, viewers, filters).bridge();
+    let attention = attention(&entry, viewers).bridge();
     let viewer = viewers.and_then(|v| v.get(&entry.repository.host)).cloned();
     let ForgeListRepository {
         project_id,
@@ -196,11 +199,13 @@ fn row(
             assignees: Vec::new(),
             comment_count: pr.snapshot.comment_count,
             updated_at: pr.snapshot.updated_at,
+            created_at: pr.created_at,
             issue_state: None,
             pull_request_state: Some(pr.snapshot.state.into()),
             draft: pr.snapshot.is_draft,
             viewer,
             group,
+            attention,
             viewer_review_requested: pr.requested_viewer,
             stack_number: pr.stack_number.map(NonZeroU32::get),
             head_sha: pr.head_sha,
@@ -222,11 +227,13 @@ fn row(
             assignees: issue.summary.assignees,
             comment_count: Some(issue.summary.comment_count),
             updated_at: Some(issue.summary.updated_at),
+            created_at: issue.created_at,
             issue_state: Some(issue.summary.state.into()),
             pull_request_state: None,
             draft: false,
             viewer,
             group,
+            attention,
             viewer_review_requested: false,
             stack_number: None,
             stack_member: false,

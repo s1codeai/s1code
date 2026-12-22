@@ -2,13 +2,12 @@ import { resource, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { nextFrame, pending } from "../../lib/timers";
-import type { FailureCode, ForgeLabelView, ForgeReactionView, LabelColorView, SetReactionView } from "../../store/types";
+import type { FailureCode, ForgeLabelView, ForgeReactionView, SetReactionView } from "../../store/types";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Popover } from "../../ui/Popover";
-import type { IconName } from "../../ui/icons";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
@@ -139,7 +138,7 @@ function CandidateChoices(props: {
 }
 
 type PickerProps = {
-  label: string; values: string[]; testID: string; load: LoadCandidates; limit?: number; empty?: string; loading?: string;
+  label: string; values: string[]; testID: string; load: LoadCandidates; limit?: number; empty?: string; loading?: string; subject?: string;
   save: (values: string[], baseline: string[]) => Promise<boolean>;
 };
 
@@ -178,31 +177,10 @@ export function CandidatePicker(props: Omit<PickerProps, "values" | "save"> & { 
   const { picking } = props;
   return <ForgePopup label={props.label} icon="plus" iconOnly size="small" testID={props.testID} open={picking.open()} onOpenChange={picking.setOpen}>
     <If when={picking.open()}>
-      <CandidateChoices label={props.label} load={props.load} picked={picking.values()} limit={props.limit} empty={props.empty} loading={props.loading}
+      <CandidateChoices label={props.subject ?? props.label} load={props.load} picked={picking.values()} limit={props.limit} empty={props.empty} loading={props.loading}
         onChange={picking.choose} />
     </If>
   </ForgePopup>;
-}
-
-export function ReviewPicker(props: PickerProps & { allowed: boolean; colors?: LabelColorView[]; icon?: IconName }) {
-  const picking = usePicking(props);
-  return <View class="min-h-7 min-w-0 flex-row items-center">
-    <View class="shrink-0 flex-row items-center gap-1 pr-1">
-      <If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone="3" />}</If>
-      <Txt size="small" tone="3">{props.label}</Txt>
-    </View>
-    <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1">
-      <Each of={picking.values()} key={(value) => value}>
-        {(value) => <View class="min-w-0 shrink flex-row items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5">
-          <LabelDot color={props.colors?.find((item) => item.name === value())?.color} />
-          <Txt tone="2" size="small" lines={1} shrink>{value()}</Txt>
-        </View>}
-      </Each>
-      <If when={props.allowed} else={<If when={!props.values.length}><Txt size="small" tone="3">{props.empty ?? t("forge.noPickerPermission")}</Txt></If>}>
-        <CandidatePicker {...props} picking={picking} />
-      </If>
-    </View>
-  </View>;
 }
 
 const reactions: Record<SetReactionView["content"], { icon: string; label: () => string }> = {

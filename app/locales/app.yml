@@ -5976,9 +5976,6 @@ sidebar.git.count.merged:
 sidebar.git.count.closed:
   en: "%{count} closed"
   zh-CN: "%{count} 个已关闭"
-sidebar.git.more:
-  en: "+%{count}"
-  zh-CN: "+%{count}"
 sidebar.subagentsWaiting.one:
   en: "%{count} pending approval"
   zh-CN: "%{count} 个子任务等待审批"
@@ -9373,10 +9370,6 @@ issue.labels:
   en: "Labels"
   zh-CN: "标签"
 
-issue.linkedPullRequests:
-  en: "Linked pull requests"
-  zh-CN: "关联的拉取请求"
-
 issue.commentCount.one:
   en: "%{count} comment"
   zh-CN: "%{count} 条评论"
@@ -9390,12 +9383,12 @@ issue.loadOlder:
   zh-CN: "加载更早的评论"
 
 issue.closing:
-  en: "Closes this issue"
-  zh-CN: "合并后关闭议题"
+  en: "closes this"
+  zh-CN: "合并后关闭"
 
 issue.mentioned:
-  en: "Mentions this issue"
-  zh-CN: "提及此议题"
+  en: "mentions this"
+  zh-CN: "提及"
 
 issue.commentsTruncated:
   en: "Open on GitHub to view the full conversation."
@@ -9448,14 +9441,6 @@ forge.viewAllPullRequests:
 forge.viewAllIssues:
   en: "View all issues"
   zh-CN: "查看全部议题"
-
-forge.searchPullRequests:
-  en: "Search or paste a PR link"
-  zh-CN: "搜索或粘贴拉取请求链接"
-
-forge.searchIssues:
-  en: "Search issues"
-  zh-CN: "搜索议题"
 
 forge.sort:
   en: "Sort"
@@ -9705,21 +9690,9 @@ forge.noIssues:
   en: "No issues"
   zh-CN: "没有议题"
 
-forge.emptyPullRequestsDetail:
-  en: "Pull requests from every workspace appear here."
-  zh-CN: "此处显示所有工作区的拉取请求。"
-
-forge.emptyIssuesDetail:
-  en: "Issues from GitHub workspaces appear here."
-  zh-CN: "此处显示 GitHub 工作区的议题。"
-
 forge.checkSummary:
   en: "Checks · %{state}"
   zh-CN: "检查 · %{state}"
-
-forge.startThread:
-  en: "Start thread"
-  zh-CN: "新建对话"
 
 forge.linkedIssue:
   en: "Issue #%{number}"
@@ -10449,14 +10422,6 @@ forge.linkedThreads:
   en: "Linked chats · %{count}"
   zh-CN: "关联对话 · %{count}"
 
-forge.moveTabLeft:
-  en: "Move tab left"
-  zh-CN: "向左移动标签"
-
-forge.moveTabRight:
-  en: "Move tab right"
-  zh-CN: "向右移动标签"
-
 pr.summary:
   en: "Summary"
   zh-CN: "摘要"
@@ -10630,10 +10595,6 @@ guide.removed:
 guide.missing:
   en: "These lines are no longer in the loaded diff."
   zh-CN: "当前差异中已找不到这些行。"
-review.reviewRequested:
-  en: "Review requested"
-  zh-CN: "请求我审阅"
-
 guide.stopCount.one:
   en: "%{count} stop"
   zh-CN: "%{count} 站"
@@ -10645,14 +10606,6 @@ guide.stopCount.other:
 review.others:
   en: "Others"
   zh-CN: "其他"
-
-review.trackerGroup.one:
-  en: "GitHub · %{host} · %{count} project"
-  zh-CN: "GitHub · %{host} · %{count} 个项目"
-
-review.trackerGroup.other:
-  en: "GitHub · %{host} · %{count} projects"
-  zh-CN: "GitHub · %{host} · %{count} 个项目"
 
 review.close:
   en: "Close"
@@ -10717,42 +10670,6 @@ review.addReaction:
 review.leaveComment:
   en: "Leave a comment"
   zh-CN: "留下评论"
-
-review.postComment:
-  en: "Post comment"
-  zh-CN: "发表评论"
-
-review.eventClosed:
-  en: "closed this issue"
-  zh-CN: "关闭了此议题"
-
-review.eventReopened:
-  en: "reopened this issue"
-  zh-CN: "重新打开了此议题"
-
-review.eventLabeled:
-  en: "added a label"
-  zh-CN: "添加了标签"
-
-review.eventUnlabeled:
-  en: "removed a label"
-  zh-CN: "移除了标签"
-
-review.eventAssigned:
-  en: "assigned this issue"
-  zh-CN: "指派了此议题"
-
-review.eventUnassigned:
-  en: "removed an assignee"
-  zh-CN: "移除了指派人"
-
-review.eventRenamed:
-  en: "renamed this issue"
-  zh-CN: "修改了议题标题"
-
-review.eventReferenced:
-  en: "referenced this issue"
-  zh-CN: "引用了此议题"
 
 review.approve:
   en: "Approve"
@@ -10958,10 +10875,6 @@ review.linkToThread:
   en: "Link to thread…"
   zh-CN: "关联到对话…"
 
-review.authored:
-  en: "Authored"
-  zh-CN: "我发起的"
-
 review.repairSource:
   en: "Pull request “%{title}” — head %{head}, base %{base}."
   zh-CN: "拉取请求「%{title}」，源分支 %{head}，目标分支 %{base}。"
@@ -11130,10 +11043,6 @@ forge.projectCount:
   en: "%{count} selected"
   zh-CN: "已选 %{count} 项"
 
-forge.noPickerPermission:
-  en: "No permission"
-  zh-CN: "无权限"
-
 forge.checkDetails:
   en: "Details"
   zh-CN: "详情"
@@ -11166,17 +11075,9 @@ forge.posting:
   en: "Posting…"
   zh-CN: "正在发布…"
 
-forge.postingIssue:
-  en: "Posting comment…"
-  zh-CN: "正在发布评论…"
-
 forge.submittingReview:
   en: "Submitting…"
   zh-CN: "正在提交…"
-
-forge.issueActivityCount:
-  en: "%{comments} comments · %{events} events"
-  zh-CN: "%{comments} 条评论 · %{events} 项事件"
 
 forge.checkoutLocalStatus:
   en: "Switches from %{branch} · %{status}"
@@ -12205,3 +12106,178 @@ pr.checksCancelled:
   en: "Checks cancelled"
   zh-CN: "检查已取消"
 
+review.needsMe:
+  en: "Needs me"
+  zh-CN: "等我处理"
+
+review.mine:
+  en: "Mine"
+  zh-CN: "我的"
+
+review.askedYou:
+  en: "Review requested"
+  zh-CN: "请你审查"
+
+review.search:
+  en: "Search or paste a link"
+  zh-CN: "搜索或粘贴 GitHub 链接"
+
+review.filterAndSort:
+  en: "Filter and sort"
+  zh-CN: "筛选与排序"
+
+review.removeFilter:
+  en: "Remove filter %{label}"
+  zh-CN: "移除筛选 %{label}"
+
+review.filterBy:
+  en: "%{label}: %{value}"
+  zh-CN: "%{label}：%{value}"
+
+review.everyState:
+  en: "Any state"
+  zh-CN: "全部状态"
+
+review.caughtUp:
+  en: "All caught up"
+  zh-CN: "都处理完了"
+
+review.empty:
+  en: "Nothing to review"
+  zh-CN: "没有可审阅的内容"
+
+review.emptyDetail:
+  en: "Pull requests and issues from every workspace appear here."
+  zh-CN: "所有工作区的拉取请求和议题都会显示在这里。"
+
+review.hideList:
+  en: "Hide the list"
+  zh-CN: "只看详情"
+
+review.showList:
+  en: "Back to list"
+  zh-CN: "返回列表"
+
+review.startWork:
+  en: "Start work"
+  zh-CN: "开始处理"
+
+review.startAnother:
+  en: "Start another chat"
+  zh-CN: "另开一个对话"
+
+review.openChat:
+  en: "Open chat"
+  zh-CN: "打开对话"
+
+review.openChats.one:
+  en: "%{count} chat"
+  zh-CN: "%{count} 个对话"
+
+review.openChats.other:
+  en: "%{count} chats"
+  zh-CN: "%{count} 个对话"
+
+issue.chatPlaceholder:
+  en: "Ask about this issue"
+  zh-CN: "就此议题提问"
+
+issue.copyNumber:
+  en: "Copy issue number"
+  zh-CN: "复制议题编号"
+
+issue.changeTo:
+  en: "Change to"
+  zh-CN: "更改为"
+
+issue.openedAgo:
+  en: "opened %{age}"
+  zh-CN: "%{age}提出"
+
+issue.assignedToYou:
+  en: "Assigned to you"
+  zh-CN: "由你负责"
+
+issue.assignedTo:
+  en: "Assigned to %{name}"
+  zh-CN: "%{name} 负责"
+
+issue.assigneeCount.one:
+  en: "%{count} assignee"
+  zh-CN: "%{count} 位负责人"
+
+issue.assigneeCount.other:
+  en: "%{count} assignees"
+  zh-CN: "%{count} 位负责人"
+
+issue.noAssignee:
+  en: "No one assigned"
+  zh-CN: "还没有负责人"
+
+issue.assignToMe:
+  en: "Assign to me"
+  zh-CN: "指派给我"
+
+issue.assign:
+  en: "Assign people"
+  zh-CN: "指派负责人"
+
+issue.unassign:
+  en: "Remove %{name} from assignees"
+  zh-CN: "移除负责人 %{name}"
+
+issue.pullRequestCount.one:
+  en: "%{count} pull request"
+  zh-CN: "%{count} 个拉取请求"
+
+issue.pullRequestCount.other:
+  en: "%{count} pull requests"
+  zh-CN: "%{count} 个拉取请求"
+
+issue.noPullRequest:
+  en: "No pull request yet"
+  zh-CN: "还没有拉取请求"
+
+issue.activityEvents:
+  en: "Events"
+  zh-CN: "事件"
+
+issue.openReference:
+  en: "Open the reference"
+  zh-CN: "打开引用"
+
+issue.eventClosed:
+  en: "%{actor} closed this issue"
+  zh-CN: "%{actor} 关闭了议题"
+
+issue.eventReopened:
+  en: "%{actor} reopened this issue"
+  zh-CN: "%{actor} 重新打开了议题"
+
+issue.eventLabeled:
+  en: "%{actor} added %{detail}"
+  zh-CN: "%{actor} 添加了标签 %{detail}"
+
+issue.eventUnlabeled:
+  en: "%{actor} removed %{detail}"
+  zh-CN: "%{actor} 移除了标签 %{detail}"
+
+issue.eventAssigned:
+  en: "%{actor} assigned %{detail}"
+  zh-CN: "%{actor} 指派给 %{detail}"
+
+issue.eventSelfAssigned:
+  en: "%{actor} took this issue"
+  zh-CN: "%{actor} 认领了议题"
+
+issue.eventUnassigned:
+  en: "%{actor} unassigned %{detail}"
+  zh-CN: "%{actor} 取消了 %{detail} 的指派"
+
+issue.eventRenamed:
+  en: "%{actor} renamed this to “%{detail}”"
+  zh-CN: "%{actor} 将标题改为「%{detail}」"
+
+issue.eventReferenced:
+  en: "%{actor} mentioned this in “%{detail}”"
+  zh-CN: "%{actor} 在「%{detail}」中提及"

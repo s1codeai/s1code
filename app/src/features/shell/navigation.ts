@@ -1,14 +1,15 @@
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { watch } from "../../lib/reactive";
 import { threadOf } from "../../store/session";
 import { currentEnvId, currentThreadId, draftSession, forgePage, isComposingNew, openThread } from "../../store/selection";
 import { returnToNewChat } from "../newthread/drafts";
-import { isNarrow } from "../../ui/layout";
+import { isNarrow, isWide } from "../../ui/layout";
+import { openedReview } from "../forge/targets";
 import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
 import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, type History, type Place } from "./history";
 import { drawerOpen, setDrawerOpen, setSettingsOpen, settingsOpen } from "../../shared/dialogs";
 import { openSideChat } from "../../shared/panes";
-import type { ForgeListKind, ThreadView } from "../../store/types";
+import type { ReviewScope, ThreadView } from "../../store/types";
 
 const history = signal<History>(emptyHistory);
 
@@ -18,7 +19,7 @@ function exists(place: Place): boolean {
 
 function here(): Place | null {
   const page = forgePage();
-  if (page) return { kind: "forge", page };
+  if (page) return { kind: "forge", page, opened: openedReview() };
   const threadId = currentThreadId();
   const envId = currentEnvId();
   if (threadId !== null && envId !== null) return { kind: "thread", envId, threadId };
@@ -37,7 +38,12 @@ function visit(next: History | null) {
   if (!place) return;
   history.set(next);
   if (place.kind === "thread") openThread(place.threadId, place.envId);
-  else if (place.kind === "forge") forgePage.set(place.page);
+  else if (place.kind === "forge") {
+    batch(() => {
+      openedReview.set(place.opened ?? null);
+      forgePage.set(place.page);
+    });
+  }
   else returnToNewChat(place.session);
 }
 
@@ -65,14 +71,17 @@ export function toggleSidebar() {
   else setSidebarCollapsed(!sidebarCollapsed());
 }
 
-
-export function openForgePage(page: ForgeListKind) {
+export function openForgePage(page: ReviewScope) {
   setSettingsOpen(false);
   setDrawerOpen(false);
-  forgePage.set(page);
+  batch(() => {
+    if (!isWide() && !forgePage()) openedReview.set(null);
+    forgePage.set(page);
+  });
 }
 
 export function leaveForgePage() {
-  if (canBack()) goBack();
+  const outside = back(history(), (place) => place.kind !== "forge" && exists(place));
+  if (outside && !settingsOpen()) visit(outside);
   else forgePage.set(null);
 }
