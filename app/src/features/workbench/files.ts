@@ -1,5 +1,6 @@
 import { computed, signal } from "nsh";
 import { snapshotResource } from "../../lib/snapshot";
+import { flag, persisted } from "../../lib/persisted";
 import { latest, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { currentThread } from "../../store/selection";
@@ -14,7 +15,6 @@ import { trackSelection } from "./selectionState";
 export const dirs = signal<Map<string, DirState>>(new Map());
 const expanded = signal<Map<string, Set<string>>>(new Map());
 const collapsed: ReadonlySet<string> = new Set();
-export const treeSearchOpen = signal(false);
 let loadedFor: string | null = null;
 export const fileCheckout = computed(() => {
   const thread = currentThread();
@@ -23,7 +23,7 @@ export const fileCheckout = computed(() => {
     : null;
 });
 
-export type Search = {
+type Search = {
   query: () => string;
   hits: () => SearchHitView[] | null;
   searching: () => boolean;
@@ -63,7 +63,6 @@ function createSearch(): Search {
 }
 
 export const treeSearch = createSearch();
-export const homeSearch = createSearch();
 
 export function openSet(thread: ThreadView): ReadonlySet<string> {
   return expanded().get(threadKey(thread)) ?? collapsed;
@@ -140,7 +139,8 @@ export function collapseAll(thread: ThreadView) {
 
 export const isMarkdown = (path: string) => /\.(md|markdown|mdx)$/i.test(path);
 
-export const fileWrap = signal(false);
+export const fileWrap = persisted("files-wrap", false, flag);
+export const fileLineNumbers = persisted("files-line-numbers", true, flag);
 export const markdownRendered = signal(true);
 
 export type FileDoc = {

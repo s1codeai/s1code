@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
-use s1_daemon::engine::Engine;
+use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
@@ -27,13 +27,17 @@ struct Harness {
 }
 
 async fn setup() -> Harness {
+    setup_in(tempfile::tempdir().unwrap(), DaemonPaths::default()).await
+}
+
+async fn setup_in(project_dir: tempfile::TempDir, paths: DaemonPaths) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
+    engine.set_paths(paths);
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
     let (client, _events) = DaemonClient::over(Connection::new(client_io));
     client.hello("workspace-files").await.unwrap();
-    let project_dir = tempfile::tempdir().unwrap();
     let project = client
         .request::<ProjectCreate>(&ProjectCreateParams {
             workspace_root: project_dir.path().display().to_string(),
@@ -295,23 +299,32 @@ async fn invalid_traversal_path_returns_invalid_params() {
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidParams, "path={bad_path}");
     }
+}
 
-    #[cfg(unix)]
-    {
-        let outside = tempfile::tempdir().unwrap();
-        let secret = outside.path().join("secret.txt");
-        std::fs::write(&secret, "secret").unwrap();
-        std::os::unix::fs::symlink(&secret, h.project_dir.path().join("escape.txt")).unwrap();
-        let err = h
-            .client
-            .request::<WorkspaceFileRead>(&WorkspaceFileParams {
-                thread_id: thread.thread_id,
-                path: "escape.txt".into(),
-            })
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, ErrorCode::InvalidParams);
-    }
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_folder_lists_and_opens_like_the_path_it_points_to() {
+    let h = setup().await;
+    let thread_id = create_thread(&h).await.thread_id;
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("notes.txt"), "notes").unwrap();
+    std::os::unix::fs::symlink(outside.path(), h.project_dir.path().join("linked")).unwrap();
+    let listed = h
+        .client
+        .request::<WorkspaceEntriesList>(&WorkspaceEntriesParams {
+            thread_id: thread_id.clone(),
+            dir: "linked".into(),
+        })
+        .await
+        .unwrap();
+    let path = listed.entries[0].path.clone();
+    assert_eq!(path, "linked/notes.txt");
+    let file = h
+        .client
+        .request::<WorkspaceFileRead>(&WorkspaceFileParams { thread_id, path })
+        .await
+        .unwrap();
+    assert_eq!(file.text, "notes");
 }
 
 fn viewed_image(status: s1_protocol::item::ItemStatus) -> s1_protocol::item::Item {
@@ -588,5 +601,59 @@ async fn html_grants_only_preview_dependencies_in_the_entry_folder() {
             .await
             .unwrap_err();
         assert_eq!(denied.code, ErrorCode::InvalidParams);
+    }
+}
+
+#[tokio::test]
+async fn a_default_worktree_opens_its_pages_and_the_files_other_chats_made() {
+    use s1_protocol::asset::AssetPurpose;
+    let home = tempfile::tempdir().unwrap();
+    let worktrees = home.path().join("worktrees");
+    std::fs::create_dir_all(&worktrees).unwrap();
+    let h = setup_in(
+        tempfile::tempdir_in(&worktrees).unwrap(),
+        DaemonPaths {
+            home: home.path().to_path_buf(),
+            ..DaemonPaths::default()
+        },
+    )
+    .await;
+    let thread = create_thread(&h).await.thread_id;
+    let root = h.project_dir.path();
+    std::fs::write(root.join("index.html"), "<link href=main.css>").unwrap();
+    std::fs::write(root.join("main.css"), "body{}").unwrap();
+    let page = asset(&h, &thread, "index.html", AssetPurpose::View).await;
+    let css = reqwest::Url::parse(&page.url)
+        .unwrap()
+        .join("main.css")
+        .unwrap();
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(http.get(css).send().await.unwrap().status(), 200);
+
+    let read = |path: std::path::PathBuf| {
+        let client = &h.client;
+        let thread_id = thread.clone();
+        async move {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "made elsewhere").unwrap();
+            client
+                .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+                    thread_id,
+                    path: path.display().to_string(),
+                })
+                .await
+        }
+    };
+    for path in [
+        "worktrees/other/report.md",
+        "scratch/chat/report.md",
+        "attachments/report.md",
+    ] {
+        let content = read(home.path().join(path)).await.unwrap();
+        assert_eq!(content.text, "made elsewhere", "{path}");
+    }
+    for path in ["settings.json", "secrets/asset-access-signing-key"] {
+        let refused = read(home.path().join(path)).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidParams, "{path}");
     }
 }

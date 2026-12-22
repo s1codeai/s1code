@@ -119,7 +119,9 @@ impl Engine {
         params: WorkspaceEntriesParams,
     ) -> Result<WorkspaceEntries, RpcError> {
         let root = self.thread_workspace(&params.thread_id)?;
-        crate::workbench::files::entries(&root, &params.dir, &self.git_at(&root)).await
+        let private = self.home();
+        let access = self.host_access(&private);
+        crate::workbench::files::entries(&root, &params.dir, &self.git_at(&root), &access).await
     }
 
     pub(crate) async fn search_workspace(
@@ -147,6 +149,11 @@ impl Engine {
         crate::workbench::files::HostAccess {
             home: s1_provider::shell_env::home_from_env(self.shared.launcher.env()).map(Path::new),
             private: crate::engine::configured_home(private),
+            shared: vec![
+                crate::attachments::dir(private),
+                crate::scratch::root(private),
+                self.default_worktrees_root(),
+            ],
         }
     }
 

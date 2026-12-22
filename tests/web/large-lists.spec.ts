@@ -626,7 +626,7 @@ test("a long Markdown file mounts nearby sections and still exposes its source",
   const initialReads = reads;
   await page.setViewportSize({ width: 920, height: 670 });
   await expect(panel).toHaveCSS("width", "320px");
-  await expect(page.getByTestId("files-tree")).toBeInViewport();
+  await expect(page.getByTestId("files-tree")).toHaveCount(0);
   expect(await preview.evaluate((view, before) => view === before, original)).toBe(true);
   expect((await preview.boundingBox())!.width).toBeGreaterThan(290);
   await expect(section(0)).not.toBeInViewport();

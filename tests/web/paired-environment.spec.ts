@@ -1,7 +1,10 @@
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { openSeededThread } from "./checkout";
 import { startPeer } from "./daemon";
-import { connectedTo } from "./pairing";
+import { connectedTo, pairInSettings } from "./pairing";
+import { chooseScenario } from "./scenarios";
 
 test("pairing through the dialog adds a remote environment that restores after reload and disconnects when revoked", async ({ page }) => {
   const peer = await startPeer();
@@ -119,4 +122,37 @@ test("an incoming pairing link opens and clears the URL before the host descript
   await page.getByTestId("nav-settings").click();
   await expect(page.getByTestId("settings-nav-general")).toBeVisible();
   await expect(dialog).toBeHidden();
+});
+
+test("a paired machine opens a linked worktree in its data directory and explains a preview it may not send", async ({ page }) => {
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    const home = dirname(peer.socket);
+    const other = join(home, "worktrees/other");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, "report.txt"), "Made by another chat");
+    await page.goto("/");
+    await pairInSettings(page, peer.invitation("orchestration:read", "orchestration:operate", "filesystem:read").href);
+    await id("nav-new").click();
+    await id("new-project-menu").click();
+    await page.getByTestId(/^new-machine-(?!local$)/).click();
+    await chooseScenario(page, "attach");
+    await id("new-input").locator("textarea").fill("Write a report");
+    await id("new-send").click();
+    await expect(id("conversation")).toContainText("Received attachments");
+    const [folder] = readdirSync(join(home, "scratch"));
+    symlinkSync(other, join(home, "scratch", folder, "other"));
+    writeFileSync(join(home, "scratch", folder, "shot.png"), "pixels");
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await id("file-dir-other").click();
+    await id("file-tree-other/report.txt").click();
+    await expect(id("file-text")).toContainText("Made by another chat");
+    await id("files-back").click();
+    await id("file-tree-shot.png").click();
+    await expect(id("asset-unavailable")).toHaveText("This device is not allowed to do that");
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+  } finally {
+    await peer.stop();
+  }
 });
