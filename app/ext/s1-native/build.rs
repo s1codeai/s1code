@@ -1,26 +1,27 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS")? == "macos" {
-        build_webkit_bridge()?;
+        build_swift_bridge()?;
     }
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn build_webkit_bridge() -> Result<(), Box<dyn std::error::Error>> {
+fn build_swift_bridge() -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, fs, path::PathBuf, process::Command};
 
-    let source = "src/browser/Capture.swift";
-    let bindings = "src/browser/macos.rs";
-    println!("cargo::rerun-if-changed={bindings}");
-    println!("cargo::rerun-if-changed={source}");
+    let sources = ["src/browser/Capture.swift", "src/popup/Focus.swift"];
+    let bindings = ["src/browser/macos.rs", "src/popup.rs"];
+    for path in sources.iter().chain(&bindings) {
+        println!("cargo::rerun-if-changed={path}");
+    }
     println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
     let out = PathBuf::from(env::var("OUT_DIR")?);
-    swift_bridge_build::parse_bridges([bindings]).write_all_concatenated(&out, "page");
+    swift_bridge_build::parse_bridges(bindings).write_all_concatenated(&out, "appkit");
     let header = out.join("bridge.h");
     fs::write(
         &header,
-        "#include \"SwiftBridgeCore.h\"\n#include \"page/page.h\"\n",
+        "#include \"SwiftBridgeCore.h\"\n#include \"appkit/appkit.h\"\n",
     )?;
     let arch = match env::var("CARGO_CFG_TARGET_ARCH")?.as_str() {
         "aarch64" => "arm64",
@@ -44,7 +45,7 @@ fn build_webkit_bridge() -> Result<(), Box<dyn std::error::Error>> {
             "-target",
             &target,
             "-module-name",
-            "S1WebPage",
+            "S1AppKit",
             "-Osize",
             "-whole-module-optimization",
             "-parse-as-library",
@@ -54,17 +55,17 @@ fn build_webkit_bridge() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .arg(header)
         .arg(out.join("SwiftBridgeCore.swift"))
-        .arg(out.join("page/page.swift"))
-        .arg(source)
+        .arg(out.join("appkit/appkit.swift"))
+        .args(sources)
         .arg("-o")
-        .arg(out.join("libS1WebPage.a"))
+        .arg(out.join("libS1AppKit.a"))
         .status()?;
     if !status.success() {
-        return Err("WebKit bridge compilation failed".into());
+        return Err("Swift bridge compilation failed".into());
     }
     println!("cargo::rustc-link-search=native={}", out.display());
     println!("cargo::rustc-link-search=native={}", lib.display());
     println!("cargo::rustc-link-search=native=/usr/lib/swift");
-    println!("cargo::rustc-link-lib=static=S1WebPage");
+    println!("cargo::rustc-link-lib=static=S1AppKit");
     Ok(())
 }
