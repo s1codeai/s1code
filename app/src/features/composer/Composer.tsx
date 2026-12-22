@@ -40,10 +40,12 @@ const TYPING_MS = 1_500;
 
 type Scope = ReturnType<typeof ThreadScopeContext>;
 
-function createRequests(scope: Scope) {
+export type FloatingComposer = { placeholder: () => string; compose: (text: string) => string };
+
+function createRequests(scope: Scope, approveHere: boolean) {
   const approvals = computed(() => approvalsFor(scope.threadId(), scope.envId()).slice(0, 1));
-  const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
-  const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
+  const mainApproval = () => approveHere ? approvals()[0] : undefined;
+  const sideApproval = () => approveHere ? undefined : approvals()[0];
   const question = computed(() => {
     if (approvals().length > 0) return undefined;
     const pending = pendingQuestion(scope.itemIdsOfKind("question").map(scope.layout));
@@ -258,9 +260,9 @@ export function followUpPlaceholder(action: FollowUpAction | undefined) {
   return action.mode === "steer" ? t("composer.steer") : t("composer.queue");
 }
 
-export function Composer(props: { opening?: { draftKey: string; focus: boolean; envId: string } }) {
+export function Composer(props: { opening?: { draftKey: string; focus: boolean; envId: string }; floating?: FloatingComposer }) {
   const scope = ThreadScopeContext();
-  const requests = createRequests(scope);
+  const requests = createRequests(scope, scope.role === "main" || props.floating !== undefined);
   const answering = requests.open;
   const agent = () => {
     const thread = scope.thread();
@@ -309,7 +311,8 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
       if (!target) return;
       const compact = isCompact(text);
       const selection = compact ? undefined : pendingModel(scope.thread());
-      const result = scope.stageMessage(target, text, { freshContext: !compact && arm !== undefined, followUp, selection });
+      const first = !scope.thread()?.hasActivity && scope.itemIds().length === 0;
+      const result = scope.stageMessage(target, first && !compact && props.floating ? props.floating.compose(text) : text, { freshContext: !compact && arm !== undefined, followUp, selection });
       if (!result.ok) return report(result);
       draftsChanged();
       if (!compact && threadId && arm !== undefined) disarmFresh(threadId, arm);
@@ -328,7 +331,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     if (isClearCommand(draft()) || (scope === mainScope && sideQuestion(draft()) !== null)) return undefined;
     return followUpFor(scope.thread(), isCompact(draft()));
   });
-  const placeholder = () => followUpPlaceholder(followUp());
+  const placeholder = () => props.floating && !scope.thread()?.hasActivity && !busy() ? props.floating.placeholder() : followUpPlaceholder(followUp());
   const id = (name: string) => scopedTestId(scope, name);
   const identity = scope.threadId;
   const worktree = worktreeChip(scope.thread, identity, id("worktree-restore"));

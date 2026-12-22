@@ -10,11 +10,13 @@ export type InputProps = {
   disabled?: boolean;
   autoFocus?: boolean;
   inputRef?: (view: ViewRef) => void;
-  variant?: "pill" | "box";
+  variant?: "pill" | "box" | "line";
+  small?: boolean;
   testID?: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
   onShortcutSubmit?: () => void;
+  onFocusChange?: (focused: boolean) => void;
 };
 
 export function Input(props: InputProps) {
@@ -36,12 +38,15 @@ export function Input(props: InputProps) {
       submitBehavior={props.onSubmit ? "submit" : "newline"}
       onChange={({ value }) => props.onChange(value)}
       onSubmit={() => props.onSubmit?.()}
-      onFocus={() => focused.set(true)}
-      onBlur={() => focused.set(false)}
-      class="text-[15px] leading-6 text-fg-1 placeholder:text-fg-3 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
+      onFocus={() => { focused.set(true); props.onFocusChange?.(true); }}
+      onBlur={() => { focused.set(false); props.onFocusChange?.(false); }}
+      class="text-fg-1 placeholder:text-fg-3 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
       style={{ maxHeight: composerTextMaxHeight() }}
       classList={{
-        "min-w-0 flex-1 min-h-6 py-0 px-2": props.variant !== "box",
+        "text-[15px] leading-6": props.small !== true,
+        "text-[13px] leading-5": props.small === true,
+        "min-w-0 flex-1 min-h-6 py-0 px-2": props.variant === undefined || props.variant === "pill",
+        "min-w-0 flex-1 min-h-5 p-0": props.variant === "line",
         "w-full min-h-[56px] px-0": props.variant === "box",
       }}
     />

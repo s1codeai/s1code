@@ -1,13 +1,12 @@
 import type { GuideExcerptView } from "../../../store/types";
-import type { DiffFile } from "../../../ui/PatchView";
-import type { diffLines } from "../diffLines";
+import type { PaneFile } from "../../workbench/DiffFiles";
+import { diffLines } from "../diffLines";
 
 export type GuideJump = { path: string; range?: Pick<GuideExcerptView, "side" | "start" | "end"> };
 
-export function locateGuide(files: Pick<DiffFile, "index" | "path">[], lines: ReturnType<typeof diffLines>, jump: GuideJump) {
+export function locateGuide(files: Pick<PaneFile, "path" | "patch">[], jump: GuideJump): GuideJump | undefined {
   const file = files.find((item) => item.path === jump.path);
   if (!file) return;
   if (!jump.range) return { path: file.path };
-  const range = lines.excerpt(file.index, jump.range);
-  if (range) return { path: file.path, range };
+  return diffLines([file.patch]).excerpt(0, jump.range) ? { path: file.path, range: jump.range } : undefined;
 }

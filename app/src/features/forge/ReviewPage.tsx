@@ -217,7 +217,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
         <MainTitleBar height={headerHeight} right>{detailControls()}</MainTitleBar>
       </If>
       <Each of={visibleEntries()} key={reviewEntryKey}>
-        {(entry) => <ForgeDetail entry={entry()} revision={detailRevision()} onMaximize={() => maximized.set(true)} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
+        {(entry) => <ForgeDetail entry={entry()} revision={detailRevision()} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
       </Each>
     </View>
   );

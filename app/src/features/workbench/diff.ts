@@ -36,8 +36,8 @@ export const wrapOverride = signal<boolean | null>(null);
 export const whitespaceOverride = signal<boolean | null>(null);
 export const diffEnvironment = () => currentEnvId() ?? LOCAL;
 export const diffSettings = () => settingsIn(diffEnvironment()).diff;
-export const wrapLines = () => wrapOverride() ?? diffSettings().wrapLines;
-export const ignoreWhitespace = () => whitespaceOverride() ?? diffSettings().ignoreWhitespace;
+export const wrapLines = (envId = diffEnvironment()) => wrapOverride() ?? settingsIn(envId).diff.wrapLines;
+export const ignoreWhitespace = (envId = diffEnvironment()) => whitespaceOverride() ?? settingsIn(envId).diff.ignoreWhitespace;
 
 export function trackDiffDefaults() {
   watch(computed(() => [diffEnvironment(), diffSettings().ignoreWhitespace].join(":")), () => whitespaceOverride.set(null));

@@ -1,47 +1,47 @@
-import { computed, keymap, lifecycle, openUrl, resource, Scroll, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
+import { computed, keymap, openUrl, resource, Scroll, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { tn } from "../../i18n/format";
-import { snapshotResource } from "../../lib/snapshot";
-import { recentPullRequest } from "../../store/forge";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { copyFeedback, copyText } from "../../shared/feedback";
+import { copyText } from "../../shared/feedback";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { useReviewStack } from "./ReviewStack";
-import { failingCheck } from "./handoff";
-import { failureMessage } from "./failures";
+import { recentPullRequest } from "../../store/forge";
 import { isOnline, settingsIn } from "../../store/session";
-import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView, PullRequestView } from "../../store/types";
+import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView, PullRequestView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
+import { Markdown } from "../../ui/Markdown";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Reveal } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { PanelBar } from "../../ui/PanelBar";
 import { RefreshButton } from "../../ui/RefreshButton";
-import { SkeletonBar } from "../../ui/Skeleton";
-import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
-import { Icon } from "../../ui/Icon";
-import { Pressable } from "../../ui/Pressable";
-import { Tip } from "../../ui/Tip";
-import { Markdown } from "../../ui/Markdown";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { Txt } from "../../ui/Txt";
-import { openWebLink } from "../thread/open";
-import { pullRequestPaneFocus, sectionOf, selectSection } from "../workbench/pullRequestStatus";
-import { GuideMenuItem, GuideTab } from "./guide/Guide";
-import { useGuideWriter } from "./guide/writer";
-import type { GuideJump } from "./guide/position";
-import { PullRequestCode } from "./PullRequestCode";
-import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
-import { ageOf, checksSummary, PullRequestRows } from "./PullRequestContent";
-import { ReviewEdit } from "./ReviewFields";
-import { ReviewHandoff, usePullRequestReview, type PullRequestReview } from "./PullRequestReview";
-import { ReviewSection } from "./ReviewSection";
-import { ReviewTimeline } from "./ReviewTimeline";
-import { reviewEntryKey } from "./targets";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { Txt } from "../../ui/Txt";
+import { DiffSkeleton } from "../workbench/DiffFiles";
+import { sectionOf, selectSection } from "../workbench/pullRequestStatus";
+import { openWebLink } from "../thread/open";
+import { failureMessage } from "./failures";
+import { GuideMenuItem, GuideSection } from "./guide/Guide";
+import type { GuideJump } from "./guide/position";
+import { useGuideWriter } from "./guide/writer";
+import { PullRequestCard, type CardSection } from "./PullRequestCard";
+import { PullRequestChat, usePullRequestChat } from "./PullRequestChat";
+import { PullRequestCode } from "./PullRequestCode";
+import { PullRequestHeader } from "./PullRequestHeader";
+import { awaitsChecks, useChangeSignal, usePanelPolling, usePullRequestRead } from "./pullRequestReads";
+import { ReviewHandoff, usePullRequestReview, type Ask, type PullRequestReview } from "./PullRequestReview";
+import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
+import { CommentBox, ReviewSubmit } from "./ReviewCompose";
+import { ReviewEdit, ReviewReactions } from "./ReviewFields";
+import { ReviewSection } from "./ReviewSection";
+import { useReviewStack } from "./ReviewStack";
+import { ReviewTimeline, useActivityFilter } from "./ReviewTimeline";
+import { Clamp } from "./Clamp";
+import { reviewEntryKey } from "./targets";
 
 export type PullRequestReader = (section: PullRequestPanelTab, cursor?: string, cacheKey?: string) => Promise<PullRequestPanelLoad>;
-export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
+type DetailView = "summary" | "changes";
 
 export type PullRequestDetailState = {
   panel: () => PullRequestPanelView | undefined;
@@ -75,7 +75,7 @@ export type PullRequestDetailSlots = {
 
 export type DetailProps = {
   target: ForgeTargetView;
-  onMaximize?: () => void;
+  chatParent?: ThreadView;
   url: string;
   title?: string;
   author?: string;
@@ -97,68 +97,23 @@ export type DetailProps = {
   snapshot?: Pick<PullRequestView, "state" | "isDraft" | "focus" | "checksState">;
 };
 
-const tabLabel: Record<PullRequestDetailTab, () => string> = {
-  summary: () => t("pr.summary"),
-  guide: () => t("pr.guide"),
-  timeline: () => t("pr.timeline"),
-  code: () => t("pr.code"),
+const viewLabel: Record<DetailView, () => string> = { summary: () => t("pr.summary"), changes: () => t("pr.code") };
+const views = Object.keys(viewLabel) as DetailView[];
+const viewSection: Record<DetailView, PullRequestPanelTab> = { summary: "description", changes: "changes" };
+const wideDetail = 880;
+const tightDetail = 430;
+const chatRoom = 64;
+
+const askElsewhere = (handoff: (message: string) => void): Ask => (message, selection) => {
+  const quoted = selection?.kind === "review-comment" ? [`${selection.filePath} ${selection.rangeLabel}`, selection.diff] : [];
+  handoff([...quoted, message].filter(Boolean).join("\n\n"));
 };
-
-const detailTabs: PullRequestDetailTab[] = ["summary", "guide", "timeline", "code"];
-const detailTab: Record<PullRequestPanelTab | "guide", PullRequestDetailTab> = {
-  guide: "guide",
-  description: "summary",
-  changes: "code",
-  commits: "timeline",
-  checks: "summary",
-  reviews: "timeline",
-};
-const sections: Record<PullRequestDetailTab, PullRequestPanelTab | "guide"> = {
-  guide: "guide",
-  summary: "description",
-  timeline: "commits",
-  code: "changes",
-};
-
-class PanelError extends Error {
-  readonly failure: PullRequestPanelLoad;
-  constructor(failure: PullRequestPanelLoad) { super("Pull request unavailable"); this.failure = failure; }
-}
-
-export const hidesPanel = (failure: PullRequestPanelLoad) => failure.reason === "forbidden" || failure.reason === "unauthenticated"
-  || failure.reason === "notFound" || failure.error === "insufficientScope" || failure.error === "notFound";
-
-export function usePullRequestRead(source: () => string | null, load: (key: string) => Promise<PullRequestPanelLoad>, scope?: () => string) {
-  const data = snapshotResource(source, recentPullRequest, async (key) => {
-    const result = await load(key);
-    if (!result.panel) throw new PanelError(result);
-    return result;
-  }, { scope });
-  const failure = () => {
-    const error = data.error();
-    return error instanceof PanelError ? error.failure : undefined;
-  };
-  const retained = computed<{ identity: string; result: PullRequestPanelLoad; at: number } | undefined>((held) => {
-    const result = data();
-    const identity = scope?.() ?? source();
-    if (result?.panel && identity) return held?.result === result && held.identity === identity ? held : { identity, result, at: Date.now() };
-    return held?.identity === identity ? held : undefined;
-  });
-  const current = () => {
-    const rejected = failure();
-    const saved = retained();
-    if (rejected && hidesPanel(rejected)) return undefined;
-    return data() ?? saved?.result;
-  };
-  return Object.assign(current, { loading: data.loading, refetch: data.refetch, failure, error: data.error,
-    staleSince: () => data.error() ? retained()?.at : undefined });
-
-}
 
 const patchCache = new Map<string, string>();
 
 function PullRequestPatch(props: {
-  envId: string; read: PullRequestReader; cacheKey: string | null; online: boolean; head?: string; review: PullRequestReview; canResolve?: boolean; jump?: GuideJump;
+  envId: string; read: PullRequestReader; cacheKey: string | null; online: boolean; head?: string; review: PullRequestReview; canResolve?: boolean;
+  jump?: GuideJump; active: boolean; width: number;
 }) {
   const source = computed(() => props.online ? props.cacheKey : null);
   const data = resource(source, async (scope, info) => {
@@ -201,40 +156,25 @@ function PullRequestPatch(props: {
   };
   return (
     <If when={patch()} else={
-      <View class="px-3 py-2">
-        <If when={data.error() || !props.online} else={<ReadSkeleton />}>
+      <If when={data.error() || !props.online} else={<DiffSkeleton count={5} />}>
+        <View class="px-4 py-2">
           <ReadFailure message={props.online ? t("pr.loadFailed") : t("pr.offline")} canRetry={props.online} retry={() => data.refetch()} />
-        </If>
-      </View>
+        </View>
+      </If>
     }>
-      {(value) => <PullRequestCode envId={props.envId} patch={value().patch} review={props.review} head={props.head} canResolve={props.canResolve} jump={props.jump} />}
+      {(value) => <PullRequestCode envId={props.envId} patch={value().patch} review={props.review} head={props.head} canResolve={props.canResolve}
+        jump={props.jump} active={props.active} width={props.width} bottomInset={chatRoom} />}
     </If>
   );
 }
 
-export function PullRequestDetail(props: DetailProps) {
-  const guides = () => settingsIn(props.target.envId).reviewGuidesEnabled;
-  const tabs = computed(() => detailTabs.filter((choice) => choice !== "guide" || guides()));
-  const tab = computed(() => {
-    const requested = detailTab[sectionOf(props.scopeKey)];
-    return requested === "guide" && !guides() ? "summary" : requested;
-  });
-  const jump = signal<GuideJump | undefined>(undefined);
-  const openCode = (location: GuideJump) => {
-    jump.set(location);
-    selectSection(props.scopeKey, "changes");
-  };
+function usePullRequestState(props: DetailProps, hooks: { stack: () => void; activity: { refetch: () => void; loading: () => boolean } | undefined }) {
   const online = () => isOnline(props.target.envId);
   const key = computed(() => online() ? props.readKey() : null);
   const identity = computed(() => JSON.stringify([props.scopeKey, props.target.projectId]));
   const data = usePullRequestRead(key, (id) => props.read("description", undefined, id), identity);
   const panel = () => data()?.panel ?? undefined;
-  const activityRevision = signal(0);
-  const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
-  const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
-  const codeKey = computed(() => pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null);
-  const activityKey = computed(() => online() ? identity() : null);
   const rejected = signal(false);
   const loadHead = signal(false);
   const watchedChange = signal<string | null>(null);
@@ -245,19 +185,17 @@ export function PullRequestDetail(props: DetailProps) {
   });
   const headChanged = () => rejected() || Boolean(pinned() && ((panel()?.headSha && panel()?.headSha !== pinned())
     || (watchedChange() && watchedChange() !== pinned())));
-  const stack = useReviewStack(props, key, panel);
-  let refetchActivity: (() => void) | undefined;
-  let activityLoading: (() => boolean) | undefined;
-  const verifyWrite = signal(false);
-  const refreshAfter = signal(false);
+  const asked = signal(false);
+  const again = signal(false);
   const refresh = (verify = false) => {
     if (!online()) return;
-    if (verify) verifyWrite.set(true);
-    if (data.loading()) { refreshAfter.set(true); return; }
-    data.refetch();
-    stack.refresh();
-    activityRevision.update((value) => value + 1);
-    refetchActivity?.();
+    if (verify) {
+      asked.set(true);
+      hooks.stack();
+      hooks.activity?.refetch();
+    }
+    if (data.loading()) again.set(true);
+    else data.refetch();
   };
   watch(computed(() => !data.loading() ? panel()?.headSha : undefined), (head) => {
     if (!head || (pinned() && !loadHead())) return;
@@ -270,100 +208,14 @@ export function PullRequestDetail(props: DetailProps) {
     rejected.set(false);
     loadHead.set(false);
   });
-  const timer = pending();
-  watch(() => lifecycle() !== "background" && online() && panel()?.state === "open"
-    && (panel()?.checksState === "pending" || panel()?.checks?.some((check) => check.status === "pending")
-      || panel()?.focus === "incomplete" || (panel()?.focus === "verifyMerge" && panel()?.mergeability === "unknown")), (visible) => {
-    if (!visible) return;
-    timer.every(15_000, () => { if (!data.loading() && !activityLoading?.()) refresh(); });
-    return timer.cancel;
+  watch(data.loading, (loading) => {
+    if (loading || !again()) return;
+    again.set(false);
+    data.refetch();
   });
-  const detailState = { panel, refreshing: data.loading, online, readFailed: data.error, headChanged, expectedHeadSha: pinned, refresh,
-    rejectHead: () => { rejected.set(true); refresh(); } };
-  const actions = props.useActions?.(detailState);
-  const recentPost = signal<{ body: string; previous: ReadonlySet<string> } | null>(null);
-  const review = usePullRequestReview({
-    target: () => props.target, detail: detailState,
-    scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
-    activityKey, url: () => props.url,
-    allow: () => props.allowWrite, get handoff() { return props.handoff ?? actions?.handoff; },
-    onChanged: () => props.onChanged?.(), useStackMerge: () => stack.blockMerge() || actions?.blockMerge?.() === true,
-    onCommentPosted: (body, previous) => {
-      recentPost.set({ body, previous });
-      selectSection(props.scopeKey, "commits");
-    },
-  });
-  refetchActivity = review.activity.refetch;
-  activityLoading = review.activity.loading;
-  const modern = review.hasReviewData;
-  const legacy = () => Boolean(actions && (!modern() || actions.stackMerge?.() || actions.hasOutcome?.()));
-  watch(() => [data.loading(), review.activity.loading()] as const, ([loading, activityLoading]) => {
-    if (loading) return;
-    if (refreshAfter()) {
-      refreshAfter.set(false);
-      refresh();
-      return;
-    }
-    if (verifyWrite() && !activityLoading) {
-      verifyWrite.set(false);
-      if (!data.error() && !review.activity.error()) review.refreshed();
-    }
-  });
-  const unavailable = () => {
-    const failure = data.failure();
-    if (!online()) return t("pr.offline");
-    return failure ? failureMessage(failure, props.target) : t("pr.loadFailed");
-  };
-  const state = () => panel() ?? props.snapshot;
-  const checkDurations = computed(() => {
-    const events = review.activityValue()?.checkEvents.filter((event) => !event.headSha || event.headSha === panel()?.headSha) ?? [];
-    const starts = new Map(events.filter((event) => event.status === "pending").map((event) => [event.id, Date.parse(event.at)]));
-    const durations = new Map<string, number>();
-    for (const event of events) {
-      const start = starts.get(event.id);
-      const end = Date.parse(event.at);
-      if (event.status !== "pending" && start !== undefined && end >= start) {
-        durations.set(event.id, end - start);
-        durations.set(event.name, end - start);
-      }
-    }
-    return durations;
-  });
-  const number = () => t("pr.number", { number: props.target.number });
-  const title = () => review.field("title") ?? props.title ?? props.target.repository;
-  const descriptionOpen = signal(true);
-  const checksOverride = signal<boolean | null>(null);
-  const failing = () => panel()?.checks.some(failingCheck) === true;
-  const checksOpen = () => checksOverride() ?? (failing() || sectionOf(props.scopeKey) === "checks");
-  const stackOpen = signal(true);
-  const checkScroll = pending();
-  const showSkeleton = delayedSkeleton(() => Boolean(online() && (data.loading() || review.activity.loading())));
-  let section: ViewRef | undefined;
-  let scroller: ScrollRef | undefined;
-  let scrollY = 0;
-  const postedId = () => {
-    const post = recentPost();
-    const viewer = panel()?.permissions?.viewer?.toLowerCase();
-    if (!post) return;
-    return review.activityValue()?.comments.find(({ id, author, body }) =>
-      !post.previous.has(id) && body === post.body && (!viewer || author?.toLowerCase() === viewer))?.id;
-  };
-  const scrollTo = (row: ViewRef, onVisible?: () => void) => {
-    void Promise.all([scroller?.measure(), row.measure()]).then(([scroll, target]) => {
-      if (!scroll || !target) return;
-      scroller?.scrollTo({ y: scrollY + target.pagePosition.y - scroll.pagePosition.y, animated: false });
-      onVisible?.();
-    });
-  };
-
-  const choose = (value: PullRequestDetailTab) => { jump.set(undefined); selectSection(props.scopeKey, sections[value]); };
-  const revealChecks = () => {
-    choose("summary");
-    checksOverride.set(true);
-    checkScroll.frame(() => { if (section) scrollTo(section); });
-  };
+  usePanelPolling({ waiting: () => online() && awaitsChecks(panel()), loading: data.loading, read: () => refresh() });
+  useChangeSignal(panel, identity, () => { if (!hooks.activity?.loading()) hooks.activity?.refetch(); });
   const loadNewHead = () => {
-    jump.set(undefined);
     const latest = panel()?.headSha;
     if (latest && latest !== pinned()) {
       pinned.set(latest);
@@ -372,66 +224,182 @@ export function PullRequestDetail(props: DetailProps) {
     } else loadHead.set(true);
     refresh(true);
   };
-  const focus = () => {
-    const value = panel();
-    if (!value) return props.snapshot ? pullRequestPaneFocus(props.snapshot) : undefined;
-    if (value.state === "open" && value.inMergeQueue) return pullRequestPaneFocus({ ...value, focus: "queued" });
-    if (value.state === "open" && value.isDraft) return pullRequestPaneFocus({ ...value, focus: "draft" });
-    if (value.canMerge && (value.focus === "noChecks" || value.focus === "noReview")) {
-      return { ...pullRequestPaneFocus({ ...value, focus: "ready" }), label: t("pr.readyToMerge") };
-    }
-    if (value.state === "open" && !value.canMerge && value.permissions?.autoMergeEnabled) {
-      return { label: t("review.autoOn"), icon: "history", tone: "3", tab: "checks" } as const;
-    }
-    if (!value.canMerge && (value.focus === "noChecks" || value.focus === "noReview" || value.focus === "unverifiedChecks")) {
-      if (!value.mergeMethods.length) return pullRequestPaneFocus({ ...value, focus: "noMethod" });
-      if (!value.mergeability || value.mergeability === "unknown") {
-        return { label: t("pr.checkingMerge"), icon: "pending", tone: "3", tab: "description" } as const;
+  const detail: PullRequestDetailState = {
+    panel, online, headChanged, refresh, readFailed: data.error, expectedHeadSha: pinned,
+    refreshing: () => data.loading() || again(), rejectHead: () => { rejected.set(true); refresh(); },
+  };
+  return { data, panel, online, key, identity, pinned, asked, loadNewHead, detail };
+}
+
+export function PullRequestDetail(props: DetailProps) {
+  let refreshStack: (() => void) | undefined;
+  let activity: PullRequestReview["activity"] | undefined;
+  const state = usePullRequestState(props, { stack: () => refreshStack?.(), get activity() { return activity; } });
+  const { data, panel, online, identity, pinned, detail } = state;
+  const stack = useReviewStack(props, state.key, panel);
+  refreshStack = stack.refresh;
+  const view = computed<DetailView>(() => sectionOf(props.scopeKey) === "changes" ? "changes" : "summary");
+  const opened = computed<boolean>((before: boolean | undefined) => before || view() === "changes");
+  const width = signal(0);
+  const wide = () => width() >= wideDetail;
+  const tight = () => width() > 0 && width() < tightDetail;
+  const jump = signal<GuideJump | undefined>(undefined);
+  const openCode = (location: GuideJump) => {
+    jump.set(location);
+    selectSection(props.scopeKey, "changes");
+  };
+  const actions = props.useActions?.(detail);
+  const chat = usePullRequestChat(props);
+  const review = usePullRequestReview({
+    target: () => props.target, detail,
+    scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
+    activityKey: computed(() => online() ? identity() : null), url: () => props.url,
+    allow: () => props.allowWrite, get handoff() { return props.handoff ?? actions?.handoff; },
+    get ask() {
+      const handoff = props.handoff ?? actions?.handoff;
+      return chat.available() ? chat.ask : handoff && askElsewhere(handoff);
+    },
+    onChanged: () => props.onChanged?.(), useStackMerge: () => stack.blockMerge() || actions?.blockMerge?.() === true,
+  });
+  activity = review.activity;
+  const guides = () => settingsIn(props.target.envId).reviewGuidesEnabled;
+  const writer = useGuideWriter(props, computed(() => state.key() ? JSON.stringify([identity(), panel()?.headSha]) : null));
+  const legacy = () => Boolean(actions && (!review.hasReviewData() || actions.stackMerge?.() || actions.hasOutcome?.()));
+  watch(() => [detail.refreshing(), review.activity.loading()] as const, ([loading, activityLoading]) => {
+    if (loading || activityLoading || !state.asked()) return;
+    state.asked.set(false);
+    if (!data.error() && !review.activity.error()) review.refreshed();
+  });
+  const unavailable = () => {
+    const failure = data.failure();
+    if (!online()) return t("pr.offline");
+    return failure ? failureMessage(failure, props.target) : t("pr.loadFailed");
+  };
+  const durations = computed(() => {
+    const events = review.activityValue()?.checkEvents.filter((event) => !event.headSha || event.headSha === panel()?.headSha) ?? [];
+    const starts = new Map(events.filter((event) => event.status === "pending").map((event) => [event.id, Date.parse(event.at)]));
+    const spans = new Map<string, number>();
+    for (const event of events) {
+      const start = starts.get(event.id);
+      const end = Date.parse(event.at);
+      if (event.status !== "pending" && start !== undefined && end >= start) {
+        spans.set(event.id, end - start);
+        spans.set(event.name, end - start);
       }
-      return pullRequestPaneFocus({ ...value, focus: "verifyMerge" });
     }
-    return pullRequestPaneFocus(value);
+    return spans;
+  });
+
+  type Section = CardSection | "description" | "guide" | "activity" | "stack";
+  const choices = signal<Partial<Record<Section, boolean>>>({});
+  const requested = () => sectionOf(props.scopeKey);
+  const openByDefault: Record<Section, () => boolean> = {
+    checks: wide, reviews: wide, labels: wide,
+    description: () => true, activity: () => true, stack: () => true, guide: () => writer.guide() !== undefined && writer.guide() !== null,
   };
-  const advisory = () => {
-    const value = panel();
-    if (!value?.canMerge) return undefined;
-    if (value.focus === "noChecks") return t("pr.noChecks");
-    if (value.focus === "noReview") return t("pr.notReviewed");
-    return undefined;
+  const isOpen = (section: Section) => choices()[section] ?? openByDefault[section]();
+  const setOpen = (section: Section, open: boolean) => choices.update((saved) => ({ ...saved, [section]: open }));
+  const toggle = (section: Section) => setOpen(section, !isOpen(section));
+  const places: Partial<Record<Section, ViewRef>> = {};
+  const targets: Partial<Record<ReturnType<typeof sectionOf>, Section>> = { checks: "checks", reviews: "reviews", commits: "activity", guide: "guide" };
+  const settle = pending();
+  let scroller: ScrollRef | undefined;
+  let scrollY = 0;
+  const reveal = (section: Section) => {
+    setOpen(section, true);
+    settle.frame(() => {
+      const place = places[section];
+      if (!place) return;
+      void Promise.all([scroller?.measure(), place.measure()]).then(([scroll, target]) => {
+        if (scroll && target) scroller?.scrollTo({ y: Math.max(0, scrollY + target.pagePosition.y - scroll.pagePosition.y - 12), animated: false });
+      });
+    });
   };
-  const openSection = (next: PullRequestPanelTab) => next === "checks" ? revealChecks() : choose(detailTab[next]);
-  const reasons = () => panel()?.reasons.slice(1) ?? [];
-  const status = () => headChanged() ? t("pr.newCommits", { sha: pinned()?.slice(0, 8) ?? "" }) : (legacy() ? actions?.status?.() : undefined) ?? review.status();
-  const statusTone = () => {
-    if (headChanged()) return "warning";
-    return (legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone();
-  };
-  const crumb = () => {
-    const value = state();
-    return value ? { icon: pullRequestIcon(value), tone: pullRequestTone(value), label: prState(value) } : undefined;
-  };
+  watch(computed(() => panel() && scroller ? targets[requested()] : undefined), (section) => { if (section) reveal(section); });
+
+  const showSkeleton = delayedSkeleton(() => Boolean(online() && data.loading() && !panel()));
+  const activitySkeleton = delayedSkeleton(() => Boolean(online() && review.activity.loading() && !review.activityValue()));
+  const choose = (value: DetailView) => { jump.set(undefined); selectSection(props.scopeKey, viewSection[value]); };
+  const filter = useActivityFilter();
+  const body = computed(() => review.field("body") ?? "");
+  const labels = () => review.hasReviewData() ? review.labels() : props.labels ?? [];
+  const added = () => panel()?.additions ?? props.additions;
+  const removed = () => panel()?.deletions ?? props.deletions;
+  const number = () => t("pr.number", { number: props.target.number });
   keymap.bind("mod+shift+c", () => copyText(props.url));
   keymap.bind("mod+shift+k", () => copyText(number()));
-  return (
-    <View class="@container min-h-0 min-w-0 flex-1" testID="pr-panel">
-      <PanelBar>
-        <View class="min-w-0 flex-1 flex-row items-center pl-1">
-          <Pressable shape="link" opensUrl label={t("pr.openOnGitHub")} testID="pr-open-web"
-            tooltip={<Tip label={t("pr.openOnGitHub")} detail={props.target.repository} />} onPress={() => void openUrl(props.url)}>
-            <View class="min-w-0 shrink flex-row items-center gap-1.5">
-              <Icon name={crumb()?.icon ?? "pull-request"} tone={crumb()?.tone ?? "3"} size={16} />
-              <Txt size="small" tone="3" lines={1} shrink>{props.target.repository}</Txt>
-              <Txt size="small" weight="medium" tabular>{number()}</Txt>
-              <Txt size="small" tone="3">{crumb()?.label}</Txt>
-            </View>
-          </Pressable>
+
+  const primary = () => (
+    <If when={review.draft().lines.length && review.permission() && panel()?.state === "open"} else={
+      <If when={legacy() && !review.overridesAction()} else={review.primary()}>{actions?.primary?.(detail)}</If>
+    }>
+      <ReviewSubmit review={review} trigger="primary" />
+    </If>
+  );
+  const card = () => <If when={panel()}>
+    {(value) => <PullRequestCard panel={value()} review={review} labels={labels()} durations={durations()} bare={wide()} notes={!wide() && !tight()}
+      open={isOpen} toggle={toggle} rowRef={(section, row) => { places[section] = row; }} />}
+  </If>;
+  const sections = () => <>
+    <If when={panel()} else={
+      <If when={data.error() || !online()} else={<If when={showSkeleton()}><ReadSkeleton /></If>}>
+        <ReadFailure message={unavailable()} canRetry={online()} retry={() => detail.refresh(true)} />
+      </If>
+    }>
+      {(value) => <ReviewEdit label={t("pr.description")} value={body()} testID="pr-description-input" scope={review.scope()} multiline
+        section={{ open: isOpen("description"), toggle: () => toggle("description") }}
+        allowed={review.writable() && value().permissions?.canEdit === true} save={(next) => review.update({ body: next })}>
+        <View class="group relative gap-1">
+          <If when={body()} else={<Txt tone="3" size="small">{t("pr.noDescription")}</Txt>}>
+            {(text) => <Clamp limit={280} identity={props.url}><Markdown size="small" text={text()} onLinkPress={openWebLink} testID="pr-description" /></Clamp>}
+          </If>
+          <If when={review.activityValue()}>
+            {(current) => <ReviewReactions values={current().reactions} allowed={review.writable()}
+              save={(content, reacted) => review.react({ content, reacted })} />}
+          </If>
         </View>
-        {props.slots.actions?.(detailState)}
-        {props.slots.afterPrimary?.(detailState)}
+      </ReviewEdit>}
+    </If>
+    <If when={guides() && panel()}>
+      <GuideSection writer={writer} url={props.url} target={props.target} open={isOpen("guide")} toggle={() => toggle("guide")}
+        active={view() === "summary"} onOpen={openCode} onAsk={review.ask} sectionRef={(place) => { places.guide = place; }} />
+    </If>
+    <If when={stack.visible() || actions?.hasStack?.() || props.slots.stack}>
+      <ReviewSection label={t("pr.stack")} open={isOpen("stack")} toggle={() => toggle("stack")}>
+        {stack.render()}
+        {props.slots.stack?.(detail)}
+        {actions?.stack?.(detail)}
+      </ReviewSection>
+    </If>
+    <If when={panel()}>
+      <ReviewSection label={t("pr.activity")} open={isOpen("activity")} toggle={() => toggle("activity")} actions={filter.menu()}
+        testID="pr-activity" sectionRef={(place) => { places.activity = place; }}>
+        <CommentBox review={review} />
+        <If when={review.activityValue()} else={
+          <If when={review.activity.error() || !online()} else={<If when={activitySkeleton()}><View class="pt-2"><ReadSkeleton timeline /></View></If>}>
+            <View class="pt-1.5"><ReadFailure message={online() ? t("pr.loadFailed") : t("pr.offline")} canRetry={online()} retry={() => review.activity.refetch()} /></View>
+          </If>
+        }>
+          <View class="pt-1.5"><ReviewTimeline review={review} panel={panel()} canResolve={panel()?.permissions?.canResolve} shows={filter.shows} /></View>
+        </If>
+      </ReviewSection>
+    </If>
+  </>;
+  return (
+    <View class="@container relative min-h-0 min-w-0 flex-1" testID="pr-panel" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <PanelBar>
+        <PageTabs<DetailView> variant="pill" label={t("nav.review")} value={view()} onChange={choose}
+          options={views.map((choice) => ({ value: choice, label: viewLabel[choice](), testID: `pr-tab-${choice}` }))}
+          trailing={{ changes: <If when={!tight() && typeof added() === "number" && typeof removed() === "number"}>
+            <DiffCounts added={added() ?? 0} removed={removed() ?? 0} small envId={props.target.envId} />
+          </If> }} />
+        <View class="min-w-0 flex-1" />
+        {props.slots.actions?.(detail)}
+        {props.slots.afterPrimary?.(detail)}
         <View onTouchStart={(event) => event.stopPropagation()}>
           <RefreshButton label={t("pr.refresh")} testID="pr-refresh" offline={!online()}
-            refreshing={online() && (data.loading() || review.activity.loading())} staleSince={data.staleSince() ?? review.activityStaleSince()}
-            onPress={() => { verifyWrite.set(true); if (actions?.refresh) actions.refresh(); else refresh(true); }} />
+            refreshing={online() && state.asked()} staleSince={data.staleSince() ?? review.activityStaleSince()}
+            onPress={() => { state.asked.set(true); if (actions?.refresh) actions.refresh(); else detail.refresh(true); }} />
         </View>
         <Menu label={t("pr.options")} align="end"
           onOpenChange={(open) => { if (!open) { actions?.onMenuClose?.(); review.menuClosed(); } }}
@@ -441,149 +409,73 @@ export function PullRequestDetail(props: DetailProps) {
           <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number())} />
           <MenuItem label={t("forge.copyCheckout")} testID="pr-copy-checkout" onSelect={() => copyText(`gh pr checkout ${props.target.number}`)} />
           <MenuSeparator />
-          <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.repair("findings")} handoff={review.handoff} />
-          <GuideMenuItem writer={writer} />
-          {actions?.closingMenu?.(detailState)}
-          {props.slots.writeMenu?.(detailState)}
+          <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
+          <GuideMenuItem writer={writer} onWrite={() => reveal("guide")} />
+          {actions?.closingMenu?.(detail)}
+          {props.slots.writeMenu?.(detail)}
           {review.writeMenu()}
-          {props.slots.linkMenu?.(detailState)}
-          {actions?.linkMenu?.(detailState)}
-          {props.slots.closingMenu?.(detailState)}
+          {props.slots.linkMenu?.(detail)}
+          {actions?.linkMenu?.(detail)}
+          {props.slots.closingMenu?.(detail)}
           {review.closingMenu()}
         </Menu>
+        <If when={!tight()}><View class="shrink-0 pl-1">{primary()}</View></If>
       </PanelBar>
-      <View class="min-h-[76px] shrink-0 gap-0.5 px-3 pt-1">
-        <ReviewEdit label={t("review.editTitle")} value={title()} testID="pr-title-input" scope={review.scope()} hoverEdit
-          allowed={review.writable() && panel()?.permissions?.canEdit === true} save={(value) => review.update({ title: value.trim() })}>
-          <Txt size="level" weight="semibold" lines={1} grow shrink testID="pr-title">{title()}</Txt>
-        </ReviewEdit>
-        <View class="h-5 min-w-0 flex-row items-center gap-2">
-          <Txt size="small" tone="2" lines={1} shrink>{panel()?.author ?? props.author}</Txt>
-          <Txt size="small" tone="3">{ageOf(panel()?.updatedAt ?? props.updatedAt)}</Txt>
-          <If when={typeof panel()?.changedFiles === "number"}>
-            <Txt size="small" tone="3">{tn("thread.filesChanged", panel()?.changedFiles ?? 0)}</Txt>
-          </If>
-          <If when={typeof (panel()?.additions ?? props.additions) === "number" && typeof (panel()?.deletions ?? props.deletions) === "number"}>
-            <DiffCounts added={panel()?.additions ?? props.additions ?? 0} removed={panel()?.deletions ?? props.deletions ?? 0} />
-          </If>
+      <If when={tight() && panel() && (legacy() || review.hasPrimary())}>
+        <PanelBar><View class="min-w-0 flex-1 flex-row justify-end">{primary()}</View></PanelBar>
+      </If>
+      <DetailNotice headChanged={detail.headChanged()} head={pinned()} loading={state.asked()} online={online()} loadNewHead={() => { jump.set(undefined); state.loadNewHead(); }}
+        text={(legacy() ? actions?.status?.() : undefined) ?? review.status()} tone={(legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone()} />
+      <View class="relative min-h-0 min-w-0 flex-1">
+        <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
+          <Scroll scrollbar={scrollbarTheme} smoothWheel ref={(next) => { scroller = next; }} onScroll={({ offset }) => { scrollY = offset.y; }}
+            class="min-h-0 flex-1" testID="pr-summary" contentStyle={{ paddingBottom: chatRoom, paddingHorizontal: 16, paddingTop: 16 }}>
+            <View class="w-full flex-row justify-center gap-8">
+              <View class="min-w-0 flex-1 gap-4" style={{ maxWidth: 760 }}>
+                <PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
+                  author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review} />
+                <If when={!wide()}>{card()}</If>
+                <View class="gap-4 pt-1">{sections()}</View>
+              </View>
+              <If when={wide()}><View class="w-[256px] shrink-0">{card()}</View></If>
+            </View>
+          </Scroll>
         </View>
-        <View class="h-5 min-w-0 flex-row items-center gap-1.5">
-          <If when={panel()} else={<If when={showSkeleton()}><SkeletonBar class="h-2 w-40" /></If>}>
-            {(value) => <View class="min-w-0 flex-row items-center gap-1.5" testID="pr-branches">
-              <CopyDetail text={value().headBranch} label={t("forge.copyHead")} />
-              <Icon name="arrow-right" size={14} tone="3" />
-              <CopyDetail text={value().baseBranch} label={t("pr.copyBase")} />
-            </View>}
-          </If>
-        </View>
-      </View>
-      <View class="h-10 shrink-0 flex-row items-center gap-2 border-y border-line-1 px-3" testID={headChanged() ? "pr-new-commits" : "pr-status-row"}>
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5" testID="pr-action-status">
-          <If when={status()} else={
-            <If when={focus()} else={<If when={showSkeleton()}><SkeletonBar class="h-2 w-28" /></If>}>
-              {(current) => <Pressable shape="link" label={current().label} onPress={() => openSection(current().tab)} testID="pr-open-checks">
-                <View class="min-w-0 shrink flex-row items-center gap-1.5">
-                  <Icon name={current().icon} size={16} tone={current().tone} />
-                  <Txt size="small" lines={1} shrink tone={current().tone} testID="pr-status-summary">{current().label}</Txt>
-                  <If when={advisory()}>{(text) => <Txt size="kbd" tone="3" lines={1} shrink>{text()}</Txt>}</If>
-                </View>
-              </Pressable>}
-            </If>
-          }>
-            <Icon name={statusTone() ? "alert-circle" : "merged"} size={16} tone={statusTone() ?? "3"} />
-            <Txt size="small" lines={2} shrink tone={statusTone() ?? "2"}
-              testID={statusTone() ? "pr-write-feedback" : "pr-merge-target"}>{status()}</Txt>
-          </If>
-          <If when={!status() && reasons().length}>
-            <Menu label={t("pr.moreReasons")} align="start"
-              trigger={<MenuTrigger variant="control" label={t("pr.reasonCount", { count: reasons().length })} />}>
-              <Each of={panel()?.reasons ?? []} key={(reason) => reason}>
-                {(reason) => {
-                  const value = () => pullRequestPaneFocus({ focus: reason(), checksState: panel()?.checksState });
-                  return <MenuItem label={value().label} onSelect={() => openSection(value().tab)} />;
-                }}
-              </Each>
-            </Menu>
-          </If>
-        </View>
-        <If when={headChanged()} else={
-          <If when={legacy() && !review.overridesAction()} else={review.primary()}>{actions?.primary?.(detailState)}</If>
-        }>
-          <Button label={t("pr.loadNewCommits")} size="small" variant="outline" disabled={!online() || data.loading()} busy={data.loading()} onPress={loadNewHead} />
+        <If when={opened()}>
+          <View class="absolute inset-0" classList={{ invisible: view() !== "changes" }} disabled={view() !== "changes"} accessibilityElementsHidden={view() !== "changes"}>
+            <PullRequestPatch jump={jump()} envId={props.target.envId} read={props.read} online={online()} head={pinned() ?? undefined} review={review}
+              cacheKey={pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null} canResolve={panel()?.permissions?.canResolve}
+              active={view() === "changes"} width={width()} />
+          </View>
         </If>
       </View>
-      <View class="shrink-0 flex-row border-b border-line-1 px-3">
-        <PageTabs<PullRequestDetailTab> variant="text" label={t("nav.review")} value={tab()} onChange={choose}
-          counts={{ timeline: panel()?.commentCount ?? undefined, code: panel()?.changedFiles ?? undefined }}
-          options={tabs().map((choice) => ({ value: choice, label: tabLabel[choice](), testID: `pr-tab-${choice}` }))} />
-      </View>
-      <If when={tab() === "guide"}>
-        <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={review.handoff} />
-      </If>
-      <If when={tab() === "code"} else={
-        <If when={tab() !== "guide"}><Scroll scrollbar={scrollbarTheme} smoothWheel ref={(view) => { scroller = view; }} onScroll={({ offset }) => { scrollY = offset.y; }}
-          class="min-h-0 flex-1" contentClass="gap-2 px-3 py-2">
-          <If when={tab() === "summary"} else={
-            <If when={review.activityValue()} else={
-              <If when={review.activity.error() || !online()} else={<If when={showSkeleton()}><ReadSkeleton timeline /></If>}>
-                <ReadFailure message={online() ? t("pr.loadFailed") : t("pr.offline")} canRetry={online()} retry={() => review.activity.refetch()} />
-              </If>
-            }>
-              <ReviewTimeline review={review} canResolve={panel()?.permissions?.canResolve}
-                postedId={postedId()} revealPosted={(row) => scrollTo(row, () => recentPost.set(null))} />
-            </If>
-          }>
-            {review.metadata()}
-            <If when={!modern() && props.labels?.length}>
-              <View class="flex-row flex-wrap gap-2">
-                <Txt size="small" weight="medium">{t("issue.labels")}</Txt>
-                <Txt size="small" tone="2" shrink>{props.labels?.join(", ")}</Txt>
-              </View>
-            </If>
-            <If when={panel()} else={
-              <If when={data.error() || !online()} else={<If when={showSkeleton()}><ReadSkeleton /></If>}>
-                <ReadFailure message={unavailable()} canRetry={online()} retry={() => refresh()} />
-              </If>
-            }>
-              {(value) => <ReviewEdit label={t("pr.description")} value={review.field("body") ?? ""} testID="pr-description-input" scope={review.scope()} multiline
-                section={{ open: descriptionOpen(), toggle: () => descriptionOpen.update((value) => !value) }}
-                allowed={review.writable() && value().permissions?.canEdit === true} save={(body) => review.update({ body })}>
-                <If when={review.field("body")} else={<Txt tone="3" size="small">{t("pr.noDescription")}</Txt>}>
-                  {(body) => <Markdown size="small" text={body()} onLinkPress={openWebLink} testID="pr-description" />}
-                </If>
-              </ReviewEdit>}
-            </If>
-            <If when={stack.visible() || actions?.hasStack?.() || props.slots.stack}>
-              <ReviewSection label={t("pr.stack")} open={stackOpen()} toggle={() => stackOpen.update((open) => !open)}>
-                {stack.render()}
-                {props.slots.stack?.(detailState)}
-                {actions?.stack?.(detailState)}
-              </ReviewSection>
-            </If>
-            <If when={panel()}>
-              {(value) => <ReviewSection label={t("pr.checks")} note={checksSummary(value().checks)} open={checksOpen()} toggle={() => checksOverride.set(!checksOpen())}
-                sectionRef={(view) => { section = view; }} testID="pr-checks-section">
-                <PullRequestRows panel={value()} section="checks" hoverTail checkDurations={checkDurations()} onFixCheck={review.canRepair() ? (check) => review.repair({ check }) : undefined} />
-              </ReviewSection>}
-            </If>
-          </If>
-
-        </Scroll></If>
-      }>
-        <PullRequestPatch jump={jump()} envId={props.target.envId} read={props.read} cacheKey={codeKey()} online={online()} head={pinned() ?? undefined} review={review} canResolve={panel()?.permissions?.canResolve} />
-      </If>
-      {review.composer()}
+      <PullRequestChat chat={chat} />
     </View>
   );
 }
 
-function CopyDetail(props: { text: string; label: string }) {
-  const feedback = copyFeedback();
-  return <Pressable shape="link" label={props.label} tooltip={<Tip label={props.label} detail={props.text} />}
-    onPress={() => feedback.copy(props.text)}>
-    <View class="min-w-0 shrink flex-row items-center gap-1">
-      <Txt size="code" tone="2" shrink>{props.text}</Txt>
-      <Icon name={feedback.copied() ? "check" : "copy"} size={14} tone="3" />
-    </View>
-  </Pressable>;
+function DetailNotice(props: {
+  headChanged: boolean; head: string | null; text?: string; tone?: "destructive" | "warning"; loading: boolean; online: boolean; loadNewHead: () => void;
+}) {
+  type Notice = { text: string; tone?: "destructive" | "warning"; head: boolean };
+  const notice = computed<Notice | undefined>(() => {
+    if (props.headChanged) return { text: t("pr.newCommits", { sha: props.head?.slice(0, 8) ?? "" }), tone: "warning", head: true };
+    return props.text ? { text: props.text, tone: props.tone, head: false } : undefined;
+  });
+  const shown = computed<Notice | undefined>((before: Notice | undefined) => notice() ?? before);
+  const testID = () => {
+    if (shown()?.head) return "pr-new-commits";
+    return shown()?.tone ? "pr-write-feedback" : "pr-merge-target";
+  };
+  return <Reveal open={notice() !== undefined} animate class="shrink-0" content={
+    <If when={shown()}>
+      {(value) => <View class="min-h-9 min-w-0 flex-row items-center gap-2 border-b border-line-1 bg-surface-1 px-3 py-1" testID={testID()}>
+        <Icon name={value().tone ? "alert-circle" : "merged"} size={14} tone={value().tone ?? "3"} />
+        <Txt size="small" lines={2} grow shrink tone={value().tone ?? "2"}>{value().text}</Txt>
+        <If when={value().head}>
+          <Button label={t("pr.loadNewCommits")} size="small" variant="outline" disabled={!props.online || props.loading} busy={props.loading} onPress={props.loadNewHead} />
+        </If>
+      </View>}
+    </If>
+  } />;
 }

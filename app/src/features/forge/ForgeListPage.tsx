@@ -189,7 +189,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
             </View>
             <View class="min-w-0 flex-row items-center gap-1.5">
               <Txt tone="3" size="small" lines={1} shrink>{metadata()}</Txt>
-              <View class="min-w-0 shrink flex-row items-center gap-1">
+              <View class="shrink-0 flex-row items-center gap-1">
                 <Each of={props.row.labels.slice(0, 1)} key={(label) => label}>
                   {(label) => <View class="max-w-[78px] min-w-0 shrink-0 flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2 px-1"
                     tooltip={<Tip label={label()} />}>

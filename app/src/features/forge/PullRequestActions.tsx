@@ -1,5 +1,6 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { joinParts } from "../../i18n/format";
 import { noteInput } from "../../lib/input";
 import { persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
@@ -12,12 +13,12 @@ import { markPullRequestReady, mergePullRequest, preferredMergeMethod, unlinkPul
 import type { ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestPanelStackView, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
-import { Txt } from "../../ui/Txt";
+import { Tip } from "../../ui/Tip";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { openForgePage } from "../shell/navigation";
 import { showPullRequests } from "../thread/PullRequests";
 import { PullRequestStack, stackPin, usePullRequestStack } from "../workbench/PullRequestStack";
-import { pullRequestKey, pullRequestReasons } from "../workbench/pullRequestStatus";
+import { mergeReasons, pullRequestKey, pullRequestReasons } from "../workbench/pullRequestStatus";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailSlots, PullRequestDetailState } from "./PullRequestDetail";
 
@@ -46,6 +47,16 @@ export function MergeMethodMenu(props: {
       </If>
     </View>
   </If>;
+}
+
+export function BlockedMerge(props: { panel?: PullRequestPanelView; method: PullRequestMergeMethod | null; readOnly?: boolean }) {
+  const reasons = () => {
+    if (props.readOnly) return [t("pr.readOnly")];
+    return props.panel ? mergeReasons(props.panel) : [];
+  };
+  return <View class="shrink-0" testID="pr-merge-blocked" tooltip={<Tip label={t("pr.cannotMerge")} detail={joinParts(reasons())} placement="bottom" />}>
+    <Button variant="outline" size="small" icon="merged" disabled label={props.method ? mergeLabel[props.method]() : t("pr.merge")} />
+  </View>;
 }
 
 const methodsByPullRequest = signal(new Map<string, PullRequestMergeMethod>());
@@ -232,7 +243,7 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
 export function useThreadPullRequestActions(props: Target & { context: "thread" | "page"; onChanged?: () => void }, detail: PullRequestDetailState): PullRequestDetailSlots {
   const {
     stackData, stack, rebasing, refresh, action, methods, selected, validStack, enabled,
-    mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod, resolve,
+    mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod,
   } = usePullRequestDecisions(props, detail);
   const panel = detail.panel;
   const linked = () => props.thread.pullRequests.some((link) => link.url === props.pr.url);
@@ -273,10 +284,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
       <If when={action.state() === "queued"} else={
         <If when={canMerge() || (action.state() === "busy" && action.target())} else={
           <If when={canReady() || action.state() === "busy"} else={
-            <If when={panel()?.focus === "conflicts"}>
-              <Button label={t("pr.resolveConflicts")} size="small" variant="outline" testID="pr-fix"
-                disabled={props.thread.archived || detail.headChanged()} onPress={resolve} />
-            </If>
+            <If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} /></If>
           }>
             <Button label={action.state() === "busy" ? t("review.markingReady") : t("pr.readyForReview")}
               labels={[t("review.markingReady"), t("pr.readyForReview")]} icon="check" busy={action.state() === "busy"} variant="solid"
@@ -302,7 +310,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
       <Button size="small" variant="outline" label={action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh")}
         disabled={!isOnline(props.thread.envId) || detail.refreshing()} busy={detail.refreshing()} onPress={() => refresh()} />
       </If>
-    }><Txt size="small" tone="3">{t("pr.readOnly")}</Txt></If>,
+    }><If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} readOnly /></If></If>,
     linkMenu: () => (
       <If when={linked()}>
         <MenuItem label={t("pr.unlink")} disabled={!canManageLinks(props.thread) || unlink.busy()}

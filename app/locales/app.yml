@@ -144,14 +144,6 @@ thread.copy:
   en: "Copy"
   zh-CN: "复制"
 
-thread.filesChanged.one:
-  en: "%{count} file changed"
-  zh-CN: "%{count} 个文件已更改"
-
-thread.filesChanged.other:
-  en: "%{count} files changed"
-  zh-CN: "%{count} 个文件已更改"
-
 thread.modelHandoff:
   en: "Handoff from %{from} to %{to}"
   zh-CN: "从 %{from} 交接给 %{to}"
@@ -8349,6 +8341,174 @@ pr.merged:
   en: "Merged"
   zh-CN: "已合并"
 
+pr.activity:
+  en: "Activity"
+  zh-CN: "活动"
+
+pr.filterActivity:
+  en: "Filter activity"
+  zh-CN: "筛选活动"
+
+pr.activityAll:
+  en: "Everything"
+  zh-CN: "全部"
+
+pr.activityComments:
+  en: "Comments"
+  zh-CN: "评论"
+
+pr.activityCommits:
+  en: "Commits"
+  zh-CN: "提交"
+
+pr.commitCount.one:
+  en: "%{count} commit"
+  zh-CN: "%{count} 次提交"
+
+pr.commitCount.other:
+  en: "%{count} commits"
+  zh-CN: "%{count} 次提交"
+
+pr.copyBranch:
+  en: "Copy branch name %{branch}"
+  zh-CN: "复制分支名 %{branch}"
+
+pr.copyBranchHint:
+  en: "Click to copy"
+  zh-CN: "点击复制"
+
+pr.requestReview:
+  en: "Request review"
+  zh-CN: "请求审查"
+
+pr.noReviewers:
+  en: "No reviewers"
+  zh-CN: "暂无审查者"
+
+pr.approvals.one:
+  en: "%{count} approval"
+  zh-CN: "%{count} 人已批准"
+
+pr.approvals.other:
+  en: "%{count} approvals"
+  zh-CN: "%{count} 人已批准"
+
+pr.awaitingReviews.one:
+  en: "Waiting for %{count} review"
+  zh-CN: "等待 %{count} 人审查"
+
+pr.awaitingReviews.other:
+  en: "Waiting for %{count} reviews"
+  zh-CN: "等待 %{count} 人审查"
+
+pr.awaitingShort.one:
+  en: "%{count} waiting"
+  zh-CN: "%{count} 人待审查"
+
+pr.awaitingShort.other:
+  en: "%{count} waiting"
+  zh-CN: "%{count} 人待审查"
+
+pr.awaiting:
+  en: "Waiting"
+  zh-CN: "待审查"
+
+pr.removeReviewer:
+  en: "Remove %{name} from reviewers"
+  zh-CN: "移除审查者 %{name}"
+
+pr.addLabels:
+  en: "Add labels"
+  zh-CN: "添加标签"
+
+pr.noLabels:
+  en: "No labels"
+  zh-CN: "暂无标签"
+
+pr.skippedChecks:
+  en: "%{count} skipped"
+  zh-CN: "已跳过 %{count} 项"
+
+pr.labelCount.one:
+  en: "%{count} label"
+  zh-CN: "%{count} 个标签"
+
+pr.labelCount.other:
+  en: "%{count} labels"
+  zh-CN: "%{count} 个标签"
+
+pr.removeLabel:
+  en: "Remove label %{name}"
+  zh-CN: "移除标签 %{name}"
+
+pr.conflictsWith:
+  en: "Conflicts with %{base}"
+  zh-CN: "与 %{base} 存在冲突"
+
+pr.resolve:
+  en: "Resolve"
+  zh-CN: "解决"
+
+pr.cannotMerge:
+  en: "Cannot merge yet"
+  zh-CN: "暂时不能合并"
+
+pr.review:
+  en: "Review"
+  zh-CN: "审查"
+
+pr.submitPending.one:
+  en: "Submit review · %{count}"
+  zh-CN: "提交审查 · %{count}"
+
+pr.submitPending.other:
+  en: "Submit review · %{count}"
+  zh-CN: "提交审查 · %{count}"
+
+pr.showMore:
+  en: "Show %{count} more"
+  zh-CN: "再显示 %{count} 项"
+
+pr.showLess:
+  en: "Show less"
+  zh-CN: "收起"
+
+pr.readMore:
+  en: "Show more"
+  zh-CN: "查看更多"
+
+pr.chat:
+  en: "Chat about #%{number}"
+  zh-CN: "就 #%{number} 对话"
+
+pr.chatPlaceholder:
+  en: "Ask about this pull request"
+  zh-CN: "就此拉取请求提问"
+
+pr.chatHide:
+  en: "Minimize chat"
+  zh-CN: "收起对话"
+
+pr.chatOptions:
+  en: "Chat options"
+  zh-CN: "对话选项"
+
+pr.chatNew:
+  en: "New chat"
+  zh-CN: "新对话"
+
+pr.chatOpenFull:
+  en: "Open in full"
+  zh-CN: "完整打开"
+
+pr.chatFailed:
+  en: "Could not start the chat."
+  zh-CN: "无法开始对话。"
+
+pr.chatUnavailable:
+  en: "No agent is ready on this machine."
+  zh-CN: "这台机器上没有可用的 Agent。"
+
 pr.draft:
   en: "Draft"
   zh-CN: "草稿"
@@ -9821,13 +9981,9 @@ pr.summary:
   en: "Summary"
   zh-CN: "摘要"
 
-pr.timeline:
-  en: "Timeline"
-  zh-CN: "时间线"
-
 pr.code:
-  en: "Code"
-  zh-CN: "代码"
+  en: "Changes"
+  zh-CN: "更改"
 
 pr.readyForReview:
   en: "Ready for review"
@@ -9895,9 +10051,6 @@ guide.rewrite:
 guide.retry:
   en: "Try again"
   zh-CN: "重试"
-guide.empty:
-  en: "No review guide yet"
-  zh-CN: "还没有评审导览"
 guide.description:
   en: "Follow the change in reading order, with code excerpts and questions for the reviewer."
   zh-CN: "按阅读顺序查看改动片段和需要评审者判断的问题。"
@@ -10000,6 +10153,14 @@ guide.missing:
 review.reviewRequested:
   en: "Review requested"
   zh-CN: "请求我审阅"
+
+guide.stopCount.one:
+  en: "%{count} stop"
+  zh-CN: "%{count} 站"
+
+guide.stopCount.other:
+  en: "%{count} stops"
+  zh-CN: "%{count} 站"
 
 review.others:
   en: "Others"
@@ -10121,10 +10282,6 @@ review.confirmApprove:
   en: "Confirm approval?"
   zh-CN: "确认批准？"
 
-review.finishReview:
-  en: "Finish review"
-  zh-CN: "完成审阅"
-
 review.requestChanges:
   en: "Request changes"
   zh-CN: "请求修改"
@@ -10144,10 +10301,6 @@ review.disableAuto:
 review.confirmAuto:
   en: "Confirm auto-merge?"
   zh-CN: "确认启用自动合并？"
-
-review.autoOn:
-  en: "Auto-merge on"
-  zh-CN: "已启用自动合并"
 
 review.convertToDraft:
   en: "Convert to draft"
@@ -10176,18 +10329,6 @@ review.removeFromQueue:
 review.maintainerEdits:
   en: "Allow edits from maintainers"
   zh-CN: "允许维护者编辑"
-
-review.reviewers:
-  en: "Reviewers"
-  zh-CN: "审阅人"
-
-review.mode:
-  en: "Composer mode"
-  zh-CN: "撰写模式"
-
-review.modeReview:
-  en: "Review"
-  zh-CN: "审阅"
 
 review.summary:
   en: "Review summary"
@@ -10221,37 +10362,9 @@ review.fixThreadPrompt:
   en: "Address this review thread at %{where}:\n\n%{text}"
   zh-CN: "请处理位于 %{where} 的审阅讨论：\n\n%{text}"
 
-review.checkStarted:
-  en: "%{name} started"
-  zh-CN: "%{name} 已开始"
-
-review.checkPassed:
-  en: "%{name} passed"
-  zh-CN: "%{name} 已通过"
-
-review.checkFailed:
-  en: "%{name} failed"
-  zh-CN: "%{name} 未通过"
-
 review.checkRecovered:
   en: "%{name} failed, then passed on rerun"
   zh-CN: "%{name} 未通过，重新运行后通过"
-
-review.checkSkipped:
-  en: "%{name} was skipped"
-  zh-CN: "%{name} 已跳过"
-
-review.checkCancelled:
-  en: "%{name} was cancelled"
-  zh-CN: "%{name} 已取消"
-
-review.checkNeedsAction:
-  en: "%{name} requires action"
-  zh-CN: "%{name} 需要操作"
-
-review.checkNeutral:
-  en: "%{name} finished with a neutral result"
-  zh-CN: "%{name} 已完成，结果为中性"
 
 review.requestedFrom:
   en: "%{actor} requested review from %{reviewer}"
@@ -10297,9 +10410,17 @@ review.pendingComment:
   en: "Pending review comment"
   zh-CN: "待提交的审阅评论"
 
-review.addToAgent:
-  en: "Add to agent"
-  zh-CN: "添加给 Agent"
+review.askAboutLines:
+  en: "Ask in chat"
+  zh-CN: "在对话中提问"
+
+review.addLineComment:
+  en: "Comment on this line"
+  zh-CN: "评论此行"
+
+review.threadComments:
+  en: "%{count} in this thread"
+  zh-CN: "此讨论共 %{count} 条"
 
 review.addToReview:
   en: "Add to review"
@@ -10360,10 +10481,6 @@ review.linkToThread:
 review.authored:
   en: "Authored"
   zh-CN: "我发起的"
-
-review.toggleFile:
-  en: "Toggle %{path}"
-  zh-CN: "展开或折叠 %{path}"
 
 review.repairSource:
   en: "Pull request “%{title}” — head %{head}, base %{base}."
@@ -10473,10 +10590,6 @@ forge.resizeDetail:
   en: "Resize review panels"
   zh-CN: "调整审阅栏宽度"
 
-forge.resizeFileTree:
-  en: "Resize file tree"
-  zh-CN: "调整文件树宽度"
-
 forge.checksPassed:
   en: "All checks passed"
   zh-CN: "所有检查均已通过"
@@ -10494,16 +10607,16 @@ forge.loadingChecks:
   zh-CN: "正在载入检查…"
 
 forge.checksFailedCount:
-  en: "%{count} of %{total} failed"
-  zh-CN: "%{total} 项中 %{count} 项失败"
+  en: "%{count} of %{total} checks failed"
+  zh-CN: "%{total} 项检查中 %{count} 项失败"
 
 forge.checksPendingCount:
-  en: "%{count} of %{total} running"
-  zh-CN: "%{total} 项中 %{count} 项运行中"
+  en: "%{count} of %{total} checks running"
+  zh-CN: "%{total} 项检查中 %{count} 项运行中"
 
 forge.checksPassedCount:
-  en: "%{count} of %{total} passed"
-  zh-CN: "%{total} 项中 %{count} 项通过"
+  en: "%{count} of %{total} checks passed"
+  zh-CN: "%{total} 项检查中 %{count} 项通过"
 
 forge.checksWithSkipped:
   en: "%{summary} · %{count} skipped"
@@ -10541,10 +10654,6 @@ forge.noPickerPermission:
   en: "No permission"
   zh-CN: "无权限"
 
-forge.noReviewers:
-  en: "No one else has access to this repository"
-  zh-CN: "没有其他人可以访问此仓库"
-
 forge.checkDetails:
   en: "Details"
   zh-CN: "详情"
@@ -10556,10 +10665,6 @@ forge.copyPrNumber:
 forge.copyCheckout:
   en: "Copy checkout command"
   zh-CN: "复制检出命令"
-
-forge.copyHead:
-  en: "Copy head branch"
-  zh-CN: "复制来源分支"
 
 forge.checkoutWorktree:
   en: "In a separate worktree"
@@ -10588,10 +10693,6 @@ forge.postingIssue:
 forge.submittingReview:
   en: "Submitting…"
   zh-CN: "正在提交…"
-
-forge.resolvedAt:
-  en: "Resolved · %{path}"
-  zh-CN: "已解决 · %{path}"
 
 forge.issueActivityCount:
   en: "%{comments} comments · %{events} events"
@@ -11576,10 +11677,6 @@ pr.readOnly:
   en: "Read only"
   zh-CN: "只读"
 
-pr.fixFailing:
-  en: "Fix failing"
-  zh-CN: "修复失败的检查"
-
 pr.approving:
   en: "Approving…"
   zh-CN: "正在批准…"
@@ -11596,29 +11693,9 @@ pr.headChanged:
   en: "New commits were pushed"
   zh-CN: "有新提交已推送"
 
-pr.commentOrReview:
-  en: "Comment or review"
-  zh-CN: "评论或评审"
-
-pr.pendingComments.one:
-  en: "%{count} pending comment"
-  zh-CN: "%{count} 条待提交评论"
-
-pr.pendingComments.other:
-  en: "%{count} pending comments"
-  zh-CN: "%{count} 条待提交评论"
-
 pr.askInChat:
   en: "Ask in chat"
   zh-CN: "在对话中询问"
-
-pr.copyBase:
-  en: "Copy base branch"
-  zh-CN: "复制目标分支"
-
-pr.moreReasons:
-  en: "More reasons"
-  zh-CN: "更多原因"
 
 pr.noWriteAccess:
   en: "No write access"
@@ -11636,10 +11713,6 @@ pr.stack:
   en: Stack
   zh-CN: 堆栈
 
-pr.reasonCount:
-  en: "+%{count}"
-  zh-CN: "+%{count}"
-
 pr.workflowApproval:
   en: "Workflow needs approval"
   zh-CN: "工作流需要批准"
@@ -11656,6 +11729,3 @@ pr.checksCancelled:
   en: "Checks cancelled"
   zh-CN: "检查已取消"
 
-pr.notReviewed:
-  en: "Not reviewed"
-  zh-CN: "尚未评审"

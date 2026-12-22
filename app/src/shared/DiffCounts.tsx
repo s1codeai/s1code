@@ -6,11 +6,11 @@ import { clamp } from "../lib/collections";
 import { diffColors } from "../ui/PatchView";
 import { Txt } from "../ui/Txt";
 
-export function DiffCounts(props: { added: number; removed: number; showZero?: boolean; compact?: boolean; columnWidth?: number; envId?: string }) {
+export function DiffCounts(props: { added: number; removed: number; showZero?: boolean; compact?: boolean; small?: boolean; columnWidth?: number; envId?: string }) {
   const colors = () => diffColors[settingsIn(props.envId ?? currentEnvId() ?? LOCAL).diff.colorScheme];
   const width = () => clamp(Math.round(20 * props.added / (props.added + props.removed)), 2, 18);
   const aligned = () => props.columnWidth !== undefined;
-  const font = () => props.compact || aligned() ? "small" : "ui";
+  const font = () => props.compact || props.small || aligned() ? "small" : "ui";
   return (
     <View class="shrink-0 flex-row items-center gap-[5px]">
       <If when={aligned() || props.showZero || props.added > 0 || props.removed === 0}>

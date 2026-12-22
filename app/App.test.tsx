@@ -17,7 +17,6 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
   await app.waitFor("id:copy-answer");
   const texts = app.texts();
   expect(texts).toContain("fix parser");
-  expect(texts).not.toContain("1 file changed");
   expect(app.count("id:file-list")).toBe(0);
   expect(app.count("id:working")).toBe(0);
   const model = app.layout("id:agent-menu")!;
