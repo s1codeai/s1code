@@ -244,7 +244,7 @@ test("selected answers reach the chat and a side chat, and a side answer comes b
   await expect(id("copy-answer")).toBeVisible();
   const words = page.getByTestId(/^answer-itm_/).filter({ visible: true }).first().locator("p, span").filter({ hasText: /\w{4,}/ }).first();
   const select = async () => {
-    await words.dblclick();
+    await words.dblclick({ position: { x: 12, y: 12 } });
     await expect(id("selection-bar")).toBeVisible();
     return page.evaluate(() => getSelection()!.toString().trim());
   };
@@ -292,7 +292,7 @@ test("the selection bar stays with its text while the conversation scrolls", asy
   await page.mouse.wheel(0, -4000);
   const words = page.getByTestId(/^answer-itm_/).filter({ visible: true }).first().locator("p, span").filter({ hasText: /\w{4,}/ }).first();
   await expect(words).toBeInViewport();
-  await words.dblclick();
+  await words.dblclick({ position: { x: 12, y: 12 } });
   await expect(bar).toBeVisible();
   const gap = () => page.evaluate(() => {
     const text = getSelection()!.getRangeAt(0).getBoundingClientRect();

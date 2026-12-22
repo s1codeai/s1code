@@ -124,7 +124,8 @@ function Main(props: { covered?: boolean }) {
 }
 
 export function Shell() {
-  const sidebarHidden = () => settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
+  const covered = computed(() => settingsOpen() || welcomeVisible());
+  const sidebarHidden = () => covered() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   const floatingUpdates = () => {
     if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "machines") || (isNarrow() && narrowNav()) || !!query();
     return sidebarHidden();
@@ -193,7 +194,7 @@ export function Shell() {
     >
       <If when={settingsOpen()}><SettingsView /></If>
       <If when={!settingsOpen() && welcomeVisible()}><WelcomePage /></If>
-      <Workspace covered={settingsOpen() || welcomeVisible()} />
+      <Workspace covered={covered()} />
       <SearchPalette />
       <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
       <WhatsNewHost />
