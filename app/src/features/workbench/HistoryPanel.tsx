@@ -345,7 +345,7 @@ export function HistoryPanel(props: { active: boolean }) {
   });
   const staleSince = () => failure() && loaded() ? loaded()?.at ?? null : null;
   const list = signal<ListRef | null>(null);
-  const scrolled = keptList(list, () => view() ? `history:${owner()}` : null, () => view()?.commits.map((item) => item.commit.sha) ?? []);
+  const { scrolled } = keptList(list, () => view() ? `history:${owner()}` : null, () => view()?.commits.map((item) => item.commit.sha) ?? []);
   const chipsOf = (item: GitHistoryCommitView) => historyChips(item, view()?.branch ?? branch());
 
   return (

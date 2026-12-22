@@ -88,9 +88,18 @@ test("files and changes come back where they were left", async ({ page, baseURL 
     await reopen();
     await expect.poll(async () => (await changed.boundingBox())?.y).toBeCloseTo(long, 0);
     const small = id(`diff-file-${folder}/many/item-30.txt`);
-    const list = await wheelTo(page, diff, small, 14);
-    await reopen();
-    await expect.poll(async () => (await small.boundingBox())?.y).toBeCloseTo(list, 0);
+    let list = await wheelTo(page, diff, small, 14);
+    for (const further of [0, 40, 40]) {
+      if (further) {
+        const before = list;
+        await diff.hover({ position: { x: 120, y: 14 } });
+        await page.mouse.wheel(0, further);
+        await expect.poll(async () => (await small.boundingBox())?.y).toBeLessThan(before - further / 2);
+        list = await settled(small);
+      }
+      await reopen();
+      await expect.poll(async () => (await small.boundingBox())?.y).toBeCloseTo(list, 0);
+    }
     await elsewhere("files", "diff-panel");
     await elsewhere("changes", "files-panel");
     await expect.poll(async () => (await small.boundingBox())?.y).toBeCloseTo(list, 0);

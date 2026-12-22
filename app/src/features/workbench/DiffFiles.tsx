@@ -76,19 +76,20 @@ export function useDiffFiles(files: () => PaneFile[], fold: {
   const closed = computed(() => new Set(files().flatMap((file, index) => !hasBody(file) || fold.closed(file, index) ? [file.path] : [])));
   const rows = computed(() => files().flatMap((file): { file: PaneFile; kind: "header" | "body" }[] =>
     closed().has(file.path) ? [{ file, kind: "header" }] : [{ file, kind: "header" }, { file, kind: "body" }]));
-  const scrolled = keptList(list, fold.place, () => rows().map(rowKey));
+  const kept = keptList(list, fold.place, () => rows().map(rowKey));
   const filePlace = (path: string) => JSON.stringify([fold.place(), path]);
   const sticky = computed(() => rows().flatMap((entry, index) => entry.kind === "header" ? [index] : []));
   const countWidth = computed(() => files().reduce((width, file) =>
     Math.max(width, 8 * (1 + String(Math.max(file.added, file.deleted)).length)), 32));
   return {
-    files, rows, sticky, countWidth, list, viewportHeight, scrolled, filePlace, place: fold.place,
+    files, rows, sticky, countWidth, list, viewportHeight, scrolled: kept.scrolled, filePlace, place: fold.place,
     closed: (path: string) => closed().has(path),
     allClosed: () => files().length > 0 && closed().size === files().length,
     toggle: (path: string) => fold.set(path, !closed().has(path)),
     reveal(path: string) {
       fold.set(path, false);
       dropScroll(filePlace(path));
+      kept.leave();
       reveal.frame(() => {
         const index = rows().findIndex((entry) => entry.file.path === path);
         if (index >= 0) list()?.scrollToIndex({ index, animated: false });
