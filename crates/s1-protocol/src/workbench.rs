@@ -559,6 +559,8 @@ pub struct GitActionInfo {
     pub can_create_pr: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub branch_pr_absent: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pr_merged: bool,
     pub merging: bool,
     #[serde(default)]
     pub unresolved_conflicts: bool,

@@ -17,6 +17,7 @@ pub enum GitQuickAction {
     Diverged,
     NoRemote,
     NoCommitsToPush,
+    Merged,
     UpToDate,
 }
 
@@ -71,6 +72,7 @@ pub fn can_create_pr(info: &GitActionInfo) -> bool {
         && info.repo
         && info.branch.is_some()
         && !info.merging
+        && !info.pr_merged
         && (info.ahead > 0 || info.ahead_of_default > 0)
 }
 
@@ -96,6 +98,9 @@ pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
     }
     if !info.has_remote {
         return NoRemote;
+    }
+    if info.pr_merged {
+        return Merged;
     }
     if can_create_pr(info) {
         return if info.ahead > 0 || !info.has_upstream {
@@ -270,6 +275,51 @@ mod tests {
         };
         assert!(!can_create_pr(&info));
         assert_eq!(resolve_quick_action(&info), GitQuickAction::Push);
+    }
+
+    #[test]
+    fn a_merged_branch_offers_nothing_until_it_holds_new_work() {
+        use GitQuickAction::*;
+        let merged = GitActionInfo {
+            repo: true,
+            branch: Some("topic".into()),
+            can_create_pr: true,
+            can_generate: true,
+            branch_pr_absent: true,
+            pr_merged: true,
+            has_remote: true,
+            has_upstream: true,
+            ahead_of_default: 1,
+            ..Default::default()
+        };
+        let remote_branch_deleted = GitActionInfo {
+            has_upstream: false,
+            ahead: 1,
+            ..merged.clone()
+        };
+        let remote_branch_updated = GitActionInfo {
+            behind: 1,
+            ..merged.clone()
+        };
+        for info in [&merged, &remote_branch_deleted, &remote_branch_updated] {
+            assert_eq!(resolve_quick_action(info), Merged);
+            assert!(!can_create_pr(info));
+        }
+        assert_eq!(
+            resolve_quick_action(&GitActionInfo {
+                dirty_files: 1,
+                ..merged.clone()
+            }),
+            CommitPushPr
+        );
+        assert_eq!(
+            resolve_quick_action(&GitActionInfo {
+                pr_merged: false,
+                ahead: 1,
+                ..merged
+            }),
+            PushCreatePr
+        );
     }
 
     #[test]

@@ -163,6 +163,7 @@ mod tests {
             url: format!("https://github.com/{repo}/pull/{number}"),
             base_ref: base.into(),
             head_ref: head.into(),
+            head_sha: None,
             state: PullRequestState::Open,
             is_draft: None,
             merged_at: None,

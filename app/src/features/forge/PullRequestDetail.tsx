@@ -240,7 +240,6 @@ export function PullRequestDetail(props: DetailProps) {
   const width = signal(0);
   const wide = () => roomFor(width()).wide;
   const tight = () => roomFor(width()).tight;
-  const scrolled = signal(false);
   const jump = signal<GuideJump | undefined>(undefined);
   const openCode = (location: GuideJump) => {
     jump.set(location);
@@ -386,7 +385,7 @@ export function PullRequestDetail(props: DetailProps) {
   </>;
   return (
     <View class="@container relative min-h-0 min-w-0 flex-1" testID="pr-panel" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <DetailBar lined={view() === "changes" ? !tightPrimary() : scrolled()}>
+      <DetailBar joined={view() === "changes" && tightPrimary()}>
         <PageTabs<DetailView> variant="pill" label={t("nav.review")} value={view()} onChange={choose}
           options={views.map((choice) => ({ value: choice, label: viewLabel[choice](), testID: `pr-tab-${choice}` }))}
           trailing={{ changes: <If when={!tight() && typeof added() === "number" && typeof removed() === "number"}>
@@ -429,7 +428,7 @@ export function PullRequestDetail(props: DetailProps) {
         text={(legacy() ? actions?.status?.() : undefined) ?? review.status()} tone={(legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone()} />
       <View class="relative min-h-0 min-w-0 flex-1">
         <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
-          <DetailScroll testID="pr-summary" wide={wide()} scrollRef={(next) => { scroller = next; }} onScroll={(y) => { scrollY = y; scrolled.set(y > 4); }}
+          <DetailScroll testID="pr-summary" wide={wide()} scrollRef={(next) => { scroller = next; }} onScroll={(y) => { scrollY = y; }}
             card={card} header={<PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
               author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review}
               action={tightPrimary() ? primary() : undefined} />}>
@@ -460,7 +459,7 @@ function DetailNotice(props: {
   const shown = computed<Notice | undefined>((before: Notice | undefined) => notice() ?? before);
   const testID = () => {
     if (shown()?.head) return "pr-new-commits";
-    return shown()?.tone ? "pr-write-feedback" : "pr-merge-target";
+    return shown()?.tone ? "pr-write-feedback" : "pr-notice";
   };
   return <Reveal open={notice() !== undefined} animate class="shrink-0" content={
     <If when={shown()}>

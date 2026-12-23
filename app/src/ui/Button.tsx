@@ -71,6 +71,34 @@ export function Button(props: ButtonProps) {
     return props.trailing ? spec.trailPad : spec.pad;
   };
   const iconTone = (): Tone => failed() || filled() ? tone() : "3";
+  const face = () => (
+    <>
+      <If when={icon()}>
+        {(name) => (
+          <Swap value={props.busy ? "busy" : name()}>
+            <If when={!props.busy} else={<Spinner size={besideIcon[height()]} tone={iconTone()} />}>
+              <View class={turn} classList={{ "rotate-90": props.turned === true }}>
+                <Icon name={name()} size={besideIcon[height()]} tone={iconTone()} hoverTone={filled() || failed() ? undefined : "1"} />
+              </View>
+            </If>
+          </Swap>
+        )}
+      </If>
+      <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
+        <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
+          <Txt shrink={props.wrap} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
+            tone={tone()} hoverTone={filled() || failed() ? undefined : "1"}>
+            {props.label}
+          </Txt>
+        </View>
+        <If when={overlaid()}>
+          <View class="absolute inset-0 items-center justify-center">
+            <Spinner tone={iconTone()} />
+          </View>
+        </If>
+      </View>
+    </>
+  );
   return (
     <BaseButton
       testID={props.testID}
@@ -92,37 +120,21 @@ export function Button(props: ButtonProps) {
         [`${control[28].min} min-w-0 max-w-full shrink py-1 text-center`]: props.wrap === true,
       }}
     >
-      <If when={icon()}>
-        {(name) => (
-          <Swap value={props.busy ? "busy" : name()}>
-            <If when={!props.busy} else={<Spinner size={besideIcon[height()]} tone={iconTone()} />}>
-              <View class={turn} classList={{ "rotate-90": props.turned === true }}>
-                <Icon name={name()} size={besideIcon[height()]} tone={iconTone()} hoverTone={filled() || failed() ? undefined : "1"} />
-              </View>
-            </If>
-          </Swap>
+      <If when={props.labels} else={face()}>
+        {(labels) => (
+          <View class="items-center">
+            <View class="flex-row items-center justify-center gap-1.5">{face()}</View>
+            <Each of={labels()}>
+              {(label) => (
+                <View class="h-0 flex-row gap-1.5 overflow-hidden opacity-0" importantForAccessibility="no-hide-descendants">
+                  <If when={icon()}><View style={{ width: besideIcon[height()] }} /></If>
+                  <Txt size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
+                </View>
+              )}
+            </Each>
+          </View>
         )}
       </If>
-      <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
-        <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
-          <Txt shrink={props.wrap} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
-            tone={tone()} hoverTone={filled() || failed() ? undefined : "1"}>
-            {props.label}
-          </Txt>
-        </View>
-        <Each of={props.labels ?? []}>
-          {(label) => (
-            <View class="h-0 overflow-hidden opacity-0" importantForAccessibility="no-hide-descendants">
-              <Txt size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
-            </View>
-          )}
-        </Each>
-        <If when={overlaid()}>
-          <View class="absolute inset-0 items-center justify-center">
-            <Spinner tone={iconTone()} />
-          </View>
-        </If>
-      </View>
       {props.trailing}
       <If when={isNarrow() ? undefined : props.keys}>
         {(keys) => <View class="pl-0.5" classList={{ "-mr-2": !small(), "-mr-1.5": small() }}><Kbd keys={keys()} tone={filled() ? "on-ink" : "default"} /></View>}

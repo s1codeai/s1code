@@ -3839,6 +3839,10 @@ changes.pushedTo:
   en: "Pushed to #%{number}"
   zh-CN: "已推送到 #%{number}"
 
+changes.mergedInto:
+  en: "Merged into %{base} in #%{number}"
+  zh-CN: "已通过 #%{number} 合入 %{base}"
+
 changes.viewPr:
   en: "View PR"
   zh-CN: "看 PR"
@@ -5166,6 +5170,12 @@ git.action.reviewConflicts:
 git.action.inSync:
   en: "Up to date"
   zh-CN: "已同步"
+git.action.merged:
+  en: "Merged"
+  zh-CN: "已合并"
+git.action.mergedHint:
+  en: "This branch's PR is merged. New commits can open another one."
+  zh-CN: "这个分支的 PR 已合并，有新提交后可以再创建。"
 git.action.diverged:
   en: "Branch has diverged from upstream. Rebase/merge first."
   zh-CN: "分支已与上游分叉。请先变基或合并。"
@@ -8444,6 +8454,10 @@ pr.merge:
 pr.confirmMerge:
   en: "Confirm merge"
   zh-CN: "确认合并"
+
+pr.confirmMergeInto:
+  en: "Merge into %{base}?"
+  zh-CN: "确认合入 %{base}"
 
 pr.stackDerived:
   en: "Branch chain"

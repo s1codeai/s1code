@@ -16,7 +16,7 @@ import { MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailState } from "./PullRequestDetail";
-import { BlockedMerge, chooseReviewMergeMethod, mergeLabel, MergeMethodMenu, MergeSplit, reviewMergeMethod } from "./PullRequestActions";
+import { BlockedMerge, chooseReviewMergeMethod, confirmMergeText, mergeLabel, MergeMethodMenu, MergeSplit, mergeTargetText, reviewMergeMethod } from "./PullRequestActions";
 import { labelCandidate } from "./ReviewFields";
 import { settleDelay, settleLimit } from "./pullRequestReads";
 import { setRowOverride } from "./listState";
@@ -52,8 +52,8 @@ const primaryTestIDs: Record<Action, string> = {
   merge: "pr-merge", ready: "pr-mark-ready", enableAutoMerge: "pr-enable-auto", disableAutoMerge: "pr-action-disableAutoMerge",
   reopen: "pr-action-reopen", deleteBranch: "pr-action-deleteBranch", draft: "pr-action-draft", close: "pr-action-close",
 };
-const confirmLabels: Partial<Record<Confirm, () => string>> = {
-  merge: () => t("pr.confirmMerge"), enableAutoMerge: () => t("review.confirmAuto"),
+const confirmLabels: Partial<Record<Confirm, (base?: string | null) => string>> = {
+  merge: confirmMergeText, enableAutoMerge: () => t("review.confirmAuto"),
   close: () => t("review.confirmClose"),
   approve: () => t("review.confirmApprove"),
 };
@@ -65,9 +65,7 @@ const rereads: Record<Reread, { panel: boolean; activity: boolean }> = {
 };
 export const sendingComment = "sending";
 
-type RunningAction = {
-  action: Action; since: number; merge?: { method: PullRequestMergeMethod; head: string; base: string };
-};
+type RunningAction = { action: Action; since: number };
 const runningActions = signal(new Map<string, RunningAction>());
 function setRunning(scope: string, action?: RunningAction) {
   runningActions.update((saved) => {
@@ -264,8 +262,7 @@ export function usePullRequestReview(options: {
     const head = detail.expectedHeadSha();
     if (!writable() || !head) return;
     const scope = options.scope();
-    const merge = action === "merge" && mergeMethod ? { method: mergeMethod, head, base: panel()?.baseBranch ?? "" } : undefined;
-    setRunning(scope, { action, since: 0, merge });
+    setRunning(scope, { action, since: 0 });
     setFeedback(scope);
     const result = await runReviewWrite(() => pullRequestRunAction(target, head, { action, mergeMethod, expectedVersion: action === "merge" ? version ?? panel()?.version : undefined }), target);
     if (!record(scope, result)) {
@@ -273,7 +270,7 @@ export function usePullRequestReview(options: {
       return;
     }
     detail.refresh();
-    setRunning(scope, { action, since: Date.now(), merge });
+    setRunning(scope, { action, since: Date.now() });
   });
   watch(() => [running(), panel(), detail.refreshing(), detail.online?.()] as const, ([current, value, loading, online]) => {
     if (!current?.since) return;
@@ -395,20 +392,27 @@ export function usePullRequestReview(options: {
       if (action === "disableAutoMerge" && panel()?.inMergeQueue) return t("review.removeFromQueue");
       return actionLabels[action]();
     };
+    const confirming = () => confirmLabels[action]?.(panel()?.baseBranch) ?? idle();
     const label = () => {
       if (actionPending() === action) return busyLabel[action]();
-      return armed(action, "primary") ? confirmLabels[action]?.() ?? idle() : idle();
+      return armed(action, "primary") ? confirming() : idle();
+    };
+    const tip = () => {
+      if (!detail.online?.()) return t("refresh.offline");
+      const chosen = method();
+      const head = detail.expectedHeadSha();
+      return action === "merge" && chosen && head ? mergeTargetText({ method: chosen, head, base: panel()?.baseBranch }) : undefined;
     };
     const run = (version?: string) => {
       if (action === "deleteBranch") { void deleteBranch(); return; }
       const chosen = method();
       void mutate(action, action === "merge" || action === "enableAutoMerge" ? chosen ?? undefined : undefined, version);
     };
-    return <MergeSplit split={action === "merge" && methods().length > 1} tooltip={!detail.online?.() ? <Tip label={t("refresh.offline")} /> : undefined}>
+    return <MergeSplit split={action === "merge" && methods().length > 1} tooltip={<If when={tip()}>{(text) => <Tip label={text()} placement="bottom" />}</If>}>
       {confirmPress(action, run, (press) =>
         <Button selected={armed(action, "primary")} variant={action === "disableAutoMerge" ? "outline" : "solid"}
           icon={action === "merge" ? "merged" : "check"} label={label()}
-          labels={[idle(), busyLabel[action](), ...(confirmLabels[action] ? [confirmLabels[action]?.() ?? idle()] : []),
+          labels={[idle(), busyLabel[action](), confirming(),
             ...(action === "merge" ? methods().map((choice) => mergeLabel[choice]()) : [])]}
           disabled={!writable() || busy() || (action === "merge" && options.useStackMerge?.() === true)}
           busy={actionPending() === action} testID={primaryTestIDs[action]} onPress={press} />)}
@@ -420,7 +424,7 @@ export function usePullRequestReview(options: {
   };
   const menuActionLabel = (action: Action) => {
     if (actionPending() === action) return busyLabel[action]();
-    if (armed(action, "menu")) return confirmLabels[action]?.() ?? actionLabels[action]();
+    if (armed(action, "menu")) return confirmLabels[action]?.(panel()?.baseBranch) ?? actionLabels[action]();
     if (action === "disableAutoMerge" && panel()?.inMergeQueue) return t("review.removeFromQueue");
     return actionLabels[action]();
   };
@@ -470,11 +474,6 @@ export function usePullRequestReview(options: {
     }><Button variant="outline" icon="refresh" label={t("pr.refresh")} testID="pr-verify-write"
       disabled={!detail.online?.() || detail.refreshing()} busy={detail.refreshing()} onPress={() => detail.refresh(true)} /></If>,
     status: () => {
-      const target = running()?.merge;
-      if (target) return t("pr.confirmTarget", { method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.base });
-      if (armed("merge", "primary")) return t("pr.confirmTarget", {
-        method: mergeLabel[method() ?? "merge"](), sha: detail.expectedHeadSha()?.slice(0, 8) ?? "", base: panel()?.baseBranch ?? "",
-      });
       if (feedback() === "handoff") return t("pr.addedToChat");
       if (feedback() === "unverified") return t("pr.resultUnknown");
       const result = feedbackByScope().get(options.scope());
