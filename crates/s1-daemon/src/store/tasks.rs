@@ -175,8 +175,9 @@ impl Store {
         )?;
         Ok(active
             .into_iter()
-            .map(|task| {
-                s1_protocol::task::BackgroundWork::subagent(
+            .map(|task| s1_protocol::task::BackgroundWork {
+                delegated: true,
+                ..s1_protocol::task::BackgroundWork::subagent(
                     task.task_id.to_string(),
                     task.child_thread_id,
                     task.title,

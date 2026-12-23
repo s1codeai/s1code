@@ -490,6 +490,8 @@ pub struct Capabilities {
     pub compact: bool,
     #[serde(default)]
     pub auto_compact: bool,
+    #[serde(default)]
+    pub stop_subagent: bool,
 }
 
 impl Capabilities {
@@ -506,6 +508,7 @@ impl Capabilities {
             rollback: true,
             compact: true,
             auto_compact: true,
+            stop_subagent: true,
         }
     }
 
@@ -516,6 +519,7 @@ impl Capabilities {
             AgentKind::Claude | AgentKind::Fake => native,
             AgentKind::Codex => Self {
                 auto_compact: false,
+                stop_subagent: false,
                 ..native
             },
             AgentKind::Acp => Self {
@@ -546,6 +550,7 @@ impl Capabilities {
             AgentKind::Opencode => Self {
                 rollback: false,
                 auto_compact: false,
+                stop_subagent: false,
                 ..native
             },
         }
@@ -840,6 +845,7 @@ mod tests {
             rollback: true,
             compact: true,
             auto_compact: true,
+            stop_subagent: true,
         };
         let acp = Capabilities {
             permission_modes: every_mode.clone(),
@@ -851,6 +857,7 @@ mod tests {
             rollback: false,
             compact: false,
             auto_compact: false,
+            stop_subagent: false,
         };
         let expected = [
             (AgentKind::Claude, native.clone()),
@@ -859,6 +866,7 @@ mod tests {
                 AgentKind::Codex,
                 Capabilities {
                     auto_compact: false,
+                    stop_subagent: false,
                     ..native.clone()
                 },
             ),
@@ -899,6 +907,7 @@ mod tests {
                     rollback: false,
                     compact: true,
                     auto_compact: false,
+                    stop_subagent: false,
                 },
             ),
         ];

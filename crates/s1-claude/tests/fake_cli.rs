@@ -878,3 +878,45 @@ async fn a_steer_the_cli_never_read_comes_back_when_it_exits() {
     let ended = events.iter().position(turn_ended);
     assert!(rejected.is_some() && rejected < ended, "{events:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_one_subagent_ends_it_alone_and_waits_for_its_task_id() {
+    let harness = Harness::new();
+    let mut config = harness.config(None);
+    let gate = harness.gate(&mut config);
+    let mut handle = ClaudeProvider::new().start(config).await.expect("start");
+    handle.send(DriverCommand::prompt("stop-agents"));
+    let started = |name: &'static str| move |event: &DriverEvent| matches!(event, DriverEvent::Subagent { key, update: SubagentUpdate::Started { .. } } if key == name);
+    until(&mut handle, started("early")).await;
+    let unlisted = gate.next().await;
+    let stop = |key: &str| DriverCommand::StopSubagent { key: key.into() };
+    handle.send(stop("unknown"));
+    handle.send(stop("early"));
+    drop(unlisted);
+    let first = until(&mut handle, child_ended).await;
+    assert!(
+        first.iter().any(started("late")) && !first.iter().any(turn_ended),
+        "{first:?}"
+    );
+    handle.send(stop("late"));
+    let rest = until(&mut handle, turn_ended).await;
+    for (events, name) in [(&first, "early"), (&rest, "late")] {
+        assert!(
+            events.iter().any(|event| matches!(event, DriverEvent::Subagent { key, update: SubagentUpdate::Event(inner) }
+                if key == name && matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::Cancelled, .. }))),
+            "{events:?}"
+        );
+    }
+    assert!(rest.iter().any(|event| matches!(event, DriverEvent::Tool { key, status: ItemStatus::Cancelled, .. } if key == "late")));
+    let requests: Vec<String> = harness
+        .log("stdin.jsonl")
+        .iter()
+        .filter_map(|frame| match frame["request"]["subtype"].as_str() {
+            Some("interrupt") => Some("interrupt".to_owned()),
+            Some("stop_task") => frame["request"]["task_id"].as_str().map(str::to_owned),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(requests, ["task-early", "task-late"]);
+    shutdown(handle).await;
+}

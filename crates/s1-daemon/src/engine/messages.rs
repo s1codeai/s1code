@@ -138,7 +138,31 @@ impl Engine {
         Ok(accepted)
     }
 
+    fn relayed(&self, thread: &s1_protocol::model::ThreadSummary) -> bool {
+        thread
+            .parent_thread_id
+            .as_ref()
+            .is_some_and(|parent| self.mcp().rosters.relays(parent, &thread.thread_id))
+    }
+
+    pub(crate) fn can_stop(&self, thread: &s1_protocol::model::ThreadSummary) -> bool {
+        !self.relayed(thread)
+            || self
+                .launcher()
+                .capabilities(&thread.agent_id)
+                .is_some_and(|caps| caps.stop_subagent)
+    }
+
+    fn ensure_stoppable(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        if self.can_stop(&self.store().thread(thread_id)?) {
+            Ok(())
+        } else {
+            Err(ErrorCode::StopUnsupported.into())
+        }
+    }
+
     pub fn stop_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        self.ensure_stoppable(thread_id)?;
         let outcome = if self.store().open_turn(thread_id)?.is_some() {
             s1_protocol::item::DelegationStatus::Interrupted
         } else {
@@ -152,6 +176,7 @@ impl Engine {
         &self,
         target: &s1_protocol::ops::CancelTurnParams,
     ) -> Result<(), RpcError> {
+        self.ensure_stoppable(&target.thread_id)?;
         if !self
             .store()
             .stop_if_current(&target.thread_id, &target.turn_id)?
@@ -272,10 +297,7 @@ impl Engine {
             || (params.attachments.is_empty()
                 && s1_protocol::shell::is_compact_command(&params.text))
             || mode != FollowUp::Steer
-            || thread
-                .parent_thread_id
-                .as_ref()
-                .is_some_and(|parent| self.mcp().rosters.relays(parent, &thread.thread_id))
+            || self.relayed(thread)
             || !self
                 .launcher()
                 .capabilities(&thread.agent_id)
@@ -288,6 +310,24 @@ impl Engine {
             .open_turn(&params.thread_id)?
             .filter(|turn| !turn.stop_requested)
             .map(|turn| turn.id))
+    }
+
+    fn route_follow_up(
+        &self,
+        thread: &s1_protocol::model::ThreadSummary,
+        entry: &crate::store::QueuedMessage,
+        steered: Option<&s1_protocol::ids::TurnId>,
+    ) {
+        if let Some(target) = steered {
+            self.steer_queued(&thread.thread_id, &entry.turn_id, target);
+            return;
+        }
+        if s1_protocol::shell::is_compact_command(&entry.text) {
+            return;
+        }
+        if let Err(error) = crate::mcp::delegation::follow_up(self, thread, entry) {
+            tracing::error!(thread = %thread.thread_id, %error, "follow-up task save failed");
+        }
     }
 
     async fn accept_once(
@@ -378,8 +418,8 @@ impl Engine {
             self.runtime(&params.thread_id)
                 .send(crate::runtime::Command::Cancel(Some(turn.clone())));
         }
-        if let (Some(entry), Some(target)) = (&entry, target) {
-            self.steer_queued(&params.thread_id, &entry.turn_id, &target);
+        if let Some(entry) = &entry {
+            self.route_follow_up(&thread, entry, target.as_ref());
         }
         if let (Some(entry), Some(seed)) = (entry, params.title_seed) {
             self.start_initial_title(
@@ -427,7 +467,6 @@ impl Engine {
     }
 
     pub(crate) fn cancel_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
-        self.store().thread(thread_id)?;
         self.stop_run(thread_id)
     }
 

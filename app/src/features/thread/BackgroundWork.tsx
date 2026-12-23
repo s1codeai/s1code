@@ -1,17 +1,20 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { moment, watch } from "../../lib/reactive";
+import { moment, task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
+import { reportAsync } from "../../shared/feedback";
 import { agentName } from "../../shared/names";
 import { openSideChat } from "../../shared/panes";
 import { mainFeed } from "../../store/feed";
 import { currentThread } from "../../store/selection";
-import { allThreads, descendantsOf, isOnline } from "../../store/session";
+import { allThreads, descendantsOf, isOnline, stopsAlone, threadOf } from "../../store/session";
 import { cancelRun } from "../../store/threads";
 import type { BackgroundWorkView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
 import { Elapsed } from "../../ui/Elapsed";
 import { isNarrow } from "../../ui/layout";
 import { Spinner } from "../../ui/motion";
@@ -75,20 +78,37 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
 
 export const backgroundDetails = signal(false);
 
-function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean; onPress: () => void }) {
+function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean; envId: string; onPress: () => void }) {
+  const stop = task((child: ThreadView) => reportAsync(cancelRun(child.envId, child.threadId)));
+  const stoppable = () => {
+    const child = props.live && props.entry.childThreadId ? threadOf(props.entry.childThreadId, props.envId) : undefined;
+    return child?.busy && stopsAlone(child) ? child : undefined;
+  };
   return (
-    <Pressable shape="row" label={props.entry.name} testID={`background-row-${props.entry.id}`} onPress={props.onPress}>
-      <View class="min-h-7 w-full flex-row items-center gap-2 px-2 py-1">
-        <If when={props.live} else={<Icon name="background-waiting" size={16} tone="3" />}><Spinner size={16} /></If>
-        <View class="min-w-0 flex-1">
-          <Txt tone="2" hoverTone="1" lines={1}>{props.entry.name}</Txt>
-          <If when={props.entry.detail}>{(detail) => <Txt size="small" tone="3" lines={1}>{detail()}</Txt>}</If>
+    <View class="group relative w-full">
+      <Pressable shape="row" label={props.entry.name} testID={`background-row-${props.entry.id}`} onPress={props.onPress}>
+        <View class="min-h-7 w-full flex-row items-center gap-2 px-2 py-1" classList={{ "pr-9": stoppable() !== undefined && isNarrow() }}>
+          <If when={props.live} else={<Icon name="background-waiting" size={16} tone="3" />}><Spinner size={16} /></If>
+          <View class="min-w-0 flex-1">
+            <Txt tone="2" hoverTone="1" lines={1}>{props.entry.name}</Txt>
+            <If when={props.entry.detail}>{(detail) => <Txt size="small" tone="3" lines={1}>{detail()}</Txt>}</If>
+          </View>
+          <View classList={{ "group-hover:opacity-0 group-focus-within:opacity-0": stoppable() !== undefined && !isNarrow() }}>
+            <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} testID="background-elapsed" />}</If>}>
+              <Txt size="small" tone="3">{t("background.asking", { agent: props.agent })}</Txt>
+            </If>
+          </View>
         </View>
-        <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} testID="background-elapsed" />}</If>}>
-          <Txt size="small" tone="3">{t("background.asking", { agent: props.agent })}</Txt>
-        </If>
-      </View>
-    </Pressable>
+      </Pressable>
+      <If when={stoppable()}>
+        {(child) => (
+          <ControlRow height={24} place="overlay" class={isNarrow() || stop.busy() ? "" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"}>
+            <IconButton icon="stop" label={t("background.stopSubagent")} tip={{ placement: "top" }} busy={stop.busy()} disabled={stop.busy()}
+              testID={`background-stop-${props.entry.id}`} onPress={() => void stop(child())} />
+          </ControlRow>
+        )}
+      </If>
+    </View>
   );
 }
 
@@ -169,7 +189,7 @@ export function createBackgroundWork(askedFor: () => string | undefined) {
     <View testID="background-work-list">
       <View class={`gap-px ${menuInset}`}>
         <Each of={entries()} key={(entry) => entry.id}>
-          {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
+          {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} envId={thread()?.envId ?? ""} onPress={() => open(entry())} />}
         </Each>
       </View>
       <If when={work().length > 0}>

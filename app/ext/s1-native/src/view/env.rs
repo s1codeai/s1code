@@ -430,6 +430,7 @@ pub struct CapabilityView {
     pub rollback: bool,
     pub compact: bool,
     pub auto_compact: bool,
+    pub stop_subagent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -868,6 +869,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             rollback: a.capabilities.rollback,
             compact: a.capabilities.compact,
             auto_compact: a.capabilities.auto_compact,
+            stop_subagent: a.capabilities.stop_subagent,
         },
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),

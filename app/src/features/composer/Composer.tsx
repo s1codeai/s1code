@@ -8,7 +8,7 @@ import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { currentThread } from "../../store/selection";
-import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isRelayed, isScratchThread, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isRelayed, isScratchThread, projectOf, stopsAlone, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
@@ -408,7 +408,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
           }}
           placeholder={answering() ? requests.flow.placeholder() : placeholder()}
           followUp={answering() ? undefined : followUp()}
-          showStop={busy() && !relayed() && !sendable(draft())}
+          showStop={busy() && stopsAlone(scope.thread()) && !sendable(draft())}
           disabled={!!props.opening || (answering() ? requests.questionLocked() : !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable())}
           onSend={(text, mode) => (answering() ? requests.flow.advance() : send(text, mode))}
           actions={answering() ? () => (

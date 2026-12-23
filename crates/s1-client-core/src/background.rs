@@ -14,10 +14,11 @@ pub fn waits_on_user(work: &[BackgroundWork]) -> bool {
     work.iter().any(|task| task.needs_user_action)
 }
 
-pub fn running_children(thread: &ThreadSummary) -> Vec<ThreadId> {
+pub fn relayed_children(thread: &ThreadSummary) -> Vec<ThreadId> {
     thread
         .background
         .iter()
+        .filter(|work| !work.delegated)
         .filter_map(|work| work.child_thread_id.clone())
         .collect()
 }

@@ -193,6 +193,23 @@ while True:
         hold_gate()
         out({"type": "system", "subtype": "task_notification", "task_id": "a97",
              "tool_use_id": "send", "status": "completed", "summary": "reviewed"})
+    elif text == "stop-agents":
+        init()
+        for name in ("early", "late"):
+            out({"type": "assistant", "message": {"id": name, "content": [{"type": "tool_use", "id": name, "name": "Agent", "input": {"description": name, "prompt": "Work."}}]}, "parent_tool_use_id": None})
+            if name == "early":
+                hold_gate()
+            out({"type": "system", "subtype": "task_started", "task_type": "local_agent", "task_id": f"task-{name}", "tool_use_id": name})
+        for _ in range(2):
+            stop = read()
+            while stop.get("request", {}).get("subtype") != "stop_task":
+                stop = read()
+            task = stop["request"]["task_id"]
+            name = task.removeprefix("task-")
+            out({"type": "system", "subtype": "task_notification", "task_id": task, "tool_use_id": name, "status": "stopped", "summary": "Stopped"})
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": stop["request_id"], "response": {}}})
+            out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": name, "is_error": True, "content": "[Request interrupted by user for tool use]"}]}, "parent_tool_use_id": None, "tool_result_meta": [{"id": name, "non_execution_kind": "interrupted", "call_ended": "task_stopped"}]})
+        result("both stopped")
     elif text in ("delegate", "hold-agent"):
         init()
         agent = {"description": "Say pong", "prompt": "Reply with pong.", "subagent_type": "general-purpose"}

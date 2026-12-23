@@ -91,7 +91,10 @@ async fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> S
     let Some(task) = engine.store().task_for_child(thread)? else {
         return Ok(());
     };
-    if task.status.is_terminal() || engine.store().queue_len(thread)? > 0 {
+    if task.status.is_terminal()
+        || engine.store().queue_len(thread)? > 0
+        || engine.store().open_turn(thread)?.is_some()
+    {
         return Ok(());
     }
     let disposed = task.completion_delivery == Some(CompletionDelivery::Disposed);
