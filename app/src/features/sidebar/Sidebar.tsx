@@ -29,6 +29,7 @@ import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { rowMotion } from "../../ui/motion";
 import { ChatsSection, strayUnsent, UnsentRow, WorkspaceSection } from "./WorkspaceSection";
 import { DoneSection } from "./DoneSection";
+import { doneSink } from "./doneSink";
 import { shortcuts } from "../../shared/shortcuts";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { scrollEdges } from "../../ui/scrollEdges";
@@ -61,6 +62,7 @@ const LIST_FADE = 40;
 
 export function Sidebar() {
   const edges = scrollEdges("vertical", LIST_FADE);
+  const sink = doneSink();
   const clock = pending();
   const tick = () => sidebarNow.set(Date.now());
   watch(lifecycle, (phase) => {
@@ -102,10 +104,10 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "all")} />
           </If>
         </View>
-        <Scroll testID="sidebar-scroll" scrollbar={scrollbarTheme} smoothWheel bounces={edges.limit() > 0} class="-mx-2 min-h-0 flex-1"
-          fadingEdgeLength={edges.fade()} onLayout={edges.view} onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
-          <View ref={setListOrigin} onLayout={edges.content} class="w-full justify-between gap-4 px-2 pt-4 pb-2" style={{ minHeight: Math.floor(edges.size()) }}>
-            <View class="w-full gap-4">
+        <Scroll testID="sidebar-scroll" ref={sink.list} scrollbar={scrollbarTheme} smoothWheel bounces={edges.limit() > 0} class="-mx-2 min-h-0 flex-1"
+          fadingEdgeLength={sink.fade(edges.fade())} onLayout={edges.view} onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
+          <View ref={(view) => { setListOrigin(view); sink.content(view); }} onLayout={edges.content} class="w-full justify-between gap-4 px-2 pt-4 pb-2" style={{ minHeight: Math.floor(edges.size()) }}>
+            <View class="w-full gap-4" classList={{ "pointer-events-none": sink.moving() }} style={sink.lift()}>
               <If when={strayUnsent().length > 0}>
                 <View class="w-full gap-0.5">
                   <Each of={strayUnsent()} key={rowKey}>{(row) => <UnsentRow row={row()} />}</Each>
@@ -115,7 +117,7 @@ export function Sidebar() {
               <WorkspaceSection />
               <ChatsSection />
             </View>
-            <DoneSection />
+            <DoneSection sink={sink} />
           </View>
         </Scroll>
         <View class="min-h-7 flex-row items-center gap-1.5">
