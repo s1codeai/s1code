@@ -10,13 +10,13 @@ import { pullRequestRunAction, pullRequestSubmitReview } from "../../store/forge
 import type { PullRequestChecksState, PullRequestMergeMethod, PullRequestView, SubmitReviewView, ThreadView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
-import { control, corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { MenuHeader, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { Spinner, Swap } from "../../ui/motion";
+import { FoldSwap, Spinner, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { SplitRow } from "../../ui/SplitRow";
+import { SkeletonBar } from "../../ui/Skeleton";
+import { SplitRow, type SplitCancel } from "../../ui/SplitRow";
 import type { Tone } from "../../ui/styles";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
@@ -59,13 +59,14 @@ const methodHint: Record<PullRequestMergeMethod, () => string> = {
 const mark = (icon: IconName, tone: Tone) => ({ lead: <Icon name={icon} size={16} tone={tone} />, face: `${icon}:${tone}` });
 const face = (name: string) => ({ lead: <Avatar size={16} name={name} />, face: name });
 
-function GateRow(props: { gate: Gate }) {
+function GateRow(props: { gate: Gate; read: unknown }) {
   return (
     <SummaryLine testID={`pull-gate-${props.gate.id}`}>
-      <SummaryIcon><Swap value={props.gate.face} identity={props.gate.id}>{props.gate.lead}</Swap></SummaryIcon>
-      <Txt lines={1} shrink tone={props.gate.tone ?? "1"}>{props.gate.label}</Txt>
-      <If when={props.gate.note}>{(note) => <Txt size="small" tone="3" lines={1} shrink tabular>{note()}</Txt>}</If>
-      <View class="min-w-0 flex-1" />
+      <SummaryIcon><Swap value={props.gate.face} identity={props.read}>{props.gate.lead}</Swap></SummaryIcon>
+      <FoldSwap value={props.gate.label} identity={props.read} class="min-w-0 flex-1 flex-row items-center gap-2">
+        <Txt lines={1} shrink tone={props.gate.tone ?? "1"}>{props.gate.label}</Txt>
+        <If when={props.gate.note}>{(note) => <Txt size="small" tone="3" lines={1} shrink tabular>{note()}</Txt>}</If>
+      </FoldSwap>
       <If when={props.gate.action}>
         {(action) => (
           <View class="-mr-2 shrink-0">
@@ -123,8 +124,12 @@ function FailedChecks(props: Props & { step: PullStep }) {
     if (url && /^https?:\/\//i.test(url)) void openUrl(url);
     else openPullRequestAt(props.thread, props.pr, "checks");
   };
+  const expected = () => !props.step.panel() && props.step.failing();
   return (
     <>
+      <If when={expected()}>
+        <View class="h-7 justify-center pl-8 pr-2"><SkeletonBar class="h-2 w-28" fill="soft" /></View>
+      </If>
       <Each of={failed().slice(0, SHOWN_FAILURES)} key={(check) => check.runId ?? check.name}>
         {(check) => (
           <Pressable shape="row" label={t("pull.logOf", { check: check().name })} testID="pull-failed-check" onPress={() => open(check().url)}>
@@ -193,6 +198,10 @@ function reviewGate(props: Props, step: PullStep, sent: Verdict | undefined): Ga
   return { id: "review", ...mark("check-circle", "3"), label: t("pull.noReview"), note };
 }
 
+const troubled = (id: string, label: string, step: PullStep): Gate => ({
+  id, ...mark("alert-circle", "warning"), label, action: { label: t("files.retry"), testID: "pull-retry", press: step.reload },
+});
+
 function branchGate(step: PullStep): Gate {
   const { decisions } = step;
   const panel = step.panel();
@@ -219,10 +228,7 @@ function branchGate(step: PullStep): Gate {
     };
   }
   const trouble = step.problem();
-  if (trouble) {
-    return { id: "branch", ...mark("alert-circle", "warning"), label: trouble,
-      action: { label: t("files.retry"), testID: "pull-retry", press: step.reload } };
-  }
+  if (trouble) return troubled("branch", trouble, step);
   if (step.current().focus === "conflicts") return { id: "branch", ...mark("alert-circle", "destructive"), label: t("pr.conflictsWith", { base }) };
   if (!panel) return { id: "branch", ...mark("branch", "3"), label: t("pull.base", { base }) };
   const behind = panel.behindBy ?? 0;
@@ -255,14 +261,22 @@ function useCleanup(props: Props, step: PullStep) {
     if (result.ok) recovered.set(result.recoveredBytes);
     else refused.set(result.detail ?? t("worktree.operationFailed"));
   });
+  const remote = (): Gate => {
+    if (deleted()) return { id: "remote", ...mark("check-circle", "3"), label: t("pull.branchDeleted") };
+    if (step.panel()?.permissions?.canDeleteBranch) return {
+      id: "remote", ...mark("branch", "3"), label: t("pull.branchLeft"),
+      action: { label: t("pull.delete"), testID: "pull-delete-branch", busy: deleting.busy(), press: () => void deleting() },
+    };
+    const trouble = step.problem();
+    if (trouble) return troubled("remote", trouble, step);
+    return step.panel()?.state === "merged"
+      ? { id: "remote", ...mark("check-circle", "3"), label: t("pull.branchGone") }
+      : { id: "remote", ...mark("branch", "3"), label: t("pull.branch") };
+  };
   const gates = (): Gate[] => {
     const base = step.current().baseBranch ?? "";
     const list: Gate[] = [{ id: "merged", ...mark("check-circle", "success"), label: t("pull.merged", { base }) }];
-    if (deleted()) list.push({ id: "remote", ...mark("check-circle", "3"), label: t("pull.branchDeleted") });
-    else if (step.panel()?.permissions?.canDeleteBranch) list.push({
-      id: "remote", ...mark("branch", "3"), label: t("pull.branchLeft"),
-      action: { label: t("pull.delete"), testID: "pull-delete-branch", busy: deleting.busy(), disabled: !step.writable(), press: () => void deleting() },
-    });
+    if (step.writable()) list.push(remote());
     if (props.thread.worktreePath && (props.thread.worktreeRemoved || recovered() !== null)) {
       list.push({ id: "worktree", ...mark("check-circle", "3"), label: t("pull.worktreeGone"),
         note: recovered() ? t("pull.recovered", { size: storageSize(recovered() ?? 0) }) : undefined });
@@ -394,46 +408,35 @@ function PullMenu(props: Props & { step: PullStep; action: PullAction; review: R
 
 const solid = new Set<PullAction>(["merge", "review"]);
 
-function Pair(props: { confirm: string; busy?: string; ready: boolean; testID: string; cancel: () => void; press: () => void }) {
-  return (
-    <View class="flex-row gap-1.5" onTouchStart={(event) => { noteInput(); event.stopPropagation(); }}>
-      <Button variant="outline" label={t("common.cancel")} testID={`${props.testID}-cancel`} disabled={props.busy !== undefined} onPress={props.cancel} />
-      <Button variant="solid" fill steady label={props.busy ?? props.confirm} busy={props.busy !== undefined} disabled={!props.ready}
-        testID={props.testID} onPress={props.press} />
-    </View>
-  );
-}
-
-function Composer(props: { review: Review }) {
-  const { review } = props;
-  const label = () => review.composing() === "comment" ? t("pull.commentHint") : t("pull.changesHint");
-  const submit = () => {
-    const verdict = review.composing();
-    if (verdict && review.text().trim()) void review.send(verdict);
-  };
-  return (
-    <View class="gap-1.5">
-      <ReviewInput label={label()} value={review.text()} testID="pull-review-input" autoFocus disabled={review.send.busy()} submit={submit} onEdit={review.edit} />
-      <StatusLine status={errorStatus(review.failure())} multiline />
-      <Pair confirm={review.composing() === "comment" ? t("review.comment") : t("review.requestChanges")} testID="pull-review-send"
-        busy={review.send.busy() ? t("forge.submittingReview") : undefined} ready={Boolean(review.text().trim())}
-        cancel={() => review.composing.set(null)} press={submit} />
-    </View>
-  );
-}
-
 type Stage = "compose" | "approve" | "approving" | "busy" | "confirm" | "handed" | "merged" | "recheck" | "waiting" | "sent" | "act" | "blocked" | "none";
+
+type Face = {
+  label: string;
+  testID: string;
+  solid?: boolean;
+  busy?: boolean;
+  success?: boolean;
+  steady?: boolean;
+  disabled?: boolean;
+  tooltip?: string;
+  menu?: PullAction;
+  cancel?: SplitCancel;
+  press?: () => void;
+};
 
 function PullFooter(props: Props & { step: PullStep; review: Review }) {
   const { step, review } = props;
   const { decisions } = step;
   const merged = () => step.current().state === "merged";
+  const done = () => isDone(props.thread);
   const action = () => step.kind() ?? step.guess();
-  const plain = (label: string, extra?: { busy?: boolean; success?: boolean; solid?: boolean; disabled?: boolean; tooltip?: string; testID?: string; press?: () => void }) => (
-    <SplitRow layout={extra?.solid ? "solid" : "soft"} icon="check" label={label} busy={extra?.busy} success={extra?.success} steady={extra?.busy || extra?.success}
-      disabled={extra?.disabled ?? !extra?.press} tooltip={extra?.tooltip} testID={extra?.testID} menuHidden menuLabel={label} onPress={() => extra?.press?.()}>{null}</SplitRow>
-  );
-  const stage = (): Stage => {
+  const cancel = (testID: string, onPress: () => void, disabled = false): SplitCancel => ({ label: t("common.cancel"), testID, disabled, onPress });
+  const submit = () => {
+    const verdict = review.composing();
+    if (verdict && review.text().trim()) void review.send(verdict);
+  };
+  const verdictLabel = () => review.composing() === "comment" ? t("review.comment") : t("review.requestChanges");
+  const stage = computed<Stage>(() => {
     if (review.composing()) return "compose";
     if (review.confirm.value()) return "approve";
     if (review.send.busy()) return "approving";
@@ -447,57 +450,86 @@ function PullFooter(props: Props & { step: PullStep; review: Review }) {
     if (review.sent()) return "sent";
     if (action()) return "act";
     return step.current().state === "open" ? "blocked" : "none";
-  };
-  const views: Record<Stage, () => JSX.Element> = {
-    compose: () => <Composer review={review} />,
-    approve: () => <Pair confirm={t("pull.confirmApprove")} testID="pull-approve-confirm" ready={review.confirm.settled()}
-      cancel={review.confirm.clear} press={() => { review.confirm.clear(); void review.send("approve"); }} />,
-    approving: () => plain(t("pr.approving"), { busy: true, solid: true }),
+  });
+  const act = (kind: PullAction): Face => ({
+    label: step.label(kind), testID: `details-pr-${kind}`, solid: solid.has(kind), menu: kind === "ready" ? undefined : kind,
+    disabled: step.kind() === null || step.disabled(kind), steady: step.kind() === null || decisions.refreshing(), press: () => step.press(kind),
+  });
+  const faces: Record<Stage, () => Face | undefined> = {
+    compose: () => ({
+      label: review.send.busy() ? t("forge.submittingReview") : verdictLabel(),
+      testID: "pull-review-send", solid: true, busy: review.send.busy(), disabled: review.send.busy() || !review.text().trim(),
+      cancel: cancel("pull-review-send-cancel", () => review.composing.set(null), review.send.busy()), press: submit,
+    }),
+    approve: () => ({
+      label: t("pull.confirmApprove"), testID: "pull-approve-confirm", solid: true, steady: true, disabled: !review.confirm.settled(),
+      cancel: cancel("pull-approve-confirm-cancel", review.confirm.clear), press: () => { review.confirm.clear(); void review.send("approve"); },
+    }),
+    approving: () => ({ label: t("pr.approving"), testID: "pull-approving", solid: true, busy: true, disabled: true }),
     busy: () => {
       const kind = decisions.action.busyKind() ?? "merge";
-      return plain(writeLabel[kind](), { busy: true, solid: kind === "merge", testID: `details-pr-${kind}` });
+      return { label: writeLabel[kind](), testID: `details-pr-${kind}`, solid: kind === "merge", busy: true, disabled: true };
     },
-    confirm: () => <Pair confirm={t("pr.confirmMerge")} testID="details-pr-confirm" ready={step.settled()}
-      cancel={decisions.confirm.clear} press={() => decisions.merge("primary")} />,
-    handed: () => plain(t("pull.handed"), { success: true }),
-    merged: () => plain(isDone(props.thread) ? t("pull.done") : t("thread.markDone"), {
-      success: isDone(props.thread), testID: "details-pr-done", press: isDone(props.thread) ? undefined : () => markDoneWithUndo(props.thread),
+    confirm: () => ({
+      label: t("pr.confirmMerge"), testID: "details-pr-confirm", solid: true, steady: true, disabled: !step.settled(),
+      cancel: cancel("details-pr-confirm-cancel", decisions.confirm.clear), press: () => decisions.merge("primary"),
     }),
-    recheck: () => plain(decisions.action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh"), {
-      busy: decisions.refreshing(), testID: "details-pr-recheck", press: () => decisions.refresh(),
+    handed: () => ({ label: t("pull.handed"), testID: "details-pr-handed", success: true, disabled: true }),
+    merged: () => ({
+      label: done() ? t("pull.done") : t("thread.markDone"), testID: "details-pr-done", success: done(), disabled: done(), press: () => markDoneWithUndo(props.thread),
     }),
-    waiting: () => (
-      <View class="flex-row items-center gap-1.5" testID="details-pr-waiting">
-        <View class={`min-w-0 flex-1 flex-row items-center justify-center gap-1.5 bg-surface-2 px-2.5 ${control[28].height} ${corner.row}`}>
-          <Icon name="check" size={16} tone="2" />
-          <If when={decisions.automatic()}>
-            {(automatic) => <Txt lines={1} shrink weight="medium">{automaticText(automatic(), step.current().reviewDecision === "reviewRequired" && step.current().checksState !== "pending")}</Txt>}
-          </If>
-        </View>
-        <Button variant="outline" label={t("common.cancel")} testID="details-pr-stop-waiting" disabled={!decisions.enabled()} onPress={decisions.stopWaiting} />
-      </View>
-    ),
-    sent: () => plain(t("pull.viewChanges"), { press: () => openPullRequestAt(props.thread, props.pr, "changes") }),
-    act: () => <If when={action()}>
-      {(kind) => (
-        <SplitRow layout={solid.has(kind()) ? "solid" : "soft"} icon="check" label={step.label(kind())} disabled={step.kind() === null || step.disabled(kind())}
-          steady={step.kind() === null || decisions.refreshing()} testID={`details-pr-${kind()}`} menuLabel={t("tools.nextOptions")} triggerTestID="details-pr-menu"
-          menuDisabled={step.kind() === null || step.busy()} menuHidden={kind() === "ready"} onPress={() => step.press(kind())}>
-          <PullMenu thread={props.thread} pr={props.pr} step={step} action={kind()} review={review} />
-        </SplitRow>
-      )}
-    </If>,
-    blocked: () => plain(step.writable() ? t("pr.cannotMerge") : t("pr.readOnly"), { tooltip: step.focus().label, testID: "details-pr-blocked" }),
+    recheck: () => ({
+      label: decisions.action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh"), testID: "details-pr-recheck",
+      busy: decisions.refreshing(), press: () => decisions.refresh(),
+    }),
+    waiting: () => {
+      const automatic = decisions.automatic();
+      const { reviewDecision, checksState: checks } = step.current();
+      return automatic && {
+        label: automaticText(automatic, reviewDecision === "reviewRequired" && checks !== "pending"), testID: "details-pr-waiting",
+        disabled: true, cancel: cancel("details-pr-stop-waiting", decisions.stopWaiting, !decisions.enabled()),
+      };
+    },
+    sent: () => ({ label: t("pull.viewChanges"), testID: "details-pr-changes", press: () => openPullRequestAt(props.thread, props.pr, "changes") }),
+    act: () => {
+      const kind = action();
+      return kind ? act(kind) : undefined;
+    },
+    blocked: () => ({
+      label: step.writable() ? t("pr.cannotMerge") : t("pr.readOnly"), testID: "details-pr-blocked", tooltip: step.focus().label, disabled: true,
+    }),
     none: () => undefined,
   };
-  const shown = computed<Stage>(stage);
-  return <If when={shown() !== "none"}>
-    <View class="pt-1" testID="pull-footer">
-      <Each of={[shown()]} key={(name) => name}>{(name) => <>{views[name()]()}</>}</Each>
-      <If when={review.composing() === null && review.failure()}>
-        <View class="px-2 pt-1.5"><StatusLine status={errorStatus(review.failure())} multiline /></View>
-      </If>
-    </View>
+  const face = computed(() => faces[stage()]());
+  const menu = computed<PullAction>((held) => face()?.menu ?? held ?? "merge");
+  const failure = () => <StatusLine status={errorStatus(review.failure())} multiline />;
+  return <If when={face()}>
+    {(shown) => (
+      <View class="pt-1" testID="pull-footer" onTouchStart={(event) => {
+        if (!shown().cancel) return;
+        noteInput();
+        event.stopPropagation();
+      }}>
+        <If when={review.composing()}>
+          {(verdict) => (
+            <View class="gap-1.5 pb-1.5">
+              <ReviewInput label={verdict() === "comment" ? t("pull.commentHint") : t("pull.changesHint")} value={review.text()} testID="pull-review-input"
+                autoFocus disabled={review.send.busy()} submit={submit} onEdit={review.edit} />
+              {failure()}
+            </View>
+          )}
+        </If>
+        <SplitRow layout={shown().solid ? "solid" : "soft"} icon="check" label={shown().label} testID={shown().testID} tooltip={shown().tooltip}
+          busy={shown().busy} success={shown().success} steady={shown().steady} disabled={shown().disabled}
+          menuLabel={t("tools.nextOptions")} triggerTestID="details-pr-menu" menuHidden={shown().menu === undefined}
+          menuDisabled={step.kind() === null || step.busy()} cancel={shown().cancel} identity={step.panel()?.state} onPress={() => shown().press?.()}>
+          <PullMenu thread={props.thread} pr={props.pr} step={step} action={menu()} review={review} />
+        </SplitRow>
+        <If when={review.composing() === null && review.failure()}>
+          <View class="px-2 pt-1.5">{failure()}</View>
+        </If>
+      </View>
+    )}
   </If>;
 }
 
@@ -550,10 +582,10 @@ export function PullCard(props: Props) {
   return (
     <View testID="pull-card">
       <PullHead thread={props.thread} pr={props.pr} step={step} />
-      <Each of={gates()} key={(gate) => gate.id}>
+      <Each of={gates()} key={(_, index) => index}>
         {(gate) => (
           <>
-            <GateRow gate={gate()} />
+            <GateRow gate={gate()} read={step.panel()?.state} />
             <If when={gate().id === "checks"}><FailedChecks thread={props.thread} pr={props.pr} step={step} /></If>
           </>
         )}

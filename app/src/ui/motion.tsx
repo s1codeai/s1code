@@ -193,6 +193,32 @@ export function FoldCount(props: { open: boolean; class: string; children: JSX.E
   );
 }
 
+export function FoldEdge(props: { open: boolean; clip?: boolean; class?: string; children: JSX.Element }) {
+  let box: ViewRef | undefined;
+  const { mounted, visible } = revealState(() => props.open, motionEnabled, foldMs, () => box?.animateLayout(foldLayout));
+  return (
+    <If when={mounted()}>
+      <View
+        ref={(view) => { box = view; }}
+        class="shrink-0 flex-row justify-end"
+        classList={{ "w-0": !visible(), "overflow-hidden": props.clip === true }}
+        style={{ pointerEvents: props.open ? "auto" : "none" }}
+        disabled={!props.open}
+        accessibilityElementsHidden={!props.open}
+      >
+        <View class={`shrink-0 flex-row items-center ${props.class ?? ""}`} style={{
+          opacity: visible() ? 1 : 0,
+          transitionProperty: "opacity",
+          transitionDuration: motionEnabled() ? foldMs : 0,
+          transitionTimingFunction: `cubic-bezier(${foldCurve.join(", ")})`,
+        }}>
+          {props.children}
+        </View>
+      </View>
+    </If>
+  );
+}
+
 export function FoldSwap(props: { value: unknown; identity?: unknown; class?: string; children: JSX.Element }) {
   const visible = signal(true);
   const step = pending();

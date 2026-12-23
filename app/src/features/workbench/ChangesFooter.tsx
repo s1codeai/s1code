@@ -26,14 +26,17 @@ export function ChangesFooter(props: { thread: ThreadView; controls: GitControls
   const { git } = props.controls;
   const choice = () => git.choice();
   const busy = () => Boolean(git.runningAction() || git.activeProgress());
-  const merged = () => choice() === "merged";
+  const status = () => props.thread.gitStatus;
+  const ahead = () => status()?.ahead ?? 0;
+  const dirty = () => (status()?.dirtyFiles ?? 0) > 0;
+  const merged = () => git.loading() ? status()?.pr?.state === "merged" : choice() === "merged";
   const pr = () => {
-    const current = props.thread.gitStatus?.pr;
+    const current = status()?.pr;
     return current?.state === (merged() ? "merged" : "open") ? current : undefined;
   };
-  const shared = () => !busy() && !git.failure() && settled.has(choice()) && !git.loading();
-  const composes = () => commits.has(git.runningAction() ?? choice()) && canWriteSourceControl(props.thread) && !git.info()?.merging && !git.success();
-  const ahead = () => props.thread.gitStatus?.ahead ?? 0;
+  const tidy = () => pr() !== undefined && !dirty() && ahead() === 0 && !status()?.behind;
+  const shared = () => !busy() && !git.failure() && (git.loading() ? tidy() : settled.has(choice()));
+  const composes = () => (commits.has(git.runningAction() ?? choice()) || (git.loading() && dirty())) && canWriteSourceControl(props.thread) && !git.info()?.merging && !git.success();
   const handed = moment<true>(HANDED_MS);
   const resolve = () => {
     askInComposer(props.thread, t("changes.resolvePrompt"));

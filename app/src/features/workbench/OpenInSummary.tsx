@@ -9,6 +9,7 @@ import { environmentName, shortPath, workspaceName } from "../../shared/names";
 import { environmentOf, isOnline, isScratchThread, LOCAL, projectOf, rootOf } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
+import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { SummaryBody, SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 import { canOpenEditor, editorChoicesFor, editorLabel, editorsLoading, hasFileManager, openInEditor, opensLocally, preferredEditorFor } from "./editors";
@@ -42,8 +43,13 @@ export function OpenInSummary(props: { thread: ThreadView }) {
   const preferred = () => preferredEditorFor(props.thread)?.kind;
   const checkout = () => availableCheckout(props.thread);
   const manager = () => hasFileManager(props.thread) && checkout() !== undefined;
+  const waiting = () => offersEditor(props.thread) && editors().length === 0;
   return (
     <SummaryBody testID="environment-summary">
+      <If when={waiting()}>
+        <SummaryLine><SkeletonIcon /><SkeletonBar class="h-2 w-16" fill="soft" /></SummaryLine>
+        <SummaryLine><SkeletonIcon /><SkeletonBar class="h-2 w-12" fill="soft" /></SummaryLine>
+      </If>
       <Each of={editors()} key={(editor) => editor.kind}>
         {(editor) => (
           <SummaryItem label={t("details.openIn", { editor: editorLabel(editor().kind) })}
@@ -61,7 +67,7 @@ export function OpenInSummary(props: { thread: ThreadView }) {
           <Txt grow lines={1}>{editorLabel("finder")}</Txt>
         </SummaryItem>
       </If>
-      <If when={editors().length > 0 || manager()}><SummaryDivider /></If>
+      <If when={waiting() || editors().length > 0 || manager()}><SummaryDivider /></If>
       <If when={!isOnline(props.thread.envId)}>
         <SummaryLine testID="details-environment-offline">
           <SummaryIcon><EnvIndicator envId={props.thread.envId} size={16} /></SummaryIcon>
