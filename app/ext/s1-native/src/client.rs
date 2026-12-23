@@ -894,12 +894,25 @@ impl Client {
         actions::perform::<AgentRefresh>(&env_id, &AgentRefreshParams::default()).await
     }
 
+    pub async fn check_agent_setup(env_id: String) -> ActionResult {
+        actions::perform::<AgentRefresh>(
+            &env_id,
+            &AgentRefreshParams {
+                limits_only: true,
+                fresh: false,
+                setup: true,
+            },
+        )
+        .await
+    }
+
     pub async fn refresh_usage_limits(env_id: String, fresh: bool) -> ActionResult {
         actions::perform::<AgentRefresh>(
             &env_id,
             &AgentRefreshParams {
                 limits_only: true,
                 fresh,
+                setup: false,
             },
         )
         .await

@@ -278,10 +278,17 @@ impl Engine {
         let engine = self.clone();
         let instance = id.to_owned();
         tokio::spawn(async move {
+            let siblings = engine.launcher().maintenance_siblings(driver.kind);
+            let work = async {
+                let found = driver.install(&state).await;
+                engine.launcher().forget_catalogs();
+                engine.run_provider_checks(Some(siblings.clone())).await;
+                found.filter(|_| engine.launcher().installed(&instance) != Some(false))
+            };
             let (phase, result, failure) = tokio::select! {
                 biased;
                 _=cancelled.changed()=>(InstallPhase::Cancelled,None,None),
-                outcome=tokio::time::timeout(INSTALL_TIMEOUT,driver.install(&state))=>match outcome{
+                outcome=tokio::time::timeout(INSTALL_TIMEOUT,work)=>match outcome{
                     Ok(Some(executable))=>(InstallPhase::Succeeded,Some(executable),None),
                     Ok(None)=> {
                         let failure=if state.borrow().phase==InstallPhase::Verifying{SetupFailure::VerificationFailed}else{SetupFailure::InstallFailed};
@@ -305,7 +312,9 @@ impl Engine {
                     slot.running = None;
                 }
             }
-            engine.run_provider_checks(Some(vec![instance])).await;
+            if phase == InstallPhase::Cancelled {
+                engine.run_provider_checks(Some(siblings)).await;
+            }
         });
         Ok(initial)
     }
@@ -424,6 +433,13 @@ impl Engine {
         })
     }
 
+    pub(super) fn sharing_credentials(&self, id: &str) -> Vec<String> {
+        match Driver::get(self, id) {
+            Ok(driver) => self.sharing_auth(&driver, id),
+            Err(_) => vec![id.to_owned()],
+        }
+    }
+
     fn sharing_auth(&self, driver: &Driver, id: &str) -> Vec<String> {
         let settings = self.settings();
         let home = driver.credential_home();
@@ -507,25 +523,12 @@ impl Engine {
         };
         let engine = self.clone();
         tokio::spawn(async move {
-            let work = async {
-                engine.release_for_auth(&affected).await?;
-                driver
-                    .authenticate(&method, p.callback_mode, &mut cx)
-                    .await?;
-                engine.run_provider_checks(Some(affected.clone())).await;
-                Some(())
-            };
             let (phase, failure) = tokio::select! {
                 biased;
                 _=cancelled.changed()=>(AuthPhase::Cancelled,None),
-                outcome=tokio::time::timeout(AUTH_TIMEOUT,work)=>match outcome{
-                    Ok(Some(()))=>(AuthPhase::Succeeded,None),
-                    Ok(None)=>{
-                        let s=cx.state.borrow();
-                        let failure=s.failure.unwrap_or(if s.phase==AuthPhase::Verifying{SetupFailure::VerificationFailed}else{SetupFailure::SignInFailed});
-                        (AuthPhase::Failed,Some(failure))
-                    }
-                    Err(_)=>(AuthPhase::Failed,Some(SetupFailure::TimedOut))
+                failure=engine.sign_in(&driver, &method, p.callback_mode, &affected, &mut cx)=>match failure{
+                    None=>(AuthPhase::Succeeded,None),
+                    Some(failure)=>(AuthPhase::Failed,Some(failure))
                 }
             };
             {
@@ -542,11 +545,52 @@ impl Engine {
                     slot.running = None;
                 }
             }
-            if phase != AuthPhase::Succeeded {
+            if phase == AuthPhase::Cancelled {
                 engine.run_provider_checks(Some(affected)).await;
             }
         });
         Ok(initial)
+    }
+
+    async fn sign_in(
+        &self,
+        driver: &Driver,
+        method: &str,
+        mode: CallbackMode,
+        affected: &[String],
+        cx: &mut AuthContext,
+    ) -> Option<SetupFailure> {
+        let id = cx.state.borrow().instance_id.clone();
+        let signed_out = self.launcher().signed_in(&id) == Some(false);
+        let flow = async {
+            self.release_for_auth(affected).await?;
+            driver.authenticate(method, mode, cx).await
+        };
+        let finished = tokio::time::timeout(AUTH_TIMEOUT, flow).await;
+        let failure = match finished {
+            Ok(Some(())) => None,
+            Ok(None) => {
+                let state = cx.state.borrow();
+                Some(
+                    state
+                        .failure
+                        .unwrap_or(if state.phase == AuthPhase::Verifying {
+                            SetupFailure::VerificationFailed
+                        } else {
+                            SetupFailure::SignInFailed
+                        }),
+                )
+            }
+            Err(_) => Some(SetupFailure::TimedOut),
+        };
+        cx.verifying();
+        self.launcher().forget_catalogs();
+        self.run_provider_checks(Some(affected.to_vec())).await;
+        match (failure, self.launcher().signed_in(&id)) {
+            (None, Some(false)) => Some(SetupFailure::VerificationFailed),
+            (Some(_), Some(true)) if signed_out => None,
+            (failure, _) => failure,
+        }
     }
 
     fn with_auth<T>(

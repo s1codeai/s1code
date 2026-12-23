@@ -77,7 +77,10 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
   const hint = () => {
     if (props.agent.kind === "dsh" && !known()) return t("settings.provider.deepSeekAuth");
     if (props.agent.kind === "acp" && !known()) return t("settings.provider.externalAuth");
-    return props.agent.health?.email || props.agent.health?.configDir || undefined;
+    const health = props.agent.health;
+    if (health?.email) return health.email;
+    const account = known() && !providerPlan(props.agent) ? t("settings.provider.authenticated") : "";
+    return [account, health?.configDir].filter(Boolean).join(" · ") || undefined;
   };
   return (
     <SettingGroup>
@@ -92,8 +95,8 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
         <SettingRow
           testID="provider-account"
           title={accountTitle(props.agent)}
-          status={errorStatus(setup.failure()) ?? accountProblem(props.agent)}
-          description={setup.progress() ?? hint()}
+          status={errorStatus(setup.failure()) ?? setup.progress() ?? accountProblem(props.agent)}
+          description={hint()}
         >
           <If when={setup.busy()} else={
             <>

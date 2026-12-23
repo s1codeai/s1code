@@ -158,6 +158,75 @@ async fn welcome_signs_in_to_grok_with_the_code_its_cli_prints() {
     auth_phase(&h, state, AuthPhase::Succeeded).await;
 }
 
+async fn grok_harness(home: &Path) -> Harness {
+    let env = [
+        ("HOME".into(), home.display().to_string()),
+        ("PATH".into(), format!("{}:/usr/bin:/bin", home.display())),
+    ]
+    .into();
+    let launcher = Launcher::new(AgentRegistry::builtin(), env).with_provider(
+        s1_protocol::AgentKind::Grok,
+        Arc::new(s1_acp::AcpProvider::grok()),
+    );
+    let h = harness_with_launcher(Arc::new(launcher)).await;
+    h.engine.refresh_agents().await;
+    h
+}
+
+fn agent_status(h: &Harness, id: &str) -> AgentStatus {
+    let agent = h.engine.agents().into_iter().find(|a| a.agent_id == id);
+    let agent = agent.unwrap();
+    assert!(!agent.probe_pending);
+    agent.status
+}
+
+#[tokio::test]
+async fn a_finished_sign_in_already_shows_on_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    nix::unistd::mkfifo(&dir.path().join("callback"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let grok = include_str!("../fixtures/welcome/grok.sh");
+    install_script(dir.path(), "grok", grok);
+    let h = grok_harness(dir.path()).await;
+    assert_eq!(agent_status(&h, "grok"), AgentStatus::Unauthenticated);
+    let state = start_auth(&h, "grok", "grok", CallbackMode::Client).await;
+    let state = auth_phase(&h, state, AuthPhase::Waiting).await;
+    std::fs::write(dir.path().join("callback"), "approved\n").unwrap();
+    auth_phase(&h, state, AuthPhase::Succeeded).await;
+    assert_eq!(agent_status(&h, "grok"), AgentStatus::Ready);
+}
+
+#[tokio::test]
+async fn an_account_that_ends_up_signed_in_is_never_reported_as_a_failed_sign_in() {
+    let grok = include_str!("../fixtures/welcome/grok.sh");
+    for quirk in [&["unprompted"][..], &["unprompted", "crashes"]] {
+        let dir = tempfile::tempdir().unwrap();
+        install_script(dir.path(), "grok", grok);
+        for file in quirk {
+            std::fs::write(dir.path().join(file), "").unwrap();
+        }
+        let h = grok_harness(dir.path()).await;
+        let state = start_auth(&h, "grok", "grok", CallbackMode::Client).await;
+        let state = auth_phase(&h, state, AuthPhase::Succeeded).await;
+        assert_eq!(state.failure, None, "{quirk:?}");
+        assert_eq!(agent_status(&h, "grok"), AgentStatus::Ready, "{quirk:?}");
+    }
+}
+
+#[tokio::test]
+async fn switching_accounts_still_reports_a_failed_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let grok = include_str!("../fixtures/welcome/grok.sh");
+    install_script(dir.path(), "grok", grok);
+    for file in ["unprompted", "crashes", "signed-in"] {
+        std::fs::write(dir.path().join(file), "").unwrap();
+    }
+    let h = grok_harness(dir.path()).await;
+    assert_eq!(agent_status(&h, "grok"), AgentStatus::Ready);
+    let state = start_auth(&h, "grok", "grok", CallbackMode::Client).await;
+    let state = auth_phase(&h, state, AuthPhase::Failed).await;
+    assert_eq!(state.failure, Some(SetupFailure::SignInFailed));
+}
+
 #[tokio::test]
 async fn welcome_replays_claude_local_browser_and_codex_app_server_sign_in() {
     let dir = tempfile::tempdir().unwrap();
@@ -215,7 +284,7 @@ async fn install_phase(h: &Harness, mut s: InstallState, phase: InstallPhase) ->
             s = h
                 .client
                 .request::<ProviderInstallState>(&StateQuery {
-                    instance_id: "claude".into(),
+                    instance_id: s.driver.as_str().into(),
                     after_revision: Some(s.revision),
                 })
                 .await
@@ -279,6 +348,44 @@ async fn welcome_installs_offline_and_cancels_only_the_requested_operation() {
     );
     let done = install_phase(&h, next, InstallPhase::Succeeded).await;
     assert_eq!(done.version.as_deref(), Some("fixture 1.2.3"));
+}
+
+#[tokio::test]
+async fn a_finished_install_already_shows_on_every_account_of_the_agent() {
+    use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
+
+    let dir = tempfile::tempdir().unwrap();
+    let release = include_str!("../fixtures/welcome/grok.sh");
+    std::fs::write(dir.path().join("release"), release).unwrap();
+    let installer = include_str!("../fixtures/welcome/grok-installer.sh");
+    install_script(dir.path(), "curl", installer);
+    let h = grok_harness(dir.path()).await;
+    update(
+        &h,
+        SettingsUpdateParams {
+            provider_instance_mutation: Some(ProviderInstanceMutation::Create {
+                instance_id: "grok-work".into(),
+                instance: ProviderInstance::new(s1_protocol::AgentKind::Grok),
+            }),
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    h.engine.refresh_agents().await;
+    for id in ["grok", "grok-work"] {
+        assert_eq!(agent_status(&h, id), AgentStatus::NotInstalled);
+    }
+    let started = h
+        .client
+        .request::<ProviderInstallStart>(&ProviderRefreshParams {
+            instance_id: "grok".into(),
+        })
+        .await
+        .unwrap();
+    install_phase(&h, started, InstallPhase::Succeeded).await;
+    for id in ["grok", "grok-work"] {
+        assert_eq!(agent_status(&h, id), AgentStatus::Unauthenticated, "{id}");
+    }
 }
 
 fn transcript(home: &Path, file: &str, rows: &[serde_json::Value]) {

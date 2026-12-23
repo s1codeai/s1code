@@ -1,5 +1,6 @@
-import { cleanup, openUrl, platform, signal, View } from "nsh";
+import { batch, cleanup, computed, openUrl, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { latest, watch } from "../../../lib/reactive";
 import { failureText } from "../../../shared/failures";
 import { reportAsync } from "../../../shared/feedback";
 import { CopyButton } from "../../../shared/CopyButton";
@@ -10,14 +11,15 @@ import {
   providerAuthState,
   providerInstallState,
   providerSetupTerminal,
-  refreshProviders,
   respondProviderAuth,
   startProviderAuth,
   startProviderInstall,
 } from "../../../store/onboarding";
-import { LOCAL } from "../../../store/session";
+import { agentOf, isOnline, LOCAL } from "../../../store/session";
+import { refreshProvider } from "../../../store/settings";
 import type { AgentKind, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure } from "../../../store/types";
 import { Button } from "../../../ui/Button";
+import { busyStatus } from "../../../ui/Status";
 import { valueFrame } from "../../../ui/styles";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -124,50 +126,83 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; tes
   );
 }
 
+const runningInstall = (view: InstallView) => !!view.operationId && view.phase !== "idle" && !finishedInstall(view.phase);
+const runningAuth = (view: AuthView) => !!view.flowId && view.phase !== "idle" && !finishedAuth(view.phase);
+
 export function agentSetup(target: () => { envId: string; agentId: string }) {
   const install = signal<InstallView | null>(null);
   const auth = signal<AuthView | null>(null);
   const terminal = signal(false);
   const failure = signal<string | null>(null);
+  const succeeded = signal<"install" | "auth" | null>(null);
   const unmounted = new AbortController();
-  const live = () => !unmounted.signal.aborted;
+  const run = latest();
   cleanup(() => unmounted.abort());
-  const runInstall = async () => {
+  const health = () => agentOf(target().agentId, target().envId)?.health;
+  const busy = () => install() !== null || auth() !== null || terminal();
+  const settle = (message: string | null = null) => batch(() => {
+    failure.set(message);
+    succeeded.set(null);
+    install.set(null);
+    auth.set(null);
+  });
+  const begin = () => {
+    const current = run();
+    settle();
+    return () => current() && !unmounted.signal.aborted;
+  };
+  const followInstall = async (first: Promise<InstallView>, live: () => boolean) => {
     const { envId, agentId } = target();
-    failure.set(null);
-    let view = await startProviderInstall(envId, agentId);
+    let view = await first;
     while (live()) {
+      if (view.error) return settle(failureText(view.error));
+      if (view.phase === "succeeded") return succeeded.set("install");
+      if (finishedInstall(view.phase)) return settle(view.failure ? setupFailures[view.failure]() : null);
       install.set(view);
-      if (view.error) {
-        install.set(null);
-        failure.set(failureText(view.error));
-        return;
-      }
-      if (finishedInstall(view.phase)) break;
       view = await providerInstallState(envId, agentId, view.revision);
     }
-    if (view.failure) failure.set(setupFailures[view.failure]());
-    install.set(null);
-    if (view.phase === "succeeded") await refreshProviders(envId);
   };
-  const runAuth = async () => {
+  const followAuth = async (first: Promise<AuthView>, live: () => boolean) => {
     const { envId, agentId } = target();
-    failure.set(null);
-    let view = await startProviderAuth(envId, agentId, platform.os === "web" || envId !== LOCAL ? "client" : "server");
+    let view = await first;
     while (live()) {
+      if (view.error) return settle(failureText(view.error));
+      if (view.phase === "succeeded") return succeeded.set("auth");
+      if (finishedAuth(view.phase)) return settle(view.failure ? setupFailures[view.failure]() : null);
       auth.set(view);
-      if (view.error) {
-        auth.set(null);
-        failure.set(failureText(view.error));
-        return;
-      }
-      if (finishedAuth(view.phase)) break;
       view = await providerAuthState(envId, agentId, view.revision);
     }
-    if (view.failure) failure.set(setupFailures[view.failure]());
-    auth.set(null);
-    if (view.phase === "succeeded") await refreshProviders(envId);
   };
+  const runInstall = () => {
+    const { envId, agentId } = target();
+    return followInstall(startProviderInstall(envId, agentId), begin());
+  };
+  const runAuth = () => {
+    const { envId, agentId } = target();
+    const mode = platform.os === "web" || envId !== LOCAL ? "client" : "server";
+    return followAuth(startProviderAuth(envId, agentId, mode), begin());
+  };
+  const resume = async () => {
+    const { envId, agentId } = target();
+    const [installing, signing] = await Promise.all([providerInstallState(envId, agentId), providerAuthState(envId, agentId)]);
+    if (busy() || unmounted.signal.aborted) return;
+    if (runningInstall(installing)) void followInstall(Promise.resolve(installing), begin());
+    else if (runningAuth(signing)) void followAuth(Promise.resolve(signing), begin());
+  };
+  watch(computed(() => isOnline(target().envId)), (online) => {
+    if (online) void resume();
+  });
+  watch(computed(() => [health()?.installed, health()?.authStatus, health()?.email].join("/")), () => failure.set(null));
+  const caughtUp: Record<"install" | "auth", () => boolean> = {
+    install: () => !!health()?.installed,
+    auth: () => health()?.authStatus !== "unauthenticated",
+  };
+  watch(computed(() => {
+    const flow = succeeded();
+    return flow !== null && caughtUp[flow]();
+  }), (ready) => {
+    if (ready) settle();
+  });
   const runTerminal = () => {
     failure.set(null);
     terminal.set(true);
@@ -178,8 +213,8 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
     const signing = auth();
     if (installing?.operationId) void reportSetup(cancelProviderInstall(envId, agentId, installing.operationId));
     if (signing?.flowId) void reportSetup(cancelProviderAuth(envId, agentId, signing.flowId));
-    install.set(null);
-    auth.set(null);
+    run();
+    settle();
     terminal.set(false);
   };
   return {
@@ -190,10 +225,10 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
     runAuth,
     runTerminal,
     cancel,
-    busy: () => install() !== null || auth() !== null || terminal(),
+    busy,
     progress: () => {
       const phase = install()?.phase;
-      return phase ? installPhases[phase]() : undefined;
+      return phase ? busyStatus(installPhases[phase]()) : null;
     },
   };
 }
@@ -213,7 +248,7 @@ export function SetupPanel(props: { envId: string; agent: AgentView; setup: Agen
           }} onExit={(code) => {
             props.setup.terminal.set(false);
             if (code) props.setup.failure.set(setupFailures.signInFailed());
-            void refreshProviders(props.envId);
+            void refreshProvider(props.agent.agentId, props.envId);
           }} />
       </If>
     </>

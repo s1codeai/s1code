@@ -1,15 +1,106 @@
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use s1_protocol::model::{
     AgentKind, ModelInfo, ProviderAuth, ProviderAuthStatus, ProviderHealth, ProviderState,
     ProviderStatusMessage, Timestamp, UsageLimits, now_ms,
 };
-use s1_provider::{BoxFuture, LaunchCommand, ProviderStatus};
+use s1_protocol::settings::Settings;
+use s1_provider::{AgentSpec, BoxFuture, LaunchCommand, ProviderStatus};
+use tokio::task::JoinSet;
 
 use super::{Launcher, Limits};
 use crate::agent::maintenance::{Inspection, resolve_provider};
 use crate::agent::path::{agent_home, find_executable_in_env};
 use crate::sync::LockExt;
+
+const RECENT_MS: i64 = 60_000;
+const RECENT_SETUP_MS: i64 = 2_000;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Check {
+    Asked,
+    Routine,
+    Limits { fresh: bool },
+    Setup,
+}
+
+impl Check {
+    fn shown(self) -> bool {
+        match self {
+            Self::Asked => true,
+            Self::Routine | Self::Limits { .. } | Self::Setup => false,
+        }
+    }
+
+    fn keeps_advisory(self) -> bool {
+        match self {
+            Self::Asked | Self::Routine => false,
+            Self::Limits { .. } | Self::Setup => true,
+        }
+    }
+
+    fn due(self, kind: AgentKind, previous: Option<&Probe>, running: bool) -> bool {
+        let older = |ms| previous.is_none_or(|probe| now_ms() - probe.checked_at >= ms);
+        match self {
+            Self::Asked => true,
+            Self::Routine => !running,
+            Self::Limits { fresh } => !running && reads_limits(kind) && (fresh || older(RECENT_MS)),
+            Self::Setup => {
+                let ready = previous.is_some_and(|probe| {
+                    probe.status.installed && probe.status.authenticated != Some(false)
+                });
+                !running && older(if ready { RECENT_MS } else { RECENT_SETUP_MS })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Running {
+    generation: u64,
+    pub(super) shown: bool,
+}
+
+struct Turn {
+    statuses: Arc<Mutex<StatusCache>>,
+    id: String,
+    generation: u64,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.statuses
+            .locked()
+            .clear_pending(&self.id, self.generation);
+    }
+}
+
+pub(crate) struct Checks(JoinSet<bool>);
+
+impl Checks {
+    pub(crate) async fn next(&mut self) -> Option<bool> {
+        let mut changed = self.0.join_next().await?.unwrap_or_default();
+        while let Some(done) = self.0.try_join_next() {
+            changed |= done.unwrap_or_default();
+        }
+        Some(changed)
+    }
+
+    pub(crate) async fn all(mut self) -> bool {
+        let mut changed = false;
+        while let Some(more) = self.next().await {
+            changed |= more;
+        }
+        changed
+    }
+}
+
+impl Drop for Checks {
+    fn drop(&mut self) {
+        self.0.detach_all();
+    }
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Probe {
@@ -40,49 +131,53 @@ impl ProbeLocation {
 pub(super) struct StatusCache {
     pub(super) results: HashMap<String, Probe>,
     pub(super) retained: HashMap<String, Vec<ModelInfo>>,
-    pub(super) pending: HashMap<String, u64>,
+    pub(super) pending: HashMap<String, Running>,
     pub(super) generation: u64,
 }
 
 impl StatusCache {
     fn clear_pending(&mut self, id: &str, generation: u64) -> bool {
-        if self.pending.get(id) != Some(&generation) {
+        if self
+            .pending
+            .get(id)
+            .is_none_or(|running| running.generation != generation)
+        {
             return false;
         }
         self.pending.remove(id);
         true
     }
 
-    fn settle(&mut self, id: String, generation: u64, mut probe: Probe, limits: &Limits) -> bool {
-        if !self.clear_pending(&id, generation) {
+    fn settle(&mut self, id: &str, generation: u64, mut probe: Probe, limits: &Limits) -> bool {
+        if !self.clear_pending(id, generation) {
             return false;
         }
-        let account_changed = self.results.get(&id).is_some_and(|old| {
+        let account_changed = self.results.get(id).is_some_and(|old| {
             probe.status.authenticated == Some(true) && old.status.account != probe.status.account
         });
         let limits_changed = {
             let mut map = limits.locked();
             if !probe.status.installed || probe.status.authenticated == Some(false) {
-                map.remove(&id).is_some()
+                map.remove(id).is_some()
             } else if let Some(fresh) = probe.status.limits.take() {
                 if account_changed
                     || map
-                        .get(&id)
+                        .get(id)
                         .is_none_or(|old| old.updated_at <= fresh.updated_at)
                 {
-                    map.insert(id.clone(), fresh);
+                    map.insert(id.to_owned(), fresh);
                     true
                 } else {
                     false
                 }
             } else {
-                account_changed && map.remove(&id).is_some()
+                account_changed && map.remove(id).is_some()
             }
         };
-        let changed = self.results.get(&id).is_none_or(|old| {
+        let changed = self.results.get(id).is_none_or(|old| {
             old.status != probe.status || old.shadow_home_invalid != probe.shadow_home_invalid
         });
-        self.results.insert(id, probe);
+        self.results.insert(id.to_owned(), probe);
         changed || limits_changed
     }
 }
@@ -162,111 +257,109 @@ impl Launcher {
     }
 
     pub fn refresh_only(&self, only: Option<Vec<String>>) -> BoxFuture<bool> {
-        self.run_checks(only, None)
+        let checks = self.check(only, Check::Asked);
+        Box::pin(checks.all())
     }
 
-    pub(crate) fn refresh_limits(&self, fresh: bool) -> BoxFuture<bool> {
-        self.run_checks(None, Some(fresh))
-    }
-
-    fn run_checks(&self, only: Option<Vec<String>>, limits_only: Option<bool>) -> BoxFuture<bool> {
+    pub(crate) fn check(&self, only: Option<Vec<String>>, check: Check) -> Checks {
         let mut cache = self.statuses.locked();
         let settings = self.settings.get();
         cache.generation += 1;
         let generation = cache.generation;
-        let checks = settings.maintenance.agent_update_checks();
-        let probes: Vec<_> = self
-            .specs(&settings)
-            .into_iter()
-            .filter(|spec| only.as_ref().is_none_or(|ids| ids.contains(&spec.id)))
-            .filter(|spec| settings.agent_or_default(&spec.id).enabled)
-            .filter_map(|spec| {
-                let previous = cache.results.get(&spec.id);
-                if let Some(fresh) = limits_only
-                    && (!reads_limits(spec.kind)
-                        || cache.pending.contains_key(&spec.id)
-                        || (!fresh && previous.is_some_and(|p| now_ms() - p.checked_at < 60_000)))
-                {
-                    return None;
-                }
-                let inspection = previous.and_then(|p| p.inspection.clone());
-                let provider = self.provider(&spec)?;
-                let command = self.configured_command(&spec, &settings);
-                let shadow_home = settings
-                    .provider_instances
-                    .get(&spec.id)
-                    .is_some_and(|instance| instance.config.shadow_home_path.is_some());
-                cache.pending.insert(spec.id.clone(), generation);
-                let kind = spec.kind;
-                let custom = settings.agent_or_default(&spec.id).binary().is_some()
-                    || spec.command != kind.as_str();
-                let maintenance = self.maintenance.clone();
-                let agent_id = spec.id.clone();
-                Some((spec.id, async move {
-                    let command = match command {
-                        Ok(command) => command,
-                        Err(error) => {
-                            tracing::warn!(%error, "cannot prepare provider command");
-                            return Probe {
-                                shadow_home_invalid: shadow_home,
-                                ..Probe::default()
-                            };
-                        }
-                    };
-                    let Ok(command) = resolve_provider(command).await.inspect_err(|error| {
-                        tracing::warn!(%agent_id, %error, "cannot resolve provider executable");
-                    }) else {
-                        return Probe::default();
-                    };
-                    let _work = maintenance.work(&agent_id, Some(&command)).await;
-                    let location = ProbeLocation::read(kind, &command);
-                    let status = provider.probe(command.clone()).await;
-                    let inspection = if limits_only.is_some() {
-                        inspection
-                    } else if status.installed {
-                        Some(
-                            maintenance
-                                .inspect(
-                                    &agent_id,
-                                    kind,
-                                    &command,
-                                    status.version.as_deref(),
-                                    custom,
-                                    checks,
-                                )
-                                .await,
-                        )
-                    } else {
-                        None
-                    };
-                    Probe {
-                        status,
-                        location,
-                        inspection,
-                        ..Probe::default()
-                    }
-                }))
-            })
-            .collect();
-        drop(cache);
-        let statuses = self.statuses.clone();
-        let limits = self.limits.clone();
-        Box::pin(async move {
-            let handles: Vec<_> = probes
-                .into_iter()
-                .map(|(id, probe)| (id, tokio::spawn(probe)))
-                .collect();
-            let mut changed = false;
-            for (id, handle) in handles {
-                let Ok(mut probe) = handle.await else {
-                    statuses.locked().clear_pending(&id, generation);
-                    continue;
-                };
-                probe.checked_at = now_ms();
-                changed |= statuses.locked().settle(id, generation, probe, &limits);
+        let mut checks = Checks(JoinSet::new());
+        let specs = self.specs(&settings).into_iter().filter(|spec| {
+            only.as_ref().is_none_or(|ids| ids.contains(&spec.id))
+                && settings.agent_or_default(&spec.id).enabled
+        });
+        for spec in specs {
+            let previous = cache.results.get(&spec.id);
+            if !check.due(spec.kind, previous, cache.pending.contains_key(&spec.id)) {
+                continue;
             }
-            changed
-        })
+            let kept = previous
+                .filter(|_| check.keeps_advisory())
+                .and_then(|probe| Some((probe.status.version.clone(), probe.inspection.clone()?)));
+            let Some(probe) = self.probe(&spec, &settings, kept) else {
+                continue;
+            };
+            cache.pending.insert(
+                spec.id.clone(),
+                Running {
+                    generation,
+                    shown: check.shown(),
+                },
+            );
+            let turn = Turn {
+                statuses: self.statuses.clone(),
+                id: spec.id,
+                generation,
+            };
+            let limits = self.limits.clone();
+            checks.0.spawn(async move {
+                let mut probe = probe.await;
+                probe.checked_at = now_ms();
+                turn.statuses
+                    .locked()
+                    .settle(&turn.id, generation, probe, &limits)
+            });
+        }
+        checks
+    }
+
+    fn probe(
+        &self,
+        spec: &AgentSpec,
+        settings: &Settings,
+        kept: Option<(Option<String>, Inspection)>,
+    ) -> Option<BoxFuture<Probe>> {
+        let provider = self.provider(spec)?;
+        let command = self.configured_command(spec, settings);
+        let shadow_home = settings
+            .provider_instances
+            .get(&spec.id)
+            .is_some_and(|instance| instance.config.shadow_home_path.is_some());
+        let kind = spec.kind;
+        let custom =
+            settings.agent_or_default(&spec.id).binary().is_some() || spec.command != kind.as_str();
+        let looks_up = settings.maintenance.agent_update_checks();
+        let maintenance = self.maintenance.clone();
+        let agent_id = spec.id.clone();
+        Some(Box::pin(async move {
+            let command = match command {
+                Ok(command) => command,
+                Err(error) => {
+                    tracing::warn!(%error, "cannot prepare provider command");
+                    return Probe {
+                        shadow_home_invalid: shadow_home,
+                        ..Probe::default()
+                    };
+                }
+            };
+            let Ok(command) = resolve_provider(command).await.inspect_err(|error| {
+                tracing::warn!(%agent_id, %error, "cannot resolve provider executable");
+            }) else {
+                return Probe::default();
+            };
+            let _work = maintenance.work(&agent_id, Some(&command)).await;
+            let location = ProbeLocation::read(kind, &command);
+            let status = provider.probe(command.clone()).await;
+            let version = status.version.as_deref();
+            let inspection = match kept.filter(|(known, _)| known.as_deref() == version) {
+                _ if !status.installed => None,
+                Some((_, inspection)) => Some(inspection),
+                None => Some(
+                    maintenance
+                        .inspect(&agent_id, kind, &command, version, custom, looks_up)
+                        .await,
+                ),
+            };
+            Probe {
+                status,
+                location,
+                inspection,
+                ..Probe::default()
+            }
+        }))
     }
 }
 
@@ -283,7 +376,13 @@ mod tests {
         let weekly = LimitWindow::new(LimitWindowKind::Weekly, 20.0, None);
         let session = LimitWindow::new(LimitWindowKind::FiveHour, 30.0, None);
         let mut settle = |email: &str, authenticated, windows| {
-            cache.pending.insert("test".into(), 1);
+            cache.pending.insert(
+                "test".into(),
+                Running {
+                    generation: 1,
+                    shown: true,
+                },
+            );
             let mut status = ProviderStatus::installed(None);
             status.authenticated = Some(authenticated);
             status.account.email = Some(email.into());
@@ -295,7 +394,7 @@ mod tests {
                 location: ProbeLocation::default(),
                 inspection: None,
             };
-            cache.settle("test".into(), 1, probe, &limits);
+            cache.settle("test", 1, probe, &limits);
         };
         let both = UsageLimits::from_windows(None, vec![session, weekly.clone()], 1);
         let one = UsageLimits::from_windows(None, vec![weekly.clone()], 2);
@@ -309,5 +408,30 @@ mod tests {
         settle("second", true, Some(one));
         settle("second", false, None);
         assert!(limits.locked().is_empty());
+    }
+    #[test]
+    fn setup_checks_revisit_an_agent_that_is_not_ready_sooner() {
+        let probe = |installed, authenticated, age| Probe {
+            status: ProviderStatus {
+                installed,
+                authenticated,
+                ..ProviderStatus::default()
+            },
+            checked_at: now_ms() - age,
+            ..Probe::default()
+        };
+        let due = |probe: &Probe, running| Check::Setup.due(AgentKind::Pi, Some(probe), running);
+        for (installed, authenticated, waits) in [
+            (false, None, 2_000),
+            (true, Some(false), 2_000),
+            (true, Some(true), 60_000),
+            (true, None, 60_000),
+        ] {
+            let probe = |age| probe(installed, authenticated, age);
+            assert!(!due(&probe(waits - 1_000), false));
+            assert!(due(&probe(waits + 1_000), false));
+            assert!(!due(&probe(waits + 1_000), true));
+        }
+        assert!(Check::Setup.due(AgentKind::Pi, None, false));
     }
 }

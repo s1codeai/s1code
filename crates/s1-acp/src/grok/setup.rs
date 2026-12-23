@@ -1,10 +1,8 @@
 use std::path::Path;
-use std::process::Stdio;
 
 use s1_protocol::onboarding::Interaction;
 use s1_provider::LaunchCommand;
-use s1_provider::setup::{AuthContext, SetupChild, command, sign_in_url};
-use tokio::io::BufReader;
+use s1_provider::setup::{AuthContext, browser_login, command};
 use url::{Host, Url};
 
 #[cfg(unix)]
@@ -53,20 +51,8 @@ fn interaction(link: &str) -> Interaction {
 
 pub async fn authenticate(launch: &LaunchCommand, cwd: &Path, cx: &mut AuthContext) -> Option<()> {
     let mut login = command(launch, cwd);
-    login
-        .args(["login", "--device-auth"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped());
-    let mut child = SetupChild::spawn(&mut login).ok()?;
-    let mut stdout = BufReader::new(child.0.stdout.take()?);
-    let link = sign_in_url(&mut stdout, valid_link).await?;
-    cx.waiting(interaction(&link), Some(link));
-    let drain = async { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await };
-    let (status, _) = tokio::join!(child.0.wait(), drain);
-    if !status.ok()?.success() {
-        return None;
-    }
-    cx.verifying();
+    login.args(["login", "--device-auth"]);
+    browser_login(&mut login, cx, valid_link, interaction).await?;
     let status = super::probe::check(&crate::AcpProfile::grok(), launch.clone()).await;
     (status.authenticated == Some(true)).then_some(())
 }

@@ -14,6 +14,7 @@ use s1_protocol::terminal::{ProviderLoginParams, TerminalSummary};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::{AGENT_RECHECK_DELAY, Engine, blocking};
+use crate::agent::launcher::{Check, Checks};
 use crate::runtime::Command;
 use crate::sync::LockExt;
 
@@ -78,14 +79,30 @@ impl Engine {
     }
 
     pub(super) async fn run_provider_checks(&self, ids: Option<Vec<String>>) {
-        let probes = self.launcher().refresh_only(ids);
+        let checks = self.launcher().check(ids, Check::Asked);
         self.publish_agents();
-        probes.await;
-        self.publish_agents();
+        self.publish_checks(checks, true).await;
+    }
+
+    async fn publish_checks(&self, mut checks: Checks, shown: bool) {
+        let mut unpublished = false;
+        while let Some(changed) = checks.next().await {
+            unpublished = !(changed || shown);
+            if !unpublished {
+                self.publish_agents();
+            }
+        }
+        if unpublished {
+            self.publish_agents();
+        }
     }
 
     pub async fn refresh_agents(&self) -> bool {
         self.run_provider_checks(None).await;
+        self.agents_settled()
+    }
+
+    fn agents_settled(&self) -> bool {
         self.agents()
             .iter()
             .all(|a| a.status != AgentStatus::Checking)
@@ -110,7 +127,9 @@ impl Engine {
                     biased;
                     _ = engine.health_interval_changed.notified() => {}
                     _ = tokio::time::sleep(delay) => {
-                        settled = engine.refresh_agents().await;
+                        let checks = engine.launcher().check(None, Check::Routine);
+                        engine.publish_checks(checks, false).await;
+                        settled = engine.agents_settled();
                     }
                 }
             }
@@ -126,10 +145,15 @@ impl Engine {
         params: AgentRefreshParams,
     ) -> Result<Vec<AgentInfo>, RpcError> {
         if params.limits_only {
-            let checks = self.launcher().refresh_limits(params.fresh);
-            self.publish_agents();
-            checks.await;
-            self.publish_agents();
+            let check = if params.setup {
+                Check::Setup
+            } else {
+                Check::Limits {
+                    fresh: params.fresh,
+                }
+            };
+            let checks = self.launcher().check(None, check);
+            self.publish_checks(checks, false).await;
         } else {
             self.reprobe_agent_catalogs().await;
         }
@@ -153,7 +177,7 @@ impl Engine {
         }
         self.launcher().maintenance.reset_checks();
         self.launcher().forget_catalogs();
-        self.run_provider_checks(Some(vec![params.instance_id]))
+        self.run_provider_checks(Some(self.sharing_credentials(&params.instance_id)))
             .await;
         Ok(self.agents())
     }

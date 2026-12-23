@@ -32,7 +32,6 @@ export const cancelProviderAuth = (envId: string, instanceId: string, flowId: st
   Client.cancelProviderAuth(envId, instanceId, flowId);
 export const providerSetupTerminal = (envId: string, instanceId: string, step: TerminalStep) =>
   Client.providerSetupTerminal(envId, instanceId, step);
-export const refreshProviders = (envId: string) => Client.refreshAgents(envId);
 export const turnOnProvider = (envId: string, instanceId: string, driver: AgentKind) =>
   Client.updateSettings(envId, JSON.stringify({
     provider_instance_mutation: { operation: "patch", instance_id: instanceId, driver, patch: { enabled: true } },

@@ -151,5 +151,6 @@ export const saveGitFetchInterval = (envId: string, seconds: number) => Client.u
 export const saveWorktreesDirectory = (envId: string, directory: string) => updateSettingsIn(envId, { worktrees_directory: directory });
 
 export const refreshAgents = (envId: string) => Client.refreshAgents(envId);
+export const checkAgentSetup = (envId: string) => Client.checkAgentSetup(envId);
 export const restartDaemon = () => Client.restartDaemon(LOCAL);
 export const daemonInfo = (envId = LOCAL) => Client.daemonInfo(envId).then((info) => info ?? null);

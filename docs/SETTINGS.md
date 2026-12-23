@@ -256,7 +256,7 @@ PR 面板和 MCP 合并工具都使用此处的默认合并方式。选择「上
 - 文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。
 - 欢迎页的完成时间由客户端偏好保存。`Claude Code`、`Codex`、`Gemini` 和 `Grok Build` 使用默认命令时可通过 `Daemon` 安装。`pi`、`OpenCode` 和 `DeepSeek Harness` 复用设置页的安装指南。通用 `ACP` 和自定义命令找不到可执行文件时，直接打开对应的账号页。登录链接、设备码和输入交互只返回给发起登录的会话。客户端重连后可按实例重取安装与登录状态。
 - 历史扫描由 `agent.workspaceCatalog` 读取已启用实例的目录。项目创建与历史导入可以分别重试，导入按原生会话去重，同时保存对话内容和恢复标识。
-- `provider.refresh` 检查指定实例。`provider.login` 用实例的环境打开认证终端，输出、输入和关闭走终端流。
+- `provider.refresh` 检查指定实例和共用同一份凭据的实例。智能体页与欢迎页在打开和切回窗口时带 `setup` 调用 `agent.refresh`，补上在应用外完成的安装与登录：未安装或未登录的随时重查，其余一分钟内查过就跳过。`provider.login` 用实例的环境打开认证终端，输出、输入和关闭走终端流。
 
 ```json
 { "defaults": { "agent_id": "codex", "follow_up": "steer" },

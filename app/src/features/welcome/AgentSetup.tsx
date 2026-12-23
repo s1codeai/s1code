@@ -25,9 +25,8 @@ const statusTexts: Record<AgentStatus, () => string> = {
 
 export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   const setup = agentSetup(() => ({ envId: LOCAL, agentId: props.agent.agentId }));
+  const flow = () => errorStatus(setup.failure()) ?? setup.progress();
   const agentHint = () => {
-    const progress = setup.progress();
-    if (progress) return progress;
     if (props.agent.status === "ready" && props.agent.health) return providerSummary(props.agent, false);
     return statusTexts[props.agent.status]();
   };
@@ -71,8 +70,8 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
         <View class="min-w-0 flex-1">
           <Txt lines={1}>{props.agent.name}</Txt>
           <StatusLine
-            status={errorStatus(setup.failure())}
-            leading={setup.failure() ? undefined : statusGlyph()}
+            status={flow()}
+            leading={flow() ? undefined : statusGlyph()}
             hint={agentHint()}
             testID={`welcome-agent-status-${props.agent.agentId}`}
           />

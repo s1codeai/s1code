@@ -22,6 +22,7 @@ import { AccountPage, accountRows } from "../providers/AccountPage";
 import { accountInitial, accountTitle, agentGroups, type AgentGroup } from "../providers/accounts";
 import { AddAgentPage } from "../providers/AddAgent";
 import { CommandPage } from "../providers/CommandPage";
+import { recheckAgents } from "../providers/recheck";
 import { locateAgent } from "../providers/selection";
 import { accountProblem, checkedLabel, missing, providerSummary, signedOut } from "../providers/status";
 import { supportsLogin } from "../providers/Login";
@@ -165,6 +166,7 @@ function AgentList() {
 }
 
 export function AgentsPage() {
+  recheckAgents(env);
   const shown = computed(() => {
     const page = settingsSubpage();
     if (page?.kind !== "agent" && page?.kind !== "agentCommand") return [];
