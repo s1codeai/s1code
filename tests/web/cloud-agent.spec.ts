@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { chooseScenario } from "./scenarios";
 
-test("a cloud task looks like a subagent with a cloud beside its agent", async ({ page }) => {
+test("a cloud task looks like a subagent and takes messages while it runs", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("agent-menu")).toBeVisible({ timeout: 20000 });
   await page.getByTestId("nav-new").click();
@@ -28,6 +28,17 @@ test("a cloud task looks like a subagent with a cloud beside its agent", async (
   const panel = page.getByTestId("side-chat");
   await expect(panel.getByTestId("side-chat-title")).toHaveText("Connection test on Windows");
   await expect(panel.getByTestId("side-chat-cloud")).toBeVisible();
-  await panel.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(panel).toContainText("The cloud agent keeps running");
+  const draft = panel.getByTestId("side-composer-input").locator("textarea");
+  await expect(panel.getByTestId("side-stop")).toBeVisible();
+  await draft.fill("Check the firewall first");
+  await panel.getByTestId("side-send").click();
+  await panel.getByTestId("side-queue-send").click();
+  await expect(panel).toContainText("Following the updated request: Check the firewall first");
+
+  await draft.fill("Now try the tunnel");
+  await panel.getByTestId("side-send").click();
+  await expect(panel.getByTestId("side-stop")).toBeVisible();
+  await panel.getByTestId("side-stop").click();
+  await expect(panel.getByTestId("side-stop")).toHaveCount(0);
+  await expect(panel).toContainText("Now try the tunnel");
 });

@@ -529,7 +529,6 @@ pub enum SystemCode {
     SideChatContext,
     BranchNotRenamed,
     WorktreeSubmodulesFailed,
-    CloudAgentContinues,
 }
 
 #[cfg(test)]

@@ -19,7 +19,7 @@ pub(super) fn spawn(config: SessionConfig, pace: Duration, profile: Profile) -> 
     });
     tokio::spawn(async move {
         events.ready(&native_id);
-        let cloud = config.cloud.then_some(native_id);
+        let cloud = (config.cloud && config.resume.is_none()).then_some(native_id);
         Session::new(config, pace, profile, cloud, events)
             .run(commands)
             .await;
@@ -156,11 +156,10 @@ impl Session {
                     ..
                 }) => {
                     self.turns += 1;
-                    if let Some(agent) = self.cloud.as_ref().filter(|_| !wake) {
+                    if let Some(agent) = self.cloud.take() {
                         self.events.emit(DriverEvent::CloudAgent {
                             url: format!("https://example.com/agents/{agent}"),
                         });
-                        self.events.ready(agent);
                     }
                     let compacting = is_compact_command(&text);
                     if !compacting {

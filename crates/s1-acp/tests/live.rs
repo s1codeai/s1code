@@ -4,7 +4,7 @@ use s1_acp::AcpProvider;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::task::BackgroundKind;
 use s1_provider::testing::{live, shutdown};
-use s1_provider::{DriverCommand, DriverEvent, SessionConfig};
+use s1_provider::{DriverCommand, DriverEvent, Provider, SessionConfig};
 
 async fn check_background(provider: AcpProvider, cli: &str, model: &str, effort: Option<&str>) {
     let dir = tempfile::tempdir().unwrap();
@@ -145,9 +145,9 @@ async fn live_grok_cloud_agent_reads_back() {
     let agent = std::env::var("S1_GROK_CLOUD_AGENT").unwrap();
     let mut config = SessionConfig::new("live", std::env::current_dir().unwrap(), "grok");
     config.env = std::env::vars().collect();
-    config.resume = Some(format!("{agent}@0"));
+    config.resume = Some(serde_json::json!({"agent": agent, "texts": 0}).to_string());
     config.cloud = true;
-    let mut handle = s1_acp::grok_cloud::start(config, Duration::from_secs(1));
+    let mut handle = AcpProvider::grok().start(config).await.unwrap();
     handle.send(DriverCommand::Prompt(s1_provider::Prompt {
         wake: true,
         ..Default::default()
@@ -170,4 +170,77 @@ async fn live_grok_cloud_agent_reads_back() {
     };
     eprintln!("{counts:#?}\n{ended:?}");
     assert!(counts["text"] > 0);
+}
+
+#[tokio::test]
+#[ignore = "starts a Grok cloud agent from the trusted, pushed checkout named by S1_GROK_CLOUD_REPO"]
+async fn live_grok_cloud_agent_takes_messages_and_stops() {
+    use s1_provider::testing::{turn_ended, until_within, user_prompt};
+    let wait = Duration::from_secs(180);
+    let working = |event: &DriverEvent| {
+        assert!(!turn_ended(event), "the turn ended early: {event:?}");
+    };
+    let mut config =
+        SessionConfig::new("live", std::env::var("S1_GROK_CLOUD_REPO").unwrap(), "grok");
+    config.model = Some("grok-4.7".into());
+    config.env = std::env::vars().collect();
+    config.cloud = true;
+    let mut handle = AcpProvider::grok().start(config.clone()).await.unwrap();
+    handle.send(DriverCommand::Prompt(user_prompt("This checks the connection only. Change no files, make no commits and start no agents. Run `sleep 20; date` six times, one command per step. Answer any message that arrives in between at once, then go on.")));
+    until_within(&mut handle, wait, |event| {
+        working(event);
+        matches!(
+            event,
+            DriverEvent::Tool {
+                status: ItemStatus::Running,
+                ..
+            }
+        )
+    })
+    .await;
+    handle.send(DriverCommand::Prompt(user_prompt(
+        "Drop the six runs. Run `sleep 90; date` once in the foreground instead.",
+    )));
+    until_within(&mut handle, wait, |event| {
+        working(event);
+        matches!(event, DriverEvent::Tool {
+            status: ItemStatus::Running, body: ItemBody::ExecCommand { command, .. }, ..
+        } if command.contains("sleep 90"))
+    })
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let stopped = until_within(&mut handle, wait, turn_ended).await;
+    assert!(
+        matches!(
+            stopped.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: s1_protocol::event::StopReason::Cancelled,
+                ..
+            })
+        ),
+        "{stopped:?}"
+    );
+    handle.send(DriverCommand::Prompt(user_prompt(
+        "Reply with the single word OTTER and nothing else.",
+    )));
+    let answered = until_within(&mut handle, wait, turn_ended).await;
+    let said: String = answered
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Text { key, delta, .. } if key == "agent_message_chunk" => {
+                Some(delta.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(said.contains("OTTER"), "{answered:?}");
+    assert!(
+        !answered
+            .iter()
+            .any(|event| matches!(event, DriverEvent::Tool {
+                body: ItemBody::ExecCommand { command, .. }, ..
+            } if command.contains("sleep"))),
+        "the follow-up repeated earlier steps: {answered:?}"
+    );
+    shutdown(handle).await;
 }

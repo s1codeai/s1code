@@ -1,15 +1,24 @@
 #![cfg(unix)]
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::time::Duration;
 
-use s1_acp::grok_cloud;
+use s1_acp::grok_cloud::{self, Pace};
+use s1_acp::{AcpProfile, AcpProvider};
+use s1_protocol::attachment::{Attachment, AttachmentKind};
 use s1_protocol::event::StopReason;
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, SystemCode};
-use s1_provider::testing::{install_script, next, turn_ended, until, user_prompt};
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, Prompt, SessionConfig};
+use s1_protocol::item::{ItemStatus, SystemCode};
+use s1_protocol::task::InteractionMode;
+use s1_provider::testing::{
+    AgentEnd, install_script, next, pipe, shutdown, turn_ended, until, user_prompt,
+};
+use s1_provider::{
+    DriverCommand, DriverEvent, DriverHandle, JsonLines, Prompt, Provider, SavedAttachment,
+    SessionConfig, StartError, SubagentUpdate,
+};
+use serde_json::{Value, json};
 
-const TRANSCRIPT: &str = include_str!("fixtures/grok-cloud.jsonl");
 const URL: &str = "https://cursor.com/agents/bc-1";
 const CLI: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$CLOUD/calls"
@@ -18,36 +27,112 @@ case "$2" in
     [ -f "$CLOUD/refusal" ] && { cat "$CLOUD/refusal" >&2; exit 1; }
     printf 'Checking git status\nCreating cloud agent\nVerifying cloud agent\n'
     printf '{"bcId":"bc-1","url":"https://cursor.com/agents/bc-1","branch":"main","status":"RUNNING"}\n' ;;
-  get)
-    step=$(($(cat "$CLOUD/step" 2>/dev/null || echo 0) + 1))
-    [ -f "$CLOUD/state-$step" ] && echo "$step" > "$CLOUD/step"
-    cat "$CLOUD/state-$(cat "$CLOUD/step")" ;;
-  transcript)
-    head -n "$(cat "$CLOUD/rows-$(cat "$CLOUD/step")")" "$CLOUD/transcript" ;;
+  get) cat "$CLOUD/state" ;;
 esac
 "#;
+
+fn recorded(part: &str) -> Vec<Value> {
+    let recorded: Value = serde_json::from_str(include_str!("fixtures/grok-cloud.json")).unwrap();
+    recorded[part].as_array().unwrap().clone()
+}
+
+fn hello() -> Value {
+    let recorded: Value = serde_json::from_str(include_str!("fixtures/grok-hello.json")).unwrap();
+    recorded
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .get("initialize")
+        .unwrap()
+        .clone()
+}
+
+fn loaded() -> Value {
+    let recorded: Value = serde_json::from_str(include_str!("fixtures/grok-cloud.json")).unwrap();
+    recorded["result"].clone()
+}
+
+fn finished(prompt: &str, stop: &str) -> Value {
+    json!({"method": "_x.ai/session/update", "params": {"sessionId": "bc-1", "update": {
+        "sessionUpdate": "turn_completed", "prompt_id": prompt, "stop_reason": stop,
+    }}})
+}
+
+fn update(session: &str, update: &Value, replay: bool) -> Value {
+    let meta = if replay {
+        json!({"isReplay": true})
+    } else {
+        json!({"promptId": "remote-turn-1"})
+    };
+    json!({"method": "session/update", "params": {
+        "sessionId": session, "update": update, "_meta": meta,
+    }})
+}
 
 struct Bench {
     dir: tempfile::TempDir,
 }
 
+struct Agent(AgentEnd);
+
+impl Agent {
+    async fn answer(&mut self, method: &str, result: Value) -> Value {
+        let request = self.0.read().await;
+        assert_eq!(request["method"], method, "{request}");
+        self.0
+            .write(&json!({"jsonrpc": "2.0", "id": request["id"], "result": result}))
+            .await;
+        request
+    }
+
+    async fn greet(&mut self) {
+        self.answer("initialize", hello()).await;
+        self.answer("authenticate", json!({})).await;
+    }
+
+    async fn play(&mut self, frames: &[Value]) {
+        for frame in frames {
+            self.0.write(frame).await;
+        }
+    }
+
+    async fn open(&mut self, replay: &[Value]) {
+        self.greet().await;
+        let request = self.0.read().await;
+        assert_eq!(request["method"], "session/load");
+        assert_eq!(request["params"]["sessionId"], "bc-1");
+        self.play(replay).await;
+        self.0
+            .write(&json!({"jsonrpc": "2.0", "id": request["id"], "result": loaded()}))
+            .await;
+    }
+
+    async fn accept_prompt(&mut self) -> Value {
+        self.answer("session/set_model", json!({})).await;
+        let request = self.0.read().await;
+        assert_eq!(request["method"], "session/prompt");
+        request["params"]["prompt"].clone()
+    }
+
+    async fn left(&mut self) -> Vec<Value> {
+        let mut said = Vec::new();
+        while let Some(frame) = self.0.try_read().await {
+            said.push(frame);
+        }
+        said
+    }
+}
+
 impl Bench {
-    fn new(steps: &[(&str, usize)]) -> Self {
+    fn new(state: &str) -> Self {
         let bench = Self {
             dir: tempfile::tempdir().unwrap(),
         };
         install_script(bench.path(), "grok", CLI);
-        bench.write("transcript", TRANSCRIPT);
-        for (index, (status, rows)) in steps.iter().enumerate() {
-            let step = index + 1;
-            bench.write(
-                &format!("state-{step}"),
-                &format!(
-                    r#"{{"bcId":"bc-1","status":"{status}","updatedAtMs":{step},"isKilled":false}}"#
-                ),
-            );
-            bench.write(&format!("rows-{step}"), &rows.to_string());
-        }
+        bench.write("calls", "");
+        bench.status(state);
         bench
     }
 
@@ -56,7 +141,13 @@ impl Bench {
     }
 
     fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.path().join(name), text).unwrap();
+        let staged = self.path().join(format!("{name}.next"));
+        std::fs::write(&staged, text).unwrap();
+        std::fs::rename(staged, self.path().join(name)).unwrap();
+    }
+
+    fn status(&self, state: &str) {
+        self.write("state", &format!(r#"{{"bcId":"bc-1","status":"{state}"}}"#));
     }
 
     fn calls(&self) -> Vec<String> {
@@ -67,7 +158,7 @@ impl Bench {
             .collect()
     }
 
-    fn start(&self, resume: Option<&str>) -> DriverHandle {
+    fn config(&self, resume: Option<&str>) -> SessionConfig {
         let mut config = SessionConfig::new(
             "thread",
             self.path(),
@@ -82,7 +173,29 @@ impl Bench {
         config.model = Some("grok-4.7".into());
         config.resume = resume.map(str::to_owned);
         config.cloud = true;
-        grok_cloud::start(config, Duration::from_millis(1))
+        config
+    }
+
+    fn start<const N: usize>(&self, resume: Option<&str>) -> (DriverHandle, [Agent; N]) {
+        let mut links = VecDeque::new();
+        let agents = std::array::from_fn(|_| {
+            let (agent, writer, reader) = pipe();
+            links.push_back(JsonLines::new(writer, reader));
+            Agent(agent)
+        });
+        let pace = Pace {
+            check: Duration::from_millis(20),
+            retry: Duration::from_millis(1),
+        };
+        let handle =
+            grok_cloud::start_with(AcpProfile::grok(), self.config(resume), pace, move |_| {
+                match links.pop_front() {
+                    Some(io) => Ok((io, None)),
+                    None => Err(StartError::Failed("offline".into())),
+                }
+            })
+            .unwrap();
+        (handle, agents)
     }
 }
 
@@ -93,6 +206,10 @@ fn reattach() -> DriverCommand {
     })
 }
 
+fn say(text: &str) -> DriverCommand {
+    DriverCommand::Prompt(user_prompt(text))
+}
+
 fn ended(events: &[DriverEvent]) -> (StopReason, Option<(SystemCode, String)>) {
     match events.last() {
         Some(DriverEvent::TurnEnded { stop, failure, .. }) => (*stop, failure.clone()),
@@ -100,137 +217,325 @@ fn ended(events: &[DriverEvent]) -> (StopReason, Option<(SystemCode, String)>) {
     }
 }
 
-fn tools(events: &[DriverEvent]) -> Vec<(&str, ItemStatus, &ItemBody)> {
+fn text(events: &[DriverEvent], kind: &str) -> String {
     events
         .iter()
         .filter_map(|event| match event {
-            DriverEvent::Tool {
-                key, status, body, ..
-            } => Some((key.as_str(), *status, body)),
+            DriverEvent::Text { key, delta, .. } if key == kind => Some(delta.as_str()),
             _ => None,
         })
         .collect()
 }
 
-fn texts(events: &[DriverEvent]) -> Vec<&str> {
+fn settled(events: &[DriverEvent]) -> Vec<(char, ItemStatus)> {
     events
         .iter()
         .filter_map(|event| match event {
-            DriverEvent::Text { delta, .. } => Some(delta.as_str()),
+            DriverEvent::Tool { key, status, .. } if status.is_terminal() => {
+                Some((key.split("\nfc_").next()?.chars().last()?, *status))
+            }
             _ => None,
         })
         .collect()
 }
 
-fn sessions(events: &[DriverEvent]) -> Vec<&str> {
+fn last_place(events: &[DriverEvent]) -> String {
     events
         .iter()
-        .filter_map(|event| match event {
-            DriverEvent::Ready { native_id } => Some(native_id.as_str()),
+        .rev()
+        .find_map(|event| match event {
+            DriverEvent::Ready { native_id } => Some(native_id.clone()),
             _ => None,
         })
-        .collect()
+        .expect("the driver saved its place")
+}
+
+fn writes_message(event: &DriverEvent) -> bool {
+    matches!(event, DriverEvent::Text { key, .. } if key == "agent_message_chunk")
+}
+
+fn runs(call: char) -> impl Fn(&DriverEvent) -> bool {
+    move |event| {
+        matches!(event, DriverEvent::Tool { key, status: ItemStatus::Running, .. }
+            if key.split("\nfc_").next().is_some_and(|id| id.ends_with(call)))
+    }
 }
 
 #[tokio::test]
-async fn a_cloud_agent_reports_its_steps_and_result_while_it_runs() {
-    let bench = Bench::new(&[
-        ("CREATING", 0),
-        ("RUNNING", 5),
-        ("RUNNING", 9),
-        ("FINISHED", 11),
-    ]);
-    let mut handle = bench.start(None);
-    handle.send(DriverCommand::Prompt(user_prompt(
-        "Check the build on macOS.",
-    )));
+async fn a_new_cloud_agent_is_followed_live_until_it_is_stopped() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut agent]) = bench.start(None);
+    handle.send(say("- Check the build on macOS."));
+    agent.open(&recorded("replay")).await;
+    agent.play(&recorded("live")).await;
+    let mut events = until(&mut handle, runs('5')).await;
+    assert_eq!(events[0], DriverEvent::CloudAgent { url: URL.into() });
+    assert!(bench.calls()[0].contains(
+        "cloud send --format json --message=- Check the build on macOS. --model grok-4.7"
+    ));
+    assert_eq!(
+        settled(&events),
+        ['0', '1', '2', '3', '4'].map(|call| (call, ItemStatus::Completed))
+    );
+    assert!(text(&events, "agent_message_chunk").contains("A clear sky is blue."));
+    let thoughts = text(&events, "agent_thought_chunk");
+    assert_eq!(thoughts.matches("Wait - I didn't write a short").count(), 1);
+
+    handle.send(DriverCommand::Interrupt);
+    let cancel = agent.0.read().await;
+    assert_eq!(cancel["method"], "session/cancel");
+    assert_eq!(cancel["params"]["sessionId"], "bc-1");
+    let cancelled = recorded("cancelled");
+    agent.play(&cancelled[..2]).await;
+    events = until(&mut handle, turn_ended).await;
+    assert_eq!(ended(&events), (StopReason::Cancelled, None));
+
+    handle.send(say("Answer in one word."));
+    agent.play(&cancelled[2..]).await;
+    agent.accept_prompt().await;
+    agent.play(&[finished("remote-turn-2", "end_turn")]).await;
+    drop(agent);
+    bench.status("FINISHED");
+    events = until(&mut handle, |event| {
+        turn_ended(event) || matches!(event, DriverEvent::Tool { .. })
+    })
+    .await;
+    assert!(events.last().is_some_and(turn_ended), "{events:?}");
+}
+
+#[tokio::test]
+async fn a_message_reaches_the_cloud_agent_while_it_works() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut agent]) = bench.start(None);
+    handle.send(say("Check the build on macOS."));
+    handle.send(say("Look at the linker first."));
+    agent.open(&recorded("replay")).await;
+    let queued = json!({"result": {"status": "queued"}});
+    let steered = agent.answer("_x.ai/interject", queued.clone()).await;
+    assert_eq!(steered["params"]["text"], "Look at the linker first.");
+    agent.play(&recorded("live")).await;
+    until(&mut handle, runs('5')).await;
+
+    handle.send(say("Then stop."));
+    let steered = agent.answer("_x.ai/interject", queued).await;
+    assert_eq!(
+        steered["params"],
+        json!({"sessionId": "bc-1", "text": "Then stop."})
+    );
+    agent.play(&[finished("remote-turn-1", "end_turn")]).await;
+    let events = until(&mut handle, turn_ended).await;
+    assert_eq!(ended(&events), (StopReason::EndTurn, None));
+    assert!(
+        events
+            .iter()
+            .all(|event| !matches!(event, DriverEvent::SteerRejected(_)))
+    );
+}
+
+#[tokio::test]
+async fn a_follow_up_goes_to_the_same_agent_and_is_then_only_watched() {
+    let bench = Bench::new("FINISHED");
+    let (mut handle, [mut asking, mut watching]) =
+        bench.start(Some(r#"{"agent":"bc-1","texts":0}"#));
+    handle.send(say("And on Windows?"));
+    asking.open(&recorded("after")).await;
+    let prompt = asking.accept_prompt().await;
+    assert_eq!(prompt, json!([{"type": "text", "text": "And on Windows?"}]));
+    asking.play(&recorded("prompted")[..3]).await;
+    assert_eq!(asking.left().await, Vec::<Value>::new());
+
+    let mut replay = recorded("after");
+    let started = json!({"sessionUpdate": "agent_thought_chunk", "content": {
+        "type": "text", "text": "The user sent a follow-up. The original instructions said more.",
+    }});
+    replay.push(update("bc-1", &started, false));
+    watching.open(&replay).await;
+    let running = recorded("live").remove(0);
+    let answer = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Two plus two is four."}});
+    watching
+        .play(&[
+            running,
+            update("bc-1", &answer, false),
+            finished("remote-turn-1", "end_turn"),
+        ])
+        .await;
     let events = until(&mut handle, turn_ended).await;
 
-    assert_eq!(events[0], DriverEvent::CloudAgent { url: URL.into() });
-    assert_eq!(sessions(&events), ["bc-1@0", "bc-1@5", "bc-1@9", "bc-1@11"]);
-    assert_eq!(
-        texts(&events),
-        [
-            "I'll read the docs first.",
-            "The build cannot run: cargo is missing on macOS 26.6.2.",
-        ]
-    );
-    let settled: Vec<_> = tools(&events)
-        .into_iter()
-        .filter(|(_, status, _)| status.is_terminal())
-        .collect();
-    let seen: Vec<_> = settled
-        .iter()
-        .map(|(key, status, _)| (*key, *status))
-        .collect();
-    assert_eq!(
-        seen,
-        [
-            ("row-4-0", ItemStatus::Completed),
-            ("row-2-0", ItemStatus::Completed),
-            ("row-3-0", ItemStatus::Completed),
-            ("row-6-0", ItemStatus::Completed),
-            ("row-8-0", ItemStatus::Failed),
-        ]
-    );
-    assert!(matches!(
-        settled[1].2,
-        ItemBody::Generic { action: ActionCode::Read, target: Some(path), .. }
-            if path.ends_with("README.md")
-    ));
-    assert!(matches!(
-        settled[4].2,
-        ItemBody::ExecCommand { command, exit_code: Some(127), output, .. }
-            if command == "cargo build" && output.head.contains("command not found")
-    ));
     assert_eq!(ended(&events), (StopReason::EndTurn, None));
     assert_eq!(
-        bench.calls()[0],
-        "cloud send --format json --message=Check the build on macOS. --model grok-4.7"
+        text(&events, "agent_thought_chunk"),
+        "The user sent a follow-up. The original instructions said more."
     );
-}
-
-#[tokio::test]
-async fn a_restarted_daemon_continues_after_the_rows_it_already_showed() {
-    let bench = Bench::new(&[("FINISHED", 11)]);
-    let mut handle = bench.start(Some("bc-1@7"));
-    handle.send(reattach());
-    let events = until(&mut handle, turn_ended).await;
-
-    let keys: Vec<_> = tools(&events).iter().map(|(key, ..)| *key).collect();
-    assert_eq!(keys, ["row-6-0", "row-8-0", "row-8-0"]);
-    assert_eq!(texts(&events).len(), 1);
-    assert_eq!(ended(&events).0, StopReason::EndTurn);
+    assert_eq!(
+        text(&events, "agent_message_chunk"),
+        "Two plus two is four."
+    );
+    assert_eq!(settled(&events), []);
     assert!(bench.calls().iter().all(|call| !call.contains("send")));
 }
 
 #[tokio::test]
-async fn a_follow_up_starts_a_new_cloud_agent() {
-    let bench = Bench::new(&[("FINISHED", 11)]);
-    let mut handle = bench.start(Some("bc-0@4"));
-    handle.send(DriverCommand::Prompt(user_prompt("- And on Windows?")));
-    let events = until(&mut handle, turn_ended).await;
+async fn a_restarted_daemon_continues_after_what_it_already_showed() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut agent]) = bench.start(None);
+    handle.send(say("Check the build on macOS."));
+    agent.open(&recorded("replay")[..10]).await;
+    agent.play(&recorded("live")[..1]).await;
+    let shown = until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::Ready { native_id } if native_id.contains("0234019d")),
+    )
+    .await;
+    let place = last_place(&shown);
+    handle.send(DriverCommand::Shutdown);
+    assert_eq!(agent.left().await, Vec::<Value>::new());
 
-    assert_eq!(sessions(&events), ["bc-1@0", "bc-1@11"]);
-    assert!(bench.calls()[0].contains("send --format json --message=- And on Windows?"));
+    bench.status("FINISHED");
+    let (mut handle, [mut agent]) = bench.start(Some(&place));
+    handle.send(reattach());
+    agent.open(&recorded("after")).await;
+    let events = until(&mut handle, turn_ended).await;
+    assert_eq!(ended(&events), (StopReason::EndTurn, None));
+    let calls: String = settled(&events).iter().map(|(call, _)| *call).collect();
+    assert_eq!(calls, "3456");
+    let thoughts = text(&events, "agent_thought_chunk");
+    assert!(
+        thoughts.starts_with("The second sleep completed."),
+        "{thoughts}"
+    );
+    assert_eq!(
+        text(&events, "agent_message_chunk"),
+        "Two plus two is four."
+    );
 }
 
 #[tokio::test]
-async fn stopping_ends_the_turn_while_the_cloud_agent_runs_on() {
-    let bench = Bench::new(&[("RUNNING", 2)]);
-    let mut handle = bench.start(None);
-    handle.send(DriverCommand::Prompt(user_prompt(
-        "Check the build on macOS.",
-    )));
-    until(
-        &mut handle,
-        |event| matches!(event, DriverEvent::Ready { native_id } if native_id == "bc-1@2"),
-    )
-    .await;
-    handle.send(DriverCommand::Interrupt);
-    let events = until(&mut handle, turn_ended).await;
+async fn a_lost_connection_is_reopened_without_repeating_anything() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut first, mut second]) = bench.start(None);
+    handle.send(say("Check the build on macOS."));
+    first.open(&recorded("replay")).await;
+    first.play(&recorded("live")).await;
+    let mut events = until(&mut handle, runs('5')).await;
+    drop(first);
 
+    bench.status("FINISHED");
+    second.open(&recorded("after")).await;
+    events.extend(until(&mut handle, turn_ended).await);
+    assert_eq!(ended(&events), (StopReason::EndTurn, None));
+    let whole = |kind: &str| -> String {
+        recorded("after")
+            .iter()
+            .map(|frame| &frame["params"]["update"])
+            .filter(|update| update["sessionUpdate"] == kind)
+            .map(|update| update["content"]["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for kind in ["agent_thought_chunk", "agent_message_chunk"] {
+        assert_eq!(text(&events, kind), whole(kind));
+    }
+    let calls: String = settled(&events).iter().map(|(call, _)| *call).collect();
+    assert_eq!(calls, "0123456");
+    assert!(settled(&events).contains(&('5', ItemStatus::Failed)));
+}
+
+#[tokio::test]
+async fn quitting_leaves_the_cloud_agent_running() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut agent]) = bench.start(None);
+    handle.send(say("Check the build on macOS."));
+    agent.open(&recorded("replay")).await;
+    agent.play(&recorded("live")).await;
+    until(&mut handle, runs('5')).await;
+    shutdown(handle).await;
+    assert_eq!(agent.left().await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn a_stop_during_launch_reaches_the_new_agent() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut agent]) = bench.start(None);
+    handle.send(say("Check the build on macOS."));
+    handle.send(DriverCommand::Interrupt);
+    agent.open(&[]).await;
+    assert_eq!(agent.0.read().await["method"], "session/cancel");
+    bench.status("FINISHED");
+    let events = until(&mut handle, turn_ended).await;
     assert_eq!(ended(&events), (StopReason::Cancelled, None));
+}
+
+#[tokio::test]
+async fn the_agents_own_machines_show_as_subagents() {
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut agent]) = bench.start(None);
+    let call = json!({"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "Windows test",
+        "status": "completed", "rawInput": {"variant": "Task", "description": "Windows test", "prompt": "Test on Windows."},
+        "_meta": {"x.ai/tool": {"name": "spawn_subagent", "kind": "task", "label": "Subagent"}}});
+    let spawned = json!({"method": "_x.ai/session/update", "params": {
+    "sessionId": "bc-1", "_meta": {"isReplay": true}, "update": {
+        "sessionUpdate": "subagent_spawned", "child_session_id": "bc-2",
+        "description": "Windows test", "model": "grok-4.7",
+    }}});
+    handle.send(say("Check the build everywhere."));
+    agent.open(&[spawned, update("bc-1", &call, true)]).await;
+    let step = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Windows is ready."}});
+    agent
+        .play(&[
+            update("bc-2", &step, true),
+            json!({"method": "_x.ai/session/update", "params": {"sessionId": "bc-1", "update": {
+                "sessionUpdate": "subagent_finished", "child_session_id": "bc-2", "status": "completed",
+            }}}),
+            finished("remote-turn-1", "end_turn"),
+        ])
+        .await;
+    let events = until(&mut handle, turn_ended).await;
+    let of_child: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Subagent { key, update } if key == "call-1" => Some(update),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(of_child[0], SubagentUpdate::Started { title: Some(title), .. } if title == "Windows test"),
+        "{of_child:?}"
+    );
+    assert_eq!(
+        *of_child[1],
+        SubagentUpdate::Prompt("Test on Windows.".into())
+    );
+    assert_eq!(of_child.len(), 4, "{of_child:?}");
+}
+
+#[tokio::test]
+async fn an_agent_that_ended_elsewhere_ends_the_turn() {
+    for (state, stop, detail) in [
+        ("FINISHED", StopReason::EndTurn, None),
+        (
+            "ERROR",
+            StopReason::Failed,
+            Some("The cloud agent ended with status ERROR"),
+        ),
+        ("KILLED", StopReason::Cancelled, None),
+    ] {
+        let bench = Bench::new(state);
+        if state == "KILLED" {
+            bench.write(
+                "state",
+                r#"{"bcId":"bc-1","status":"FINISHED","isKilled":true}"#,
+            );
+        }
+        let (mut handle, [mut agent]) = bench.start(None);
+        handle.send(say("Check the build on macOS."));
+        agent.open(&recorded("after")).await;
+        let events = until(&mut handle, turn_ended).await;
+        assert!(events.iter().any(writes_message));
+        let (stopped, failure) = ended(&events);
+        assert_eq!(
+            (stopped, failure.map(|(_, detail)| detail)),
+            (stop, detail.map(str::to_owned))
+        );
+    }
 }
 
 #[tokio::test]
@@ -247,12 +552,10 @@ async fn a_refused_launch_says_why() {
             "Not logged in. Run `grok login`.",
         ),
     ] {
-        let bench = Bench::new(&[]);
+        let bench = Bench::new("RUNNING");
         bench.write("refusal", refusal);
-        let mut handle = bench.start(None);
-        handle.send(DriverCommand::Prompt(user_prompt(
-            "Check the build on macOS.",
-        )));
+        let (mut handle, []) = bench.start(None);
+        handle.send(say("Check the build on macOS."));
         let event = next(&mut handle).await;
         assert_eq!(
             ended(&[event]),
@@ -262,28 +565,63 @@ async fn a_refused_launch_says_why() {
 }
 
 #[tokio::test]
-async fn a_cloud_agent_that_fails_or_is_stopped_elsewhere_ends_the_turn() {
-    let failing = Bench::new(&[("ERROR", 2)]);
-    let mut handle = failing.start(None);
-    handle.send(DriverCommand::Prompt(user_prompt(
-        "Check the build on macOS.",
-    )));
-    let (stop, failure) = ended(&until(&mut handle, turn_ended).await);
-    assert_eq!(stop, StopReason::Failed);
+async fn a_deleted_agent_a_local_file_and_plan_mode_are_refused_at_once() {
+    let bench = Bench::new("FINISHED");
+    let place = r#"{"agent":"bc-1","texts":0}"#;
+    let (mut handle, [mut agent]) = bench.start(Some(place));
+    handle.send(reattach());
+    agent.greet().await;
+    let request = agent.0.read().await;
+    let gone = "No cloud agent lists as 'bc-1'";
+    agent
+        .0
+        .write(&json!({"id": request["id"], "error": {
+            "code": -32002, "message": "Resource not found", "data": gone,
+        }}))
+        .await;
+    let events = until(&mut handle, turn_ended).await;
     assert_eq!(
-        failure.unwrap().1,
-        "The cloud agent ended with status ERROR"
+        ended(&events),
+        (
+            StopReason::Failed,
+            Some((SystemCode::AgentError, gone.to_owned()))
+        )
     );
 
-    let killed = Bench::new(&[("RUNNING", 2)]);
-    killed.write(
-        "state-1",
-        r#"{"bcId":"bc-1","status":"FINISHED","updatedAtMs":1,"isKilled":true}"#,
-    );
-    let mut handle = killed.start(None);
-    handle.send(DriverCommand::Prompt(user_prompt(
-        "Check the build on macOS.",
-    )));
-    let events = until(&mut handle, turn_ended).await;
-    assert_eq!(ended(&events), (StopReason::Cancelled, None));
+    let (mut handle, [mut agent]) = bench.start(Some(place));
+    let mut prompt = user_prompt("Read this.");
+    prompt.attachments.push(SavedAttachment {
+        attachment: Attachment {
+            kind: AttachmentKind::File,
+            id: "a".into(),
+            name: "notes.pdf".into(),
+            mime_type: "application/pdf".into(),
+            size_bytes: 1,
+            source: None,
+        },
+        path: None,
+        text: None,
+    });
+    handle.send(DriverCommand::Prompt(prompt));
+    agent.open(&recorded("after")).await;
+    agent.answer("session/set_model", json!({})).await;
+    let (stop, failure) = ended(&until(&mut handle, turn_ended).await);
+    assert_eq!(stop, StopReason::Failed);
+    assert!(failure.unwrap().1.contains("no other files"));
+
+    handle.send(DriverCommand::SetInteractionMode(InteractionMode::Plan));
+    handle.send(say("Plan the next step."));
+    agent.answer("session/set_model", json!({})).await;
+    let (stop, failure) = ended(&until(&mut handle, turn_ended).await);
+    assert_eq!(stop, StopReason::Failed);
+    assert!(failure.unwrap().1.contains("plan mode"));
+}
+
+#[tokio::test]
+async fn an_unreadable_place_is_an_error() {
+    let bench = Bench::new("FINISHED");
+    let started = AcpProvider::grok()
+        .start(bench.config(Some("bc-1@7")))
+        .await;
+    assert!(matches!(started, Err(StartError::Failed(detail)) if detail.contains("unreadable")));
 }

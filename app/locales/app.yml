@@ -5065,9 +5065,6 @@ system.branchNotRenamed:
 system.worktreeSubmodulesFailed:
   en: "Some Git submodules could not be checked out."
   zh-CN: "部分 Git 子模块无法检出。"
-system.cloudAgentContinues:
-  en: "No longer following. The cloud agent keeps running until you stop it on its page."
-  zh-CN: "已停止跟进。云端智能体仍在运行，可在它的页面上停止。"
 new.worktree.current:
   en: "Use your folder"
   zh-CN: "直接用当前文件夹"

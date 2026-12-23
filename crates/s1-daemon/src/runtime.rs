@@ -791,9 +791,6 @@ impl Runtime {
             }
             return;
         }
-        if !self.interrupting {
-            self.note_cloud_agent();
-        }
         self.interrupting = true;
         self.driver(DriverCommand::Interrupt);
         self.cancel_permissions(PermissionOutcome::Cancelled);

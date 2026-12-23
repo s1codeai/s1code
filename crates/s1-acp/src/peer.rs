@@ -79,6 +79,12 @@ where
         self.bridge = Some(bridge);
     }
 
+    pub async fn kill_process(&mut self) {
+        if let Some(child) = self.child.as_mut() {
+            s1_provider::process::kill_child(child).await;
+        }
+    }
+
     pub async fn stop_process(&mut self, timeout: Duration) {
         if let Some(child) = self.child.as_mut() {
             s1_provider::process::stop_group(child, timeout).await;

@@ -268,10 +268,6 @@ impl Runtime {
             ),
             Next::Rejected(..) => (TurnId::new(), false, None),
         };
-        if let Err(error) = self.start_new_cloud_agent() {
-            tracing::error!(thread = %self.thread_id, %error, "cloud agent reset failed");
-            return None;
-        }
         if let Err(error) = self.seed_own_history() {
             tracing::warn!(thread = %self.thread_id, %error, "subagent history seed failed");
         }
@@ -417,7 +413,7 @@ impl Runtime {
                 .shared
                 .launcher
                 .capabilities(&thread.agent_id)
-                .is_some_and(|c| c.steer && thread.cloud.is_none()),
+                .is_some_and(|c| c.steer),
             settings: DriverSettings::from(&thread),
             commands: handle.commands,
             events: handle.events,

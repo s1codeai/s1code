@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, SystemCode};
 use s1_protocol::permission::Decision;
@@ -9,6 +9,7 @@ use s1_provider::{ApprovalRequest, DriverEvent};
 use serde_json::{Value, json};
 
 use super::children::Children;
+use super::cloud::history::{self, History};
 use super::question::{self, Asks};
 use super::tool::{self, Role};
 use crate::protocol::{self, error_message};
@@ -38,6 +39,7 @@ pub(crate) enum Signal {
         questions: Vec<Question>,
     },
     Woken,
+    Running,
     Settled(Value),
     Compaction(ItemStatus),
 }
@@ -49,6 +51,8 @@ pub(crate) struct Extension {
     hidden: HashSet<String>,
     background: HashMap<String, String>,
     children: Children,
+    following: bool,
+    history: Option<History>,
 }
 
 pub(crate) fn initialize_meta() -> Value {
@@ -209,7 +213,50 @@ impl Extension {
             hidden: HashSet::new(),
             background: HashMap::new(),
             children: Children::default(),
+            following: false,
+            history: None,
         }
+    }
+
+    pub(super) fn of_cloud_agent(session: &str, history: History) -> Self {
+        Self {
+            history: Some(history),
+            ..Self::new(session)
+        }
+    }
+
+    pub(crate) fn in_cloud(&self) -> bool {
+        self.history.is_some()
+    }
+
+    pub(super) fn begin_replay(&mut self) {
+        if let Some(history) = &mut self.history {
+            history.rewind();
+        }
+    }
+
+    pub(crate) fn catch_up(&mut self, frames: &VecDeque<Value>) {
+        if let Some(history) = &mut self.history {
+            history.catch_up(frames);
+        }
+    }
+
+    pub(crate) fn end_replay(&mut self) -> Option<Value> {
+        self.history.as_mut()?.settle()
+    }
+
+    pub(crate) fn end_turn(&mut self) {
+        if let Some(history) = &mut self.history {
+            history.end_turn();
+        }
+    }
+
+    pub(crate) fn moved(&mut self) -> Option<String> {
+        self.history.as_mut()?.moved()
+    }
+
+    pub(crate) fn follow(&mut self) {
+        self.following = true;
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -248,6 +295,11 @@ impl Extension {
             | "x.ai/session/update"
             | "x.ai/task_backgrounded"
             | "x.ai/task_completed" => self.notice(params, window),
+            "x.ai/queue/changed" if self.in_cloud() => {
+                let running = params["sessionId"] == self.session
+                    && text_of(params, "runningPromptId").is_some();
+                running.then_some(Signal::Running).into_iter().collect()
+            }
             _ => vec![Signal::Frame(frame)],
         }
     }
@@ -272,9 +324,22 @@ impl Extension {
     }
 
     fn update(&mut self, params: &Value, in_turn: bool, window: Option<u64>) -> Vec<Signal> {
-        let update = &params["update"];
         let session = str_of(params, "sessionId").unwrap_or_default();
+        let admitted;
+        let update = match &mut self.history {
+            Some(history) => {
+                let Some(update) = history.admit(params) else {
+                    return Vec::new();
+                };
+                admitted = update;
+                &admitted
+            }
+            None => &params["update"],
+        };
         if session != self.session {
+            if history::replayed(params) && self.children.ended(session) {
+                return Vec::new();
+            }
             let events = self.children.update(session, update.clone());
             return events.into_iter().map(Signal::Event).collect();
         }
@@ -313,12 +378,15 @@ impl Extension {
         if self.hidden.contains(id) {
             return None;
         }
-        if tool::starts_background_task(update)
-            && let Some(task) = str_of(&update["rawOutput"], "task_id")
-        {
-            self.background.insert(task.to_owned(), id.to_owned());
+        let mut update = update.clone();
+        if tool::starts_background_task(&update) {
+            if self.in_cloud() {
+                update["rawOutput"].take();
+            } else if let Some(task) = str_of(&update["rawOutput"], "task_id") {
+                self.background.insert(task.to_owned(), id.to_owned());
+            }
         }
-        Some(Signal::Update(tool::normalize(update.clone())))
+        Some(Signal::Update(tool::normalize(update)))
     }
 
     fn ask(&self, id: &Value, params: &Value) -> Vec<Signal> {
@@ -360,6 +428,7 @@ impl Extension {
         let ours = params["sessionId"] == self.session;
         let events = |events: Vec<DriverEvent>| events.into_iter().map(Signal::Event).collect();
         match str_of(update, "sessionUpdate") {
+            Some("subagent_spawned") if self.already_shown(params) => Vec::new(),
             Some("subagent_spawned") => events(self.children.spawned(update)),
             Some("subagent_finished") => {
                 events(self.children.finished(update).into_iter().collect())
@@ -377,7 +446,7 @@ impl Extension {
                     .chain(gauge(&update["tokens_after"], window))
                     .collect()
             }
-            Some("task_backgrounded") if ours => {
+            Some("task_backgrounded") if ours && !self.in_cloud() => {
                 if let Some(task) = owned_text_of(update, "task_id")
                     && let Some(tool) = owned_text_of(update, "tool_call_id")
                 {
@@ -393,11 +462,24 @@ impl Extension {
         }
     }
 
+    fn already_shown(&self, params: &Value) -> bool {
+        let known = || {
+            text_of(&params["update"], "child_session_id")
+                .is_some_and(|child| self.children.owner(child).is_some())
+        };
+        history::replayed(params)
+            && self
+                .history
+                .as_ref()
+                .is_some_and(|history| !history.caught_up() || known())
+    }
+
     fn settled(&mut self, update: &Value) -> Option<Signal> {
         let prompt = str_of(update, "prompt_id")?;
-        if self.wake.as_deref() != Some(prompt) {
+        if !self.following && self.wake.as_deref() != Some(prompt) {
             return None;
         }
+        self.following = false;
         self.wake = None;
         let mut result = json!({
             "stopReason": update["stop_reason"],

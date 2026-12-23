@@ -66,7 +66,7 @@ impl Provider for AcpProvider {
         }
         Box::pin(async move {
             match profile.vendor {
-                Some(Vendor::Grok) => Ok(grok::cloud::start(config, grok::cloud::POLL)),
+                Some(Vendor::Grok) => grok::cloud::start(profile, config),
                 None => Err(StartError::Failed(format!(
                     "{} has no cloud agents",
                     profile.harness

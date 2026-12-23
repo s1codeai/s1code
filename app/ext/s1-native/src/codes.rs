@@ -835,7 +835,6 @@ mirror!(
         SideChatContext,
         BranchNotRenamed,
         WorktreeSubmodulesFailed,
-        CloudAgentContinues,
     } + { DispatchInvalidated }
 );
 

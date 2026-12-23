@@ -11,7 +11,7 @@ use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
 
 const LISTED_MODEL_LIMIT: usize = 8;
-const CLOUD_CONSTRAINT: &str = "`isolation:\"cloud\"` runs the task on the provider's cloud machine. The current branch must be on the remote, and uncommitted changes are pushed there on a temporary branch. The folder must be trusted in the provider's CLI. `target.options` do not apply. `task_cancel` only stops following: the cloud agent runs on until it finishes or the user stops it on its page.";
+const CLOUD_CONSTRAINT: &str = "`isolation:\"cloud\"` runs the task on the provider's cloud machine. The current branch must be on the remote, and uncommitted changes are pushed there on a temporary branch. The folder must be trusted in the provider's CLI. `target.options` do not apply.";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

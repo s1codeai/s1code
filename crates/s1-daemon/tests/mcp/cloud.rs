@@ -1,4 +1,4 @@
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::SystemCode;
 
 use super::*;
@@ -12,6 +12,10 @@ struct Cloud {
 
 impl Cloud {
     async fn delegated(pace: Duration) -> Self {
+        Self::delegated_to(pace, json!({})).await
+    }
+
+    async fn delegated_to(pace: Duration, target: Value) -> Self {
         let h = paced_harness(pace, PermissionMode::FullAccess).await;
         start_parent_turn(&h).await;
         let token = token(&h);
@@ -19,7 +23,7 @@ impl Cloud {
             &h,
             &token,
             "delegate_task",
-            json!({ "task": "Check the build on macOS", "isolation": "cloud" }),
+            json!({ "task": "Check the build on macOS", "isolation": "cloud", "target": target }),
         )
         .await;
         let id = |key: &str| started[key].as_str().unwrap().to_owned();
@@ -124,7 +128,7 @@ async fn a_cloud_task_outlives_a_daemon_restart() {
 }
 
 #[tokio::test]
-async fn cancelling_a_cloud_task_says_the_cloud_agent_runs_on() {
+async fn cancelling_a_cloud_task_stops_it() {
     let cloud = Cloud::delegated(Duration::from_millis(40)).await;
     cloud.until_working().await;
     call(
@@ -136,7 +140,28 @@ async fn cancelling_a_cloud_task_says_the_cloud_agent_runs_on() {
     .await;
     cloud.until(|_| cloud.status().is_terminal()).await;
     assert_eq!(cloud.status(), DelegationStatus::Cancelled);
-    assert_eq!(cloud.notices(SystemCode::CloudAgentContinues), 1);
+}
+
+#[tokio::test]
+async fn a_message_joins_the_turn_the_cloud_agent_is_working_on() {
+    let cloud = Cloud::delegated_to(Duration::from_millis(5), json!({ "model": "steer" })).await;
+    cloud.until_working().await;
+    let sent = call(
+        &cloud.h,
+        &cloud.token,
+        "s1_thread_send",
+        json!({ "threadId": cloud.child, "message": "Look at the linker first", "mode": "steer" }),
+    )
+    .await;
+    assert_eq!(sent["delivery"], "steered", "{sent}");
+    cloud.until(|_| cloud.status().is_terminal()).await;
+    let store = cloud.h.engine.store();
+    let runs = store.runs(&cloud.child).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert!(store.timeline(&cloud.child).unwrap().iter().any(|item| {
+        item.turn_id == runs[0].turn_id
+            && matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "Look at the linker first")
+    }));
 }
 
 #[tokio::test]
@@ -163,18 +188,20 @@ async fn cloud_tasks_need_a_provider_with_cloud_agents_and_full_access() {
 }
 
 #[tokio::test]
-async fn a_follow_up_hands_the_chat_so_far_to_a_new_cloud_agent() {
+async fn a_follow_up_continues_the_same_cloud_agent() {
     let cloud = Cloud::delegated(Duration::from_millis(5)).await;
     cloud.until(|_| cloud.status().is_terminal()).await;
     let store = cloud.h.engine.store().clone();
-    assert!(store.transfers_touching(&cloud.child).unwrap().is_empty());
+    let page = store.thread(&cloud.child).unwrap().cloud;
+    let session = store.agent_session(&cloud.child).unwrap();
+    assert!(session.is_some());
 
     cloud
         .h
         .engine
         .send_message(
             &cloud.child,
-            &s1_protocol::ids::ClientMsgId::from_raw("follow-up"),
+            &ClientMsgId::from_raw("follow-up"),
             s1_daemon::store::NewMessage::text("And on Windows?"),
         )
         .unwrap();
@@ -184,22 +211,7 @@ async fn a_follow_up_hands_the_chat_so_far_to_a_new_cloud_agent() {
             runs.len() == 2 && runs[1].ended_at.is_some()
         })
         .await;
-    let transfers = store.transfers_touching(&cloud.child).unwrap();
-    assert_eq!(transfers.len(), 1);
-    assert_eq!(transfers[0].source_thread_id, cloud.child);
-    assert!(
-        store
-            .pending_transfers_into(&cloud.child)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        store
-            .thread(&cloud.child)
-            .unwrap()
-            .cloud
-            .unwrap()
-            .url
-            .is_some()
-    );
+    assert_eq!(store.agent_session(&cloud.child).unwrap(), session);
+    assert_eq!(store.thread(&cloud.child).unwrap().cloud, page);
+    assert!(store.transfers_touching(&cloud.child).unwrap().is_empty());
 }

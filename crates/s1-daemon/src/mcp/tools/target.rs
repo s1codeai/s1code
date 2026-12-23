@@ -226,6 +226,10 @@ impl Child<'_> {
             return Err(ToolError::invalid("A cloud agent cannot run in plan mode."));
         }
         self.options.clear();
+        self.model = self.model.take().or_else(|| {
+            let model = self.agent.chosen_model(None, None)?;
+            Some(model.model_id.clone())
+        });
         Ok(())
     }
 

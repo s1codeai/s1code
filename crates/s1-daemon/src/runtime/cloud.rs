@@ -1,11 +1,9 @@
 use s1_protocol::event::{StopReason, Usage};
-use s1_protocol::item::SystemCode;
 use s1_protocol::model::{CloudRun, ThreadStatus};
 use s1_provider::{DriverCommand, Prompt};
 use serde_json::{Map, json};
 
 use super::Runtime;
-use crate::store::StoreResult;
 
 impl Runtime {
     fn cloud_run(&self) -> Option<CloudRun> {
@@ -30,25 +28,6 @@ impl Runtime {
             Err(error) => {
                 tracing::error!(thread = %self.thread_id, %error, "cloud agent save failed");
             }
-        }
-    }
-
-    pub(super) fn start_new_cloud_agent(&self) -> StoreResult<()> {
-        let store = self.store();
-        if store.thread(&self.thread_id)?.cloud.is_none() {
-            return Ok(());
-        }
-        store.set_agent_session(&self.thread_id, None)?;
-        store.set_cloud(&self.thread_id, &CloudRun::default())?;
-        Ok(())
-    }
-
-    pub(super) fn note_cloud_agent(&self) {
-        let Some(turn) = &self.turn else {
-            return;
-        };
-        if self.cloud_run().is_some() {
-            self.system_item(turn, SystemCode::CloudAgentContinues, Map::new());
         }
     }
 

@@ -130,6 +130,12 @@ impl Children {
         Some(call)
     }
 
+    pub(super) fn ended(&self, session: &str) -> bool {
+        self.sessions
+            .get(session)
+            .is_none_or(|child| !child.running)
+    }
+
     pub(super) fn update(&mut self, session: &str, update: Value) -> Vec<DriverEvent> {
         let Some(child) = self.sessions.get_mut(session) else {
             return Vec::new();
