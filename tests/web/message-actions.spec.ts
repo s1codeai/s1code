@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { scenarioTest as test, startScenario } from "./scenarios";
+import { scenarioTest as test } from "./scenarios";
 
 test("a sent message shows its actions on hover, on the text's right edge", async ({ page, startChat }) => {
   await startChat("steer", "Line up the actions");
@@ -54,14 +54,17 @@ test.describe("with motion", () => {
 
 test("a web link in a sent message is one link that opens from its icon and reads as its whole address", async ({ page, context, startChat }) => {
   await context.route("https://docs.example/**", (route) => route.fulfill({ body: "docs" }));
-  await startChat("markdown", "Read https://docs.example/guide first");
+  await startChat("steer", "Read https://docs.example/guide first");
+  await expect(page.getByTestId("conversation")).toContainText("Send a follow-up prompt");
   const link = page.getByTestId(/^bubble-text-/).first().getByRole("link", { name: "https://docs.example/guide" });
   const [popup] = await Promise.all([page.waitForEvent("popup"), link.click({ position: { x: 6, y: 10 } })]);
   expect(popup.url()).toBe("https://docs.example/guide");
+  await page.getByTestId("stop").click();
+  await expect(page.getByTestId("stop")).toBeHidden();
 });
 
-test("a long web address shortens to stay inside its bubble at every width", async ({ page }) => {
-  await startScenario(page, "steer", "https://docs.example/a/very/long/address/that/does/not/fit/on/one/line/of/a/bubble/index.html?with=query");
+test("a long web address shortens to stay inside its bubble at every width", async ({ page, startChat }) => {
+  await startChat("steer", "https://docs.example/a/very/long/address/that/does/not/fit/on/one/line/of/a/bubble/index.html?with=query", "Generated Title");
   const chat = page.getByTestId("conversation");
   await expect(chat).toContainText("Send a follow-up prompt");
   const bubble = chat.getByTestId(/^bubble-itm_/).first();

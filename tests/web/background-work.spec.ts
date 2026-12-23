@@ -172,6 +172,7 @@ test("one background subagent stops alone, and continuing it brings the result b
   await side.getByTestId("side-send").click();
   await expect(main.getByText("Received the delegated task update.", { exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("background-work")).toHaveCount(0);
+  await markDone(page, "Review the parser and stop it (en)");
 });
 
 test("the jump to the latest message shares the row with background work and steps aside when they would meet", async ({ page }) => {
