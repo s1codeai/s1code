@@ -173,6 +173,16 @@ const foldStyle = (visible: boolean, duration: number, delay = 0): ViewStyle => 
   transitionTimingFunction: `cubic-bezier(${foldCurve.join(", ")})`,
 });
 
+export function foldSlide(by: number | undefined): ViewStyle {
+  if (by === undefined) return {};
+  return {
+    transform: [{ translateY: by }],
+    transitionProperty: "transform",
+    transitionDuration: motionEnabled() ? foldMs : 0,
+    transitionTimingFunction: `cubic-bezier(${foldCurve.join(", ")})`,
+  };
+}
+
 export function FoldCount(props: { open: boolean; class: string; children: JSX.Element }) {
   let box: ViewRef | undefined;
   const { mounted, visible } = revealState(() => !props.open, motionEnabled, foldMs, () =>

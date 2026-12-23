@@ -254,6 +254,80 @@ test("a long Done list shows its count while folded, sits last and reaches its l
   await expect(id("confirm-dialog")).toBeHidden();
 });
 
+test("folding a scrolled Done list slides everything to its folded place without a jump", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await manyChats(page, "done");
+  const id = (key: string) => page.getByTestId(key);
+  const toggle = id("done-toggle");
+  const workspaces = id("workspaces-toggle");
+  const first = id("thread-thr_extra_0");
+  await expect(id("done-toggle-count")).toHaveText("200");
+  const top = async (row: Locator) => (await row.boundingBox())!.y;
+  const folded = await top(toggle);
+  const start = await top(workspaces);
+  await toggle.click();
+  await expect(id("done-toggle-count")).toHaveCount(0);
+  await expect.poll(async () => (await top(first)) - (await top(toggle))).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((motion) => motion.playState === "running").length)).toBe(0);
+  const opened = await top(toggle);
+  expect(opened).toBeLessThan(folded - 100);
+  const scrolled = opened - (await id("sidebar-scroll").boundingBox())!.y - 60;
+  await toggle.evaluate((element, distance) => {
+    let list = element.parentElement;
+    while (list && !["auto", "scroll"].includes(getComputedStyle(list).overflowY)) list = list.parentElement;
+    if (!list) throw new Error("No scrolling ancestor");
+    list.scrollTop = distance;
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, scrolled);
+  expect(await top(toggle)).toBeCloseTo(opened - scrolled, 0);
+
+  const frames = await page.evaluateHandle(() => {
+    const at = (key: string) => document.querySelector(`[data-testid="${key}"]`)!.getBoundingClientRect().top;
+    const seen: { done: number; workspaces: number }[] = [];
+    const slid = new Set<string>();
+    document.addEventListener("transitionrun", (event) => {
+      const key = (event.target as HTMLElement).dataset.testid;
+      if (event.propertyName === "transform" && key) slid.add(key);
+    });
+    const sample = () => {
+      seen.push({ done: at("done-toggle"), workspaces: at("workspaces-toggle") });
+      requestAnimationFrame(sample);
+    };
+    sample();
+    return { seen, slid };
+  });
+  await toggle.click();
+  await expect(first).toHaveCount(0);
+  await expect.poll(() => top(toggle)).toBeCloseTo(folded, 0);
+  expect(await top(workspaces)).toBeCloseTo(start, 0);
+  const { seen, slid } = await frames.evaluate(({ seen, slid }) => ({ seen, slid: [...slid] }));
+  expect(slid).toContain("done-section");
+  for (const key of ["done", "workspaces"] as const) {
+    const back = seen.findIndex((frame, index) => index > 0 && frame[key] < seen[index - 1]![key] - 0.5);
+    expect(back, `${key} moves back up at ${JSON.stringify(seen.slice(Math.max(0, back - 1), back + 1))}`).toBe(-1);
+  }
+});
+
+test("pressing Done again while it folds turns it back and keeps its rows", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await manyChats(page, "done");
+  const toggle = page.getByTestId("done-toggle");
+  const first = page.getByTestId("thread-thr_extra_0");
+  const idle = () => expect.poll(() => page.evaluate(() => document.getAnimations().filter((motion) => motion.playState === "running").length)).toBe(0);
+  await toggle.click();
+  await expect(first).toBeInViewport();
+  await idle();
+  const opened = (await toggle.boundingBox())!.y;
+  await first.evaluate((element) => { element.dataset.kept = "yes"; });
+  await toggle.evaluate((element) => { element.click(); element.click(); });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await idle();
+  expect((await toggle.boundingBox())!.y).toBeCloseTo(opened, 0);
+  await expect(first).toHaveAttribute("data-kept", "yes");
+  await first.hover();
+  await expect(page.getByTestId("thread-archive-thr_extra_0")).toBeVisible();
+});
+
 test("expanding many chats mounts nearby rows and keeps the last chat's menu attached to it", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await manyChats(page);
