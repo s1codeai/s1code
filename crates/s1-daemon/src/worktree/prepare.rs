@@ -399,6 +399,7 @@ impl Engine {
             url: identity.url,
             base_ref: pull.base_branch.clone(),
             head_ref: pull.head_branch.clone(),
+            head_sha: None,
             state: pull.state,
             is_draft: None,
             merged_at: None,

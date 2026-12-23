@@ -42,7 +42,7 @@ const BRANCH_QUERY: &str =
   repository(owner: $owner, name: $name) {
     pullRequests(first: 20, headRefName: $head, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage }
-      nodes { number title url state isDraft isCrossRepository baseRefName headRefName updatedAt mergedAt }
+      nodes { number title url state isDraft isCrossRepository baseRefName headRefName headRefOid updatedAt mergedAt }
     }
   }
 }";
@@ -684,6 +684,7 @@ impl Node {
                 .map_or_else(|| repo.identity(self.number).url, |url| url.url),
             base_ref: self.base_ref_name.clone(),
             head_ref: self.head_ref_name.clone(),
+            head_sha: self.head_ref_oid.clone(),
             state: read_status(self),
             is_draft: Some(self.is_draft),
             merged_at: self.merged_at.clone(),

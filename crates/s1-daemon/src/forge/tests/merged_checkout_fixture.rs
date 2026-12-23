@@ -99,6 +99,58 @@ async fn a_squash_merged_checkout_is_removed_after_closing_its_idle_session() {
 }
 
 #[tokio::test]
+async fn a_merged_branch_offers_no_second_pull_request_until_it_has_new_commits() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = repository(temp.path()).await;
+    let (_server, address, state) = fixture(temp.path()).await;
+    let engine = watched_engine(temp.path(), address, &fake_path(temp.path())).await;
+    let project = checkout_engine(&engine, temp.path(), &root);
+    let (thread, path) = checkout(&engine, &project, "topic").await;
+    let origin = "https://github.com/s1-test/demo.git";
+    repo::git(&root, &["remote", "add", "origin", origin])
+        .await
+        .unwrap();
+    commit(&path, "topic").await;
+    let topic = repo::head(&path).await.unwrap();
+    commit(&path, "more work").await;
+    let ahead = repo::head(&path).await.unwrap();
+    let offers = async |status: &str, head: &str| {
+        let answer = serde_json::json!({"routes": {"POST /graphql PullRequestsByHead": {
+            "body": {"data": {"repository": {"pullRequests": {"nodes": [{
+                "number": 7, "title": "Topic", "url": "https://github.com/s1-test/demo/pull/7",
+                "state": status, "isDraft": false, "isCrossRepository": false,
+                "headRefName": "topic", "headRefOid": head, "baseRefName": "main",
+            }]}}}}
+        }}});
+        std::fs::write(&state, serde_json::to_vec(&answer).unwrap()).unwrap();
+        let repo = engine.git_at(&path).github_repository().await.unwrap();
+        engine.invalidate_branch_pull_request(&repo, "topic");
+        let info = engine.git_action_info(&thread).await.unwrap();
+        (info.branch_pr_absent, info.pr_merged)
+    };
+    let unknown = "0".repeat(40);
+
+    assert_eq!(offers("OPEN", &ahead).await, (false, false));
+    assert_eq!(offers("CLOSED", &ahead).await, (true, false));
+    assert_eq!(offers("MERGED", &ahead).await, (true, true));
+    assert_eq!(offers("MERGED", &topic).await, (true, false));
+    assert_eq!(offers("MERGED", &unknown).await, (true, false));
+
+    for args in [
+        ["update-ref", "refs/remotes/origin/topic", &ahead].as_slice(),
+        &["config", "branch.topic.remote", "origin"],
+        &["config", "branch.topic.merge", "refs/heads/topic"],
+    ] {
+        repo::git(&path, args).await.unwrap();
+    }
+    assert_eq!(offers("MERGED", &unknown).await, (true, true));
+    repo::git(&path, &["reset", "-q", "--hard", &topic])
+        .await
+        .unwrap();
+    assert_eq!(offers("MERGED", &ahead).await, (true, true));
+}
+
+#[tokio::test]
 async fn the_sweep_keeps_a_branch_without_its_own_commits_and_removes_merged_ones() {
     let temp = tempfile::tempdir().unwrap();
     let root = repository(temp.path()).await;

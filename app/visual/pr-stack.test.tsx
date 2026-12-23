@@ -124,7 +124,7 @@ test("a native stack merge requires a second click", async () => {
   await app.press("id:thread-pr-chip");
   await app.waitFor("text:Merge through this PR");
   await app.press("id:pr-merge");
-  await app.waitFor("text:Confirm merge");
+  await app.waitFor("id:pr-merge >> text:Merge into main?");
   await app.press("id:pr-merge");
   await app.waitFor("id:pr-merge", { state: "gone" });
   await app.waitFor("id:pr-stack-layer-2");

@@ -99,6 +99,20 @@ pub async fn has_commit(cwd: &Path, reference: &str) -> bool {
     resolve_commit(cwd, reference).await.is_ok()
 }
 
+pub(crate) async fn is_ancestor(cwd: &Path, commit: &str, of: &str) -> Option<bool> {
+    let output = GitCommand::new(cwd)
+        .args(["merge-base", "--is-ancestor", commit, of])
+        .allow_non_zero_exit()
+        .run()
+        .await
+        .ok()?;
+    match output.code {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
 pub async fn local_branches(cwd: &Path) -> Vec<String> {
     git(
         cwd,

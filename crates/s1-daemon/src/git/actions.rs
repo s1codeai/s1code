@@ -5,7 +5,9 @@ use s1_protocol::git_action::{
     GitActionProgressLabel, GitActionProgressPhase, GitPushStep, GitRunStackedActionParams,
 };
 use s1_protocol::ids::ThreadId;
+use s1_protocol::model::GitStatus;
 use s1_protocol::platform::canonicalize;
+use s1_protocol::pull_request::PullRequestState;
 use s1_protocol::workbench::{
     GitActionInfo, GitCommitMessage, GitCommitMessageParams, GitPullResult, GitPullStatus,
 };
@@ -68,6 +70,23 @@ s1_protocol::string_enum! {
 
 pub(super) fn failure(reason: GitActionFailure) -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", reason.as_str())
+}
+
+enum BranchPull {
+    Unknown,
+    Open,
+    Absent,
+    Merged,
+}
+
+async fn holds_checkout(git: &Git, status: &GitStatus, merged: Option<&str>) -> bool {
+    let (Some(head), Some(merged)) = (status.head_sha.as_deref(), merged) else {
+        return false;
+    };
+    head == merged
+        || repo::is_ancestor(&git.root, head, merged)
+            .await
+            .unwrap_or(status.has_upstream && status.ahead == 0)
 }
 
 fn commit_oid(output: &GitOutput) -> Option<&str> {
@@ -464,23 +483,12 @@ impl Engine {
         let can_generate =
             commit_writing::generator(self.launcher(), &self.settings(), Some(&thread.agent_id))
                 .is_some();
-        let branch_pr_absent = if has_remote
-            && can_generate
-            && !status.is_default_ref
-            && status.behind == 0
-            && let Some(branch) = &status.branch
-            && let Some(repo) = git.github_repository().await
-        {
-            self.branch_pull_request(&repo, branch)
-                .await
-                .is_ok_and(|pr| {
-                    pr.is_none_or(|pr| {
-                        pr.state != s1_protocol::pull_request::PullRequestState::Open
-                    })
-                })
+        let pull = if has_remote && !status.is_default_ref {
+            self.branch_pull(&git, &status).await
         } else {
-            false
+            BranchPull::Unknown
         };
+        let branch_pr_absent = matches!(pull, BranchPull::Absent | BranchPull::Merged);
         Ok(GitActionInfo {
             repo: true,
             branch: status.branch,
@@ -494,10 +502,37 @@ impl Engine {
             can_generate,
             can_create_pr: branch_pr_absent,
             branch_pr_absent,
+            pr_merged: matches!(pull, BranchPull::Merged),
             merging: git.merge_in_progress().await,
             unresolved_conflicts: git.unresolved_conflicts().await?,
             busy: thread.status.is_busy(),
         })
+    }
+
+    async fn branch_pull(&self, git: &Git, status: &GitStatus) -> BranchPull {
+        let Some(branch) = &status.branch else {
+            return BranchPull::Unknown;
+        };
+        let Some(repo) = git.github_repository().await else {
+            return BranchPull::Unknown;
+        };
+        let Ok(pull) = self.branch_pull_request(&repo, branch).await else {
+            return BranchPull::Unknown;
+        };
+        let Some(pull) = pull else {
+            return BranchPull::Absent;
+        };
+        match pull.state {
+            PullRequestState::Open => BranchPull::Open,
+            PullRequestState::Closed => BranchPull::Absent,
+            PullRequestState::Merged => {
+                if holds_checkout(git, status, pull.head_sha.as_deref()).await {
+                    BranchPull::Merged
+                } else {
+                    BranchPull::Absent
+                }
+            }
+        }
     }
 
     pub(crate) async fn generate_commit_message(

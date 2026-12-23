@@ -41,6 +41,16 @@ export const mergeLabel: Record<PullRequestMergeMethod, () => string> = {
   rebase: () => t("pr.rebase"),
   fastForward: () => t("pr.fastForward"),
 };
+const BASE_LIMIT = 16;
+
+export const confirmMergeText = (base?: string | null) => {
+  if (!base) return t("pr.confirmMerge");
+  return t("pr.confirmMergeInto", { base: base.length > BASE_LIMIT ? `${base.slice(0, BASE_LIMIT - 1)}…` : base });
+};
+
+export const mergeTargetText = (target: { method: PullRequestMergeMethod; head: string; base?: string | null }) =>
+  t("pr.confirmTarget", { method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.base ?? "" });
+
 export function MergeSplit(props: { split: boolean; tooltip?: JSX.Element; children: JSX.Element }) {
   const height = rowSlot().height();
   return <View class="shrink-0 flex-row items-center" classList={{ [`bg-surface-2 ${control[height].corner}`]: props.split }} tooltip={props.tooltip}>{props.children}</View>;
@@ -230,6 +240,8 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
   });
 
   const pin = () => stackPin(stack(), props.pr.number, "merge");
+  const base = () => pin()?.base ?? panel()?.baseBranch;
+  const confirmText = () => confirmMergeText(base());
   const methods = () => (panel()?.mergeMethods ?? []).filter((method) => !pin() || method !== "fastForward");
   const methodTarget = () => ({ ...props.pr, envId: props.thread.envId, projectId: props.thread.projectId });
   const selected = () => reviewMergeMethod(methodTarget(), methods());
@@ -270,7 +282,7 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     }
   };
   const mergeText = () => {
-    if (armed("primary")) return t("pr.confirmMerge");
+    if (armed("primary")) return confirmText();
     if (pin()) return t("pr.mergeStack");
     const chosen = selected();
     return chosen ? mergeLabel[chosen]() : t("pr.merge");
@@ -340,7 +352,7 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     if (enabled()) void action.run({ kind: "rerun", send: () => rerunPullRequestChecks(props.thread, props.pr) });
   };
   return {
-    stackData, stack, rebasing, refresh, action, refreshing, pin, methods, methodTarget, selected, validStack, enabled,
+    stackData, stack, rebasing, refresh, action, refreshing, pin, base, confirmText, methods, methodTarget, selected, validStack, enabled,
     mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod, resolve,
     asked, offersDelete, automatic, stopped, canWait, wait, stopWaiting, canUpdate, update, rerun,
   };
@@ -360,7 +372,7 @@ export const automaticText = (automatic: Automatic, waitsForReview: boolean) => 
 
 export function useThreadPullRequestActions(props: Target & { context: "thread" | "page"; onChanged?: () => void }, detail: PullRequestDetailState): PullRequestDetailSlots {
   const {
-    stackData, stack, rebasing, refresh, action, methods, selected, validStack, enabled,
+    stackData, stack, rebasing, refresh, action, base, confirmText, methods, selected, validStack, enabled,
     mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod,
     asked, automatic, stopped, canWait, wait, stopWaiting, canUpdate, update,
   } = usePullRequestDecisions(props, detail);
@@ -392,6 +404,10 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     }
     return undefined;
   };
+  const targetTip = () => {
+    const target = confirm.value()?.target ?? mergeTarget();
+    return target ? <Tip label={mergeTargetText({ ...target, base: base() })} placement="bottom" /> : undefined;
+  };
   const waitStatus = () => {
     const current = automatic();
     if (current?.by === "daemon") {
@@ -407,13 +423,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     hasStack: () => !!stack() || !!stackData.error() || !!stackData()?.error,
     blockMerge: () => !validStack() || !!stack(),
     hasOutcome: () => Boolean(action.state() && !(action.state() === "queued" && panel()?.inMergeQueue)) || held() !== undefined,
-    status: () => {
-      const target = confirm.value()?.target ?? (action.state() === "busy" ? action.target() : undefined);
-      if (target) return t("pr.confirmTarget", {
-        method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? panel()?.baseBranch ?? "",
-      });
-      return action.state() ? statusText() : waitStatus();
-    },
+    status: () => action.state() && action.state() !== "busy" ? statusText() : waitStatus(),
     statusTone: () => {
       if (action.state() === "failed") return "destructive";
       if (action.state() === "verify" || action.state() === "changed" || (!action.state() && !automatic() && stopped())) return "warning";
@@ -439,14 +449,14 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
               testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />
           </If>
         }>
-          <MergeSplit split>
+          <MergeSplit split tooltip={targetTip()}>
             <View onTouchStart={(event) => {
               if (!armed("primary")) return;
               noteInput();
               event.stopPropagation();
             }}>
               <Button variant="solid" icon="merged" label={action.state() === "busy" ? t("review.merging") : mergeText()}
-                labels={[t("pr.mergeStack"), t("pr.confirmMerge"), t("review.merging"), ...methods().map((method) => mergeLabel[method]())]}
+                labels={[t("pr.mergeStack"), confirmText(), t("review.merging"), ...methods().map((method) => mergeLabel[method]())]}
                 testID="pr-merge" busy={action.state() === "busy"} disabled={!mergeTarget() || action.state() === "busy"}
                 onPress={() => merge("primary")} />
             </View>
