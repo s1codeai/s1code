@@ -1,3 +1,5 @@
+import * as Stream from "effect/Stream";
+import * as Release from "./ManagedEndpointReleaseQueue.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
@@ -1167,5 +1169,81 @@ describe("ManagedEndpointProvider", () => {
         { name: expectedManagedTunnelName("env_shared", "user_DEF"), isDeleted: false },
       ]);
     }).pipe(Effect.provide(layerProvider(makeTunnelClient(tunnelCalls))));
+  });
+});
+
+describe("queued tunnel releases", () => {
+  const key = { userId: "user_ABC", environmentId: "env_ABC" };
+  const job: Release.ReleaseJob = {
+    ...key, tunnelId: "tunnel-id", status: "down",
+    inactiveBefore: "2026-06-01T00:05:00.000Z", legacy: false,
+  };
+
+  function batch(bodies: readonly unknown[], mode: RelayConfiguration.ManagedEndpointCleanupMode = "enabled") {
+    const decisions: Array<{ id: string; retry?: number }> = [];
+    const messages = bodies.map((body, index) => {
+      const id = String(index);
+      return {
+        id, body, attempts: 1, timestamp: new Date("2026-06-01T02:05:00.000Z"),
+        ack: () => { decisions.push({ id }); },
+        retry: (options?: { delaySeconds?: number }) => {
+          decisions.push({ id, retry: options?.delaySeconds ?? 0 });
+        },
+      };
+    });
+    const run = Release.processBatch(Stream.fromIterable(messages)).pipe(
+      Effect.provide(RelayConfiguration.layer({
+        ...config, managedEndpointCleanupMode: mode, legacyManagedEndpointCleanupMode: "off",
+      })),
+    );
+    return { decisions, run };
+  }
+
+  it.effect("requires an enabled policy at delivery and never retries a stale allocation", () => {
+    const calls: TunnelCall[] = [];
+    const allocations = makeAllocations();
+    return Effect.gen(function* () {
+      const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+      yield* provider.provision({ ...key, origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 } });
+      for (const mode of ["off", "dry-run"] as const) {
+        const skipped = batch([job], mode);
+        expect(yield* skipped.run).toMatchObject({ disabled: 1, deleted: 0 });
+        expect(skipped.decisions).toEqual([{ id: "0" }]);
+      }
+      const stale = batch([{ ...job, tunnelId: "older" }, { ...job, legacy: true }]);
+      expect(yield* stale.run).toMatchObject({ skipped: 1, disabled: 1, deleted: 0 });
+      expect(stale.decisions).toEqual(expect.arrayContaining([{ id: "0" }, { id: "1" }]));
+      expect(calls.map((call) => call.operation)).not.toContain("delete");
+      const live = batch([job]);
+      expect(yield* live.run).toMatchObject({ deleted: 1, failed: 0 });
+      expect(live.decisions).toEqual([{ id: "0" }]);
+      const duplicate = batch([job]);
+      expect(yield* duplicate.run).toMatchObject({ skipped: 1, deleted: 0, failed: 0 });
+      expect(calls.filter((call) => call.operation === "delete")).toHaveLength(1);
+      expect((yield* allocations.get(key))?.tunnelReleasedAt).toBeNull();
+      expect(yield* provider.releaseWithOutcome({
+        ...key, expectedTunnelId: job.tunnelId, expectedStatus: job.status,
+        expectedInactiveBefore: job.inactiveBefore, markReleased: true,
+      })).toBe("gone");
+      expect((yield* allocations.get(key))?.tunnelReleasedAt).not.toBeNull();
+    }).pipe(Effect.provide(layerProvider(makePersistentTunnelClient(calls), makeDnsClient(), allocations)));
+  });
+
+  it.effect("backs off for a rate limit and gives malformed messages no deletion authority", () => {
+    const client = ManagedEndpointProvider.ManagedEndpointTunnelClient.of({
+      ...makePersistentTunnelClient(),
+      delete: (tunnelId) => Effect.fail(new ManagedEndpointProvider.ManagedEndpointTunnelClientError({
+        operation: "delete", tunnelId, cause: { _tag: "TooManyRequests" },
+      })),
+    });
+    return Effect.gen(function* () {
+      const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+      yield* provider.provision({ ...key, origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 } });
+      const limited = batch([job, { ...job, status: "healthy" }]);
+      expect(yield* limited.run).toMatchObject({ rateLimited: true, deleted: 0, failed: 1 });
+      expect(limited.decisions).toEqual(expect.arrayContaining([
+        { id: "0", retry: 120 }, { id: "1", retry: 0 },
+      ]));
+    }).pipe(Effect.provide(layerProvider(client)));
   });
 });

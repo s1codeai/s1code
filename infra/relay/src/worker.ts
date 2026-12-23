@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle/Postgres";
@@ -29,6 +30,8 @@ import * as CloudMintSigner from "./auth/CloudMintSigner.ts";
 import * as RelayHttpApi from "./http/Api.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
 import {
+  MAINTENANCE_CRON,
+  maintenancePolicy,
   PRODUCTION_STAGE,
   RELAY_WORKER_OBSERVABILITY,
   relayResourceNameForStage,
@@ -46,6 +49,7 @@ import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as HostRequests from "./environments/HostRequests.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
+import * as ManagedEndpointReleaseQueue from "./environments/ManagedEndpointReleaseQueue.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
 import * as ManagedTunnelLimits from "./environments/ManagedTunnelLimits.ts";
 import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
@@ -82,6 +86,8 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerHostEnrollmentApi,
 );
 
+const RelayTunnelReleaseQueue = Cloudflare.Queues.Queue("RelayTunnelReleaseQueue");
+const RelayTunnelReleaseDeadLetterQueue = Cloudflare.Queues.Queue("RelayTunnelReleaseDeadLetterQueue");
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
 
 export class Api extends Cloudflare.Worker<Api, {}>()("Api") {}
@@ -130,9 +136,16 @@ export const layer = Api.make(
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
     const managedEndpointZoneName = yield* managedEndpointZone.name;
-    const managedEndpointCleanupMode = yield* RelayConfiguration.managedEndpointCleanupModeConfig;
-    const legacyManagedEndpointCleanupMode =
-      yield* RelayConfiguration.legacyManagedEndpointCleanupModeConfig;
+    const { managedEndpointCleanupMode, legacyManagedEndpointCleanupMode, canRelease } =
+      maintenancePolicy(
+        stage,
+        yield* RelayConfiguration.managedEndpointCleanupModeConfig,
+        yield* RelayConfiguration.legacyManagedEndpointCleanupModeConfig,
+      );
+    const tunnelReleaseQueue = canRelease ? yield* RelayTunnelReleaseQueue : undefined;
+    const tunnelReleaseQueueSender = tunnelReleaseQueue === undefined
+      ? undefined
+      : yield* Cloudflare.Queues.WriteQueue(tunnelReleaseQueue);
     const legacyTunnelGraceMinutes = Option.getOrUndefined(
       yield* RelayConfiguration.legacyTunnelGraceMinutesConfig,
     );
@@ -196,6 +209,25 @@ export const layer = Api.make(
       });
     });
 
+    const layerTunnelReleaseQueueSender = Layer.succeed(
+      ManagedEndpointReleaseQueue.ManagedEndpointReleaseQueueSender,
+      ManagedEndpointReleaseQueue.ManagedEndpointReleaseQueueSender.of({
+        sendBatch: Effect.fn("ManagedEndpointReleaseQueueSender.sendBatch")(
+          function* (jobs) {
+            if (tunnelReleaseQueueSender === undefined) {
+              return yield* Effect.die("Tunnel release is disabled");
+            }
+            yield* Effect.forEach(
+              Arr.chunksOf(jobs, 100),
+              (chunk) => tunnelReleaseQueueSender.sendBatch(chunk.map((body) => ({ body }))),
+              { discard: true },
+            );
+          },
+          Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext),
+        ),
+      }),
+    );
+
     const layerRuntime = Layer.empty.pipe(
       Layer.provideMerge(EnvironmentConnector.layer),
       Layer.provideMerge(
@@ -208,7 +240,7 @@ export const layer = Api.make(
       ),
       Layer.provideMerge(
         Layer.mergeAll(
-          ManagedEndpointReaper.layer,
+          ManagedEndpointReaper.layer.pipe(Layer.provide(layerTunnelReleaseQueueSender)),
           AccountDeletion.layer.pipe(
             Layer.provide(
               AccountEmails.layer({
@@ -256,18 +288,49 @@ export const layer = Api.make(
       Layer.provide(layerRuntime),
     );
 
-    yield* Cloudflare.Workers.cron("*/5 * * * *", () =>
+    if (tunnelReleaseQueue !== undefined) {
+      yield* Cloudflare.Queues.consumeQueueMessages<unknown>(
+        tunnelReleaseQueue,
+        {
+          batchSize: 20,
+          maxConcurrency: 3,
+          maxRetries: 5,
+          maxWaitTime: "5 seconds",
+          retryDelay: "60 seconds",
+          deadLetterQueue: yield* RelayTunnelReleaseDeadLetterQueue,
+        },
+        (stream) =>
+          ManagedEndpointReleaseQueue.processBatch(stream).pipe(Effect.provide(layerRuntime)),
+      );
+    }
+
+    yield* Cloudflare.Workers.cron(MAINTENANCE_CRON, () =>
       Effect.all(
         [
-          DpopProofs.DpopProofReplay.pipe(
-            Effect.flatMap((dpopProofs) => dpopProofs.pruneExpired),
-            Effect.andThen(
-              HostRequests.HostRequests.pipe(Effect.flatMap((requests) => requests.pruneExpired)),
-            ),
+          ManagedEndpointReaper.ManagedEndpointReaper.pipe(
+            Effect.flatMap((reaper) => reaper.sweep.pipe(Effect.timeout("55 seconds"))),
+            Effect.tap((result) => Effect.logInfo("Managed tunnel inventory", result)),
             Effect.catchCause((cause) =>
               Cause.hasInterrupts(cause)
                 ? Effect.interrupt
-                : Effect.logWarning("Failed to prune expired relay state", { cause }),
+                : Effect.logWarning("Failed to list inactive managed tunnels", { cause }),
+            ),
+            Effect.withSpan("relay.cron.tunnel_reaper"),
+          ),
+          DpopProofs.DpopProofReplay.pipe(
+            Effect.flatMap((dpopProofs) => dpopProofs.pruneExpired),
+            Effect.catchCause((cause) =>
+              Cause.hasInterrupts(cause)
+                ? Effect.interrupt
+                : Effect.logWarning("Failed to prune expired proof records", { cause }),
+            ),
+          ),
+          HostRequests.HostRequests.pipe(
+            Effect.flatMap((requests) => requests.pruneExpired),
+            Effect.catchCause((cause) =>
+              Cause.hasInterrupts(cause)
+                ? Effect.interrupt
+                : Effect.logWarning("Failed to prune expired host requests", { cause }),
             ),
           ),
           AccountDeletion.AccountDeletion.pipe(
@@ -281,19 +344,6 @@ export const layer = Api.make(
               Cause.hasInterrupts(cause)
                 ? Effect.interrupt
                 : Effect.logError("Failed to process account deletions", { cause }),
-            ),
-          ),
-          ManagedEndpointReaper.ManagedEndpointReaper.pipe(
-            Effect.flatMap((reaper) => reaper.sweep.pipe(Effect.timeout("2 minutes"))),
-            Effect.tap((result) =>
-              result.scanned > 0
-                ? Effect.logInfo("Finished managed tunnel cleanup", result)
-                : Effect.void,
-            ),
-            Effect.catchCause((cause) =>
-              Cause.hasInterrupts(cause)
-                ? Effect.interrupt
-                : Effect.logWarning("Failed to clean up inactive managed tunnels", { cause }),
             ),
           ),
         ],
@@ -333,6 +383,8 @@ export const layer = Api.make(
       Layer.empty.pipe(
         Layer.provideMerge(Cloudflare.Hyperdrive.ConnectBinding),
         Layer.provideMerge(Cloudflare.Workers.CronEventSourceLive),
+        Layer.provideMerge(Cloudflare.Queues.WriteQueueBinding),
+        Layer.provideMerge(Cloudflare.Queues.EventSourceLive),
         Layer.provideMerge(Cloudflare.Workers.RateLimitBinding),
         Layer.provideMerge(ManagedTunnelBinding.ManagedTunnelBinding),
         Layer.provideMerge(Cloudflare.DNS.ReadWriteDnsHttp),

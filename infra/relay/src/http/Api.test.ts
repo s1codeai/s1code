@@ -327,6 +327,7 @@ function layerRelayUnlinkTest(input?: {
         reconcileOrigin: input?.reconcileOrigin ?? (() => Effect.succeed("ready")),
         prepareDeprovision: input?.prepareDeprovision ?? (() => Effect.succeed(null)),
         deprovision: input?.deprovision ?? (() => Effect.succeed(true)),
+        releaseWithOutcome: () => Effect.die("unused release"),
         release: input?.release ?? (() => Effect.die("unused release")),
       }),
     ),

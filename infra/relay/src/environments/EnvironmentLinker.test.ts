@@ -130,6 +130,7 @@ function layerTest(input?: {
           reconcileOrigin: () => Effect.succeed("ready"),
           prepareDeprovision: input?.prepareDeprovision ?? (() => Effect.succeed(null)),
           deprovision: input?.deprovision ?? (() => Effect.succeed(true)),
+          releaseWithOutcome: () => Effect.die("unused release"),
           release: () => Effect.succeed(true),
           provision: () =>
             Effect.succeed({

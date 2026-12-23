@@ -1,3 +1,4 @@
+import type { ManagedEndpointCleanupMode } from "./Config.ts";
 import type { RelayManagedEndpoint } from "../vendor/contracts/relay.ts";
 import * as Schema from "effect/Schema";
 
@@ -7,6 +8,22 @@ const DNS_LABEL_MAX_LENGTH = 63;
 const MANAGED_ENDPOINT_HASH_LENGTH = 16;
 const MANAGED_ENDPOINT_TUNNEL_PREFIX = "s1coderelay-managedendpoint";
 export const PRODUCTION_STAGE = "prod";
+export const MAINTENANCE_CRON = "0 * * * *";
+export const MAINTENANCE_WINDOW_MS = 60 * 60 * 1_000;
+
+export function maintenancePolicy(
+  stage: string,
+  requested: ManagedEndpointCleanupMode,
+  requestedLegacy: ManagedEndpointCleanupMode,
+) {
+  const managedEndpointCleanupMode = stage === PRODUCTION_STAGE ? "dry-run" : requested;
+  const legacyManagedEndpointCleanupMode = stage === PRODUCTION_STAGE ? "dry-run" : requestedLegacy;
+  return {
+    managedEndpointCleanupMode,
+    legacyManagedEndpointCleanupMode,
+    canRelease: managedEndpointCleanupMode === "enabled" || legacyManagedEndpointCleanupMode === "enabled",
+  };
+}
 
 export const RELAY_WORKER_OBSERVABILITY = {
   enabled: true,

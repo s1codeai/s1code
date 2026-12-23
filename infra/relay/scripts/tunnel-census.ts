@@ -10,6 +10,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import { managedEndpointTunnelNamePrefix } from "../src/deploymentConfig.ts";
+
 const PREFIX = "s1coderelay-managedendpoint-";
 const PAGE_SIZE = 1_000;
 const DAY_MS = 86_400_000;
@@ -35,10 +37,14 @@ const ageBucket = (tunnel: Tunnel, now: number) => {
   if (days > 90) return ">90d";
   if (days > 30) return ">30d";
   if (days > 7) return ">7d";
-  return "<=7d";
+  if (days >= 2) return "2d-7d";
+  if (days >= 2 / 24) return "2h-2d";
+  return days >= 1 / 24 ? "1h-2h" : "<1h";
 };
 
 const main = Effect.gen(function* () {
+  const stage = process.argv[2];
+  const prefix = stage ? managedEndpointTunnelNamePrefix(stage) : PREFIX;
   const accountId = yield* Config.String("CLOUDFLARE_ACCOUNT_ID");
   const token = yield* Config.Redacted("CLOUDFLARE_API_TOKEN");
   const client = yield* HttpClient.HttpClient;
@@ -48,7 +54,7 @@ const main = Effect.gen(function* () {
     HttpClientRequest.get(`https://api.cloudflare.com/client/v4/accounts/${accountId}/cfd_tunnel`, {
       urlParams: {
         is_deleted: "false",
-        include_prefix: PREFIX,
+        include_prefix: prefix,
         per_page: String(PAGE_SIZE),
         page: String(page),
       },
@@ -65,6 +71,7 @@ const main = Effect.gen(function* () {
   for (let page = 1; ; page += 1) {
     const tunnels = yield* listPage(page);
     for (const tunnel of tunnels) {
+      if (!tunnel.name?.startsWith(prefix) || (stage && stageOf(tunnel.name) !== stage)) continue;
       total += 1;
       const idle =
         tunnel.status === "down" || tunnel.status === "inactive" ? ageBucket(tunnel, now) : "-";
