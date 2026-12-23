@@ -20,6 +20,7 @@ import { expandedKeys, lastToggled } from "./expanded";
 import { glance } from "./glance";
 import { AgentText } from "./AgentText";
 import { Bubble, QueuedBubble } from "./Bubble";
+import { MessageSlot } from "./MessageStatus";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { PlanCard } from "./PlanCard";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
@@ -66,9 +67,9 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
   };
   switch (kind) {
     case "worktreeSetup":
-      return <WorktreeSetup />;
+      return <MessageSlot><WorktreeSetup /></MessageSlot>;
     case "bubble":
-      return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} bound={bound} />;
+      return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} setup={as<"bubble">().setup === true} fresh={fresh} bound={bound} />;
     case "queued":
       return <QueuedBubble itemId={as<"queued">().itemId} />;
     case "worked":
@@ -164,10 +165,10 @@ export function Conversation(props: { inset?: number }) {
       delegationActive: subagentActive,
     });
     if (hasSetup()) {
-      const bubble = rows.findIndex((row) => row.kind === "bubble");
-      rows.splice(bubble < 0 ? rows.length : bubble + 1, 0, {
-        kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 4,
-      });
+      const index = rows.findIndex((row) => row.kind === "bubble");
+      const bubble = rows[index];
+      if (bubble?.kind === "bubble") rows[index] = { ...bubble, setup: true };
+      else rows.push({ kind: "worktreeSetup", key: "worktree-setup", gap: 0 });
     }
     return rows;
   });

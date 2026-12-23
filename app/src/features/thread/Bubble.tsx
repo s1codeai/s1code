@@ -43,6 +43,8 @@ import { prefs } from "../settings/prefs";
 import { draftsChanged } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
+import { MessageSlot } from "./MessageStatus";
+import { WorktreeSetup } from "./WorktreeSetup";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival, landed, Morph, moving } from "../../ui/motion";
 import { onGlance } from "./glance";
@@ -182,7 +184,7 @@ const bubbleTint = "bg-bubble dark:bg-surface-1";
 
 const editingMessage = signal<string | null>(null);
 
-export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean; bound: () => boolean }) {
+export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; fresh: (key: string) => boolean; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const enter = () => arrival(props.fresh(props.rowKey));
   const motion = createMotion({ enter: untracked(enter) });
@@ -254,7 +256,12 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
             <MenuItem label={t("rewind.menu")} disabled={!rewindable() || scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
               testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
           </ContextMenu>
-          <If when={!pending()} else={<If when={!undelivered()}><View class="h-6" /></If>}>
+          <If when={!pending() && !props.setup} else={
+            <MessageSlot>
+              <If when={props.setup}><WorktreeSetup /></If>
+              <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
+            </MessageSlot>
+          }>
             <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
               <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt>
               <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
@@ -274,7 +281,6 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </DraftImageThread.Provider>
         )}
       </Morph>
-      <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
     </View>
   );
 }
