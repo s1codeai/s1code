@@ -1,6 +1,6 @@
 import { Scroll, View } from "nsh";
 import { copyText } from "../../shared/feedback";
-import { workbenchPanes } from "../../shared/panes";
+import { openBrowserPane, workbenchPanes } from "../../shared/panes";
 import { nativeBrowser } from "../../store/browser";
 import type { MessageLinks } from "../../ui/MessageLinks";
 import { ThreadScopeContext } from "./scope";
@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { focusRing, linkCursor, referenceHover } from "../../ui/styles";
 import { LOCAL, threadOf } from "../../store/session";
-import { browserBlocked, browserLabel, paneFor, openRecentBrowser, showBrowser } from "../workbench/browser/state";
+import { browserBlocked, browserLabel, paneFor, openRecentBrowser } from "../workbench/browser/state";
 import { t } from "nsh/i18n";
 import { Icon } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
@@ -42,7 +42,7 @@ export function BrowserReference(props: { tabId: string; onOpen?: () => void }) 
     <If when={pane()}>
       {(tab) => <View class="max-w-full items-start">
         <Button testID="browser-reference" label={browserLabel(tab())} icon="web" size="small" variant="outline"
-          onPress={() => { showBrowser(tab()); props.onOpen?.(); }} />
+          onPress={() => { openBrowserPane(tab()); props.onOpen?.(); }} />
       </View>}
     </If>
   );

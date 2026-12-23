@@ -151,7 +151,7 @@ function ChatMenu(props: { chat: ReviewChatState; thread: ThreadView; title: str
       <MenuItem icon="new-chat" label={t("pr.chatNew")} testID="pr-chat-new" disabled={props.thread.busy} onSelect={props.chat.renew} />
       <MenuItem icon="external" label={t("pr.chatOpenFull")} testID="pr-chat-full" onSelect={openFull} />
       <If when={side()}>
-        <MenuItem icon="reply" label={t("sideChat.bringBack")} disabled={sideChatAnswer().length === 0} onSelect={() => bringToMainChat(props.title)} />
+        <MenuItem icon="reply" label={t("sideChat.bringBack")} disabled={!sideChatAnswer()} onSelect={() => bringToMainChat(props.title)} />
       </If>
     </Menu>
   );

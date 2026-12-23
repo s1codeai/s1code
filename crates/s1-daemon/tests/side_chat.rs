@@ -523,6 +523,7 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
             version: 1,
             context_id: "result_example".into(),
             label: "Example".into(),
+            thread_id: Some("thr_source".into()),
             item_id: "itm_example".into(),
             format: s1_protocol::context::ResultFormat::Code,
             text: "parse_line(input)".into(),
@@ -550,7 +551,7 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
             "<context kind=\"mention\" id=\"mention_parser\">\n",
             "path: src/parser.rs\n</context>\n",
             "<context kind=\"result\" id=\"result_example\">\n",
-            "itemId: itm_example\nformat: code\nQuoted result:\n  parse_line(input)\n",
+            "threadId: thr_source\nitemId: itm_example\nformat: code\nQuoted result:\n  parse_line(input)\n",
             "</context>\n</s1_context>"
         )),
         "{prompt}"

@@ -28,7 +28,6 @@ const rows = {
   access: settingText("settings.browser.access"),
   profile: settingText("settings.browser.profile", { keywords: ["Cookie", "Incognito"], aliases: ["browser.addProfile", "browser.private"] }),
   links: settingText("browser.links"),
-  floating: settingText("browser.floating"),
   search: settingText("browser.searchEngine", { keywords: ["Google", "DuckDuckGo", "Bing"] }),
   viewport: settingText("browser.viewport", { aliases: ["browser.phone", "browser.tablet", "browser.desktop"] }),
   zoom: settingText("browser.zoom"),
@@ -168,8 +167,6 @@ function Browsing() {
             <Icon name="rename" size={14} tone="3" />
           </SettingRow>
         </If>
-        <SwitchRow entry={rows.floating} description={t("browser.floatingHint")} testID="setting-browser-floating" disabled={disabled()}
-          checked={current().floatingPreview} save={(enabled) => save({ kind: "floating_preview", enabled })} />
       </SettingGroup>
       <SettingGroup label={t("settings.browser.newTabs")}>
         <SelectRow entry={rows.viewport} testID="setting-browser-viewport" value={current().viewport} options={viewportOptions()} disabled={disabled()}

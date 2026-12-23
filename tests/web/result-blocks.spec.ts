@@ -237,3 +237,78 @@ test("a quoted diff reopens only its containing turn, group and step", async ({ 
   await expect(edit).toHaveAttribute("aria-expanded", "true");
   await expect(diff).toBeInViewport();
 });
+
+test("selected answers reach the chat and a side chat, and a side answer comes back as one reference", async ({ page, startChat }) => {
+  await startChat("markdown", "Quote a selection");
+  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+  await expect(id("copy-answer")).toBeVisible();
+  const words = page.getByTestId(/^answer-itm_/).filter({ visible: true }).first().locator("p, span").filter({ hasText: /\w{4,}/ }).first();
+  const select = async () => {
+    await words.dblclick({ position: { x: 12, y: 12 } });
+    await expect(id("selection-bar")).toBeVisible();
+    return page.evaluate(() => getSelection()!.toString().trim());
+  };
+  const main = page.getByTestId("main");
+  const side = page.getByTestId("side-chat");
+  const word = await select();
+  await id("selection-add-to-chat").hover();
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(id("selection-bar")).toHaveCount(0);
+  await expect(main.getByTestId("draft-result")).toHaveText(word);
+  await select();
+  await page.mouse.click(5, 400);
+  await expect(id("selection-bar")).toHaveCount(0);
+
+  await select();
+  await id("selection-add-to-side-chat").click();
+  const quoted = side.getByTestId("side-composer-input").getByTestId("draft-result");
+  await expect(quoted).toHaveText(word);
+  await expect(quoted.getByTestId("reference-icon-thread")).toBeVisible();
+  await side.getByTestId("side-send").click();
+  await expect(side.getByTestId("sent-result")).toHaveText(word);
+  await expect(side.getByTestId("side-copy-answer")).toBeVisible();
+
+  await page.getByTestId("side-chat-bring-back").click();
+  const returned = main.getByTestId("draft-result").last();
+  await expect(main.getByTestId("draft-result")).toHaveCount(2);
+  await expect(returned.getByTestId("reference-icon-thread")).toBeVisible();
+  await expect(main.getByTestId("composer-input")).not.toContainText(">");
+  await page.getByTestId("close-workbench").click();
+  await expect(side).toHaveCount(0);
+  await returned.click();
+  await expect(side).toBeVisible();
+});
+
+test("the selection bar stays with its text while the conversation scrolls", async ({ page, startChat }) => {
+  await page.setViewportSize({ width: 1200, height: 520 });
+  await startChat("markdown", "Scroll a selection");
+  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+  await expect(id("copy-answer")).toBeVisible();
+  const conversation = id("conversation");
+  const bar = page.getByTestId("selection-bar");
+  await conversation.hover();
+  await page.mouse.wheel(0, -4000);
+  const words = page.getByTestId(/^answer-itm_/).filter({ visible: true }).first().locator("p, span").filter({ hasText: /\w{4,}/ }).first();
+  await expect(words).toBeInViewport();
+  await words.dblclick({ position: { x: 12, y: 12 } });
+  await expect(bar).toBeVisible();
+  const gap = () => page.evaluate(() => {
+    const text = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const box = document.querySelector('[data-testid="selection-bar"]')!.getBoundingClientRect();
+    return { gap: Math.round(text.top - box.bottom), top: Math.round(text.top) };
+  });
+  const before = await gap();
+  await conversation.hover({ position: { x: 20, y: 200 } });
+  await page.mouse.wheel(0, 40);
+  await expect.poll(async () => (await gap()).top).toBeLessThan(before.top);
+  await expect.poll(async () => (await gap()).gap).toBe(before.gap);
+  await page.mouse.wheel(0, 4000);
+  await expect(bar).toBeHidden();
+  await page.mouse.wheel(0, -4000);
+  await expect(bar).toBeVisible();
+  await expect.poll(async () => (await gap()).gap).toBe(before.gap);
+  await id("selection-add-to-chat").click();
+  await expect(page.getByTestId("main").getByTestId("draft-result")).toHaveCount(1);
+});

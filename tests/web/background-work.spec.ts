@@ -14,6 +14,7 @@ const copy = {
     running: "Running",
     stopped: "Stopped",
     badge: "1 subagent running",
+    held: "Queue for when this subagent finishes",
   },
   "zh-CN": {
     waiting: "等待",
@@ -24,6 +25,7 @@ const copy = {
     running: "运行中",
     stopped: "已停止",
     badge: "1 个子任务运行中",
+    held: "等这个子任务结束后再发送",
   },
 } as const;
 
@@ -127,6 +129,20 @@ for (const locale of ["en", "zh-CN"] as const) {
     await list.getByText("Parser reviewer", { exact: true }).click();
     await expect(list).toHaveCount(0);
     await expect(page.getByTestId("workbench").getByTestId("side-chat-title")).toContainText("Parser reviewer");
+    const side = page.getByTestId("side-chat");
+    await expect(side.getByTestId("side-composer-input")).toContainText(text.held);
+    await expect(side.getByTestId("side-stop")).toHaveCount(0);
+    await side.getByTestId("side-composer-input").locator("textarea").fill("Check empty input too");
+    await side.getByTestId("side-send").click();
+    const queued = side.getByTestId("side-queued-message").filter({ visible: true });
+    await expect(queued).toContainText("Check empty input too");
+    await expect(side.getByTestId("side-queue-send")).toHaveCount(0);
+    await side.getByTestId("side-queue-remove").click();
+    await expect(queued).toHaveCount(0);
+    await page.getByTestId(/^tab-chat-/).first().hover();
+    await page.getByTestId(/^tab-chat-.*-close$/).click();
+    await expect(side).toHaveCount(0);
+    await expect(page.getByTestId("confirm-accept")).toHaveCount(0);
     await expect(page.getByTestId("background-work")).toBeVisible();
     await page.getByTestId("background-work").click();
     await page.getByTestId("background-work-stop").click();

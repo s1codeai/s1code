@@ -3,8 +3,9 @@ import { t } from "nsh/i18n";
 import { Chevron } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
+import { keptScroll } from "../../lib/scroll";
 import { currentThread } from "../../store/selection";
-import { absolutePath, projectOf } from "../../store/session";
+import { absolutePath, projectOf, threadKey } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
@@ -118,16 +119,22 @@ function Tree(props: { thread: ThreadView; active: string | null; onOpen: (path:
     <If when={!root()?.error} else={<PanelNote centered text={t("files.unavailable")} testID="files-error" />}>
       <If when={root()?.entries} else={<PanelNote centered text={t("files.loading")} />}>
         <If when={rows().length > 0} else={<PanelNote centered text={t("files.empty")} testID="files-empty" />}>
-          <VirtualRows each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={28}>
-            {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
-          </VirtualRows>
-          <If when={root()?.truncated}>
-            <View class="px-1 py-1.5">
-              <Txt size="small" tone="4">
-                {t("files.truncated")}
-              </Txt>
-            </View>
-          </If>
+          <Each of={[`files:${threadKey(props.thread)}`]} key={(place) => place}>
+            {(place) => (
+              <Scroll scrollbar={scrollbarTheme} smoothWheel testID="files-tree-scroll" class="min-h-0 flex-1" contentClass="px-2 pb-2" {...keptScroll(place)}>
+                <VirtualRows each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={28}>
+                  {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
+                </VirtualRows>
+                <If when={root()?.truncated}>
+                  <View class="px-1 py-1.5">
+                    <Txt size="small" tone="4">
+                      {t("files.truncated")}
+                    </Txt>
+                  </View>
+                </If>
+              </Scroll>
+            )}
+          </Each>
         </If>
       </If>
     </If>
@@ -209,11 +216,11 @@ function TreePane(props: { thread: ThreadView; active: string | null; fills: boo
           }} />
         </If>
       </View>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-2 pb-2">
-        <If when={searching()} else={<Tree thread={props.thread} active={props.active} onOpen={props.onOpen} />}>
+      <If when={searching()} else={<Tree thread={props.thread} active={props.active} onOpen={props.onOpen} />}>
+        <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-2 pb-2">
           <FileHits thread={props.thread} onOpen={props.onOpen} />
-        </If>
-      </Scroll>
+        </Scroll>
+      </If>
     </View>
   );
 }

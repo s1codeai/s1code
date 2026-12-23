@@ -1,5 +1,6 @@
 import { Canvas, computed, Scroll, token, View } from "nsh";
 import { t } from "nsh/i18n";
+import { keptScroll } from "../../lib/scroll";
 import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
 import { allThreads, approvals, isOnline, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -241,7 +242,7 @@ export function CrewPanel(props: { thread: ThreadView }) {
   const graph = () => showCrewGraph(members());
   const rows = () => graph() ? [...members()].sort((a, b) => b.thread.updatedAt - a.thread.updatedAt) : members();
   return (
-    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="crew-panel" class="min-h-0 flex-1" contentClass="p-3">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="crew-panel" class="min-h-0 flex-1" contentClass="p-3" {...keptScroll(() => `crew:${threadKey(props.thread)}`)}>
       <View class="px-2 pt-1.5">
         <Txt size="heading" weight="semibold">{t("tools.crew")}</Txt>
       </View>

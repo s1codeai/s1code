@@ -2,6 +2,7 @@ import { computed, keymap, Scroll, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { searchOpen } from "../../shared/dialogs";
+import { keptScroll } from "../../lib/scroll";
 import { pending } from "../../lib/timers";
 import { environments } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListView, ForgeRepositoryView, ReviewScope } from "../../store/types";
@@ -192,8 +193,6 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
 const needsSignIn = (reason: ForgeListFailureReason) => reason === "missingTool" || reason === "unauthenticated";
 const anyConnecting = () => environments().some((env) => env.connection === "connecting");
 
-const savedOffsets = new Map<string, number>();
-
 function useSettledFilter(scope: () => ReviewScope) {
   const wanted = computed(() => filterFor(scope(), reviewFilter()));
   const settled = signal(wanted());
@@ -329,8 +328,7 @@ export function ReviewList(props: {
           showProjects={() => update({ excludedProjects: emptyFilter.excludedProjects })} />}>
           <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-2 pb-4" testID="forge-scroll"
             onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
-            contentOffset={{ y: savedOffsets.get(view()) ?? 0 }}
-            onScroll={(event) => { savedOffsets.set(view(), Math.max(0, event.offset.y)); }}>
+            {...keptScroll(() => `review:${view()}`)}>
             <If when={partial()}>
               <PartialFailure lists={lists} />
             </If>

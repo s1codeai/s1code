@@ -100,7 +100,18 @@ export function recentlyFocusedChats(): Extract<WorkbenchPane, { kind: "chat" }>
 }
 
 export const selectedFile = () => workbenchFile();
+export const clearSelectedFile = () => workbenchFile.set(null);
 export const fileLineTarget = (path: string) => fileTargets().get(path);
+export const clearFileLine = (path: string) => setFileLine(path, undefined);
+
+function setFileLine(path: string, line: number | undefined) {
+  fileTargets.update((current) => {
+    const next = new Map(current);
+    if (line === undefined) next.delete(path);
+    else next.set(path, line);
+    return next;
+  });
+}
 export const canFileBack = () => fileBack().length > 0;
 export const canFileForward = () => fileForward().length > 0;
 export const recentFiles = () => fileRecent();
@@ -320,12 +331,7 @@ function showStop(stop: FileStop) {
 
 export function openFileInWorkbench(path: string, line?: number, pinned = false) {
   if (!workbenchOwner()) return;
-  fileTargets.update((current) => {
-    const next = new Map(current);
-    if (line === undefined) next.delete(path);
-    else next.set(path, line);
-    return next;
-  });
+  setFileLine(path, line);
   recordStop(path);
   showFile(path, pinned);
 }
@@ -378,12 +384,9 @@ export function browserPane(ref: ThreadRef, url: string, incognito: boolean): Br
     incognito, location: signal<BrowserLocation>({ envId: ref.envId, url, title: "" }) };
 }
 
-export function putBrowserPane(pane: BrowserPane, focus: boolean) {
-  if (focus) return openWorkbenchPane(pane);
-  if (panesSignal().some((entry) => entry.id === pane.id)) return;
-  panesSignal.set(insertPane(panesSignal(), pane, activePaneId()));
-  saveThreadWorkbench();
-}
+export const workbenchHolds = (id: string) => [...workbenchByThread().values()].some((state) => state.panes.some((pane) => pane.id === id));
+
+export const openBrowserPane = (pane: BrowserPane) => openWorkbenchPane(pane);
 
 export function terminalPane(terminalId: string): WorkbenchPane {
   return { id: `term:${terminalId}`, kind: "terminal", terminalId };
@@ -404,10 +407,16 @@ export function selectWorkbenchPane(id: string) {
   saveThreadWorkbench();
 }
 
+function reopenable(pane: WorkbenchPane) {
+  if (pane.kind !== "browser") return durable(pane);
+  const { url, file } = pane.location();
+  return !!pane.asset || (!pane.incognito && !!(url || file));
+}
+
 function remember(panes: WorkbenchPane[]) {
   const threadId = workbenchOwner();
   if (!threadId) return;
-  const kept = panes.filter(durable);
+  const kept = panes.filter(reopenable);
   if (kept.length === 0) return;
   closedPanes.update((current) => [...current, ...kept.map((pane) => ({ threadId, pane }))].slice(-MAX_CLOSED));
 }

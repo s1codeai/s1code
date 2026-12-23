@@ -1,3 +1,4 @@
+use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use s1_protocol::task::{BackgroundKind, BackgroundWork};
 
@@ -11,6 +12,14 @@ pub fn waiting(work: &[BackgroundWork]) -> bool {
 
 pub fn waits_on_user(work: &[BackgroundWork]) -> bool {
     work.iter().any(|task| task.needs_user_action)
+}
+
+pub fn running_children(thread: &ThreadSummary) -> Vec<ThreadId> {
+    thread
+        .background
+        .iter()
+        .filter_map(|work| work.child_thread_id.clone())
+        .collect()
 }
 
 pub fn running_subagents(thread: &ThreadSummary) -> u32 {

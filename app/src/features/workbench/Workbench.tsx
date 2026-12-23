@@ -47,8 +47,7 @@ import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPa
 import { DiffPanel } from "./DiffPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { HtmlRenderPanel } from "../thread/HtmlRenderBlock";
-import { BrowserPanel } from "./browser/BrowserPanel";
-import { browserEscape, browserPage } from "./browser/state";
+import { browserEscape, browserPage, paneFor } from "./browser/state";
 import { AssetPanel, downloadFile } from "../thread/openFile";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
@@ -337,7 +336,7 @@ function SideChat(props: { pane: ChatPane }) {
                 iconSize={14}
                 label={t("sideChat.bringBack")}
                 tip={{ detail: t("sideChat.bringBackDetail") }}
-                disabled={sideChatAnswer().length === 0}
+                disabled={!sideChatAnswer()}
                 onPress={() => bringToMainChat(title())}
                 testID="side-chat-bring-back"
               />
@@ -400,7 +399,7 @@ export function Workbench(props: { overlay?: boolean }) {
   }, { when: "notEditing" });
   const width = signal(540);
   return (
-    <View testID="workbench" class="h-full w-full flex-col bg-background" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View testID="workbench" class="w-full flex-col bg-background" classList={{ "min-h-0 flex-1": !paneFor(activeWorkbenchPane()) }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <Strip overlay={props.overlay === true} />
       <If when={activeWorkbenchPane()} else={<Launcher />}>
         {(pane) => (
@@ -428,9 +427,6 @@ export function Workbench(props: { overlay?: boolean }) {
             </If>
             <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "render" ? [entry] : [])} key={(entry) => entry.id}>
               {(result) => <HtmlRenderPanel pane={result()} />}
-            </Each>
-            <Each of={workbenchPanes().flatMap((entry) => entry.kind === "browser" ? [entry] : [])} key={paneViewKey}>
-              {(browser) => <BrowserPanel pane={browser()} width={width()} active={browser().id === pane().id} />}
             </Each>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={paneViewKey}>
               {(terminal) => (
