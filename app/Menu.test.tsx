@@ -17,7 +17,7 @@ test("separators without an item on both sides collapse", async () => {
   await app.waitUntil(() => ["rule-lead", "rule-double", "rule-trail"].every((id) => (app.layout(`id:${id}`)?.height ?? 0) === 0));
   expect(box(app, "id:rule-keep").height).toBe(1);
   const first = box(app, "id:rules-first");
-  expect(first.y - (trigger.y + trigger.height)).toBe(6 + 1 + 4);
+  expect(first.y - (trigger.y + trigger.height)).toBe(6 + 4);
   const last = box(app, "id:rules-last");
   expect(first.height).toBe(28);
   expect(last.y - (first.y + first.height)).toBe(4 + 1 + 4);
@@ -35,7 +35,7 @@ test("items without an icon line up with icon items and plain menus stay flush",
   expect(box(app, "id:plain-first >> text:First").x - box(app, "id:plain-first").x).toBe(8);
 });
 
-const inner = (outer: number) => outer - 2 * 5;
+const inner = (outer: number) => outer - 2 * 4;
 
 test("menus fit their content between 160 and 320 wide", async () => {
   const app = await harness();

@@ -50,6 +50,24 @@ const HOMES: &[Home] = &[
         fix: "show file changes with DiffFileList from app/src/features/workbench/DiffFiles.tsx",
     },
     Home {
+        name: "control-table",
+        pattern: r"\bexport (?:const (?:control|corner|besideIcon)\b|function (?:ControlRow|FreshRow|rowSlot)\b)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/control.ts", "app/src/ui/ControlRow.tsx"],
+        fix: "take heights, corners and icon sizes from `control` and `corner` in app/src/ui/control.ts and give one row one height with ControlRow from app/src/ui/ControlRow.tsx",
+    },
+    Home {
+        name: "split-button",
+        pattern: r"\bfunction \w*Split(?:Row|Button)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/SplitRow.tsx"],
+        fix: "join a primary action and its menu with SplitRow from app/src/ui/SplitRow.tsx",
+    },
+    Home {
         name: "avatar",
         pattern: r"\bfunction \w*Avatar\b",
         scan: APP,
@@ -1795,6 +1813,8 @@ mod tests {
     #[test]
     fn shared_controls_are_detected_outside_their_modules() {
         for (name, source) in [
+            ("control-table", "export const control = { 28: row };"),
+            ("split-button", "function MergeSplitButton(props) {}"),
             ("thread-tools", "export function toggleThreadWorkbench() {}"),
             ("context-ring", "export function MeterGlyph() {}"),
             ("context-ring", "export function GaugeArc() {}"),

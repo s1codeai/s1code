@@ -9,7 +9,7 @@ import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Select, type SelectOption } from "../../../ui/Select";
-import { SettingGroup, SettingRow } from "../../../ui/Setting";
+import { RowEnd, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
@@ -147,13 +147,15 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
           onChange={changeTier}
         />
       </If>
-      <If when={props.model.custom}>
-        <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={!hasPermission(env(), "providersManage")} onPress={() => editing.update((open) => !open)} />
-        <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} disabled={!hasPermission(env(), "providersManage")} onPress={removeCustom} />
-      </If>
-      <IconButton icon={favoriteIcon(favorite())} size={26} iconSize={14}
-        label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
-        disabled={!hasPermission(env(), "providersManage")} onPress={saveFavorite} />
+      <RowEnd>
+        <If when={props.model.custom}>
+          <IconButton icon="rename" label={t("settings.provider.modelName")} disabled={!hasPermission(env(), "providersManage")} onPress={() => editing.update((open) => !open)} />
+          <IconButton icon="trash" label={t("settings.model.remove")} disabled={!hasPermission(env(), "providersManage")} onPress={removeCustom} />
+        </If>
+        <IconButton icon={favoriteIcon(favorite())}
+          label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
+          disabled={!hasPermission(env(), "providersManage")} onPress={saveFavorite} />
+      </RowEnd>
     </Row>
   );
 }

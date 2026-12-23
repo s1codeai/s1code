@@ -2,6 +2,7 @@ import { Scroll, signal, View, type JSX, type ScrollRef, type ViewRef } from "ns
 import { t } from "nsh/i18n";
 import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
+import { ControlRow } from "./ControlRow";
 import { IconButton } from "./IconButton";
 import { scrollbarTheme } from "./scrollbar";
 
@@ -37,10 +38,10 @@ export function TabStrip(props: { selected: string | null; children: (ref: (id: 
       </View>
     </Scroll>
     <If when={overflows()}>
-      <IconButton size={24} icon="chevron-left" label={t("forge.scrollTabsLeft")} disabled={offset() < 1}
+      <ControlRow height={24}><IconButton icon="chevron-left" label={t("forge.scrollTabsLeft")} disabled={offset() < 1}
         onPress={() => go(offset() - width() * 0.75)} />
-      <IconButton size={24} icon="chevron-right" label={t("forge.scrollTabsRight")} disabled={offset() + width() >= content() - 1}
-        onPress={() => go(offset() + width() * 0.75)} />
+      <IconButton icon="chevron-right" label={t("forge.scrollTabsRight")} disabled={offset() + width() >= content() - 1}
+        onPress={() => go(offset() + width() * 0.75)} /></ControlRow>
     </If>
   </View>;
 }

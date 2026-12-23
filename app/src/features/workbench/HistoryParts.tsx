@@ -9,6 +9,7 @@ import { Spinner } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
 import type { Tone } from "../../ui/styles";
+import { tag } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
@@ -139,7 +140,7 @@ export function Chip(props: { chip: HistoryChip; full?: boolean; narrow?: boolea
   const middleCut = () => props.chip.kind === "branch" || props.chip.kind === "remote";
   return (
     <View testID={`history-chip-${chipKey(props.chip)}`} tooltip={<Tip label={look().tip} />}
-      class="h-5 min-w-0 flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2"
+      class={`min-w-0 gap-1 ${tag}`}
       classList={{ "px-1.5": !look().iconOnly, "px-1": look().iconOnly === true, "shrink-0": !middleCut() || props.full === true }}
       style={props.full || !middleCut() ? undefined : { maxWidth: props.narrow ? 120 : 168 }}>
       <Icon name={look().icon} size={14} tone={look().tone} />
@@ -160,7 +161,7 @@ export function RowChips(props: { chips: HistoryChip[]; keep: number; narrow: bo
         {(chip) => <Chip chip={chip()} narrow={props.narrow} />}
       </Each>
       <If when={rest() > 0}>
-        <View class="h-5 shrink-0 justify-center rounded-(--radius-glyph) bg-surface-2 px-1.5"
+        <View class={`shrink-0 px-1.5 ${tag}`}
           tooltip={<Tip label={t("history.moreChips", { count: rest() })} />}>
           <Txt size="small" tone="2" tabular>{t("history.moreBadges", { count: rest() })}</Txt>
         </View>
@@ -185,7 +186,7 @@ export function CommitRow(props: {
   return (
     <Pressable shape="row" label={t("history.commitDetails", { subject: subject() })} expanded={props.expanded} selected={props.expanded}
       tooltip={<Tip label={subject()} />} testID={`history-commit-${props.item.commit.short}`} onPress={props.onPress}>
-      <View class="h-7 min-w-0 flex-row items-center gap-1 pr-2">
+      <View class="h-7 min-w-0 flex-row items-center gap-1 pr-2.5">
         <CommitGraph row={props.item.row} lanes={props.lanes} head={props.head} dirty={props.dirty} />
         <Txt lines={1} grow shrink weight={props.head ? "semibold" : "normal"}>{subject()}</Txt>
         <If when={props.chips.length > 0}>
@@ -201,7 +202,7 @@ export function DirtyRow(props: { row: HistoryRowView; lanes: Lanes; files: numb
   return (
     <Pressable shape="row" label={t("history.openUncommitted", { count: props.files })} tooltip={<Tip label={t("history.openUncommittedTip")} />}
       testID="history-uncommitted" onPress={props.onPress}>
-      <View class="h-7 min-w-0 flex-row items-center gap-1 pr-2">
+      <View class="h-7 min-w-0 flex-row items-center gap-1 pr-2.5">
         <DirtyGraph row={props.row} lanes={props.lanes} />
         <Txt lines={1} tone="2" shrink>{t("history.uncommittedChanges")}</Txt>
         <View class="min-w-0 flex-1 pl-2">
@@ -243,7 +244,7 @@ export function LoadMoreRow(props: { lanes: Lanes; busy: boolean; failure: Failu
   };
   return (
     <Pressable shape="row" label={t("history.loadMore")} disabled={props.busy} keepDisabledOpacity testID="history-load-more" onPress={props.onPress}>
-      <View class="h-7 min-w-0 flex-row items-center gap-1 pr-2">
+      <View class="h-7 min-w-0 flex-row items-center gap-1 pr-2.5">
         <MoreGlyph busy={props.busy} width={graphWidth(props.lanes.columns, props.lanes.step)} />
         <Txt lines={1} shrink tone={props.failure && !props.busy ? "warning" : "3"} hoverTone={props.failure ? undefined : "1"}>{text()}</Txt>
       </View>
@@ -251,15 +252,15 @@ export function LoadMoreRow(props: { lanes: Lanes; busy: boolean; failure: Failu
   );
 }
 
-const widths = ["w-[210px]", "w-[150px]", "w-[240px]", "w-[180px]", "w-[120px]", "w-[260px]"] as const;
+const widths = ["w-52", "w-38", "w-60", "w-45", "w-30", "w-65"] as const;
 
 export function GraphSkeleton() {
   const lanes = { step: 12, columns: 1 };
   return (
-    <View testID="history-skeleton" class="px-1" accessibilityElementsHidden>
+    <View testID="history-skeleton" class="px-2" accessibilityElementsHidden>
       <Each of={Array.from({ length: 12 }, (_, index) => index)}>
         {(index) => (
-          <View class="h-7 flex-row items-center gap-1 pr-2">
+          <View class="h-7 flex-row items-center gap-1 pr-2.5">
             <Canvas class="h-7 shrink-0" style={{ width: graphWidth(lanes.columns, lanes.step) }} draw={(cx, size) => {
               const x = laneX(0, 12);
               cx.lineWidth = stroke;
@@ -272,7 +273,7 @@ export function GraphSkeleton() {
             }} />
             <SkeletonBar class={`h-2.5 min-w-0 shrink ${widths[index() % widths.length] ?? widths[0]}`} fill="soft" />
             <View class="flex-1" />
-            <SkeletonBar class="h-2.5 w-[22px]" fill="soft" />
+            <SkeletonBar class="h-2.5 w-5.5" fill="soft" />
           </View>
         )}
       </Each>
@@ -290,7 +291,7 @@ export function FileRow(props: { file: GitDiffFileView; onPress: () => void }) {
   return (
     <Pressable shape="row" label={props.file.path} tooltip={<Tip label={t("history.openFileTip")} />}
       testID={`history-file-${props.file.path}`} onPress={props.onPress}>
-      <View class="h-7 min-w-0 flex-row items-center gap-1.5 pr-2 pl-3">
+      <View class="h-7 min-w-0 flex-row items-center gap-1.5 pr-2.5 pl-3">
         <View class="w-3 shrink-0 items-center">
           <Txt size="small" weight="medium" tone={statusTones[props.file.status]} tabular>{letter()}</Txt>
         </View>

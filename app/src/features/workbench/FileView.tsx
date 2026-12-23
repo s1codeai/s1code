@@ -61,8 +61,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
       <If when={isMarkdown(props.path)}>
         <IconButton
           icon={markdownRendered() ? "code" : "file"}
-          size={24}
-          iconSize={14}
+          size="small"
           label={markdownRendered() ? t("files.showSource") : t("files.showPreview")}
           tip
           onPress={() => { props.doc.clearSelection(); markdownRendered.set(!markdownRendered()); }}
@@ -119,7 +118,7 @@ export function FileMoreMenu(props: { thread: ThreadView; path: string | null; d
     <Menu
       label={t("files.more")}
       align="end"
-      trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
+      trigger={<MenuIconTrigger icon="more" size="small" label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
     >
       <RecentItems path={props.path} onOpen={props.onOpen} />
       <If when={props.path}>{(path) => <CopyItems path={path()} doc={props.doc} />}</If>

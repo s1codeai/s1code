@@ -13,7 +13,7 @@ import { Button } from "../../ui/Button";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
+import { AddRow, HeadEnd, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
@@ -84,9 +84,9 @@ function RouteRow(props: { env: EnvironmentView; route: RouteView; index: number
   const removable = () => !props.route.learned && props.env.routes.length > 1;
   return (
     <SettingRow dense title={routeNetworkName(props.route)} testID={`env-route-${props.route.id}`}>
-      <View class="max-w-[320px]"><Txt size="small" tone={routeTone(props.route)} lines={1}>{state()}</Txt></View>
-      <Menu label={t("remote.route.menu")} align="end"
-        trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
+      <View class="max-w-80"><Txt size="small" tone={routeTone(props.route)} lines={1}>{state()}</Txt></View>
+      <RowEnd><Menu label={t("remote.route.menu")} align="end"
+        trigger={<MenuIconTrigger icon="more" label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
         <MenuItem label={t("remote.route.moveUp")} disabled={props.index === 0} onSelect={() => moveRoute(props.env, props.route, -1)} />
         <MenuItem label={t("remote.route.moveDown")} disabled={props.index === props.env.routes.length - 1} onSelect={() => moveRoute(props.env, props.route, 1)} />
         <MenuItem label={t("remote.route.copy")} icon="copy" onSelect={() => copyText(props.route.origin, "address")} testID={`env-route-copy-${props.route.id}`} />
@@ -99,7 +99,7 @@ function RouteRow(props: { env: EnvironmentView; route: RouteView; index: number
           testID={`env-route-remove-${props.route.id}`}
           onSelect={() => void removeRoute(props.env, props.route)}
         />
-      </Menu>
+      </Menu></RowEnd>
     </SettingRow>
   );
 }
@@ -155,11 +155,7 @@ function Routes(props: { env: EnvironmentView }) {
           onCommit={(value) => saveSshAlias(props.env, value)}
         />
       </SettingRow>
-      <SettingBlock>
-        <View class="-ml-2 flex-row">
-          <Button label={t("remote.route.add")} icon="plus" onPress={() => openAddRoute(props.env)} testID={`env-route-add-${props.env.envId}`} />
-        </View>
-      </SettingBlock>
+      <AddRow label={t("remote.route.add")} onPress={() => openAddRoute(props.env)} testID={`env-route-add-${props.env.envId}`} />
     </SettingGroup>
   );
 }
@@ -174,7 +170,7 @@ function LocalStatus() {
     return localOnline() ? t("settings.env.online") : t("settings.env.offline");
   };
   return (
-    <View class="h-[18px] min-w-0 flex-row items-center gap-1">
+    <View class="h-4.5 min-w-0 flex-row items-center gap-1">
       <Glyph kind={glyph()} />
       <Txt size="small" tone="3" lines={1} testID="env-status">{text()}</Txt>
       <UpdateSubtitle envId={LOCAL} version />
@@ -186,7 +182,7 @@ function MachineMenu(props: { env: EnvironmentView }) {
   const local = () => props.env.envId === LOCAL;
   return (
     <Menu label={t("remote.more")} align="end"
-      trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
+      trigger={<MenuIconTrigger icon="more" label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
       <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} testID={`env-remote-pin-${props.env.envId}`} />
       <If when={!local()}>
         <If when={props.env.enabled}>
@@ -221,7 +217,7 @@ function Actions(props: { env: EnvironmentView }) {
         </Target>
       </If>
       <Button variant="outline" label={t("env.rename.action")} disabled={props.env.renameBlocked != null} onPress={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
-      <MachineMenu env={props.env} />
+      <HeadEnd><MachineMenu env={props.env} /></HeadEnd>
     </View>
   );
 }
@@ -261,7 +257,7 @@ export function MachineDetail(props: { env: EnvironmentView }) {
       <Target entry={machineEntry(props.env)}>
         <View class="flex-row flex-wrap items-center gap-x-3 gap-y-2 pt-6" testID={`env-remote-${props.env.envId}`}>
           <Icon name={machineIcon(props.env)} size={18} tone="3" />
-          <View class="min-w-[160px] flex-1 gap-0.5">
+          <View class="min-w-40 flex-1 gap-0.5">
             <Txt size="title" weight="medium" lines={1}>{environmentName(props.env)}</Txt>
             <If when={remote()} else={<LocalStatus />}>
               <RemoteStatus env={props.env} trailing={<UpdateSubtitle envId={props.env.envId} version />} />

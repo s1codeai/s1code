@@ -4,6 +4,8 @@ import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { popupFade, popupStart } from "./motion";
 import { hoverHeight, hoverMargin, panelWidth, type PanelSize } from "./layout";
+import { corner } from "./control";
+import { FreshRow } from "./ControlRow";
 import { focusRing, floating, markHover } from "./styles";
 import { scrollbarTheme } from "./scrollbar";
 import { outerHoverClaim } from "./Tip";
@@ -113,7 +115,7 @@ export function InteractiveHoverCard(props: {
         align={props.align ?? "end"}
         offset={props.offset ?? 5}
         margin={hoverMargin()}
-        popupClass={`rounded-(--radius-card) ${floating} shadow-lg ${popupFade}`}
+        popupClass={`${corner.card} ${floating} shadow-lg ${popupFade}`}
         popupStyle={{ width: panelWidth(props.size) }}
         popupStartingClass={popupStart()}
         onPosition={track() ? ({ bounds }) => {
@@ -163,7 +165,7 @@ export function InteractiveHoverCard(props: {
         }
       >
         <Scroll scrollbar={scrollbarTheme} smoothWheel testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: Math.min(hoverHeight(), props.maxHeight ?? Infinity) }}>
-          {props.children(() => leave(untracked(keyboard)), (button) => { first = button; })}
+          <FreshRow>{props.children(() => leave(untracked(keyboard)), (button) => { first = button; })}</FreshRow>
         </Scroll>
       </BaseHoverCard>
     </View>

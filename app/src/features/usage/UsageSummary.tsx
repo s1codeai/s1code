@@ -18,7 +18,7 @@ function PeriodFigure(props: { label: string; total: PeriodTotal; loading: boole
       <View class="gap-1">
         <Txt size="small" weight="medium" tone="2">{props.label}</Txt>
         <View class="flex-row items-baseline gap-1.5">
-          <SkeletonTxt loading={props.loading} bar="w-[72px]" size={isWide() ? "stat" : "hero"} weight="semibold" tabular>{compactNumber(props.total.tokens, "en")}</SkeletonTxt>
+          <SkeletonTxt loading={props.loading} bar="w-18" size={isWide() ? "stat" : "hero"} weight="semibold" tabular>{compactNumber(props.total.tokens, "en")}</SkeletonTxt>
           <Txt size="small" tone="3">{t("usage.tokensLabel")}</Txt>
         </View>
       </View>

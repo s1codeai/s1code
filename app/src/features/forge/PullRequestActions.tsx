@@ -1,10 +1,11 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { noteInput } from "../../lib/input";
 import { json, persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
+import { control, rowSlot } from "../../ui/control";
 import { addToComposer, repairPullRequest } from "./handoff";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
@@ -40,15 +41,21 @@ export const mergeLabel: Record<PullRequestMergeMethod, () => string> = {
   rebase: () => t("pr.rebase"),
   fastForward: () => t("pr.fastForward"),
 };
+export function MergeSplit(props: { split: boolean; tooltip?: JSX.Element; children: JSX.Element }) {
+  const height = rowSlot().height();
+  return <View class="shrink-0 flex-row items-center" classList={{ [`bg-surface-2 ${control[height].corner}`]: props.split }} tooltip={props.tooltip}>{props.children}</View>;
+}
+
 export function MergeMethodMenu(props: {
   methods: PullRequestMergeMethod[]; value: PullRequestMergeMethod | null; disabled: boolean;
   choose: (method: PullRequestMergeMethod) => void;
 }) {
   return <If when={props.methods.length > 1}>
-    <View class="shrink-0 border-l border-line-1">
-      <If when={!props.disabled} else={<IconButton icon="chevron-down" size={24} iconSize={14} disabled label={t("pr.mergeMethod")} />}>
+    <View class="shrink-0 flex-row items-center">
+      <View class="h-4 w-px bg-line-1" />
+      <If when={!props.disabled} else={<IconButton icon="chevron-down" disabled label={t("pr.mergeMethod")} />}>
         <Menu label={t("pr.mergeMethod")} align="end"
-          trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} size={24} iconSize={14} testID="pr-merge-method" />}>
+          trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} testID="pr-merge-method" />}>
           <Each of={props.methods} key={(method) => method}>
             {(method) => <MenuItem label={mergeLabel[method()]()} checked={props.value === method()} checkable onSelect={() => props.choose(method())} />}
           </Each>
@@ -64,7 +71,7 @@ export function BlockedMerge(props: { panel?: PullRequestPanelView; method: Pull
     return props.panel ? mergeReasons(props.panel) : [];
   };
   return <View class="shrink-0" testID="pr-merge-blocked" tooltip={<Tip label={t("pr.cannotMerge")} detail={joinParts(reasons())} placement="bottom" />}>
-    <Button variant="outline" size="small" icon="merged" disabled label={props.method ? mergeLabel[props.method]() : t("pr.merge")} />
+    <Button variant="outline" icon="merged" disabled label={props.method ? mergeLabel[props.method]() : t("pr.merge")} />
   </View>;
 }
 
@@ -421,7 +428,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
           <If when={canReady() || action.busyKind() === "ready"} else={
             <If when={held()} else={<If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} /></If>}>
               {(choice) => (
-                <Button size="small" variant="outline" label={action.busyKind() === choice().kind ? writeLabel[choice().kind]() : choice().label}
+                <Button variant="outline" label={action.busyKind() === choice().kind ? writeLabel[choice().kind]() : choice().label}
                   labels={[choice().label, writeLabel[choice().kind]()]} busy={action.busyKind() === choice().kind} disabled={!enabled()}
                   testID={choice().testID} onPress={choice().press} />
               )}
@@ -429,26 +436,26 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
           }>
             <Button label={action.busyKind() === "ready" ? t("review.markingReady") : t("pr.readyForReview")}
               labels={[t("review.markingReady"), t("pr.readyForReview")]} icon="check" busy={action.busyKind() === "ready"} variant="solid"
-              size="small" testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />
+              testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />
           </If>
         }>
-          <View class="shrink-0 flex-row items-center rounded-(--radius-compact) bg-surface-2">
+          <MergeSplit split>
             <View onTouchStart={(event) => {
               if (!armed("primary")) return;
               noteInput();
               event.stopPropagation();
             }}>
-              <Button variant="solid" icon="merged" size="small" label={action.state() === "busy" ? t("review.merging") : mergeText()}
+              <Button variant="solid" icon="merged" label={action.state() === "busy" ? t("review.merging") : mergeText()}
                 labels={[t("pr.mergeStack"), t("pr.confirmMerge"), t("review.merging"), ...methods().map((method) => mergeLabel[method]())]}
                 testID="pr-merge" busy={action.state() === "busy"} disabled={!mergeTarget() || action.state() === "busy"}
                 onPress={() => merge("primary")} />
             </View>
             <MergeMethodMenu methods={methods()} value={selected()} disabled={!enabled()} choose={chooseMethod} />
-          </View>
+          </MergeSplit>
         </If>
       } />
     }>
-      <Button size="small" variant="outline" label={action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh")}
+      <Button variant="outline" label={action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh")}
         disabled={!isOnline(props.thread.envId) || detail.refreshing()} busy={detail.refreshing()} onPress={() => refresh()} />
       </If>
     }><If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} readOnly /></If></If>,

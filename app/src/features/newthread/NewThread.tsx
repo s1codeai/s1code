@@ -32,7 +32,7 @@ import { Icon } from "../../ui/Icon";
 import { chatColumn } from "../../ui/appearance";
 import { composerGutter, composerInset } from "../../ui/layout";
 import { contextTriggerFrame, Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
-import { CapsuleControls } from "../../ui/styles";
+import { CapsuleControls, contextFill } from "../../ui/styles";
 import { Button } from "../../ui/Button";
 import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
 import { Txt } from "../../ui/Txt";
@@ -165,8 +165,8 @@ function BranchMenu(props: {
   const room = popoverRoom(open);
   const fit = () => room.fit("top");
   return (
-    <Popover open={open()} placement={fit().placement} align="start" size="large" margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
-      <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+    <Popover open={open()} placement={fit().placement} align="start" size="large" picker margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
+      <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} ${contextFill}`}>
         <Icon name={props.workspace.mode === "root" ? "branch" : "worktree"} size={14} tone="3" />
         <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
       </View>
@@ -400,7 +400,7 @@ function Compose() {
       />
       <View class="absolute left-0 right-0 top-full gap-2 pt-2">
         <If when={optionsExpected() && options() === null}>
-          <View class="flex-row flex-wrap items-center gap-2 px-[15px]">
+          <View class="flex-row flex-wrap items-center gap-2 px-4">
             <Txt size="small" tone="warning" shrink>{t("new.worktree.optionsFailed")}</Txt>
             <Button label={t("new.worktree.retry")} onPress={refetch} />
             <If when={workspace().mode !== "root"}>
@@ -410,7 +410,7 @@ function Compose() {
         </If>
         <If when={error()}>
           {(problem) => (
-            <View class="px-[15px]">
+            <View class="px-4">
               <LaunchFailure problem={problem()} disabled={!ready()} onRetry={() => submit()} onUseLocalBase={() => submit({ startFromOrigin: false })} />
             </View>
           )}

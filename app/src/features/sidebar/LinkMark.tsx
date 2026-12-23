@@ -1,4 +1,3 @@
-import { View } from "nsh";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { openIssue, openPullRequest, openWorkbench } from "../../shared/panes";
 import { threadKey } from "../../store/session";
@@ -24,11 +23,9 @@ export function LinkMark(props: { thread: ThreadView; links: Link[]; label: stri
   };
   return (
     <Pressable shape="rowMark" label={props.label} tooltip={<Tip label={props.label} placement="top" />} testID={props.testID} onPress={open}>
-      <View class="size-3.5 items-center justify-center">
-        <Swap value={`${props.icon}:${props.tone}`} identity={threadKey(props.thread)}>
-          <Icon name={props.icon} size={14} tone={props.tone} />
-        </Swap>
-      </View>
+      <Swap value={`${props.icon}:${props.tone}`} identity={threadKey(props.thread)}>
+        <Icon name={props.icon} size={16} tone={props.tone} />
+      </Swap>
     </Pressable>
   );
 }

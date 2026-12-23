@@ -27,7 +27,7 @@ export function useLinkedForgeThreads(kind: () => ForgeListKind, target: () => F
 
 export function LinkedThreadsButton(props: { count: number; url: string }) {
   return <If when={props.count > 0}>
-    <Button size="small" label={String(props.count)} accessibilityLabel={t("forge.linkedThreads", { count: props.count })} icon="chat"
+    <Button label={String(props.count)} accessibilityLabel={t("forge.linkedThreads", { count: props.count })} icon="chat"
       testID="forge-open-thread" onPress={() => openSearch(props.url)} />
   </If>;
 }
@@ -69,6 +69,6 @@ export function OpenLinkedChat(props: { linked: LinkedThread[]; quiet: boolean; 
     if (several()) openSearch(props.url);
     else if (only) openThread(only.id, only.envId);
   };
-  return <Button size="small" variant={props.quiet ? "outline" : "solid"} icon="chat" label={several() ? tn("review.openChats", props.linked.length) : t("review.openChat")}
+  return <Button variant={props.quiet ? "outline" : "solid"} icon="chat" label={several() ? tn("review.openChats", props.linked.length) : t("review.openChat")}
     testID="forge-open-thread" onPress={open} />;
 }

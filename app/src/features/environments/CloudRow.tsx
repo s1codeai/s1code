@@ -42,7 +42,7 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
   return (
     <Row entry={cloudEntry(props.env)} title={props.env.label} testID={`connect-env-${props.env.envId}`} status={problem()}
       detail={problem() ? undefined : (
-        <View class="h-[18px] min-w-0 flex-row items-center gap-1">
+        <View class="h-4.5 min-w-0 flex-row items-center gap-1">
           <Glyph kind={waiting() === null ? relay().glyph : "spin"} />
           <Txt size="small" tone={waiting() === null ? "3" : "warning"} lines={1} shrink testID={`connect-env-status-${props.env.envId}`}>{status()}</Txt>
         </View>

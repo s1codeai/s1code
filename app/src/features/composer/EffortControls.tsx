@@ -44,7 +44,7 @@ export function SpeedButton(props: { model?: ModelView; kind?: string; tier: str
 function RunningLoop() {
   const dash = loopedValue(() => true, -16, 1000);
   return (
-    <Canvas class="size-[18px]" draw={(cx, size) => {
+    <Canvas class="size-4.5" draw={(cx, size) => {
       const unit = size.width / 16;
       const radius = 2.64 * unit;
       const near = 6.133 * unit;
@@ -92,7 +92,7 @@ export function LevelTitle(props: { text: string; kind?: string; energy: number;
   const heat = animatedValue(() => props.quiet ? 0 : Math.min(1, Math.max(0, (props.energy - 0.12) * 1.35)));
   const color = () => heat.interpolate({ inputRange: [0, 1], outputRange: [token("fg-3"), materialAccent(props.kind)] });
   return (
-    <View class="absolute inset-x-[60px] inset-y-0 items-center justify-center">
+    <View class="absolute inset-x-15 inset-y-0 items-center justify-center">
       <Swap value={props.text}>
         <View testID="picker-level" tooltip={<Tip label={props.text} detail={props.description} suppressed={!props.description} maxWidth={420} placement="top" />}>
           <Txt size={props.quiet ? "ui" : "level"} weight={props.quiet ? "normal" : "semibold"} color={color()} lines={1}>{props.text}</Txt>

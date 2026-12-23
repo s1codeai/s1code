@@ -1,6 +1,7 @@
 import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { LogoMark } from "../../ui/AppMark";
+import { ControlRow } from "../../ui/ControlRow";
 import { IconButton } from "../../ui/IconButton";
 import { TitleBar } from "../../ui/TitleBar";
 import { isNarrow, isWide } from "../../ui/layout";
@@ -28,7 +29,7 @@ function SidebarToggle(props: { testID: string }) {
 
 function WindowControls() {
   return (
-    <View testID="window-controls" class="shrink-0 flex-row items-center gap-0.5">
+    <ControlRow height={28} testID="window-controls">
       <SidebarToggle testID="toggle-sidebar" />
       <IconButton
         icon="chevron-left"
@@ -46,7 +47,7 @@ function WindowControls() {
         onPress={goForward}
         testID="nav-forward"
       />
-    </View>
+    </ControlRow>
   );
 }
 
@@ -61,10 +62,10 @@ export function SidebarHeader(props: { settings?: boolean }) {
   );
 }
 
-export function MainTitleBar(props: { children?: JSX.Element; besideWorkbench?: boolean; left?: boolean; right?: boolean; height?: number }) {
+export function MainTitleBar(props: { children?: JSX.Element; besideWorkbench?: boolean; left?: boolean; right?: boolean }) {
   const leads = () => props.left ?? true;
   return (
-    <TitleBar height={props.height} left={leads() && (isNarrow() || sidebarCollapsed())} right={props.right ?? !(props.besideWorkbench && isWide() && workbenchOpen())}>
+    <TitleBar left={leads() && (isNarrow() || sidebarCollapsed())} right={props.right ?? !(props.besideWorkbench && isWide() && workbenchOpen())}>
       <If when={leads()}>
         <If when={isNarrow()} else={<If when={sidebarCollapsed()}><WindowControls /></If>}>
           <SidebarToggle testID="open-drawer" />

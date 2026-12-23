@@ -10,7 +10,7 @@ import { UpdateMark } from "../../ui/UpdateMark";
 import { isNarrow } from "../../ui/layout";
 import { LevelBar } from "../../ui/ContextBar";
 import { Pop } from "../../ui/motion";
-import { floating, pressScale } from "../../ui/styles";
+import { floating, roundTrigger, menuInset } from "../../ui/styles";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { updateAction } from "./actions";
@@ -36,7 +36,7 @@ export function FloatingUpdate(props: { shown: boolean; sidebarHidden: boolean }
       <View class="@container absolute inset-x-4 bottom-20 flex-row items-center justify-end gap-2" style={{ pointerEvents: "box-none" }}>
         <If when={strip()}><UpdatedStrip raised /></If>
         <If when={button()}>
-          <Pop testID="updates-floating" class={`rounded-full p-0.5 shadow-md ${floating}`}>
+          <Pop testID="updates-floating" class={`rounded-full shadow-md ${menuInset} ${floating}`}>
             <UpdateControl />
           </Pop>
         </If>
@@ -85,7 +85,7 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
       </If>
       <StatusLine status={runStatus()} testID="updates-run-status" multiline />
       <If when={props.run.machines.length}>
-        <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
+        <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 max-h-88 shrink" contentClass="gap-3">
           <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
             <View class="gap-0.5" testID={`update-progress-${row().envId}`}>
               <View class="min-w-0 flex-row justify-between gap-2">
@@ -114,7 +114,7 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
               </View>
             )}
           </If>
-          <Button testID="updates-install" buttonRef={props.first} variant="update" round icon="refresh" label={t("updates.restartAndUpdate")} onPress={() => {
+          <Button testID="updates-install" buttonRef={props.first} variant="update" icon="refresh" label={t("updates.restartAndUpdate")} onPress={() => {
             props.close();
             updateAction().press?.();
           }} />
@@ -169,7 +169,7 @@ function UpdateControl() {
           offset={8}
           delay={250}
           hoverCorridor
-          triggerClass={`size-7 items-center justify-center rounded-full hover:opacity-85 ${pressScale}`}
+          triggerClass={roundTrigger}
           onPointerPress={isNarrow() ? undefined : action().press}
           trigger={<UpdateMark icon={action().icon} active={active()} failed={phase() === "finished"} />}
         >

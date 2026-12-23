@@ -1,6 +1,7 @@
 import { computed, Scroll, signal, View, type JSX, type ScrollEvent, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import { pending } from "../../lib/timers";
+import { corner } from "../../ui/control";
 import { openFile } from "./openFile";
 import { ThreadScopeContext } from "./scope";
 import { CodeBlock } from "../../ui/CodeBlock";
@@ -87,7 +88,7 @@ export function ToolDetail(props: { children: JSX.Element; follow: boolean; medi
   return (
     <View class="w-full pb-1.5 pt-0.5">
       <Scroll scrollbar={scrollbarTheme}
-        class="rounded-(--radius-box)"
+        class={corner.box}
         testID={props.follow ? "stream-output" : undefined}
         ref={(ref: ScrollRef) => (scroll = ref)}
         smoothWheel

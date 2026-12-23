@@ -1,4 +1,5 @@
 import { Button } from "../../ui/Button";
+import { corner } from "../../ui/control";
 import { ImagePreview, LargeImage } from "../../ui/ImagePreview";
 import { ResultContext, type ReaderPage } from "../../ui/Result";
 import { computed, Image, Scroll, signal, View } from "nsh";
@@ -62,7 +63,7 @@ export function PlanList(props: { value: ItemView; table?: boolean }) {
             class="flex-row items-start gap-2"
             classList={{ "px-3 py-1.5": props.table === true, "border-t border-line-1": props.table === true && index() > 0 }}
           >
-            <View class="h-[22px] w-4 shrink-0 items-center justify-center">
+            <View class="h-5.5 w-4 shrink-0 items-center justify-center">
               <Icon
                 name={planIcons[entry().status]}
                 size={14}
@@ -220,7 +221,7 @@ function OutputImage(props: { entry: ImageEntry; testID: string; thumbnail?: boo
   return (
     <View
       class="min-w-0 justify-center"
-      classList={{ "shrink-0 rounded-(--radius-glyph) shadow-md": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
+      classList={{ [`shrink-0 shadow-md ${corner.box}`]: props.thumbnail === true, "h-64 w-full": !props.thumbnail }}
       style={props.thumbnail ? { height: THUMB_HEIGHT, width: Math.round(THUMB_HEIGHT * ratio()) } : undefined}
     >
       <ImagePreview src={src()} name={props.entry.label} testID={scopedTestId(scope, props.testID)} fill gallery={props.gallery}>
@@ -232,7 +233,7 @@ function OutputImage(props: { entry: ImageEntry; testID: string; thumbnail?: boo
             accessibilityLabel={props.entry.label}
             accessibilityDescription={props.entry.description}
             onLoad={({ size }) => { if (size.width > 0 && size.height > 0) ratio.set(Math.min(3, Math.max(0.5, size.width / size.height))); }}
-            class="h-full w-full rounded-(--radius-glyph)"
+            class={`h-full w-full ${corner.box}`}
             classList={{ "object-cover": props.thumbnail === true, "object-contain": !props.thumbnail }}
           />
         )}
@@ -602,7 +603,7 @@ function HandoffDetails(props: { itemId: string; sameAgent: boolean }) {
   return (
     <View class="max-w-full flex-row items-center gap-3 self-center pt-2" testID={scopedTestId(scope, "handoff-details")}>
       <If when={summary().attachments.length > 0}>
-        <View class="max-w-[110px]">
+        <View class="max-w-28">
           <MessageAttachments envId={scope.envId() ?? ""} threadId={scope.threadId() ?? ""} attachments={summary().attachments}
             testID={scopedTestId(scope, "handoff-attachments")} />
         </View>

@@ -22,7 +22,7 @@ export function LaunchRow(props: { launch: Launch; motion?: Motion; grouped?: bo
         dense
         selected={!forgePage() && selectedLaunch()?.id === props.launch.id}
         leading={
-          <View class="w-[18px] shrink-0 items-center">
+          <View class="w-4.5 shrink-0 items-center">
             <StatusGlyph state={props.launch.problem ? "attention" : "done"} label={props.launch.problem?.text ?? launchStage(props.launch)} />
           </View>
         }

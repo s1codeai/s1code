@@ -446,7 +446,7 @@ export function Conversation(props: { inset?: number }) {
             <If when={scope.history()?.available() ? scope.history() : null}>
               {(history) => (
                 <View class="w-full items-center pb-2">
-                  <IconButton size={28} testID={scopedTestId(scope, "thread-history-load")}
+                  <IconButton testID={scopedTestId(scope, "thread-history-load")}
                     icon={history().failed() ? "refresh" : "history"}
                     busy={history().load.busy()}
                     label={historyLabel(history())}

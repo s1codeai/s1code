@@ -4,12 +4,14 @@ import { formatClock } from "../../../i18n/format";
 import { task } from "../../../lib/reactive";
 import { failureText } from "../../../shared/failures";
 import { copyText, report, reportAsync } from "../../../shared/feedback";
+import { corner } from "../../../ui/control";
 import { pressedSlot } from "../../../ui/failure";
 import { hasPermission } from "../../../store/session";
 import { cancelGitHubAppSignIn, startGitHubAppSignIn, waitGitHubAppSignIn } from "../../../store/settings";
 import type { AppDevicePromptView, AppSignInFailure, AppSignInView } from "../../../store/types";
 import { Glyph } from "../../../ui/Glyph";
 import { Button } from "../../../ui/Button";
+import { RowEnd } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { errorStatus } from "../../../ui/Status";
 import { Row, settingText } from "../rows";
@@ -39,7 +41,7 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
       <View class="flex-row flex-wrap items-center gap-2">
         <View testID="github-app-device-code" accessibilityLabel={props.prompt.userCode} class="flex-row items-center gap-0.5">
           <Each of={cells()} key={(cell) => cell.index}>
-            {(cell) => <View class="min-w-[10px] items-center justify-center rounded-(--radius-row)"
+            {(cell) => <View class={`min-w-2.5 items-center justify-center ${corner.compact}`}
               classList={{ "h-7 w-6 bg-surface-3": cell().character !== "-" }}>
               <Txt size="code" weight="semibold">{cell().character}</Txt>
             </View>}
@@ -111,16 +113,18 @@ export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; accou
         </If>
       </View>
     }>
-      <If when={props.signedIn} else={
-        <If when={prompt()} else={
-          <Button testID="github-app-sign-in" label={error() ? t("settings.githubApp.retry") : t("settings.githubApp.signIn")}
-            disabled={!hasPermission(props.envId, "settingsWrite") || start.busy()} busy={start.busy()} onPress={() => void start()} />
+      <RowEnd>
+        <If when={props.signedIn} else={
+          <If when={prompt()} else={
+            <Button testID="github-app-sign-in" label={error() ? t("settings.githubApp.retry") : t("settings.githubApp.signIn")}
+              disabled={!hasPermission(props.envId, "settingsWrite") || start.busy()} busy={start.busy()} onPress={() => void start()} />
+          }>
+            <Button testID="github-app-cancel" label={t("common.cancel")} onPress={cancel} />
+          </If>
         }>
-          <Button testID="github-app-cancel" label={t("common.cancel")} onPress={cancel} />
+          <Button testID="github-app-sign-out" label={t("settings.githubApp.signOut")} disabled={!hasPermission(props.envId, "settingsWrite") || signOut.busy()} onPress={() => void signOut()} />
         </If>
-      }>
-        <Button testID="github-app-sign-out" label={t("settings.githubApp.signOut")} disabled={!hasPermission(props.envId, "settingsWrite") || signOut.busy()} onPress={() => void signOut()} />
-      </If>
+      </RowEnd>
     </Row>
   );
 }

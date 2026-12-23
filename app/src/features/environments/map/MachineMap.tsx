@@ -3,9 +3,11 @@ import { t } from "nsh/i18n";
 import { clamp, toggled } from "../../../lib/collections";
 import { environmentName } from "../../../shared/names";
 import type { EnvironmentView } from "../../../store/types";
+import { corner } from "../../../ui/control";
 import { Icon } from "../../../ui/Icon";
 import { motionEnabled, travelPhase } from "../../../ui/motion";
 import { Pressable } from "../../../ui/Pressable";
+import { softCard } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
 import { linkNetwork, linkState, linkStyles, machineIcon, machineNote, machineWork, type LinkState } from "./machineLink";
 
@@ -73,7 +75,7 @@ function Runner(props: { wire: Wire; bend: number; edge: number }) {
   const path = computed(() => travel(props.wire, props.bend, props.edge));
   const offset = (axis: "x" | "y") => phase.interpolate({ inputRange: path().at, outputRange: path().points.map((point) => point[axis] - 2.5) });
   return (
-    <View class="pointer-events-none absolute left-0 top-0 size-[5px] rounded-full bg-fg-2" accessibilityElementsHidden
+    <View class="pointer-events-none absolute left-0 top-0 size-1.25 rounded-full bg-fg-2" accessibilityElementsHidden
       style={{
         opacity: phase.interpolate({ inputRange: [0, 0.12, 0.85, 1], outputRange: [0, 1, 1, 0] }),
         transform: [{ translateX: offset("x") }, { translateY: offset("y") }],
@@ -87,23 +89,23 @@ function MachineCard(props: { env: EnvironmentView; selected: boolean; port: boo
   const state = () => linkState(props.env);
   const dot = (place: string) => <View class={`size-2 rounded-full border ${linkStyles[state()].port} ${place}`} />;
   return (
-    <View class="relative h-10 rounded-(--radius-box) border bg-raised" classList={{ "border-ink": props.selected, "border-line-2": !props.selected, "opacity-60": state() === "off" && !props.selected }}>
+    <View class={`relative h-10 border bg-raised ${corner.box}`} classList={{ "border-ink": props.selected, "border-line-2": !props.selected, "opacity-60": state() === "off" && !props.selected }}>
       <Pressable shape="fill" label={environmentName(props.env)} description={note().text} selected={props.selected} testID={`env-map-node-${props.env.envId}`} onPress={props.onPress}>
         <View class="min-w-0 flex-1 flex-row items-center gap-2 px-3">
           <If when={!props.port}>{dot("shrink-0")}</If>
           <Icon name={machineIcon(props.env)} size={16} tone="3" />
-          <View class="min-w-[72px] shrink"><Txt lines={1} weight="medium">{environmentName(props.env)}</Txt></View>
+          <View class="min-w-18 shrink"><Txt lines={1} weight="medium">{environmentName(props.env)}</Txt></View>
           <View class="min-w-0 flex-1 items-end"><Txt size="small" tone={note().tone} lines={1} testID={`env-map-note-${props.env.envId}`}>{note().text}</Txt></View>
         </View>
       </Pressable>
-      <If when={props.port}>{dot("absolute -left-[5px] top-[15px]")}</If>
+      <If when={props.port}>{dot("absolute -left-1.25 top-3.75")}</If>
     </View>
   );
 }
 
 function PlainCard(props: { label: string; icon: "plus" | "chevron-down" | "chevron-right"; testID: string; selected?: boolean; expanded?: boolean; onPress: () => void }) {
   return (
-    <View class="h-10 rounded-(--radius-box) border border-dashed" classList={{ "border-ink": props.selected === true, "border-line-2": props.selected !== true }}>
+    <View class={`h-10 border border-dashed ${corner.box}`} classList={{ "border-ink": props.selected === true, "border-line-2": props.selected !== true }}>
       <Pressable shape="fill" label={props.label} selected={props.selected} expanded={props.expanded} testID={props.testID} onPress={props.onPress}>
         <View class="min-w-0 flex-1 flex-row items-center gap-2 px-3">
           <Icon name={props.icon} size={16} tone="3" />
@@ -147,7 +149,7 @@ export function MachineMap(props: {
   });
   const runners = () => motionEnabled() ? wires().filter((wire) => wire.running) : [];
   return (
-    <View testID="env-map" class="rounded-(--radius-card) bg-surface-1 p-4">
+    <View testID="env-map" class={`p-4 ${softCard}`}>
       <View class="relative">
         <If when={drawn()}>
           <Canvas class="pointer-events-none absolute inset-0" draw={(cx) => {
@@ -166,7 +168,7 @@ export function MachineMap(props: {
             }
           }} />
           <Each of={runners()} key={(wire) => wire.id}>{(wire) => <Runner wire={wire()} bend={bend()} edge={edge()} />}</Each>
-          <View class="absolute left-0 flex-row items-center justify-center gap-2 rounded-(--radius-box) border border-line-2 bg-raised px-3"
+          <View class={`absolute left-0 flex-row items-center justify-center gap-2 border border-line-2 bg-raised px-3 ${corner.box}`}
             style={{ width: appWidth, height: appHeight(), top: middle() - appHeight() / 2 }}>
             <Icon name="code" size={16} tone="3" />
             <Txt weight="medium" lines={1} shrink>{t("env.map.thisApp")}</Txt>

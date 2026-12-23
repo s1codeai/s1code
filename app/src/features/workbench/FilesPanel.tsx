@@ -1,5 +1,6 @@
 import { computed, Scroll, signal, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
+import { ControlRow } from "../../ui/ControlRow";
 import { Chevron } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
@@ -9,7 +10,7 @@ import { absolutePath, projectOf, threadKey } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
+import { IconButton, MicroButton } from "../../ui/IconButton";
 import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
@@ -81,10 +82,10 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
             else props.onOpen(props.entry.path);
           }}
         >
-          <View class="h-7 w-full flex-row items-center gap-2 pr-1.5" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: 4 + props.depth * 12 }}>
-            <View class="w-3.5 shrink-0 items-center">
+          <View class="h-7 w-full flex-row items-center gap-2 pr-3" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: 8 + props.depth * 12 }}>
+            <View class="w-4 shrink-0 items-center">
               <If when={isDir()}>
-                <Chevron open={props.open} size={12} tone="4" />
+                <Chevron open={props.open} size={14} tone="4" />
               </If>
             </View>
             <If when={isDir()} else={<FileIcon path={props.entry.name} size={14} />}>
@@ -126,7 +127,7 @@ function Tree(props: { thread: ThreadView; active: string | null; onOpen: (path:
                   {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
                 </VirtualRows>
                 <If when={root()?.truncated}>
-                  <View class="px-1 py-1.5">
+                  <View class="px-2 py-1.5">
                     <Txt size="small" tone="4">
                       {t("files.truncated")}
                     </Txt>
@@ -160,10 +161,12 @@ function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void })
                     } else props.onOpen(hit().path);
                   }}
                 >
-                  <View class="h-7 w-full flex-row items-center gap-2 px-1">
-                    <If when={hit().kind === "dir"} else={<FileIcon path={hit().path} size={14} />}>
-                      <Icon name="folder" size={14} tone="3" />
-                    </If>
+                  <View class="h-7 w-full flex-row items-center gap-2 pl-2 pr-2.5">
+                    <View class="w-4 shrink-0 items-center">
+                      <If when={hit().kind === "dir"} else={<FileIcon path={hit().path} size={14} />}>
+                        <Icon name="folder" size={14} tone="3" />
+                      </If>
+                    </View>
                     <Txt size="small" tone="2" hoverTone="1" lines={1}>
                       {baseName(hit().path)}
                     </Txt>
@@ -194,7 +197,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; fills: boo
     <View testID="files-tree" class="h-full min-h-0 flex-col"
       classList={{ "min-w-0 flex-1": props.fills, "shrink-0 border-l border-line-1": !props.fills }}
       style={props.fills ? undefined : { width: treeWidth }}>
-      <View class="h-10 shrink-0 flex-row items-center gap-1 px-2">
+      <View class="h-10 shrink-0 flex-row items-center gap-1 pl-3 pr-3.5">
         <SearchField
           inputRef={(ref) => { input = ref; }}
           variant="plain"
@@ -204,16 +207,18 @@ function TreePane(props: { thread: ThreadView; active: string | null; fills: boo
           onChange={run}
         />
         <If when={treeSearch.query()} else={
-          <>
-            <IconButton icon="refresh" size={24} iconSize={14} label={t("files.refresh")} tip testID="files-refresh" onPress={props.refresh} />
-            <IconButton icon="collapse-all" size={24} iconSize={14} label={t("files.collapseAll")} tip testID="files-collapse"
+          <ControlRow height={24}>
+            <IconButton icon="refresh" label={t("files.refresh")} tip testID="files-refresh" onPress={props.refresh} />
+            <IconButton icon="collapse-all" label={t("files.collapseAll")} tip testID="files-collapse"
               disabled={openSet(props.thread).size === 0} onPress={() => collapseAll(props.thread)} />
-          </>
+          </ControlRow>
         }>
-          <IconButton icon="close" size={24} iconSize={14} label={t("files.clearSearch")} testID="files-clear-search" onPress={() => {
-            run("");
-            input?.focus();
-          }} />
+          <View class="w-6 items-center">
+            <MicroButton icon="close" round tip={false} label={t("files.clearSearch")} testID="files-clear-search" onPress={() => {
+              run("");
+              input?.focus();
+            }} />
+          </View>
         </If>
       </View>
       <If when={searching()} else={<Tree thread={props.thread} active={props.active} onOpen={props.onOpen} />}>
@@ -253,11 +258,9 @@ export function FilesPanel(props: { path: string | null; width: number }) {
     <If when={currentThread()}>
       {(thread) => (
         <View testID="files-panel" class="min-h-0 flex-1 flex-col">
-          <PanelBar testID="files-bar">
+          <PanelBar testID="files-bar" lead="icon">
             <IconButton
               icon="chevron-left"
-              size={24}
-              iconSize={14}
               label={t("chrome.back")}
               tip
               disabled={!canFileBack()}
@@ -266,8 +269,6 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             />
             <IconButton
               icon="chevron-right"
-              size={24}
-              iconSize={14}
               label={t("chrome.forward")}
               tip
               disabled={!canFileForward()}
@@ -284,8 +285,6 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             <If when={props.path}>
               <IconButton
                 icon="file-tree"
-                size={24}
-                iconSize={14}
                 selected={treeShown()}
                 label={treeShown() ? t("files.hideTree") : t("files.showTree")}
                 tip

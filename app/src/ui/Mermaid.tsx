@@ -80,7 +80,7 @@ export function MermaidBlock(props: { code: string; streaming: boolean; codeView
         <ResultActions testID="mermaid" title={t("render.diagram")} format="mermaid" text={() => props.code} pinned={pointer.hovered()}
           preview={diagram() && source() ? enlarged : code}>
           <If when={ready() && loaded.error() === undefined}>
-            <IconButton size={24} iconSize={14} icon={showCode() ? "file-tree" : "code"}
+            <IconButton size="small" icon={showCode() ? "file-tree" : "code"}
               label={showCode() ? t("render.showDiagram") : t("render.showCode")}
               testID="mermaid-toggle" onPress={() => showCode.update(shown => !shown)} />
           </If>

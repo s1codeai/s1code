@@ -1,8 +1,9 @@
 import { computed, signal, View, type GestureResponderEvent, type KeyEvent, type ViewRef } from "nsh";
 import { clamp } from "../../lib/collections";
+import { corner, control } from "../../ui/control";
 import { Material } from "../../ui/Material";
 import { animatedValue, ease } from "../../ui/motion";
-import { focusRing } from "../../ui/styles";
+import { focusRing, stopDot } from "../../ui/styles";
 import type { EffortStop } from "./effort";
 
 const knob = 28;
@@ -88,7 +89,7 @@ export function EffortSlider(props: EffortSliderProps) {
     <View
       ref={(ref) => { view = ref; }}
       testID="picker-effort"
-      class={`relative h-7 min-w-0 flex-1 justify-center rounded-full ${focusRing}`}
+      class={`relative min-w-0 flex-1 justify-center ${control[28].height} ${corner.round} ${focusRing}`}
       classList={{ "cursor-grab": active() && held() === null, "cursor-grabbing": held() !== null, "opacity-40": props.disabled }}
       focusable={active()}
       captureKeys={active() ? sliderKeys : "none"}
@@ -125,7 +126,7 @@ export function EffortSlider(props: EffortSliderProps) {
       <Each of={props.stops} key={(stop) => stop.id}>
         {(stop, at) => (
           <View testID={`effort-${stop().id}`} class="pointer-events-none absolute top-3 size-1 items-center justify-center" style={{ left: spot(at()) - 2 }}>
-            <View class="size-[3px] rounded-full bg-fg-4 transition-opacity duration-150" classList={{ "opacity-0": passed(at()) }} />
+            <View class={`transition-opacity duration-150 ${stopDot}`} classList={{ "opacity-0": passed(at()) }} />
           </View>
         )}
       </Each>

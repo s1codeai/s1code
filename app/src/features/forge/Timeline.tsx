@@ -13,7 +13,7 @@ import { ReviewReactions } from "./ReviewFields";
 export function TimelineRow(props: { mark: JSX.Element; last: boolean; children: JSX.Element }) {
   return <View class="min-w-0 flex-row gap-2.5 pl-2.5">
     <View class="relative w-5 shrink-0 items-center">
-      <View class="absolute left-[9.5px] top-0 w-px bg-line-1" classList={{ "bottom-0": !props.last, "h-4": props.last }} />
+      <View class="absolute left-2.5 -translate-x-1/2 top-0 w-px bg-line-1" classList={{ "bottom-0": !props.last, "h-4": props.last }} />
       <View class="h-8 items-center justify-center"><View class="h-6 items-center justify-center bg-background">{props.mark}</View></View>
     </View>
     <View class="min-w-0 flex-1">{props.children}</View>
@@ -55,7 +55,7 @@ export function useActivityFilter<Filter extends string, Kind extends string>(la
   return {
     shows: (kind: Kind) => kinds[filter()].includes(kind),
     menu: () => <Menu label={t("pr.filterActivity")} align="end"
-      trigger={<MenuIconTrigger icon="filter" size={24} iconSize={14} label={t("pr.filterActivity")} active={filter() !== "all"} testID="pr-activity-filter" />}>
+      trigger={<MenuIconTrigger icon="filter" size="small" label={t("pr.filterActivity")} active={filter() !== "all"} testID="pr-activity-filter" />}>
       <Each of={choices} key={(value) => value}>
         {(value) => <MenuItem label={labels[value()]()} checkable checked={filter() === value()} onSelect={() => filter.set(value())} />}
       </Each>

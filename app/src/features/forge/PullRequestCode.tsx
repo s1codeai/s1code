@@ -10,7 +10,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
-import { fieldFocus } from "../../ui/styles";
+import { fieldFocus, insetCard, textFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 import { diffPrefs } from "../../shared/diffPrefs";
@@ -197,7 +197,7 @@ export function PullRequestCode(props: CodeProps) {
   };
   function editor() {
     return <View class="px-3 py-1.5">
-      <View class={`gap-1.5 rounded-(--radius-box) border border-line-2 bg-raised p-2 ${fieldFocus}`} testID="pr-line-editor">
+      <View class={`gap-1.5 border-line-2 p-2 ${textFrame} ${fieldFocus}`} testID="pr-line-editor">
         <ReviewInput bare autoFocus value={body()} label={t("review.leaveComment")} testID="pr-line-comment" onEdit={draft.set} submit={add} />
         <View class="flex-row flex-wrap items-center gap-1">
           <If when={props.review.ask}><Button size="small" icon="chat" label={t("review.askAboutLines")} testID="pr-ask-lines" onPress={ask} /></If>
@@ -251,7 +251,7 @@ export function PullRequestCode(props: CodeProps) {
         <View class="pr-1"><Txt tone="3" size="small" tabular>{t("review.viewedCount", { count: viewedTotal(), total: files().length })}</Txt></View>
       </If>
       <DiffOptionsMenu layout={layout} items={options} />
-      <IconButton size={24} iconSize={14} icon="file-tree" label={treeCommand.label()} selected={tree().tree && files().length > 0}
+      <IconButton icon="file-tree" label={treeCommand.label()} selected={tree().tree && files().length > 0}
         disabled={!files().length} testID="pr-code-files" onPress={treeCommand.run} />
     </PanelBar>
     <If when={jump()}>
@@ -277,11 +277,11 @@ export function PullRequestCode(props: CodeProps) {
 
 function PendingNote(props: { body: string; remove: () => void }) {
   return <View class="px-3 py-1.5" testID="pr-pending-comment">
-    <View class="group gap-0.5 rounded-(--radius-box) border border-line-1 bg-raised px-2.5 py-1.5">
+    <View class={`group gap-0.5 px-2.5 py-1.5 ${insetCard}`}>
       <View class="h-6 flex-row items-center">
         <Txt tone="3" size="small" grow>{t("review.pendingComment")}</Txt>
         <View class="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-          <IconButton size={20} iconSize={14} icon="trash" label={t("review.removeDraft")} onPress={props.remove} />
+          <IconButton size="small" icon="trash" label={t("review.removeDraft")} onPress={props.remove} />
         </View>
       </View>
       <Markdown text={props.body} size="small" onLinkPress={openWebLink} />

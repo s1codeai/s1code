@@ -5,6 +5,8 @@ import { Button } from "./Button";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
+import { corner } from "./control";
+import { FreshRow } from "./ControlRow";
 import { floating } from "./styles";
 import { ownInput } from "../lib/input";
 import { scrollbarTheme } from "./scrollbar";
@@ -40,7 +42,7 @@ const widths: Record<DialogSize, string> = {
 
 function Content(props: DialogProps) {
   return (
-    <View class="min-h-0 shrink" {...ownInput}>
+    <FreshRow><View class="min-h-0 shrink" {...ownInput}>
       <View class="min-h-6 shrink-0 flex-row items-center gap-3 px-4 pt-3.5">
         <Txt size="title" weight="semibold" grow lines={1} testID="dialog-title">{props.title}</Txt>
         {props.meta}
@@ -56,7 +58,7 @@ function Content(props: DialogProps) {
           testID={props.dismissTestID ?? "dialog-close"} onPress={() => props.onOpenChange(false)} />
         {props.actions}
       </View>
-    </View>
+    </View></FreshRow>
   );
 }
 
@@ -78,7 +80,7 @@ export function DialogNotice(props: { tone: "error" | "neutral"; title?: string;
   return (
     <View
       testID={props.testID}
-      class="min-w-0 gap-0.5 rounded-(--radius-row) px-2.5 py-2"
+      class={`min-w-0 gap-0.5 px-2.5 py-2 ${corner.row}`}
       classList={{
         "bg-destructive/10": props.tone === "error",
         "bg-surface-2": props.tone === "neutral",
@@ -135,7 +137,7 @@ export function Dialog(props: DialogProps) {
           closeOnBackdropPress={props.busy !== true}
           onOpen={onOpen}
           onOpenChange={(event) => change(event.open)}
-          class={`m-auto ${widths[props.size ?? "default"]} max-w-[92%] max-h-[70%] overflow-hidden rounded-(--radius-card) ${floating} shadow-xl`}
+          class={`m-auto ${widths[props.size ?? "default"]} max-w-[92%] max-h-[70%] overflow-hidden ${corner.dock} ${floating} shadow-xl`}
           backdropClass="bg-scrim"
         >
           <Content {...props} onOpenChange={change} />

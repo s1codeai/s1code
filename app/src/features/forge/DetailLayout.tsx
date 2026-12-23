@@ -1,6 +1,7 @@
 import { context, Scroll, View, type JSX, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import { shortcuts } from "../../shared/shortcuts";
+import { ControlRow } from "../../ui/ControlRow";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
@@ -31,7 +32,7 @@ export function DetailBar(props: { lined: boolean; title?: JSX.Element; width?: 
   </>;
   return <View class="relative shrink-0">
     <If when={chrome} else={
-      <View class="flex-row items-center gap-1 px-2" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>{content()}</View>
+      <View class="pl-2 pr-3.5" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}><ControlRow height={24} class="h-full">{content()}</ControlRow></View>
     }>
       {(own) => own().bar(content())}
     </If>
@@ -61,7 +62,7 @@ export function DetailScroll(props: {
         <If when={!props.wide}>{props.card()}</If>
         <View class="gap-4 pt-1">{props.children}</View>
       </View>
-      <If when={props.wide}><View class="w-[256px] shrink-0">{props.card()}</View></If>
+      <If when={props.wide}><View class="w-64 shrink-0">{props.card()}</View></If>
     </View>
   </Scroll>;
 }

@@ -19,7 +19,7 @@ export function EnvIndicator(props: { envId: string; testID?: string; labeled?: 
     >
       <Icon name={local() ? "laptop" : "cloud"} size={props.size ?? 14} tone={isInterrupted(props.envId) ? "warning" : "3"} />
       <If when={props.labeled && !local()}>
-        <View class="max-w-[160px]">
+        <View class="max-w-40">
           <Txt size="small" tone="3" lines={1} shrink>{name()}</Txt>
         </View>
       </If>

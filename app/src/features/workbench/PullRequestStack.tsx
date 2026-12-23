@@ -48,6 +48,7 @@ export function StackRow(props: { layer: PullRequestStackLayerView; active: bool
   const look = () => pullRequestLook(props.layer);
   return (
     <LinkRow
+      edge="content"
       testID={`pr-stack-layer-${props.layer.number}`}
       icon={look().icon}
       tone={look().tone}
@@ -64,7 +65,7 @@ export function StackRow(props: { layer: PullRequestStackLayerView; active: bool
 
 export function StackHead(props: { stack: PullRequestPanelStackView; action?: JSX.Element }) {
   return (
-    <View class="h-8 flex-row items-center gap-1.5 pl-3 pr-2" testID="pr-stack-title">
+    <View class="h-8 flex-row items-center gap-1.5 pl-4 pr-2" testID="pr-stack-title">
       <If when={props.stack.kind === "derived"}>
         <Txt size="small" weight="medium" tone="3">{t("pr.stackDerived")}</Txt>
       </If>

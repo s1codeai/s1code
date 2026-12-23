@@ -4,6 +4,7 @@ import { tn } from "../../../i18n/format";
 import { searchOpen } from "../../../shared/dialogs";
 import type { ForgeTargetView, GuideAttentionKind, GuideExcerptView, GuideStopView, ReviewGuideView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
+import { corner } from "../../../ui/control";
 import { IconButton } from "../../../ui/IconButton";
 import { Markdown } from "../../../ui/Markdown";
 import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
@@ -123,8 +124,8 @@ function Tour(props: TourProps & { guide: ReviewGuideView; active: boolean }) {
             </Each>
           </Menu>
           <Txt tone="3" size="small" grow>{t("guide.read", { read: steps().filter((_, i) => current()?.seen.has(i)).length, total: steps().length })}</Txt>
-          <IconButton icon="arrow-up" size={24} iconSize={14} label={t("guide.previous")} disabled={!position()} onPress={() => step(-1)} />
-          <IconButton icon="arrow-down" size={24} iconSize={14} label={t("guide.next")} disabled={position() + 1 >= steps().length} onPress={() => step(1)} />
+          <IconButton icon="arrow-up" label={t("guide.previous")} disabled={!position()} onPress={() => step(-1)} />
+          <IconButton icon="arrow-down" label={t("guide.next")} disabled={position() + 1 >= steps().length} onPress={() => step(1)} />
         </View>
       </If>
       <If when={steps()[position()]}>
@@ -158,7 +159,7 @@ function Stop(props: StopProps) {
       <Txt size="level" weight="semibold">{stopTitle(props.stop)}</Txt>
       <If when={props.stop.summary}>{(text) => <Markdown size="small" text={text()} onLinkPress={openWebLink} />}</If>
       <If when={props.stop.attention}>{(value) => (
-        <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-surface-1 px-3 py-2">
+        <View class={`gap-1 border border-line-1 bg-surface-1 px-3 py-2 ${corner.box}`}>
           <Txt weight="medium" tone="warning">{attention[value().kind]()}</Txt>
           <Markdown size="small" text={value().note} onLinkPress={openWebLink} />
         </View>
@@ -206,7 +207,7 @@ function Excerpt(props: StopProps & { excerpt: GuideExcerptView }) {
       <If when={props.excerpt.caption}>{(text) => <Txt size="small" tone="2">{text()}</Txt>}</If>
       <Pressable shape="row" testID="pr-guide-excerpt" label={t("guide.inCode", { path: props.excerpt.path })}
         disabled={props.writer.stale()} onPress={() => props.onOpen({ path: props.excerpt.path, range: props.excerpt })}>
-        <View class="overflow-hidden rounded-(--radius-box) border border-line-1">
+        <View class={`overflow-hidden border border-line-1 ${corner.box}`}>
           <View class="flex-row flex-wrap items-center gap-2 px-2 py-1.5">
             <Txt grow shrink size="code">{[props.excerpt.path, [props.excerpt.start, props.excerpt.end].join("–")].join(":")}</Txt>
             <If when={old()}><Txt size="small" tone={color().tone}>{t("guide.removed")}</Txt></If>

@@ -43,10 +43,10 @@ function ReviewForm(props: { review: PullRequestReview; close: () => void }) {
       <ReviewInput label={t("review.summary")} value={draft().summary} testID="pr-review-input" disabled={busy()} autoFocus submit={submit}
         onEdit={(summary) => updateReviewDraft(review.scope(), (value) => ({ ...value, summary }))} />
       <Each of={draft().lines} key={(line) => line.id}>
-        {(line) => <View class="group h-6 min-w-0 flex-row items-center gap-2 px-0.5" tooltip={<Tip label={[line().path, line().line].join(":")} detail={line().body} />}>
+        {(line) => <View class="group h-7 min-w-0 flex-row items-center gap-2 px-0.5" tooltip={<Tip label={[line().path, line().line].join(":")} detail={line().body} />}>
           <Txt size="small" tone="3" lines={1} shrink>{[baseName(line().path), line().line].join(":")}</Txt>
           <Txt size="small" tone="2" lines={1} grow>{line().body}</Txt>
-          <IconButton size={20} iconSize={14} icon="close" label={t("review.removeDraft")} disabled={busy()} onPress={() => updateReviewDraft(review.scope(),
+          <IconButton size="small" icon="close" label={t("review.removeDraft")} disabled={busy()} onPress={() => updateReviewDraft(review.scope(),
             (value) => ({ ...value, lines: value.lines.filter(({ id }) => id !== line().id) }))} />
         </View>}
       </Each>
@@ -68,7 +68,7 @@ export function ReviewSubmit(props: { review: PullRequestReview; trigger: "row" 
   const open = signal(false);
   const primary = () => props.trigger === "primary";
   const label = () => primary() ? tn("pr.submitPending", props.review.draft().lines.length) : t("pr.review");
-  const trigger = (press?: () => void) => <Button opensPopup size="small" variant={primary() ? "solid" : "ghost"} label={label()}
+  const trigger = (press?: () => void) => <Button opensPopup variant={primary() ? "solid" : "ghost"} label={label()}
     testID={primary() ? "pr-finish-review" : "pr-review-open"} disabled={props.review.offline()} onPress={press} />;
   const form = () => <If when={open()}><ReviewForm review={props.review} close={() => open.set(false)} /></If>;
   return (

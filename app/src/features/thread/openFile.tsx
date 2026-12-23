@@ -13,7 +13,7 @@ import { AudioPreview } from "../../ui/AudioPreview";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { FileIcon } from "../../ui/FileIcon";
-import { IconButton } from "../../ui/IconButton";
+import { IconButton, MicroButton } from "../../ui/IconButton";
 import { LargeImage } from "../../ui/ImagePreview";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { MermaidBlock } from "../../ui/Mermaid";
@@ -56,8 +56,11 @@ export function downloadFile(subject: FileSubject) {
 export function DownloadButton(props: { subject: FileSubject; testID: string; corner?: boolean; failure?: FailureSlot }) {
   const save = task(() => downloadFile(props.subject));
   return (
-    <IconButton icon="download" size={props.corner ? 20 : 24} iconSize={14} testID={props.testID}
-      label={t("files.download")} busy={save.busy()} failure={props.failure} onPress={() => void save()} />
+    <If when={props.corner} else={
+      <IconButton icon="download" size="small" testID={props.testID} label={t("files.download")} busy={save.busy()} failure={props.failure} onPress={() => void save()} />
+    }>
+      <MicroButton icon="download" testID={props.testID} label={t("files.download")} busy={save.busy()} failure={props.failure} onPress={() => void save()} />
+    </If>
   );
 }
 
@@ -184,7 +187,7 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
 export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
   return (
     <View class="min-h-0 flex-1" testID="files-panel">
-      <PanelBar testID="files-bar">
+      <PanelBar testID="files-bar" lead="text">
         <View class="min-w-0 flex-1"><Txt lines={1} middle>{fileName(props.subject)}</Txt></View>
         <DownloadButton subject={props.subject} testID="file-download" />
       </PanelBar>

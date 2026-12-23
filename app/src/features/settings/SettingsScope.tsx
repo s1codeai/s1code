@@ -21,7 +21,7 @@ export const settingsMachineChoice = () =>
   environments().length > 1 || (!environmentOf(settingsTarget()) && environments().length > 0);
 
 function EveryMachineIcon() {
-  return <Icon name="web" size={14} tone={environments().some((machine) => isInterrupted(machine.envId)) ? "warning" : "3"} />;
+  return <Icon name="web" size={16} tone={environments().some((machine) => isInterrupted(machine.envId)) ? "warning" : "3"} />;
 }
 
 export function SettingsScope(props: {
@@ -50,7 +50,7 @@ export function SettingsScope(props: {
           label={t("settings.target")}
           align="end"
           trigger={<MenuTrigger variant="picker" testID={machineID()} label={every() ? t("usage.machine.all") : machineName()}
-            leading={<If when={every()} else={<EnvIndicator envId={settingsTarget()} />}><EveryMachineIcon /></If>} />}
+            leading={<If when={every()} else={<EnvIndicator size={16} envId={settingsTarget()} />}><EveryMachineIcon /></If>} />}
         >
           <If when={environments().length > 1 ? props.everyMachine : undefined}>
             {(option) => (
@@ -74,7 +74,7 @@ export function SettingsScope(props: {
                 testID={`${machineID()}-${machine().envId}`}
                 checkable
                 checked={!every() && machine().envId === settingsTarget()}
-                leading={<EnvIndicator envId={machine().envId} />}
+                leading={<EnvIndicator size={16} envId={machine().envId} />}
                 label={machineLabel(machine())}
                 description={machine().connection !== "online" ? t("settings.targetOffline") : props.machineNote?.(machine().envId)}
                 onSelect={() => chooseMachine(machine().envId)}

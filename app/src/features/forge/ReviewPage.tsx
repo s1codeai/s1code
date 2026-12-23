@@ -19,7 +19,6 @@ import { reviewScopes, scopeTitle } from "./preferences";
 import { ReviewList } from "./ReviewList";
 import { openedReview, repositoryOf, requestedReview, reviewEntryKey, reviewReference, reviewTarget, type ReviewEntry } from "./targets";
 
-const barHeight = 44;
 const tabIDs: Record<ReviewScope, string> = { all: "review-all", pullRequests: "review-pull-requests", issues: "review-issues" };
 
 type Link = { url: string; title?: string; context?: ForgeTargetView; external: boolean };
@@ -113,7 +112,7 @@ export function ReviewPage(props: { scope: ReviewScope }) {
   }, { when: "always" });
 
   const list = () => <View class="min-h-0 min-w-0 flex-1">
-    <MainTitleBar height={barHeight} right={!isWide()}>
+    <MainTitleBar right={!isWide()}>
       <PageTabs<ReviewScope> label={t("nav.review")} value={props.scope} onChange={chooseScope}
         options={reviewScopes.map((value) => ({ value, label: scopeTitle[value](), testID: tabIDs[value] }))} />
     </MainTitleBar>
@@ -126,7 +125,7 @@ export function ReviewPage(props: { scope: ReviewScope }) {
     return entry ? [entry] : [];
   });
   const detail = () => <DetailChrome.Provider value={{
-    bar: (content) => <MainTitleBar height={barHeight} left={!listShown()} right>
+    bar: (content) => <MainTitleBar left={!listShown()} right>
       <If when={!listShown()}>
         <IconButton icon="arrow-left" label={t("review.showList")} tip={{ shortcut: isWide() ? shortcuts.maximize : shortcuts.close }} testID="review-back" onPress={showList} />
       </If>
@@ -140,7 +139,7 @@ export function ReviewPage(props: { scope: ReviewScope }) {
         {(entry) => <ForgeDetail entry={entry()} revision={detailRevision()} onChanged={() => listRevision.update((value) => value + 1)}
           onPullRequestLink={(url, title, context) => follow({ url, title, context, external: true }, true)} />}
       </Each>
-      <If when={!opened()}><MainTitleBar height={barHeight} left={!listShown()} right /></If>
+      <If when={!opened()}><MainTitleBar left={!listShown()} right /></If>
     </View>
   </DetailChrome.Provider>;
 

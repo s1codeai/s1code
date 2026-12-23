@@ -2,7 +2,8 @@ import { computed, context, createMotion, signal, View, type JSX, type PressEven
 import { Button as BaseButton } from "nsh/base";
 import { watch } from "../lib/reactive";
 import { Icon } from "./Icon";
-import { IconGroup } from "./IconGroup";
+import { control, corner } from "./control";
+import { ControlRow } from "./ControlRow";
 import { Chevron, FoldCount, HoverFade, motionEnabled } from "./motion";
 import { scrollEdges } from "./scrollEdges";
 import type { IconName } from "./icons";
@@ -17,6 +18,14 @@ export type Disclosure = {
   testID?: string;
   onToggle: () => void;
 };
+
+type RowEdge = "sidebar" | "panel" | "content";
+
+const rowEdges = {
+  sidebar: { pads: "pl-2 pr-1.5", overlay: "overlay" },
+  panel: { pads: "pl-2 pr-2.5", overlay: "panelOverlay" },
+  content: { pads: "px-2", overlay: "contentOverlay" },
+} as const satisfies Record<RowEdge, { pads: string; overlay: string }>;
 
 export type ListItemProps = {
   label: string;
@@ -44,6 +53,7 @@ export type ListItemProps = {
   dense?: boolean;
   reference?: boolean;
   card?: boolean;
+  edge?: RowEdge;
   selected?: boolean;
   disabled?: boolean;
   testID?: string;
@@ -61,8 +71,10 @@ function rowLook(nav: boolean, indent: boolean, dense: boolean) {
   const narrow = isNarrow();
   return {
     "h-11": narrow,
-    "h-8": !narrow && nav && !dense,
-    "h-7": !narrow && (!nav || dense),
+    [control[32].height]: !narrow && nav && !dense,
+    [control[28].height]: !narrow && (!nav || dense),
+    [corner.box]: narrow || (nav && !dense),
+    [corner.row]: !narrow && (!nav || dense),
     "gap-2": narrow || !nav,
     "gap-2.5": !narrow && nav,
     "pl-8": indent && !nav,
@@ -71,9 +83,14 @@ function rowLook(nav: boolean, indent: boolean, dense: boolean) {
 }
 
 function buttonLook(props: ListItemProps, nav: boolean) {
-  if (props.card) return { "min-h-14 gap-2.5 py-2": true };
-  if (props.description) return { "min-h-11 gap-2 py-1.5": true, "pl-8": props.indent === true };
+  if (props.card) return { [`min-h-14 gap-2.5 py-2 ${corner.card}`]: true };
+  if (props.description) return { [`min-h-11 gap-2 py-1.5 ${corner.row}`]: true, "pl-8": props.indent === true };
   return rowLook(nav, props.indent === true, props.dense === true);
+}
+
+function rowPads(props: ListItemProps) {
+  if (props.card) return "bg-surface-1 px-3";
+  return rowEdges[props.edge ?? "sidebar"].pads;
 }
 
 function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
@@ -81,7 +98,7 @@ function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
   return (
     <View
       testID={props.testID}
-      class="w-full flex-row items-center rounded-(--radius-row) bg-surface-3 pl-2 pr-2"
+      class="w-full flex-row items-center bg-surface-3 pl-2 pr-1.5"
       classList={rowLook(nav, props.indent === true, props.dense === true)}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={rowIconSize(nav)} tone="3" />}</If>
@@ -118,7 +135,7 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
               accessibilityLabel={disclosure().label}
               expanded={disclosure().open}
               onPress={disclosure().onToggle}
-              class={`shrink-0 items-center justify-center rounded-(--radius-glyph) ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
+              class={`shrink-0 items-center justify-center ${corner.glyph} ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
             >
               <Chevron open={disclosure().open} size={rowIconSize(nav)} tone="3" hoverTone="1" />
             </BaseButton>
@@ -180,7 +197,7 @@ function ListButton(props: ListItemProps) {
       onFocusOut={() => focused.set(false)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => { if (!props.holdHover) hovered.set(false); }}
-      class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
+      class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${rowPads(props)}`}
       classList={{
         ...buttonLook(props, nav),
         "selected:bg-surface-3": !props.reference,
@@ -227,14 +244,14 @@ function ListButton(props: ListItemProps) {
       </If>
       {props.accessory}
       <If when={showActions() && !overlaid()}>
-        <IconGroup>{props.actions}</IconGroup>
+        <ControlRow height={24} place="end">{props.actions}</ControlRow>
       </If>
       <If when={hasTrailing() && (!showActions() || overlaid())}>
         <View class="shrink-0 flex-row items-center gap-1">
           <If when={props.mark}>
             {(mark) => (
-              <View testID="row-mark" class="size-3.5 shrink-0 items-center justify-center">
-                <If when={showActions() && mark().action} else={mark().rest}>{(action) => action()}</If>
+              <View testID="row-mark" class="size-4 shrink-0 items-center justify-center" classList={{ "mr-2": props.trailing !== undefined }}>
+                <If when={showActions() && mark().action} else={mark().rest}>{(action) => <ControlRow height={24}>{action()}</ControlRow>}</If>
               </View>
             )}
           </If>
@@ -245,7 +262,7 @@ function ListButton(props: ListItemProps) {
         </View>
       </If>
       <If when={showActions() && overlaid()}>
-        <IconGroup overlay>{props.actions}</IconGroup>
+        <ControlRow height={24} place={rowEdges[props.edge ?? "sidebar"].overlay}>{props.actions}</ControlRow>
       </If>
       <If when={hovered() && !isNarrow() && props.hint}>
         <View class="shrink-0 flex-row items-center">{props.hint}</View>

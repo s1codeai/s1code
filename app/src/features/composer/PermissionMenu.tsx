@@ -36,7 +36,6 @@ export function PermissionMenu(props: PermissionMenuProps) {
           <MenuIconTrigger
             testID="permission-menu"
             icon={permissionIcons[shown()]}
-            size={28}
             label={label()}
             hitSlop={isNarrow() ? 8 : 0}
             tooltip={<Tip label={permissionLabel(shown())} placement="top" />}

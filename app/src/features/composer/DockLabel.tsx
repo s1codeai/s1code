@@ -1,3 +1,4 @@
+import { control } from "../../ui/control";
 import { horizontalMeasurements } from "../../ui/layout";
 import { batch, signal, untracked, View } from "nsh";
 import { clamp } from "../../lib/collections";
@@ -69,7 +70,7 @@ export function DockLabel(props: { items: DockLabelItem[]; target: string | unde
       testID={props.testID}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      class={`pointer-events-none absolute h-5 rounded-(--radius-compact) ${hintSurface} ${popupFade}`}
+      class={`pointer-events-none absolute ${control[20].height} ${control[20].corner} ${hintSurface} ${popupFade}`}
       classList={{ "bottom-full mb-0.5": !props.below, "top-full mt-0.5": props.below, "opacity-0": !shown() }}
       style={{ left: left(), width: width() }}
     >
@@ -79,7 +80,7 @@ export function DockLabel(props: { items: DockLabelItem[]; target: string | unde
             class="absolute inset-0 flex-row items-center justify-center"
             classList={{ "opacity-0": item().id !== props.target }}
           >
-            <View class="max-w-[220px] shrink-0 flex-row items-center gap-1.5" onLayout={({ bounds }) => widths.measure(item().id, bounds)}>
+            <View class="max-w-55 shrink-0 flex-row items-center gap-1.5" onLayout={({ bounds }) => widths.measure(item().id, bounds)}>
               <Txt size="small" lines={1} shrink>{item().text}</Txt>
               <If when={item().note}>{(note) => <Txt size="small" tone="3" lines={1}>{note()}</Txt>}</If>
             </View>

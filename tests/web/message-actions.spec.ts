@@ -15,7 +15,7 @@ test("a sent message shows its actions on hover, on the text's right edge", asyn
   const box = (await bubble.boundingBox())!;
   const edit = (await chat.getByTestId(/^bubble-edit-/).first().boundingBox())!;
   expect(edit.y).toBeGreaterThanOrEqual(box.y + box.height);
-  expect(edit.x + edit.width).toBe(box.x + box.width - 7);
+  expect(edit.x + edit.width).toBe(box.x + box.width - 6);
   await page.getByTestId("stop").click();
   await expect(page.getByTestId("stop")).toBeHidden();
 });

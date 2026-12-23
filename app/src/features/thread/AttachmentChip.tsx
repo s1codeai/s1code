@@ -1,6 +1,7 @@
 import { Image, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { chatImage } from "../../store/images";
+import { corner } from "../../ui/control";
 import { FileIcon } from "../../ui/FileIcon";
 import { Mention } from "../../ui/Mention";
 import { Pressable } from "../../ui/Pressable";
@@ -23,9 +24,9 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
   const open = () => openFile({ host, subject: props.subject, gallery: props.gallery, trigger, testID: "sent-attachment" });
   const card = () => (
     <View class="gap-1.5 py-1">
-      <View class="items-center justify-center overflow-hidden rounded-(--radius-row) bg-surface-1">
+      <View class={`items-center justify-center overflow-hidden bg-surface-1 ${corner.row}`}>
         <If when={src()} else={<View class="p-3"><FileIcon path={file().name} size={32} /></View>}>
-          {(url) => <Image src={url()} accessibilityElementsHidden class="h-[132px] w-full object-contain" />}
+          {(url) => <Image src={url()} accessibilityElementsHidden class="h-33 w-full object-contain" />}
         </If>
       </View>
       <Txt weight="semibold" lines={1} middle>{file().name}</Txt>
@@ -40,7 +41,7 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
           open={hovering()} onOpenChange={hovering.set} content={card} />}>
         <Mention kind="file" place="message" label={file().name} copyText={file().name}
           leading={<If when={src()} else={<FileIcon path={file().name} />}>
-            {(url) => <Image src={url()} testID="sent-attachment-thumbnail" accessibilityElementsHidden class="size-4 rounded-(--radius-glyph) object-cover" />}
+            {(url) => <Image src={url()} testID="sent-attachment-thumbnail" accessibilityElementsHidden class={`size-4 object-cover ${corner.glyph}`} />}
           </If>}
         />
       </Pressable>

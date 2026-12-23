@@ -3,7 +3,8 @@ import { FailureMark, failureSlot, pressing } from "./failure";
 import { Icon } from "./Icon";
 import { fitMenuToTrigger, Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
-import { focusRing } from "./styles";
+import { control } from "./control";
+import { fieldFrame, focusRing } from "./styles";
 
 export type SelectOption<V extends string = string> = {
   value: V;
@@ -33,7 +34,7 @@ export function SelectTrigger(props: { text: string; leading?: () => JSX.Element
       onLayout={({ bounds }) => fit(bounds.size.width)}
       role={props.disabled === true ? "button" : undefined}
       accessibilityState={props.disabled === true ? { disabled: true } : undefined}
-      class={`group h-[26px] max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) border border-line-2 bg-raised pr-[7px] pl-[9px] ${focusRing}`}
+      class={`group max-w-[240px] shrink-0 flex-row items-center gap-1.5 border-line-2 pr-[7px] pl-[9px] ${fieldFrame} ${control[28].height} ${focusRing}`}
       classList={{
         "hover:bg-surface-2 aria-expanded:bg-surface-2": props.disabled !== true,
         "opacity-40": props.disabled === true,

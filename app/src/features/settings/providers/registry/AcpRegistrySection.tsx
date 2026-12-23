@@ -2,9 +2,12 @@ import { openUrl, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { acpRegistrySearch, acpRegistryPrepare, providerUsesRegistryAgent } from "../../../../store/settings";
 import { hasPermission } from "../../../../store/session";
+import { control } from "../../../../ui/control";
+import { softCard } from "../../../../ui/styles";
 import { settingsTarget as env } from "../../../environments/target";
 import type { RegistryAgentView, RegistryCatalogView, RegistryFailure } from "../../../../store/types";
 import { Button } from "../../../../ui/Button";
+import { RowEnd } from "../../../../ui/Setting";
 import { IconButton } from "../../../../ui/IconButton";
 import { SearchField } from "../../../../ui/TextField";
 import { errorStatus, StatusLine } from "../../../../ui/Status";
@@ -88,7 +91,7 @@ export function AcpRegistrySection(props: {
     <If when={props.active}>
       <View class="gap-2" testID="provider-registry">
         <Txt size="small" tone="3">{t("settings.registry.heading")}</Txt>
-        <View class="rounded-(--radius-card) bg-surface-1 px-3">
+        <View class={`px-3 ${softCard}`}>
           <View class="min-w-0 flex-row items-center gap-1 py-1.5">
             <SearchField
               value={query()} variant="plain" testID="provider-registry-search"
@@ -99,8 +102,8 @@ export function AcpRegistrySection(props: {
                 if (!preparing()) confirmation.set(null);
               }}
             />
-            <Button icon="terminal" label={t("settings.registry.custom")} disabled={!!preparing()}
-              testID="provider-registry-custom" onPress={props.onCustom} />
+            <RowEnd><Button icon="terminal" label={t("settings.registry.custom")} disabled={!!preparing()}
+              testID="provider-registry-custom" onPress={props.onCustom} /></RowEnd>
           </View>
           <If when={hasPermission(env(), "providersManage") && catalog() === null}>
             <RegistryLine><Txt tone="3" size="small" pulse>{t("settings.registry.loading")}</Txt></RegistryLine>
@@ -108,7 +111,7 @@ export function AcpRegistrySection(props: {
           <If when={hasPermission(env(), "providersManage") ? catalog()?.error : undefined}>{(error) => (
             <RegistryLine>
               <View class="min-w-0 flex-1"><StatusLine status={errorStatus(failureLabel(error()))} /></View>
-              <Button label={t("settings.registry.retry")} onPress={reload} />
+              <RowEnd><Button label={t("settings.registry.retry")} onPress={reload} /></RowEnd>
             </RegistryLine>
           )}</If>
           <If when={hasPermission(env(), "providersManage") && !catalog()?.error && catalog() && !results().length}>
@@ -125,8 +128,8 @@ export function AcpRegistrySection(props: {
               <If when={!query().trim() && results().length > 3}>
                 <RegistryLine>
                   <Txt grow size="small" tone="3" lines={1}>{expanded() ? "" : remaining()}</Txt>
-                  <Button label={expanded() ? t("sidebar.less") : t("settings.registry.showAll")}
-                    testID="provider-registry-show-all" onPress={() => expanded.set(!expanded())} />
+                  <RowEnd><Button label={expanded() ? t("sidebar.less") : t("settings.registry.showAll")}
+                    testID="provider-registry-show-all" onPress={() => expanded.set(!expanded())} /></RowEnd>
                 </RegistryLine>
               </If>
             </>
@@ -165,7 +168,7 @@ function RegistryRow(props: { agent: RegistryAgentView; preparing: string | null
   };
   return (
     <View class="min-h-12 min-w-0 flex-row items-center gap-2.5 border-t border-line-1 py-2">
-      <View class="size-7 shrink-0 items-center justify-center rounded-(--radius-row) bg-surface-2">
+      <View class={`shrink-0 items-center justify-center bg-surface-2 ${control[28].square} ${control[28].corner}`}>
         <Txt size="kbd" weight="medium" tone="3">{Array.from(agent().name).slice(0, 2).join("")}</Txt>
       </View>
       <View class="min-w-0 flex-1">
@@ -175,7 +178,7 @@ function RegistryRow(props: { agent: RegistryAgentView; preparing: string | null
           : agent().description}</Txt>
       </View>
       <If when={agent().aboutUrl}>{(url) => (
-        <IconButton icon="external" size={24} iconSize={14} label={t("settings.registry.about", { name: agent().name })}
+        <IconButton icon="external" label={t("settings.registry.about", { name: agent().name })}
           onPress={() => void openUrl(url())} />
       )}</If>
       <Button

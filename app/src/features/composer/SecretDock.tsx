@@ -109,7 +109,7 @@ export function SecretDock(props: SecretDockProps) {
           <Txt testID="secret-privacy" size="small" tone="3" lines={1}>{secretPrivacy(props.card)}</Txt>
         </View>
       </View>
-      <View class="min-w-0 gap-2 pb-2.5 pl-[34px] pr-3">
+      <View class="min-w-0 gap-2 pb-2.5 pl-8.5 pr-3">
         <If when={props.card.reason}>
           {(reason) => <Txt testID="secret-reason" size="small" tone="2">{reason()}</Txt>}
         </If>
@@ -127,7 +127,7 @@ export function SecretDock(props: SecretDockProps) {
         </Each>
         <StatusLine status={errorStatus(error(), { testID: "secret-error" })} multiline />
       </View>
-      <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
+      <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.75">
         <Button label={t("secret.decline")} disabled={locked()} onPress={() => run(props.onDecline)} testID="secret-decline" />
         <View class="min-w-0 flex-1 flex-row items-center justify-end">
           <If when={props.card.page}>

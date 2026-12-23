@@ -1,5 +1,6 @@
 import { Image, View, type JSX, type PressEvent } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
+import { corner } from "./control";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -73,7 +74,7 @@ function mark(props: MentionProps) {
     return <AgentLogo kind={props.agentKind} size={14} testID={id} />;
   }
   if (props.thumbnail) {
-    return <Image src={props.thumbnail} role="image" accessibilityLabel={props.label} class="size-4 rounded-(--radius-glyph) object-cover" />;
+    return <Image src={props.thumbnail} role="image" accessibilityLabel={props.label} class={`size-4 object-cover ${corner.glyph}`} />;
   }
   if (kind === "file") return <FileIcon path={props.label.replace(/:\d+(?::\d+)?$/, "")} size={14} testID={id} />;
   const icon = marks[kind];
@@ -93,7 +94,7 @@ export function Mention(props: MentionProps) {
       role={props.onPress ? "link" : undefined}
       onPress={props.onPress}
       tooltip={props.place === "message" && props.hint ? <Tip label={props.hint.label} detail={props.hint.detail} placement="top" /> : undefined}
-      class={`h-5 max-w-[204px] flex-row items-center gap-0.5 rounded-(--radius-glyph) px-px ${referenceHover} ${focusRing}`}
+      class={`h-5 max-w-[204px] flex-row items-center gap-0.5 px-px ${corner.glyph} ${referenceHover} ${focusRing}`}
       classList={{ [linkCursor]: props.onPress !== undefined, "h-[18px]": props.size === "small" }}
     >
       {() => props.leading ?? mark(props)}

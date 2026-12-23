@@ -5,6 +5,7 @@ import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
 import { pending } from "../../lib/timers";
 import { watch } from "../../lib/reactive";
 import { AgentLogo } from "../../ui/AgentLogo";
+import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
@@ -13,6 +14,7 @@ import { isNarrow } from "../../ui/layout";
 import { Chevron } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { pinnedScrollbar } from "../../ui/scrollbar";
+import { pickerList, stopDot } from "../../ui/styles";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
@@ -27,8 +29,8 @@ function LevelMark(props: { row: ModelRow }) {
     : props.row.model?.efforts ?? [];
   const steps = () => levels().filter((level) => level && level !== "default" && level !== "persistent");
   return (
-    <View class="shrink-0 flex-row items-center gap-[2.5px]" accessibilityElementsHidden>
-      <Each of={steps()} key={(level) => level}>{() => <View class="size-[3px] rounded-full bg-fg-4" />}</Each>
+    <View class="shrink-0 flex-row items-center gap-0.5" accessibilityElementsHidden>
+      <Each of={steps()} key={(level) => level}>{() => <View class={stopDot} />}</Each>
       <If when={levels().includes("persistent")}><View class="ml-0.5"><Icon name="persistent" size={14} tone="4" /></View></If>
     </View>
   );
@@ -142,14 +144,12 @@ export function ModelCatalog(props: ModelCatalogProps) {
           }
           accessoryShown={entry().favorite || isNarrow()}
           accessory={
-            <IconButton
+            <ControlRow height={24} place="optionEnd"><IconButton
               testID={`favorite-${state.favoriteTarget(entry())}`}
               icon={favoriteIcon(entry().favorite)}
-              iconSize={14}
-              size={24}
               label={entry().favorite ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
               onPress={() => state.toggleFavorite(entry())}
-            />
+            /></ControlRow>
           }
           onPress={() => state.pick(entry())}
         />
@@ -166,7 +166,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
   return (
     <View class="min-h-0 flex-1 flex-col pt-2" testID="picker-catalog">
       <View class="shrink-0 flex-row items-center gap-1 pl-2 pr-3" onFocusIn={() => searchFocused.set(true)} onFocusOut={() => searchFocused.set(false)}>
-        <IconButton icon="arrow-left" size={28} label={t("picker.back")} testID="picker-back" onPress={() => state.change({ catalog: false, query: undefined })} />
+        <IconButton icon="arrow-left" label={t("picker.back")} testID="picker-back" onPress={() => state.change({ catalog: false, query: undefined })} />
         <View class="min-w-0 flex-1">
           <SearchField
             inputRef={(ref) => { input = ref; }}
@@ -179,7 +179,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
                 <Txt size="small" tone="3" tabular testID="picker-model-count">{tn("picker.modelCount", count())}</Txt>
               </If>
               <If when={isNarrow()}>
-                <IconButton icon="close" size={24} label={t("common.close")} testID="picker-close" onPress={props.onClose} />
+                <ControlRow height={24}><IconButton icon="close" label={t("common.close")} testID="picker-close" onPress={props.onClose} /></ControlRow>
               </If>
             </>}
             autoFocus
@@ -206,7 +206,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
           onOpen={(id) => { state.open(id); position(); }}
         />
       </View>
-      <Scroll smoothWheel ref={(view) => { viewport = view; }} testID="picker-models" class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5" scrollbar={pinnedScrollbar}>
+      <Scroll smoothWheel ref={(view) => { viewport = view; }} testID="picker-models" class="min-h-0 flex-1" contentClass={pickerList} scrollbar={pinnedScrollbar}>
         <If when={state.browsed() && !state.browsed()?.available && !named()}>
           <PickerNote text={state.browsed()?.probePending ? t("settings.status.checking") : t("picker.agentUnavailable")} />
         </If>

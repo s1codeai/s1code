@@ -9,6 +9,7 @@ import { canManageLinks, isOnline, threadKey } from "../../store/session";
 import { recentIssue, recentPullRequest } from "../../store/forge";
 import { loadIssue, loadPullRequestPanel } from "../../store/threads";
 import type { IssueLoad, PullRequestPanelLoad, PullRequestPanelView, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
+import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
@@ -171,21 +172,22 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
 
 function SectionHead(props: { label: string; count: number; addLabel: string; addTestID: string; canAdd: boolean; onAdd: () => void; extra?: JSX.Element }) {
   return (
-    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-3 pr-2">
+    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-4 pr-3.5">
       <Txt size="small" weight="medium" tone="3">{props.label}</Txt>
       <If when={props.count > 0}>
         <Txt size="small" tone="4" tabular>{String(props.count)}</Txt>
       </If>
       <View class="flex-1" />
-      {props.extra}
-      <IconButton icon="plus" label={props.addLabel} size={24} iconSize={14} disabled={!props.canAdd}
-        testID={props.addTestID} onPress={props.onAdd} />
+      <ControlRow height={24}>
+        {props.extra}
+        <IconButton icon="plus" label={props.addLabel} disabled={!props.canAdd} testID={props.addTestID} onPress={props.onAdd} />
+      </ControlRow>
     </View>
   );
 }
 
 function Note(props: { text: string; testID?: string }) {
-  return <View class="px-3 pb-2" testID={props.testID}><Txt size="small" tone="4">{props.text}</Txt></View>;
+  return <View class="px-4 pb-2" testID={props.testID}><Txt size="small" tone="4">{props.text}</Txt></View>;
 }
 
 export function LinkedItemsPanel(props: { thread: ThreadView }) {

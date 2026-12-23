@@ -5,6 +5,7 @@ mod check_deps;
 mod ci;
 mod colors;
 mod comments;
+mod controls;
 mod dev_commands;
 mod doc_lang;
 mod doc_paths;

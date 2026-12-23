@@ -96,7 +96,7 @@ function DiffMenuItems(props: { items: DiffCommand[] }) {
 
 export function DiffOptionsMenu(props: { layout: DiffCommand[]; items: DiffCommand[] }) {
   return (
-    <Menu label={t("diff.options")} align="end" trigger={<MenuIconTrigger icon="settings" size={24} iconSize={14}
+    <Menu label={t("diff.options")} align="end" trigger={<MenuIconTrigger icon="settings" size="small"
       label={t("diff.options")} testID="diff-options-trigger" />}>
       <MenuNote text={t("diff.layout")} />
       <DiffMenuItems items={props.layout} />

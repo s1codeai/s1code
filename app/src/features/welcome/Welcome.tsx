@@ -60,7 +60,7 @@ const ordered = computed(() => (localOnline() ? [...agents()] : []).sort((a, b) 
 function Section(props: { label: string; children: JSX.Element; testID?: string }) {
   return (
     <View testID={props.testID} class="w-full flex-row gap-6 border-t border-line-1 pt-5">
-      <View class="w-[96px] shrink-0 pt-2"><Txt size="small" tone="3">{props.label}</Txt></View>
+      <View class="w-24 shrink-0 pt-2"><Txt size="small" tone="3">{props.label}</Txt></View>
       <View class="min-w-0 flex-1">{props.children}</View>
     </View>
   );
@@ -170,7 +170,7 @@ export function WelcomePage() {
       <NoticeHost />
       <MainTitleBar />
       <Scroll scrollbar={scrollbarTheme} smoothWheel class="flex-1" contentClass="items-center px-6 pb-14 pt-8">
-        <View class="w-full max-w-[640px] gap-6">
+        <View class="w-full max-w-160 gap-6">
           <View class="gap-3">
             <AppMark />
             <View class="flex-row flex-wrap items-baseline gap-x-2">

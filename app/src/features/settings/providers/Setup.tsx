@@ -18,6 +18,7 @@ import {
 import { LOCAL } from "../../../store/session";
 import type { AgentKind, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure } from "../../../store/types";
 import { Button } from "../../../ui/Button";
+import { valueFrame } from "../../../ui/styles";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { LoginTerminal } from "./Login";
@@ -97,7 +98,7 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; tes
       </If>
       <If when={interaction()?.userCode}>
         {(code) => (
-          <View class="flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-1.5">
+          <View class={valueFrame}>
             <Txt size="title" weight="medium" grow testID={`${props.testID}-auth-code-${props.agent.agentId}`}>{code()}</Txt>
             <CopyButton label={t("connect.copyCode")} text={code} />
           </View>

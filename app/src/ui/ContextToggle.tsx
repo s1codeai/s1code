@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { Toggle } from "nsh/base";
+import { corner } from "./control";
 import { Icon } from "./Icon";
 import { contextTriggerFrame } from "./Menu";
 import { CapsuleControls, classes, pressScale } from "./styles";
@@ -26,7 +27,7 @@ export function ContextToggle(props: {
       classList={{ "hover:bg-surface-2": props.disabled !== true }}
       onChange={(event) => props.onChange(event.pressed)}
     >
-      <View class="size-3.5 items-center justify-center rounded-(--radius-glyph) border transition-colors duration-150 ease-out"
+      <View class={`size-3.5 items-center justify-center border transition-colors duration-150 ease-out ${corner.glyph}`}
         classList={{ "border-ink bg-ink": props.pressed, "border-fg-4": !props.pressed }}>
         <View class="transition-opacity duration-150 ease-out" classList={{ "opacity-0": !props.pressed }}>
           <Icon name="check" size={12} tone="on-ink" />

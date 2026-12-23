@@ -1,6 +1,8 @@
 import { cleanup, context, signal, View, type JSX, type Signal } from "nsh";
 import { watch } from "../lib/reactive";
 import { Tooltip as BaseTooltip } from "nsh/base";
+import { corner } from "./control";
+import { FreshRow } from "./ControlRow";
 import { Kbd } from "./Kbd";
 import { hoverMargin, hoverWidth, panelWidth, type PanelSize } from "./layout";
 import { popupFade, popupStart } from "./motion";
@@ -57,7 +59,7 @@ export function Tip(props: TipProps) {
       }}
       offset={6}
       delay={HOVER_DELAY}
-      class={`flex-row items-center gap-3 rounded-(--radius-row) ${hintSurface} ${popupFade}`}
+      class={`flex-row items-center gap-3 ${corner.row} ${hintSurface} ${popupFade}`}
       style={{ maxWidth: hoverWidth(props.maxWidth) }}
       classList={{
         hidden: suppressed(),
@@ -127,9 +129,9 @@ export function HintText(props: { label: string; detail?: string; small?: boolea
 export function HintPanel(props: { placement?: "top" | "left"; align?: "start" | "center" | "end"; size: PanelSize; children: JSX.Element }) {
   return (
     <BaseTooltip placement={props.placement ?? "left"} align={props.align ?? "start"} offset={12} margin={hoverMargin()} delay={HOVER_DELAY}
-      class={`rounded-(--radius-card) ${hintSurface} p-2 ${popupFade}`} style={{ width: panelWidth(props.size) }}
+      class={`${corner.card} ${hintSurface} p-2 ${popupFade}`} style={{ width: panelWidth(props.size) }}
       startingClass={popupStart()}>
-      {props.children}
+      <FreshRow>{props.children}</FreshRow>
     </BaseTooltip>
   );
 }
@@ -146,7 +148,7 @@ export type HoverCardProps = {
 };
 
 export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean; testID?: string }) {
-  const popup = () => props.compact ? "rounded-(--radius-row)" : "rounded-(--radius-card)";
+  const popup = () => props.compact ? corner.row : corner.card;
   return (
     <BaseTooltip
       testID={props.testID}
@@ -162,7 +164,7 @@ export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppress
       style={{ maxWidth: hoverWidth(), width: props.size ? panelWidth(props.size) : undefined }}
       startingClass={popupStart()}
     >
-      <If when={props.open}>{props.content()}</If>
+      <If when={props.open}><FreshRow>{props.content()}</FreshRow></If>
     </BaseTooltip>
   );
 }

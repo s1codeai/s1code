@@ -45,7 +45,7 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
             {(layer) => <StackRow layer={layer()} first={layer().number === value().layers[0]?.number}
               active={layer().number === props.target.number} open={() => openLayer(layer().number, layer().title ?? layer().headBranch)} />}
           </Each>
-          <View class="px-3 pt-1"><Txt size="small" tone="3">{t("review.mergeRange", {
+          <View class="px-4 pt-1"><Txt size="small" tone="3">{t("review.mergeRange", {
             range: (value().kind === "native" ? value().layers.slice(0, value().layers.findIndex((layer) => layer.number === props.target.number) + 1)
               .filter((layer) => layer.state !== "merged").map((layer) => layer.number) : [props.target.number]).map((number) => `#${number}`).join(" → "),
             base: value().kind === "native" ? value().base : panel()?.baseBranch ?? value().base,

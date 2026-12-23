@@ -5,6 +5,7 @@ import { localOnline } from "../../store/session";
 import { cancelProjectClone, retryProjectClone } from "../../store/threads";
 import type { ProjectCloneStage, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { corner } from "../../ui/control";
 import { Txt } from "../../ui/Txt";
 import { StatusLine } from "../../ui/Status";
 import { removeWorkspace } from "../sidebar/actions";
@@ -30,7 +31,7 @@ export function CloneProgress(props: { project: ProjectView }) {
   return (
     <If when={clone()}>
       {(status) => (
-        <View testID="clone-progress" class="gap-2 rounded-(--radius-card) bg-surface-1 px-3 py-2.5">
+        <View testID="clone-progress" class={`gap-2 bg-surface-1 px-3 py-2.5 ${corner.card}`}>
           <If when={status().phase === "running"} else={
             <>
               <Txt weight="medium" tone="warning">

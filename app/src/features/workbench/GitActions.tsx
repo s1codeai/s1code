@@ -6,10 +6,11 @@ import { canWriteSourceControl, isOnline, rootOf } from "../../store/session";
 import { Dialog } from "../../ui/Dialog";
 import { Button } from "../../ui/Button";
 import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { SplitRow, type SplitLayout } from "../../ui/SplitRow";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { callout } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress, phaseLabels } from "./CommitDialog";
-import { SplitRow, type SplitLayout } from "./DetailsParts";
 import { initializeGit, refreshGitState, threadGitInitTarget } from "./git";
 import { createGitActions, quickActions, quickResults, type GitActionsState } from "./gitFlow";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
@@ -90,7 +91,7 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
       }>
       <If when={props.git.output()}>
         {(output) => (
-          <View class="min-w-0 gap-2 rounded-(--radius-row) bg-surface-2 px-2.5 py-2">
+          <View class={`min-w-0 gap-2 ${callout}`}>
             <GitProgress actions={props.git.pushProgress()} />
             <If when={!props.git.pushProgress().some((action) => action.lines.length > 0)}>
               <CommandOutput result={output()} />

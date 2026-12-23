@@ -88,7 +88,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
     <SettingBlock testID={`update-agent-${props.machine.envId}-${props.agent.agentId}`}>
       <View class="min-w-0 gap-1">
         <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <View class="min-w-[135px] flex-1 gap-0.5">
+          <View class="min-w-34 flex-1 gap-0.5">
             <If when={props.showMachine}>
               <Txt size="small" weight="medium" lines={1} shrink>{t("updates.agentMachine", {
                 machine: updateMachineName(props.machine.envId, props.machine.label), name: props.agent.name,

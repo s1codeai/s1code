@@ -1,5 +1,6 @@
 import { colorScheme, computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { corner } from "../../ui/control";
 import { DownloadButton, downloadFile, type AttachmentSubject } from "./openFile";
 import { IconButton } from "../../ui/IconButton";
 import { openRenderedPage, type WorkbenchPane } from "../../shared/panes";
@@ -61,7 +62,7 @@ export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "r
       <If when={height() > 0 ? document() : null} else={<If when={page.error()}>{unavailable()}</If>}>
         {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fitHeight={height()} scrollable fallback={unavailable()} />}
       </If>
-      <View class="absolute right-1 top-1 rounded-(--radius-compact) bg-raised shadow-sm">
+      <View class={`absolute right-3.5 top-2 bg-raised shadow-sm ${corner.compact}`}>
         <DownloadButton testID="render-panel-download" subject={htmlFile(props.pane.envId, props.pane.threadId, props.pane.attachmentId, props.pane.title)} />
       </View>
     </View>
@@ -128,7 +129,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
                 height={size().height} fitHeight={size().height} scrollable fallback={unavailable()} />}
             </If>
           )}>
-          <IconButton icon="workbench" label={t("browser.openPanel")} size={24} iconSize={14} testID={scopedTestId(scope, "render-open-panel")}
+          <IconButton icon="workbench" label={t("browser.openPanel")} size="small" testID={scopedTestId(scope, "render-open-panel")}
             onPress={() => {
               const ref = scope.selection();
               const id = render()?.attachmentId;

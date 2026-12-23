@@ -17,7 +17,7 @@ import { ForgePopup } from "./ForgePopup";
 import { reviewEditorDraft } from "./reviewDrafts";
 import { ReviewSection } from "./ReviewSection";
 import { scrollbarTheme } from "../../ui/scrollbar";
-import { fieldFocus } from "../../ui/styles";
+import { fieldFocus, menuInset, pickerHead, pickerList, textFrame } from "../../ui/styles";
 
 export function ReviewEdit(props: {
   label: string; value: string; allowed: boolean; testID: string; multiline?: boolean; section?: { open: boolean; toggle: () => void }; children: JSX.Element;
@@ -32,7 +32,7 @@ export function ReviewEdit(props: {
   });
   const edit = () => <If when={props.allowed}>
     <View classList={{ "opacity-0 group-hover:opacity-100 focus-within:opacity-100": props.hoverEdit === true }}>
-      <IconButton size={24} iconSize={14} icon="rename" label={props.label}
+      <IconButton size="small" icon="rename" label={props.label}
         testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} />
     </View>
   </If>;
@@ -101,37 +101,37 @@ function CandidateChoices(props: {
     if (query()) return t("review.noCandidates");
     return props.empty ?? t("review.noCandidates");
   };
-  return <View class="gap-1 p-2">
-    <Input value={text()} placeholder={t("review.findCandidates", { label: props.label })} onChange={(value) => {
+  return <View>
+    <View class={pickerHead}><Icon name="search" size={16} tone="3" /><Input small value={text()} placeholder={t("review.findCandidates", { label: props.label })} onChange={(value) => {
       text.set(value);
       debounce.after(250, () => query.set(value.trim()));
-    }} />
-    <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-52" contentClass="gap-0.5">
+    }} /></View>
+    <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-60" contentClass={pickerList}>
       <Each of={options()} key={(row) => row.value}>
         {(row) => {
           const chosen = () => props.picked.includes(row().value);
-          return <Pressable shape="row" label={[row().value, row().detail].filter(Boolean).join(" · ")}
+          return <Pressable shape="choice" label={[row().value, row().detail].filter(Boolean).join(" · ")}
             selected={chosen()} disabled={!chosen() && props.picked.length >= (props.limit ?? Infinity)}
             onPress={() => {
               const item = row().value;
               props.onChange(chosen() ? props.picked.filter((value) => value !== item) : [...props.picked, item]);
             }}>
-            <View class="min-w-0 min-h-7 flex-row items-center gap-1 px-1.5">
+            <View class="min-w-0 min-h-8 flex-row items-center gap-2 px-2.5 py-1">
               <LabelDot color={row().labelColor} />
               <View class="min-w-0 flex-1 gap-0.5">
                 <Txt size="small" lines={1}>{row().value}</Txt>
                 <If when={row().detail}><Txt size="kbd" tone="3" lines={1}>{row().detail}</Txt></If>
               </View>
-              <If when={chosen()}><Icon name="check" size={12} tone="2" /></If>
+              <If when={chosen()}><Icon name="check" size={16} tone="2" /></If>
             </View>
           </Pressable>;
         }}
       </Each>
       <If when={choices.error() || choices()?.error}>
-        <Button size="small" label={t("forge.retry")} onPress={() => choices.refetch()} />
+        <View class="h-8 flex-row items-center px-0.5"><Button size="small" label={t("forge.retry")} onPress={() => choices.refetch()} /></View>
       </If>
       <If when={choices.loading() || (!choices.error() && !choices()?.error && !options().length)}>
-        <Txt tone="3" size="small">{emptyLabel()}</Txt>
+        <View class="h-8 justify-center px-2.5"><Txt tone="3" size="small">{emptyLabel()}</Txt></View>
       </If>
     </Scroll>
   </View>;
@@ -175,7 +175,7 @@ export function usePicking(props: Pick<PickerProps, "values" | "save"> & { allow
 
 export function CandidatePicker(props: Omit<PickerProps, "values" | "save"> & { picking: ReturnType<typeof usePicking> }) {
   const { picking } = props;
-  return <ForgePopup label={props.label} icon="plus" iconOnly size="small" testID={props.testID} open={picking.open()} onOpenChange={picking.setOpen}>
+  return <ForgePopup label={props.label} icon="plus" iconOnly picker size="small" testID={props.testID} open={picking.open()} onOpenChange={picking.setOpen}>
     <If when={picking.open()}>
       <CandidateChoices label={props.subject ?? props.label} load={props.load} picked={picking.values()} limit={props.limit} empty={props.empty} loading={props.loading}
         onChange={picking.choose} />
@@ -211,8 +211,8 @@ export function ReviewReactions(props: {
     </Each>
     <If when={props.allowed}>
       <Popover open={open()} onOpenChange={open.set} align="end" placement="top"
-        trigger={<IconButton opensPopup size={20} iconSize={14} label={t("review.addReaction")} icon="plus" />}>
-        <View class="flex-row items-center gap-0.5 p-1" testID="review-reaction-picker">
+        trigger={<IconButton opensPopup size="small" label={t("review.addReaction")} icon="plus" />}>
+        <View class={`flex-row items-center gap-0.5 ${menuInset}`} testID="review-reaction-picker">
           <Each of={reactionKinds} key={(value) => value}>
             {(value) => <Pressable shape="emote" label={reactions[value()].label()} tooltip={<Tip label={reactions[value()].label()} />}
               selected={props.values.some((reaction) => reaction.content === value() && reaction.viewerHasReacted)}
@@ -236,7 +236,7 @@ export function ReviewInput(props: {
     focused = true;
     nextFrame(() => field?.focus());
   };
-  return <View class="min-w-0" onLayout={focusOnce} classList={{ [`rounded-(--radius-box) border border-line-2 bg-raised px-2 py-1 ${fieldFocus}`]: !props.bare }}>
+  return <View class="min-w-0" onLayout={focusOnce} classList={{ [`border-line-2 px-2.5 py-1 ${textFrame} ${fieldFocus}`]: !props.bare }}>
     <Input value={props.value} placeholder={props.label} disabled={props.disabled} variant="box" small testID={props.testID}
       inputRef={(view) => { field = view; }}
       onChange={props.onEdit} onShortcutSubmit={props.submit} />

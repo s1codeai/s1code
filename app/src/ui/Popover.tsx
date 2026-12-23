@@ -2,6 +2,8 @@ import { signal, windowSize, type JSX, type ViewRef } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
 import { latest, watch } from "../lib/reactive";
 import { panelWidth, popupMargin, type PanelSize } from "./layout";
+import { corner } from "./control";
+import { FreshRow } from "./ControlRow";
 import { floating, InPopover } from "./styles";
 import { popupFade, popupStart } from "./motion";
 
@@ -42,7 +44,7 @@ export type PopoverProps = {
   align?: "start" | "end";
   offset?: number;
   margin?: number;
-  soft?: boolean;
+  picker?: boolean;
   size?: PanelSize;
   children: JSX.Element;
   onOpenChange: (open: boolean) => void;
@@ -61,11 +63,11 @@ export function Popover(props: PopoverProps) {
       margin={props.margin ?? popupMargin()}
       trigger={props.trigger}
       anchor={props.anchor}
-      popupClass={`overflow-hidden ${props.soft ? "rounded-(--radius-dock)" : "rounded-(--radius-card)"} ${floating} shadow-lg ${popupFade}`}
+      popupClass={`overflow-hidden ${props.picker ? corner.dock : corner.card} ${floating} shadow-lg ${popupFade}`}
       popupStyle={props.size ? { width: panelWidth(props.size) } : undefined}
       popupStartingClass={popupStart()}
     >
-      <InPopover.Provider value={true}>{props.children}</InPopover.Provider>
+      <InPopover.Provider value={true}><FreshRow>{props.children}</FreshRow></InPopover.Provider>
     </BasePopover>
   );
 }

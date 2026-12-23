@@ -9,7 +9,7 @@ import { updateSettingsIn } from "../../../store/settings";
 import type { ProjectView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
-import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingGroup, SettingRow, SettingsHeader, RowArrow } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
@@ -42,7 +42,7 @@ function ProjectRow(props: { project: ProjectView }) {
       onPress={() => openSubpage({ kind: "project", envId: props.project.envId, projectId: props.project.projectId })}
     >
       <If when={own() > 0}><Txt size="small" tone="3" lines={1}>{tn("settings.project.own", own())}</Txt></If>
-      <Icon name="chevron-right" size={14} tone="4" />
+      <RowArrow />
     </SettingRow>
   );
 }

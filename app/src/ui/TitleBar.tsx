@@ -1,5 +1,7 @@
 import { context, View, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
+import { control } from "./control";
+import { ControlRow } from "./ControlRow";
 import { InlineInput } from "./InlineInput";
 import { isNarrow } from "./layout";
 import { glide } from "./motion";
@@ -14,7 +16,6 @@ type TitleBarProps = {
   sidebar?: boolean;
   left: boolean;
   right: boolean;
-  height?: number;
 };
 
 export function TitleBar(props: TitleBarProps) {
@@ -29,16 +30,15 @@ export function TitleBar(props: TitleBarProps) {
       class="shrink-0 flex-row items-center"
       classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}
       style={{
-        minHeight: Math.max(titleBar().height, props.height ?? 0),
+        minHeight: titleBar().height,
         paddingLeft: clearance(titleBar().left, props.left),
         paddingRight: right(),
       }}
     >
-      <View
-        class="h-full w-full flex-1 flex-row items-center gap-1"
-        classList={{ "pl-2 pr-3": !props.sidebar, "pl-2 pr-0.5": props.sidebar === true }}
-      >
-        <TitleBarClearance.Provider value={{ right }}>{props.children}</TitleBarClearance.Provider>
+      <View class="h-full w-full flex-1 flex-row pl-2" classList={{ "pr-3": !props.sidebar }}>
+        <ControlRow height={28} spacing="mixed" fit="grow" class="h-full">
+          <TitleBarClearance.Provider value={{ right }}>{props.children}</TitleBarClearance.Provider>
+        </ControlRow>
       </View>
     </View>
   );
@@ -61,7 +61,7 @@ export function TitleLabel(props: TitleLabelProps) {
       onPress={(event) => {
         if (event.clickCount === 2 && !props.editing) props.onDoublePress?.();
       }}
-      class="h-7 min-w-0 shrink flex-row items-center rounded-(--radius-row) px-2"
+      class={`min-w-0 shrink flex-row items-center px-2 ${control[28].height} ${control[28].corner}`}
       classList={{ "w-[320px] bg-surface-2": props.editing === true, "hover:bg-surface-2": props.onDoublePress !== undefined && !props.editing }}
     >
       <If

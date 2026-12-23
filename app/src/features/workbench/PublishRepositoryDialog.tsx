@@ -8,13 +8,14 @@ import { publishRepository, publishRepositoryPreview } from "../../store/workben
 import type { CloneProtocol, FailureCode, PublishRepositoryView, RepositoryVisibility } from "../../store/types";
 import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
 import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { CopyButton } from "../../shared/CopyButton";
-import { fieldFocus } from "../../ui/styles";
+import { fieldFocus, fieldFrame, fieldJoin, valueFrame } from "../../ui/styles";
 
 type PublishTarget = { envId: string; cwd: string };
 type Readiness =
@@ -185,11 +186,11 @@ export function PublishRepositoryDialog(props: {
       }>
       <If when={!result()}>
         <DialogField label={t("repository.stepRepository")}>
-          <View class={`min-w-0 flex-1 flex-row items-center overflow-hidden rounded-(--radius-row) border border-line-2 bg-raised ${fieldFocus}`}>
-            <View class="shrink-0 flex-row items-center self-stretch pl-[9px]">
+          <View class={`min-w-0 flex-1 flex-row items-center overflow-hidden border-line-2 ${fieldFrame} ${fieldFocus}`}>
+            <View class={`shrink-0 flex-row items-center self-stretch ${fieldJoin.lead}`}>
               <Txt size="code" tone="4">{t("repository.githubHost")}</Txt>
             </View>
-            <View class="-ml-[7px] min-w-0 flex-1 flex-row">
+            <View class={`min-w-0 flex-1 flex-row ${fieldJoin.rest}`}>
               <TextField testID="publish-repository-name" value={repository()} label={t("repository.stepRepository")}
                 placeholder={t("repository.namePlaceholder")} width="full" variant="bare" mono disabled={busy()} autoFocus submitOnly
                 onEdit={repository.set} onCommit={primary} />
@@ -205,11 +206,11 @@ export function PublishRepositoryDialog(props: {
           <Txt size="small" tone="3" lines={1} shrink>{visibilityHints[visibility()]()}</Txt>
         </DialogField>
         <If when={advanced()} else={
-          <View class="-ml-2 flex-row">
+          <ControlRow height={28} place="pageStart">
             <Button testID="publish-advanced" icon="chevron-right"
               label={t("repository.advancedSummary", { remote: remote().trim() || "origin", protocol: protocolNames[transport()]() })}
               onPress={() => advanced.set(true)} />
-          </View>
+          </ControlRow>
         }>
           <DialogField label={t("repository.remoteName")}>
             <TextField value={remote()} label={t("repository.remoteName")} placeholder={t("repository.remotePlaceholder")} width="full" mono
@@ -234,8 +235,8 @@ export function PublishRepositoryDialog(props: {
           <Txt tone="2">{resultDetail()}</Txt>
           <If when={result()?.repository?.nameWithOwner ?? result()?.remoteUrl}>
             {(name) => (
-              <View class="min-w-0 flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 py-1 pl-2.5 pr-1">
-                <GitHubLogo size={14} tone="3" />
+              <View class={`min-w-0 ${valueFrame}`}>
+                <GitHubLogo size={16} tone="3" />
                 <Txt size="code" grow lines={1} middle>{name()}</Txt>
                 <If when={result()?.remoteUrl}>
                   {(url) => <CopyButton label={t("repository.copyRemoteUrl")} text={url} />}
@@ -247,9 +248,9 @@ export function PublishRepositoryDialog(props: {
             {(command) => (
               <DialogNotice tone="neutral" title={t("repository.pushFromFolder", { path: shortPath(props.target?.cwd ?? "") })}>
                 <Txt size="code">{command()}</Txt>
-                <View class="-ml-1.5 flex-row pt-1">
+                <ControlRow height={24} place="messageStart" class="pt-1">
                   <CopyButton label={t("repository.copyPushCommand")} text={command} />
-                </View>
+                </ControlRow>
               </DialogNotice>
             )}
           </If>

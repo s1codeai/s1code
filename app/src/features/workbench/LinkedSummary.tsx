@@ -93,7 +93,7 @@ export function LinkedSummary(props: { thread: ThreadView }) {
       <If when={props.thread.gitStatus?.prLookupFailed}>
         <SummaryLine>
           <Txt size="small" tone="warning" grow lines={2}>{t("tools.unknownBranch")}</Txt>
-          <IconButton icon="refresh" size={24} iconSize={14} label={t("files.retry")} disabled={!isOnline(props.thread.envId)}
+          <IconButton icon="refresh" size="small" label={t("files.retry")} disabled={!isOnline(props.thread.envId)}
             onPress={() => refreshGitState(props.thread)} />
         </SummaryLine>
       </If>

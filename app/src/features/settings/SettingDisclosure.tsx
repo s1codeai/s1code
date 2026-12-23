@@ -31,7 +31,7 @@ export function SettingDisclosure(props: {
         onPress={state.toggle}
       >
         {props.status}
-        <Chevron open={state.open()} size={14} />
+        <Chevron open={state.open()} size={16} tone="4" />
       </SettingRow>
       <If when={props.keepMounted} else={<Reveal open={state.open()} content={<View>{props.children}</View>} />}>
         <View classList={{ hidden: !state.open() }}>{props.children}</View>

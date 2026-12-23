@@ -6,6 +6,7 @@ import type { EnvironmentView, ProjectView, ThreadView } from "../../store/types
 import { connectionDetail } from "../../shared/connection";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName } from "../../shared/names";
+import { MicroButton } from "../../ui/IconButton";
 import { openPairDialog } from "../environments/actions";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -14,7 +15,8 @@ import { placeSlot, StatusMark, StatusText } from "../composer/PlaceLabel";
 import { placeStatus } from "../composer/placeStatus";
 import { contextTriggerFrame } from "../../ui/Menu";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
-import { CapsuleControls, focusRing, pressScale } from "../../ui/styles";
+import { ControlRow } from "../../ui/ControlRow";
+import { CapsuleControls, contextClear, contextGroupFill } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
 const EXPANDED_ROWS = 12;
@@ -74,7 +76,7 @@ export function PickerRow(props: { icon?: IconName; leading?: JSX.Element; label
       </If>
       <Txt grow lines={1} middle tone={props.tone ?? "1"}>{props.label}</Txt>
       <If when={props.detail}>{(detail) => <View class="min-w-0 max-w-[55%] shrink-0"><Txt size="small" tone="3" lines={1} middle>{detail()}</Txt></View>}</If>
-      <If when={props.checked}><Icon name="check" size={14} tone="2" /></If>
+      <If when={props.checked}><Icon name="check" size={16} tone="2" /></If>
       {props.trailing}
     </View>
   );
@@ -230,14 +232,14 @@ export function ProjectPicker(props: {
   };
   return (
     <View class={`group relative ${placeSlot(update() !== undefined)}`}>
-      <Popover open={open()} placement={fit().placement} align="start" size="large" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
+      <Popover open={open()} placement={fit().placement} align="start" size="large" picker margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
         onClose={() => {
           const run = afterClose;
           afterClose = undefined;
           if (run) later(0, run);
         }} trigger={
         <View ref={room.ref} testID="new-project-menu" accessibilityLabel={t("new.project")}
-          class={`${contextTriggerFrame(capsule)} group-hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+          class={`${contextTriggerFrame(capsule)} ${contextGroupFill}`}>
           <View class="shrink-0" classList={{ "group-hover:opacity-0 group-focus-within:opacity-0": clearable() }}>
             <If when={update()} else={<EnvIndicator envId={props.envId} />}>
               {(current) => <StatusMark envId={props.envId} status={current()} />}
@@ -288,11 +290,8 @@ export function ProjectPicker(props: {
         </If>
       </Popover>
       <If when={clearable()}>
-        <View class="absolute inset-y-0 left-[3px] justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-          <View testID="new-project-clear" role="button" accessibilityLabel={t("new.clearWorkspace")} onPress={props.onClear}
-            class={`size-5 items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3 ${pressScale} ${focusRing}`}>
-            <Icon name="close" size={14} tone="3" hoverTone="1" />
-          </View>
+        <View class={contextClear}>
+          <ControlRow height={24}><MicroButton icon="close" round tip={false} label={t("new.clearWorkspace")} testID="new-project-clear" onPress={props.onClear} /></ControlRow>
         </View>
       </If>
     </View>

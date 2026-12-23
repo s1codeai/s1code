@@ -6,6 +6,7 @@ import { allThreads, approvals, isOnline, threadKey } from "../../store/session"
 import type { ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { AppMark } from "../../ui/AppMark";
+import { corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import { PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
@@ -151,7 +152,7 @@ function ProgressRow(props: { member: CrewMember; nested?: boolean }) {
   return (
     <Pressable shape="row" label={accessibleName(props.member)}
       testID={`details-session-${thread().threadId}`} onPress={() => openMember(props.member)}>
-      <View class="w-full min-w-0 flex-row items-center rounded-(--radius-row) px-2">
+      <View class="w-full min-w-0 flex-row items-center px-2">
         <If when={props.nested}><Branch member={props.member} /></If>
         <View class="relative w-4 shrink-0 self-stretch justify-center">
           <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} />
@@ -170,7 +171,7 @@ function ProgressRow(props: { member: CrewMember; nested?: boolean }) {
           </If>
           <Txt tone={waiting() ? "warning" : "2"} size="small" lines={3}>{detailOf(props.member)}</Txt>
         </View>
-        <Icon name="chevron-right" size={14} tone={waiting() ? "warning" : "4"} />
+        <Icon name="chevron-right" size={16} tone={waiting() ? "warning" : "4"} />
       </View>
     </Pressable>
   );
@@ -200,7 +201,7 @@ function FeaturedTask(props: { member: CrewMember; single: boolean }) {
     <Pressable shape="row" label={accessibleName(props.member)} onPress={() => openMember(props.member)}
       testID={waiting() ? "crew-answer" : `details-session-${thread().threadId}`}
       tooltip={<Tip placement="left" label={joinParts([action(), threadModelLabel(thread())])} detail={detail()} />}>
-      <View class="min-w-0 flex-row items-center gap-[9px] rounded-(--radius-row) px-2"
+      <View class={`min-w-0 flex-row items-center gap-2 px-2 ${corner.row}`}
         classList={{ "py-1.5": props.single, "h-7": !props.single, "bg-warning/10": waiting() }}>
         <SummaryIcon><AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} /></SummaryIcon>
         <View class="min-w-0 flex-1 gap-0.5">
@@ -214,7 +215,7 @@ function FeaturedTask(props: { member: CrewMember; single: boolean }) {
             </Txt>
           </If>
         </View>
-        <Icon name={waiting() ? "reply" : "chevron-right"} size={14} tone={waiting() ? "warning" : "4"} />
+        <Icon name={waiting() ? "reply" : "chevron-right"} size={16} tone={waiting() ? "warning" : "4"} />
       </View>
     </Pressable>
   );
@@ -229,7 +230,7 @@ export function CrewSummary(props: { thread: ThreadView }) {
       </If>
       <If when={members().length > 1}>
         <SummaryItem label={t("crew.all")} testID="crew-open" onPress={() => openCrew(props.thread)}>
-          <SummaryIcon><Icon name="arrow-right" size={14} tone="3" /></SummaryIcon>
+          <SummaryIcon><Icon name="arrow-right" size={16} tone="3" /></SummaryIcon>
           <Txt size="small" tone="3" grow lines={1}>{t("crew.all")}</Txt>
         </SummaryItem>
       </If>

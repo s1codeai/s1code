@@ -9,7 +9,7 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { contextTriggerFrame } from "../../ui/Menu";
 import { Shimmer, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { CapsuleControls, classes, pressScale, type Tone } from "../../ui/styles";
+import { CapsuleControls, classes, pressScale, type Tone, contextFill } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { UpdateDetails } from "../updates/SidebarUpdate";
@@ -94,7 +94,7 @@ export function PlaceLabel(props: { envId: string; name: string; scratch: boolea
         {(status) => (
           <If when={status().updateCard} else={pressable(status)}>
             <InteractiveHoverCard label={label()} size="large" testID="env-notice" cardID="place-update-card" placement="top" align="start" offset={8}
-              delay={250} hoverCorridor triggerClass={classes("hover:bg-surface-2", pressScale, frame())} onPointerPress={status().onPress} trigger={content()}>
+              delay={250} hoverCorridor triggerClass={classes(contextFill, pressScale, frame())} onPointerPress={status().onPress} trigger={content()}>
               {(close, first) => <UpdateDetails close={close} first={first} />}
             </InteractiveHoverCard>
           </If>

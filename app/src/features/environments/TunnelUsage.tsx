@@ -3,7 +3,9 @@ import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
 import type { FailureCode } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { ControlRow } from "../../ui/ControlRow";
 import { errorStatus, type Status } from "../../ui/Status";
+import { callout } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
 export function TunnelUsage(props: { used: number; limit: number }) {
@@ -43,14 +45,14 @@ export function TunnelLimitNotice(props: { failure: LinkFailure | null; onManage
 
 export function TunnelLimitAlert(props: { onManage?: () => void }) {
   return (
-    <View class="gap-1.5 rounded-(--radius-row) bg-surface-2 px-2.5 py-2" testID="connect-tunnel-limit">
+    <View class={`gap-1.5 ${callout}`} testID="connect-tunnel-limit">
       <Txt size="small" weight="medium" tone="warning">{t("connect.tunnels.limitTitle")}</Txt>
       <Txt size="small" tone="3">{t("connect.tunnels.limitBody")}</Txt>
       <If when={props.onManage}>
         {(manage) => (
-          <View class="flex-row">
+          <ControlRow height={24} place="blockStart">
             <Button label={t("connect.tunnels.manage")} onPress={() => manage()()} testID="connect-tunnel-limit-manage" />
-          </View>
+          </ControlRow>
         )}
       </If>
     </View>

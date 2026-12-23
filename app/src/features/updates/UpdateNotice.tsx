@@ -37,7 +37,7 @@ export function UpdateNotice(props: { close: () => void; first: (button: ViewRef
       <If when={checkingUpdates()} else={<UpdateHeading />}>
         <Txt weight="semibold">{t("updates.checking")}</Txt>
       </If>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-2.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 max-h-88 shrink" contentClass="gap-2.5">
         <If when={!checkingUpdates()}>
           <StatusLine status={errorStatus(failures(), { testID: "updates-check-failed" })} multiline />
           <If when={!failures() && !targets() && !updates().appTarget}>
@@ -90,7 +90,7 @@ export function UpdateNotice(props: { close: () => void; first: (button: ViewRef
           }} />
         </If>
         <If when={targets()}>
-          <Button testID="updates-notice-start" buttonRef={props.first} variant="update" round icon="arrow-down" label={t("updates.updateAll")}
+          <Button testID="updates-notice-start" buttonRef={props.first} variant="update" icon="arrow-down" label={t("updates.updateAll")}
             disabled={!canRun()} busy={requestUpdates.busy()} onPress={submit} />
         </If>
       </View>

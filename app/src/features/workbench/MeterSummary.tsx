@@ -87,7 +87,7 @@ function MeterRow(props: {
   testID: string; label: string; share: number | null; level: GaugeLevel; value: string; tone?: Tone; detail?: string; tooltip?: JSX.Element;
 }) {
   return (
-    <View testID={props.testID} class="h-7 w-full flex-row items-center gap-[9px] px-2" tooltip={props.tooltip}
+    <View testID={props.testID} class="h-7 w-full flex-row items-center gap-2 px-2" tooltip={props.tooltip}
       accessibilityLabel={[props.label, props.detail, props.value].filter(Boolean).join(" · ")}>
       <GaugeRing share={props.share} level={props.level} />
       <Txt grow lines={1}>{props.label}</Txt>
@@ -164,7 +164,7 @@ function CompactRow(props: { thread: ThreadView }) {
       <SummaryDivider />
       <SummaryItem label={t("context.compact")} testID="context-compact" disabled={!compactReady(props.thread)}
         onPress={() => reportResult(compactThread(props.thread))}>
-        <SummaryIcon><Icon name="collapse-all" size={14} tone="3" hoverTone="1" /></SummaryIcon>
+        <SummaryIcon><Icon name="collapse-all" size={16} tone="3" hoverTone="1" /></SummaryIcon>
         <Txt grow lines={1}>{t("tools.compact")}</Txt>
         <If when={automatic()}>{(text) => <Txt size="small" tone="4" lines={1} tabular>{text()}</Txt>}</If>
       </SummaryItem>

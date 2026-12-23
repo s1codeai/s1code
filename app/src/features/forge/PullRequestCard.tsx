@@ -20,7 +20,7 @@ import { ReviewSubmit } from "./ReviewCompose";
 
 function FixLink(props: { label: string; review: PullRequestReview; testID: string; onPress: () => void }) {
   return <If when={props.review.handoff}>
-    <Button size="small" label={props.label} testID={props.testID} disabled={!props.review.canRepair()} onPress={props.onPress} />
+    <Button label={props.label} testID={props.testID} disabled={!props.review.canRepair()} onPress={props.onPress} />
   </If>;
 }
 
@@ -111,7 +111,7 @@ function ReviewersRow(props: { panel: PullRequestPanelView; review: PullRequestR
           return <View class="-ml-2"><ListItem label={person().login} focusable={removable()} actionsOverlay
             leading={<Avatar size={16} name={person().login} src={review.avatarOf(person().login)} />}
             trailingLabel={<Txt size="small" tone="3">{person().state ? reviewStatus(person().state ?? "") : t("pr.awaiting")}</Txt>}
-            actions={removable() ? <IconButton size={24} iconSize={14} icon="close" label={t("pr.removeReviewer", { name: person().login })}
+            actions={removable() ? <IconButton icon="close" label={t("pr.removeReviewer", { name: person().login })}
               onPress={() => void review.saveReviewers(review.reviewers().filter((login) => login !== person().login), review.reviewers())} /> : undefined} /></View>;
         }}
       </Each>

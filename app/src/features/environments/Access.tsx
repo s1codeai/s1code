@@ -1,5 +1,6 @@
 import { Image, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { corner } from "../../ui/control";
 import { Chevron } from "../../ui/motion";
 import { formatAge, formatDuration } from "../../i18n/format";
 import { confirmAndRun } from "../../shared/confirm";
@@ -47,7 +48,7 @@ import { Dialog } from "../../ui/Dialog";
 import { Glyph } from "../../ui/Glyph";
 import { Segmented } from "../../ui/Segmented";
 import { SkeletonBar } from "../../ui/Skeleton";
-import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
+import { RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
@@ -120,7 +121,7 @@ function EndpointShare(props: { endpoint: PairingEndpointView; code: string | nu
               testID="sharing-qr"
               src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg())}`}
               accessibilityLabel={t("sharing.qrLabel")}
-              class="size-[168px] rounded-(--radius-row) bg-white p-2"
+              class={`size-42 bg-white p-2 ${corner.box}`}
             />
           </View>
         )}
@@ -136,7 +137,7 @@ function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string 
       <Pressable shape="chip" label={t("sharing.otherAddresses")} expanded={open()} onPress={() => open.update((value) => !value)} testID="sharing-other-addresses">
         <View class="flex-row items-center gap-1">
           <Txt size="small" tone="3">{t("sharing.otherAddresses")}</Txt>
-          <Chevron open={open()} size={12} tone="3" />
+          <Chevron open={open()} size={14} tone="3" />
         </View>
       </Pressable>
       <If when={open()}>
@@ -256,7 +257,7 @@ function LinkRow(props: { envId: string; manage: boolean; link: PairingLinkView 
       testID={`sharing-link-${props.link.id}`}
     >
       <If when={props.manage}>
-        <Button label={t("sharing.revoke")} onPress={() => after(revokePairingLink(props.envId, props.link.id))} testID={`sharing-link-revoke-${props.link.id}`} />
+        <RowEnd><Button label={t("sharing.revoke")} onPress={() => after(revokePairingLink(props.envId, props.link.id))} testID={`sharing-link-revoke-${props.link.id}`} /></RowEnd>
       </If>
     </Row>
   );
@@ -283,7 +284,7 @@ function ClientRow(props: { envId: string; manage: boolean; client: AuthorizedCl
     >
       <If when={props.client.revokedAt == null} else={<Txt size="small" tone="3">{t("sharing.revoked")}</Txt>}>
         <If when={props.manage && !props.client.current}>
-          <Button label={t("sharing.revoke")} onPress={() => void revoke()} testID={`sharing-client-revoke-${props.client.id}`} />
+          <RowEnd><Button label={t("sharing.revoke")} onPress={() => void revoke()} testID={`sharing-client-revoke-${props.client.id}`} /></RowEnd>
         </If>
       </If>
     </Row>
@@ -513,7 +514,7 @@ function ConnectDeviceRow(props: { envId: string; device: ConnectDeviceView; hos
         {(code) => <Txt size="code" tone={pending() ? "1" : "3"} testID={`connect-device-code-${props.device.key}`}>{code()}</Txt>}
       </If>
       <If when={pending()} else={
-        <Button label={t("sharing.revoke")} onPress={() => props.revoke(props.device)} testID={`connect-device-revoke-${props.device.key}`} />
+        <RowEnd><Button label={t("sharing.revoke")} onPress={() => props.revoke(props.device)} testID={`connect-device-revoke-${props.device.key}`} /></RowEnd>
       }>
         <Button label={t("connect.device.deny")} onPress={() => props.host.apply(denyConnectDevice(props.envId, props.device.key))} testID={`connect-device-deny-${props.device.key}`} />
         <Button variant="solid" label={t("connect.device.approve")} onPress={() => props.host.apply(approveConnectDevice(props.envId, props.device.key))} testID={`connect-device-approve-${props.device.key}`} />

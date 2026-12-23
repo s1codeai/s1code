@@ -9,6 +9,7 @@ import { report } from "../../shared/feedback";
 import { threadTitle } from "../../shared/names";
 import { Button } from "../../ui/Button";
 import { chatColumn } from "../../ui/appearance";
+import { corner } from "../../ui/control";
 import { readingGutter } from "../../ui/layout";
 import { MessageText } from "../../ui/MessageText";
 import { Spinner } from "../../ui/motion";
@@ -90,7 +91,7 @@ function LaunchBubble(props: { value: LaunchMessage; envId: string; prefix: stri
         <MessageAttachments envId={props.envId} threadId="" attachments={media()} testID={`${props.prefix}-attachments`} />
       </If>
       <If when={props.value.message.trim().length > 0}>
-        <View class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2" testID={`${props.prefix}-bubble`}>
+        <View class={`max-w-full bg-bubble px-3 py-2 ${corner.bubble}`} testID={`${props.prefix}-bubble`}>
           <MessageText parts={parts()} onLinkPress={openLink} testID={`${props.prefix}-bubble-text`} />
         </View>
       </If>

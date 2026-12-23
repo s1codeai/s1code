@@ -44,7 +44,7 @@ function AssigneesRow(props: CardProps) {
     lead={<If when={people()[0]} else={<Icon name="agent" size={16} tone="3" />}>{(login) => <Avatar size={16} name={login()} src={writes.avatarOf(login())} />}</If>}
     open={several() ? props.open("assignees") : undefined} onPress={press()}
     tail={<>
-      <If when={claim()}>{(viewer) => <Button size="small" label={t("issue.assignToMe")} testID="issue-assign-me" onPress={() => void save([viewer()])} />}</If>
+      <If when={claim()}>{(viewer) => <Button label={t("issue.assignToMe")} testID="issue-assign-me" onPress={() => void save([viewer()])} />}</If>
       <If when={allowed()}>
         <CandidatePicker label={t("issue.assign")} subject={t("issue.assignees")} testID="issue-assignees" picking={picking} load={writes.people} loading={t("forge.loadingPeople")} />
       </If>
@@ -55,7 +55,7 @@ function AssigneesRow(props: CardProps) {
         <Txt size="small" tone="2" lines={1} grow shrink>{login()}</Txt>
         <If when={allowed()}>
           <View class="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-            <IconButton size={20} iconSize={14} icon="close" label={t("issue.unassign", { name: login() })}
+            <IconButton size="small" icon="close" label={t("issue.unassign", { name: login() })}
               onPress={() => void save(people().filter((entry) => entry !== login()))} />
           </View>
         </If>
@@ -93,8 +93,8 @@ function PullRequestsRow(props: CardProps) {
     prefix={single(number)} note={props.bare ? undefined : single(note)} leads={only() !== undefined}
     open={linked().length > 1 ? props.open("pullRequests") : undefined} onPress={press()}>
     <Each of={linked()} key={(pr) => pr.url}>
-      {(pr) => <View class="-mx-1 h-7 min-w-0 flex-row"><Pressable shape="fill" label={pr().title} testID="issue-pull-request" onPress={() => props.onPullRequest(pr())}>
-        <View class="min-w-0 flex-1 flex-row items-center gap-2 px-1">
+      {(pr) => <View class="-mx-2 h-7 min-w-0 flex-row"><Pressable shape="cardFill" label={pr().title} testID="issue-pull-request" onPress={() => props.onPullRequest(pr())}>
+        <View class="min-w-0 flex-1 flex-row items-center gap-2">
           <Icon name={pullRequestIcon(pr())} size={14} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
           <Txt size="small" tone="3" tabular>{number(pr())}</Txt>
           <Txt size="small" tone="2" lines={1} grow shrink>{pr().title}</Txt>

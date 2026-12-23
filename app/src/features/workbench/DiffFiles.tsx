@@ -6,12 +6,15 @@ import { dropScroll, keptList, keptView } from "../../lib/scroll";
 import { pending } from "../../lib/timers";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { IconButton } from "../../ui/IconButton";
+import { control, corner } from "../../ui/control";
+import { ControlRow } from "../../ui/ControlRow";
+import { IconButton, MicroButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { PatchView, type DiffAnnotation, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { SkeletonBar } from "../../ui/Skeleton";
+import { rowHover } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import type { DiffColorScheme } from "../../store/types";
@@ -25,7 +28,7 @@ export type PaneFile = Pick<DiffFile, "path" | "status" | "added" | "deleted"> &
 export type FileSelection = { path: string; side: DiffLineRange["side"]; start: number; end: number };
 export type DiffNote = { id: string; side: DiffLineRange["side"]; line: number; content: () => JSX.Element };
 
-const row = "h-7 w-full min-w-0 flex-row items-center gap-[5px] pl-[9px] pr-3";
+const row = `${control[28].height} w-full min-w-0 flex-row items-center gap-1 pl-3 pr-4.5`;
 const treeRail = 180;
 const headerHeight = 28;
 const lineHeight = 20;
@@ -109,23 +112,23 @@ function FileHeader(props: {
   const toggle = () => { if (expandable()) props.onToggle(); };
   return (
     <View class="bg-background" testID={`diff-file-${props.file.path}`}>
-      <View class={`group ${row} hover:bg-surface-2`} focusable={false} onPress={toggle}>
-        <IconButton icon="chevron-right" turned={!props.closed} size={20} iconSize={14}
+      <View class={`group ${row} ${rowHover}`} focusable={false} onPress={toggle}>
+        <IconButton icon="chevron-right" turned={!props.closed} size="small"
           label={props.closed ? t("diff.expandFile") : t("diff.collapseFile")} tip={false} disabled={!expandable()}
           onPress={toggle} testID={`diff-file-toggle-${props.file.path}`} />
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5" tooltip={<Tip label={props.file.path} maxWidth={440} />}>
           <Txt weight="medium" lines={1} shrink strike={props.file.status === "deleted"}>{name()}</Txt>
           <Txt size="small" tone="4" lines={1} ellipsisStart grow>{folder()}</Txt>
         </View>
-        <View class="shrink-0 flex-row items-center" classList={{
+        <View class="shrink-0" classList={{
           "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow(),
         }}>
-          <If when={props.onOpen}>
-            <IconButton icon="file" size={20} iconSize={14} label={t("files.open")}
+          <ControlRow height={24}><If when={props.onOpen}>
+            <IconButton icon="file" label={t("files.open")}
               testID={`diff-file-open-${props.file.path}`} onPress={() => props.onOpen?.()} />
           </If>
-          <CopyIconButton size={20} iconSize={14} label={t("files.copyPath")}
-            testID={`diff-file-copy-${props.file.path}`} text={() => props.file.path} />
+          <CopyIconButton label={t("files.copyPath")}
+            testID={`diff-file-copy-${props.file.path}`} text={() => props.file.path} /></ControlRow>
         </View>
         <View class="w-4 shrink-0 items-center">
           <Txt size="small" weight="semibold" tone={props.file.status === "modified" ? "4" : fileMarks[props.file.status].tone}>{fileMarks[props.file.status].letter}</Txt>
@@ -144,7 +147,7 @@ export function DiffSkeleton(props: { count: number }) {
         {(index) => (
           <>
             <View class={row}>
-              <View class="w-5 items-center"><SkeletonBar class="size-2" /></View>
+              <View class="w-6 items-center"><SkeletonBar class="size-2" /></View>
               <SkeletonBar class="h-2 w-24" />
               <SkeletonBar class="h-2 w-20" />
               <View class="flex-1" />
@@ -233,8 +236,8 @@ function DiffCode(props: CodeLook & CodeMarks & { file: PaneFile; viewportHeight
           onSelectionChange={(range) => { if (range) select(range); }}
           annotations={annotations()}
           renderAnnotation={(annotation) => <View class="font-[family-name:system-ui]">{notes().find((note) => note.annotation.id === annotation.id)?.content()}</View>}
-          renderAddAnnotation={props.addLabel ? (range) => <View class="rounded-(--radius-compact) bg-ink">
-            <IconButton size={20} iconSize={14} icon="plus" tone="on-ink" tip={false} label={props.addLabel ?? ""} testID="diff-add-comment"
+          renderAddAnnotation={props.addLabel ? (range) => <View class={`bg-ink ${corner.glyph}`}>
+            <MicroButton icon="plus" tone="on-ink" tip={false} label={props.addLabel ?? ""} testID="diff-add-comment"
               onPress={() => { ref()?.setSelectedLines(range); select(range); }} />
           </View> : undefined}
           renderSeparator={(separator) => <View class="h-5 min-w-0 flex-row items-center gap-2 bg-background pl-14 pr-3">
@@ -296,10 +299,10 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
             <View class="flex-1 bg-ink/10" />
           </Pressable>
         </View>
-        <View class="absolute inset-y-0 left-0 w-[220px] border-r border-line-1 bg-raised shadow-lg" testID="diff-tree-overlay">
-          <View class="h-7 flex-row items-center justify-between pl-3 pr-2">
+        <View class="absolute inset-y-0 left-0 w-55 border-r border-line-1 bg-raised shadow-lg" testID="diff-tree-overlay">
+          <View class="h-9 flex-row items-center justify-between pl-4 pr-3.5">
             <Txt size="small" tone="3">{tn("diff.files", state.files().length)}</Txt>
-            <IconButton icon="close" size={24} iconSize={14} label={t("common.close")} onPress={props.tree.toggle} />
+            <IconButton icon="close" size="small" label={t("common.close")} onPress={props.tree.toggle} />
           </View>
           <DiffFileTree files={state.files()} accessory={props.trailing} place={treePlace()} onPick={(path) => { props.tree.toggle(); pickTree(path); }} />
         </View>

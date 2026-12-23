@@ -102,7 +102,7 @@ export function IssueActivity(props: {
           <If when={comment()} else={
             <EventLine label={eventLine(events() ?? [])} time={row().time} testID="issue-event" actions={<If when={link()}>
               {(url) => <View class="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                <IconButton size={20} iconSize={14} icon="arrow-right" label={t("issue.openReference")} tip onPress={() => openWebLink(url())} />
+                <IconButton size="small" icon="arrow-right" label={t("issue.openReference")} tip onPress={() => openWebLink(url())} />
               </View>}
             </If>} />
           }>
@@ -114,11 +114,11 @@ export function IssueActivity(props: {
       }}
     </VirtualRows>
     <If when={cursor() && props.shows("comment")}>
-      <View class="flex-row pl-[30px] pt-1">
+      <View class="flex-row pl-8 pt-1">
         <Button size="small" label={t("issue.loadOlder")} busy={load.busy()} disabled={props.refreshing || load.busy()} testID="issue-load-older" onPress={() => void load()} />
       </View>
     </If>
-    <If when={error()}>{(reason) => <View class="pl-[38px]"><StatusLine status={errorStatus(issueError(reason()))} multiline /></View>}</If>
-    <If when={cut()}><View class="pl-[38px] pt-1"><Txt tone="3" size="small">{t("issue.commentsTruncated")}</Txt></View></If>
+    <If when={error()}>{(reason) => <View class="pl-10"><StatusLine status={errorStatus(issueError(reason()))} multiline /></View>}</If>
+    <If when={cut()}><View class="pl-10 pt-1"><Txt tone="3" size="small">{t("issue.commentsTruncated")}</Txt></View></If>
   </View>;
 }

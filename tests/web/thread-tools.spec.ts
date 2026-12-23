@@ -37,7 +37,7 @@ test("the subagent summary fits two lines and opens the full task from either su
   await expect(id("tools-panel")).toBeVisible();
   const row = id("tools-panel").getByRole("button", { name: "Verify sidebar interactions", exact: true });
   await expect(row).toContainText("Done");
-  expect(await row.evaluate((el) => el.getBoundingClientRect().height)).toBe(30);
+  expect(await row.evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
   await row.click();
   await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
 });
