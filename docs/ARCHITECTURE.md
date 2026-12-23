@@ -277,9 +277,9 @@ Thread 流的订阅规则：
 - **比 T3 更严**：暂存失败只在确实找到未提交的嵌套仓库时排除它们重试一次，不发布缺文件的快照（T3 用 `--ignore-errors`）。
 - **清理**：删除线程在同一事务里写清理记录，由后台任务删 ref，失败的留到下次启动重试。只按记录清理、不扫描「库里没有的线程」，因为开发版与正式版 Daemon 可能共用一个仓库。
 - **Diff 范围**：`git.diff` 的 `turn` 比较序号 N-1 与 N，`thread` 比较序号 0 与 N，缺检查点返回 `not_found`。对话里的「改动的文件」优先用轮次摘要的 `checkpoint_files`，缺失时退回 Agent 自报的编辑。
-- **回退**（`checkpoint.rollback`）：要求线程空闲且队列为空。对话回退用驱动上报的原生游标在下次启动时恢复到第 N-1 轮，回到第一条消息则全新开始；被回退的轮次删除条目，序号随之复用。
+- **回退**（`checkpoint.rollback`）：要求线程空闲且队列为空。对话回退用驱动上报的原生游标在下次启动时恢复到第 N-1 轮，回到第一条消息则全新开始；被回退的轮次删除条目，序号随之复用。Grok Build 的提示序号会被自唤醒占用而不连续，所以游标记这一轮结束的时间，恢复时在 `_x.ai/rewind/points` 里找到之后的第一条提示，再从它开始截断。
 - **文件恢复**：`restore_files` 只在线程有独占 worktree 时允许，稀疏检出直接拒绝。恢复前先把当前工作区拍成备份 ref（`…/backup/<id>`），失败时放回，备份保留给用户找回。失败统一返回 `rollback_failed` 加类型化原因。
-- **能力位**：`rollback` 只有原生驱动为真，ACP 与 `agy` 为假；界面据此显示「从这里编辑」。
+- **能力位**：`rollback` 对 Claude Code、Codex 与 Grok Build 为真，其余为假；界面据此显示「从这里编辑」。
 
 #### 斜杠目录
 
@@ -419,7 +419,7 @@ Web 客户端没有本机监听能力，链接交给系统浏览器，不提供�
 | Claude Code | `s1-claude` | 每个 Thread 一个 `claude` 进程，空闲 2 分钟关闭；仍有后台 Agent、后台命令或 Monitor 时照 T3 不关闭，后台工作结束后 Claude 自行发起的回合记为新一轮。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 查询目录，`agy login --status` 和 `agy usage --json` 按版本探测账号与额度；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission`；`/mcp` 照 T3 用 `deferred-proxy` 暴露 |
-| Grok Build（`grok`） | `s1-acp` | 每个 Thread 一个 `grok agent stdio` 进程，换权限档时重启并恢复会话 | 官方为工具集成提供的 ACP 入口，同时支持 1.x 与 2.x；`_x.ai/*` 扩展（提问、计划、插话、后台任务、子 Agent、自唤醒）只在 `grok/` 里翻译成标准更新；一次被动 `initialize` 同时得到版本、登录状态与模型目录；3 档权限（无 `auto-accept-edits`）；`/mcp` 用 `deferred-proxy` 暴露 |
+| Grok Build（`grok`） | `s1-acp` | 每个 Thread 一个 `grok agent stdio` 进程，换权限档时重启并恢复会话 | 官方为工具集成提供的 ACP 入口，同时支持 1.x 与 2.x；`_x.ai/*` 扩展（提问、计划、插话、后台任务、子 Agent、自唤醒）只在 `grok/` 里翻译成标准更新；一次被动 `initialize` 同时得到版本、登录状态与模型目录，已登录时在同一连接上再查账号与额度；3 档权限（无 `auto-accept-edits`）；计划模式用 `CLI` 自己的 `session/set_mode`，它会把模式存盘，所以每轮开始前都按线程设置重设一次；计划提交后回复 `cancelled` 让这一轮停下，等用户确认；`/mcp` 用 `deferred-proxy` 暴露 |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；版本号取 `dsh --version`，因为它的 ACP `agentInfo.version` 写死为 `0.0.1`；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume`；`/mcp` 照 T3 用 `deferred-proxy` 暴露 |
 | pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起照 T3 只直接列出三个核心工具，其余交给 pi 的 `tool_search`；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
 | OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置；只支持 OpenCode 2.x 及以上，旧版本在智能体页显示「此版本已不再支持，请升级到最新版本」 |
@@ -713,7 +713,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 选区加入侧聊 | 只能加入主对话 | 另有「加入侧聊」与 `⇧⌘S` | 按 Cursor 的入口 |
 | Windows Agent 会话回收 | 通过 `taskkill /T /F` 回收进程树 | 通过 Job Object 管理会话内的进程 | 父进程先退出时仍可回收后代 |
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
-| Grok Build 接入 | 2026-12-01 起经 `Cursor SDK`（Node）驱动，旧的 `grok` ACP 驱动已删除 | 直接驱动本机官方 CLI 的 `grok agent stdio`，行为对照 T3 `b8008aae` 的 ACP 驱动 | 官方文档推荐工具集成走 ACP，SDK 面向脚本与 CI，无法在运行中询问审批。开发者于 2026-12-23 决定与官方推荐一致 |
+| Grok Build 接入 | 2026-12-01 起经 `Cursor SDK`（Node）驱动，旧的 `grok` ACP 驱动已删除 | 直接驱动本机官方 CLI 的 `grok agent stdio`，行为对照 T3 `b8008aae` 的 ACP 驱动，并接上它没有的计划模式切换、对话回退和 2.x 接口 | 官方文档推荐工具集成走 ACP，SDK 面向脚本与 CI，无法在运行中询问审批。开发者于 2026-12-23 决定与官方推荐一致 |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
 | 用户附件上传 | 加入草稿即调 `attachments.createUploadUrl`，再向签名 HTTP 地址整件 `POST`，同时 3 个 | 加入草稿即申请授权，同样并行 3 个，按往返时延自动调整的小块发送并支持续传，令牌放在请求头。本机文件直接写入 Daemon 的暂存路径。旧主机继续用 `base64` 请求 | 整件发送会占满慢速上行。2 Mbit/s、150 ms 往返的实测里，上传期间置顶的 `P95` 从 755 ms 降到 280 ms，总耗时多 3%。开发者于 2026-12-15 把网络方案交给实施方按实测决定 |

@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, SystemCode};
 use s1_protocol::permission::Decision;
+use s1_protocol::shell::is_compact_command;
+use s1_protocol::task::InteractionMode;
 use s1_provider::json::{owned_text_of, str_of, text_of};
 use s1_provider::{ApprovalRequest, DriverEvent};
 use serde_json::{Value, json};
@@ -11,7 +13,9 @@ use super::question::{self, Asks};
 use super::tool::{self, Role};
 use crate::protocol::{self, error_message};
 
-const AUTH_METHODS: [&str; 2] = ["xai.api_key", "cached_token"];
+pub(crate) const API_KEY: &str = "xai.api_key";
+pub(crate) const CACHED_TOKEN: &str = "cached_token";
+const AUTH_METHODS: [&str; 2] = [API_KEY, CACHED_TOKEN];
 const SESSION_EDITS: &str = "allow-edits-session";
 const UNAUTHORIZED: u64 = 401;
 const TICKS_PER_NANO: u64 = 10;
@@ -72,6 +76,23 @@ pub(crate) fn interject(session: &str, text: &str, images: Vec<Value>) -> (&'sta
         params["content"] = Value::Array(images);
     }
     ("_x.ai/interject", params)
+}
+
+pub(crate) fn mode_request(session: &str, mode: InteractionMode) -> (&'static str, Value) {
+    let id = match mode {
+        InteractionMode::Default => "default",
+        InteractionMode::Plan => "plan",
+    };
+    (
+        "session/set_mode",
+        json!({"sessionId": session, "modeId": id}),
+    )
+}
+
+pub(crate) fn compacts(text: &str) -> bool {
+    text.split_whitespace()
+        .next()
+        .is_some_and(is_compact_command)
 }
 
 pub(crate) fn interjected(reply: &Value) -> bool {
@@ -329,7 +350,7 @@ impl Extension {
         });
         let reply = json!({
             "id": id,
-            "result": {"outcome": "abandoned", "feedback": PLAN_CAPTURED},
+            "result": {"outcome": "cancelled", "feedback": PLAN_CAPTURED},
         });
         shown.into_iter().chain([Signal::Reply(reply)]).collect()
     }

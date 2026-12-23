@@ -28,6 +28,7 @@ use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_to
 use crate::elicitation::{self, Form};
 use crate::grok::extension::{self, Extension, Signal};
 use crate::grok::question::{self, Asks};
+use crate::grok::rewind;
 use crate::mcp::{AcpBridge, session_server};
 use crate::media::Media;
 use crate::normalize::{Meter, compaction_row};
@@ -230,16 +231,8 @@ where
     if let (Some(session), Some(method)) = (&config.resume, resume_method) {
         let mut load = params.clone();
         load["sessionId"] = json!(session);
-        match peer.call(method, load).await {
+        match resume(peer, profile, method, load, config.resume_at.as_deref()).await {
             Ok(result) => {
-                if method == "session/load" {
-                    peer.notifications.retain(|frame| {
-                        matches!(
-                            frame["params"]["update"]["sessionUpdate"].as_str(),
-                            Some("config_option_update" | "usage_update")
-                        )
-                    });
-                }
                 return Ok(Opened {
                     session_id: session.clone(),
                     meta: parse_session_meta(&result),
@@ -268,10 +261,37 @@ where
     })
 }
 
+async fn resume<W, R>(
+    peer: &mut Peer<W, R>,
+    profile: &AcpProfile,
+    method: &str,
+    params: Value,
+    kept: Option<&str>,
+) -> io::Result<Value>
+where
+    W: AsyncWrite + Unpin + Send,
+    R: AsyncBufRead + Unpin + Send,
+{
+    let session = params["sessionId"].clone();
+    let result = peer.call(method, params).await?;
+    if let (Some(Vendor::Grok), Some(kept)) = (profile.vendor, kept) {
+        rewind::drop_after(peer, &session, kept).await?;
+    }
+    if method == "session/load" {
+        peer.notifications.retain(|frame| {
+            matches!(
+                frame["params"]["update"]["sessionUpdate"].as_str(),
+                Some("config_option_update" | "usage_update")
+            )
+        });
+    }
+    Ok(result)
+}
+
 async fn configure_turn<W, R>(
     peer: &mut Peer<W, R>,
     opened: &Opened,
-    mode_id: Option<&str>,
+    mode: Option<(&'static str, Value)>,
     model: Option<&str>,
     effort: Option<&str>,
 ) -> io::Result<()>
@@ -281,7 +301,7 @@ where
 {
     let session = &opened.session_id;
     let meta = &opened.meta;
-    if let Some((method, params)) = mode_id.and_then(|id| opened.mode_request(id)) {
+    if let Some((method, params)) = mode {
         peer.call(method, params).await?;
     }
 
@@ -516,6 +536,7 @@ where
             model: self.model.clone(),
             effort: self.effort.clone(),
             resume: self.opened.has_history.then(|| session.clone()),
+            resume_at: None,
             ..self.config.clone()
         }
     }
@@ -597,11 +618,35 @@ where
         }
     }
 
+    fn turn_mode(&self) -> Option<(&'static str, Value)> {
+        if self.extension.is_some() {
+            let session = &self.opened.session_id;
+            return Some(extension::mode_request(session, self.interaction_mode));
+        }
+        let id = self.profile.mode_id(self.mode)?;
+        self.opened.mode_request(id)
+    }
+
+    fn names_command(&self, text: &str) -> bool {
+        text.trim_start()
+            .strip_prefix('/')
+            .and_then(|rest| rest.split_whitespace().next())
+            .is_some_and(|name| self.opened.meta.commands.contains(name))
+    }
+
+    fn compacts(&self, text: &str) -> bool {
+        self.opened.meta.commands.contains("compact")
+            && match &self.extension {
+                Some(_) => self.opened.has_history && extension::compacts(text),
+                None => is_compact_command(text),
+            }
+    }
+
     async fn begin_turn(&mut self, prompt: Prompt) -> io::Result<()> {
         let configured = configure_turn(
             self.peer,
             &self.opened,
-            self.profile.mode_id(self.mode),
+            self.turn_mode(),
             self.model.as_deref(),
             self.effort.as_deref(),
         )
@@ -619,8 +664,8 @@ where
             );
             return Ok(());
         }
-        let compacting =
-            is_compact_command(&prompt.text) && self.opened.meta.commands.contains("compact");
+        let compacting = self.compacts(&prompt.text);
+        let command = prompt.text.trim_start().starts_with('/');
         let attached = self.opened.media.blocks(&prompt.attachments);
         let text = prompt_text(&prompt.text, &prompt.attachments);
         let model = self.current_model().cloned();
@@ -640,9 +685,7 @@ where
         };
         let mut prompt = vec![json!({"type": "text", "text": content})];
         prompt.extend(attached);
-        if compacting {
-            self.runtime = None;
-        } else {
+        if !command {
             let runtime = s1_provider::RuntimeInfo {
                 harness: self.profile.harness,
                 model: model.as_deref(),
@@ -665,7 +708,11 @@ where
             )
             .await?;
         self.opened.has_history = true;
+        if compacting {
+            self.on_compaction(ItemStatus::Running);
+        }
         self.open_turn(Some(request), model, compacting, instructions);
+        self.mark_kept();
         Ok(())
     }
 
@@ -690,6 +737,14 @@ where
         });
     }
 
+    fn mark_kept(&self) {
+        if self.extension.is_some() {
+            self.events.emit(DriverEvent::TurnCursor {
+                native_id: rewind::cursor(),
+            });
+        }
+    }
+
     fn current_model(&self) -> Option<&String> {
         self.model
             .as_ref()
@@ -701,7 +756,7 @@ where
             .turn
             .as_ref()
             .is_none_or(|turn| turn.compacting || turn.stopping);
-        if self.extension.is_none() || self.relaunch || closed {
+        if self.extension.is_none() || self.relaunch || closed || self.names_command(&prompt.text) {
             self.events.steer_rejected(prompt);
             return Ok(());
         }
@@ -851,21 +906,27 @@ where
     }
 
     fn on_compaction(&mut self, status: ItemStatus) {
+        let running = status == ItemStatus::Running;
+        if running && self.turn.as_ref().is_some_and(|turn| turn.compacting) {
+            return;
+        }
         self.events.emit(compaction_row(
             &self.opened.session_id,
             self.compactions,
             status,
         ));
-        if status == ItemStatus::Running {
+        if running {
             return;
         }
         self.compactions += 1;
-        if status == ItemStatus::Completed {
+        let completed = status == ItemStatus::Completed;
+        if completed {
             self.delivered = None;
-            if let Some(turn) = &mut self.turn {
-                turn.compacting = false;
-                turn.instructions = None;
-            }
+            self.runtime = None;
+        }
+        if let Some(turn) = &mut self.turn {
+            turn.compacting = false;
+            turn.instructions = turn.instructions.filter(|_| !completed);
         }
     }
 
@@ -1175,15 +1236,16 @@ where
         if let Some(report) = self.meter.report() {
             self.events.emit(DriverEvent::Context(report));
         }
-        if turn.compacting && stop == StopReason::EndTurn {
-            self.on_compaction(ItemStatus::Completed);
-        } else {
-            match stop {
-                StopReason::EndTurn | StopReason::MaxTokens | StopReason::MaxTurnRequests => {
-                    self.delivered = turn.instructions.or(self.delivered);
-                }
-                StopReason::Refusal | StopReason::Cancelled | StopReason::Failed => {}
+        match stop {
+            StopReason::EndTurn if turn.compacting => self.on_compaction(ItemStatus::Completed),
+            StopReason::EndTurn | StopReason::MaxTokens | StopReason::MaxTurnRequests => {
+                self.delivered = turn.instructions.or(self.delivered);
             }
+            StopReason::Cancelled if turn.compacting => self.on_compaction(ItemStatus::Cancelled),
+            StopReason::Failed | StopReason::Refusal if turn.compacting => {
+                self.on_compaction(ItemStatus::Failed);
+            }
+            StopReason::Refusal | StopReason::Cancelled | StopReason::Failed => {}
         }
         self.cancel_foreground();
         let mut tasks: Vec<_> = self
@@ -1194,6 +1256,7 @@ where
         tasks.sort_by(|a, b| a.task_id.cmp(&b.task_id));
         self.tools.retain(|_, tool| pending_call(tool));
         self.publish(tasks);
+        self.mark_kept();
         self.events.emit(DriverEvent::TurnEnded {
             stop,
             failure,

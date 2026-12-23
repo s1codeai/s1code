@@ -1180,14 +1180,14 @@ async fn restart_prompts_once_for_awaited_work_and_exit_waits_for_a_message() {
 }
 
 #[tokio::test]
-async fn an_unheld_monitor_waits_for_the_next_message_and_skips_compaction() {
+async fn an_unheld_monitor_waits_for_the_next_message_and_skips_commands() {
     let mut h = harness().await;
     let id = h.thread.clone();
     h.send(&id, "monitor").await;
     h.until_turn_ends(&id).await;
     h.engine.shutdown().await;
     h.engine.recover().unwrap();
-    for text in ["/compact", "continue", "again"] {
+    for text in ["/compact", "/ship it", "continue", "again"] {
         h.send(&id, text).await;
         h.until_turn_ends(&id).await;
     }
@@ -1202,10 +1202,11 @@ async fn an_unheld_monitor_waits_for_the_next_message_and_skips_compaction() {
             }
         })
         .collect();
-    assert_eq!(prompts.len(), 4);
+    assert_eq!(prompts.len(), 5);
     assert_eq!(prompts[1], "/compact");
-    assert!(prompts[2].ends_with("- monitor: CI (id m1)\n\ncontinue"));
-    assert_eq!(prompts[3], "again");
+    assert_eq!(prompts[2], "/ship it");
+    assert!(prompts[3].ends_with("- monitor: CI (id m1)\n\ncontinue"));
+    assert_eq!(prompts[4], "again");
 }
 
 #[tokio::test]

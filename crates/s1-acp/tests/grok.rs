@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, HashMap};
 use s1_acp::{AcpProfile, session};
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, SystemCode};
+use s1_protocol::model::parse_timestamp;
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::InteractionMode;
 use s1_provider::testing::{AgentEnd, next, pipe, ready, turn_ended, until, user_prompt};
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, JsonLines, SessionConfig,
@@ -55,10 +57,13 @@ async fn greet(agent: &mut AgentEnd, hello: &Value, session: &Value) -> Vec<Valu
     asked
 }
 
-async fn next_step(agent: &mut AgentEnd) -> Value {
+async fn next_step(agent: &mut AgentEnd, wanted: &Value) -> Value {
     loop {
         let frame = agent.read().await;
-        if frame["method"] != "session/set_model" {
+        let setup = ["session/set_model", "session/set_mode"]
+            .iter()
+            .any(|method| frame["method"] == *method);
+        if !setup || frame["method"] == *wanted {
             return frame;
         }
         respond(agent, &frame, json!({})).await;
@@ -72,8 +77,12 @@ async fn play(mut agent: AgentEnd, name: String) -> Vec<Value> {
     let mut sent = Vec::new();
     for step in recorded["steps"].as_array().unwrap() {
         if let Some(expected) = step.get("out") {
-            let got = next_step(&mut agent).await;
+            let got = next_step(&mut agent, &expected["method"]).await;
             assert_eq!(got["method"], expected["method"], "{name}: {got}");
+            assert_eq!(
+                got["params"]["modeId"], expected["params"]["modeId"],
+                "{name}"
+            );
             if expected["method"].is_string() {
                 ids.insert(expected["id"].to_string(), got["id"].clone());
             } else {
@@ -319,7 +328,7 @@ async fn auto_sends_every_request_to_the_user_while_supervised_answers_reads() {
         let (mut agent, writer, reader) = pipe();
         let server = tokio::spawn(async move {
             greet(&mut agent, &hello("x.2"), &json!("s")).await;
-            let prompt = next_step(&mut agent).await;
+            let prompt = next_step(&mut agent, &Value::Null).await;
             agent
                 .write(&json!({"id": 9, "method": "session/request_permission", "params": {
                     "sessionId": "s",
@@ -487,9 +496,19 @@ async fn questions_reach_the_user_and_answer_by_question_text() {
     }
 }
 
+async fn plan(name: &str) -> (Vec<DriverEvent>, Value) {
+    let (mut handle, agent) = start(name, PermissionMode::ApprovalRequired).await;
+    handle.send(DriverCommand::SetInteractionMode(InteractionMode::Plan));
+    handle.send(DriverCommand::prompt("make a plan"));
+    let events = until(&mut handle, turn_ended).await;
+    drop(handle);
+    let sent = agent.await.unwrap();
+    (events, sent.last().unwrap()["result"].clone())
+}
+
 #[tokio::test]
 async fn a_finished_plan_becomes_a_plan_row_and_hands_the_turn_back() {
-    let (events, sent) = run("plan2.2", PermissionMode::ApprovalRequired, unattended).await;
+    let (events, reply) = plan("plan2.2").await;
     let rows = rows(&events);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(
@@ -499,14 +518,54 @@ async fn a_finished_plan_becomes_a_plan_row_and_hands_the_turn_back() {
         }
     );
     assert_eq!(rows[0].1, ItemStatus::Completed);
-    assert_eq!(sent.last().unwrap()["result"]["outcome"], "abandoned");
+    assert_eq!(reply["outcome"], "cancelled");
 
-    let (events, sent) = run("plan2.1", PermissionMode::ApprovalRequired, unattended).await;
+    let (events, reply) = plan("plan2.1").await;
     assert!(
         rows_of_plans(&events).is_empty(),
         "an empty plan shows no row"
     );
-    assert_eq!(sent.last().unwrap()["result"]["outcome"], "abandoned");
+    assert_eq!(reply["outcome"], "cancelled");
+}
+
+#[tokio::test]
+async fn plan_mode_holds_edits_until_the_plan_is_put_to_work() {
+    for name in ["planned.1", "planned.2"] {
+        let (mut handle, agent) = start(name, PermissionMode::ApprovalRequired).await;
+        handle.send(DriverCommand::SetInteractionMode(InteractionMode::Plan));
+        handle.send(DriverCommand::prompt("make a plan"));
+        let planning = until(&mut handle, turn_ended).await;
+        assert_eq!(rows(&planning)[0].1, ItemStatus::Failed, "{name}");
+        assert!(
+            !planning
+                .iter()
+                .any(|event| matches!(event, DriverEvent::Approval(_))),
+            "{name}: {planning:?}"
+        );
+
+        handle.send(DriverCommand::SetInteractionMode(InteractionMode::Default));
+        handle.send(DriverCommand::prompt("now do it"));
+        let mut working = Vec::new();
+        loop {
+            let event = next(&mut handle).await;
+            if let DriverEvent::Approval(request) = &event {
+                handle.send(DriverCommand::Answer {
+                    request_key: request.request_key.clone(),
+                    decision: Decision::AllowOnce,
+                });
+            }
+            let ended = turn_ended(&event);
+            working.push(event);
+            if ended {
+                break;
+            }
+        }
+        let written = rows(&working).remove(0);
+        assert_eq!(written.1, ItemStatus::Completed, "{name}");
+        assert_eq!(text(&working), "did it", "{name}");
+        drop(handle);
+        agent.await.unwrap();
+    }
 }
 
 fn rows_of_plans(events: &[DriverEvent]) -> Vec<ItemBody> {
@@ -546,7 +605,7 @@ async fn a_refused_interjection_comes_back_for_the_next_turn() {
     let (mut agent, writer, reader) = pipe();
     let server = tokio::spawn(async move {
         greet(&mut agent, &hello("x.2"), &json!("s")).await;
-        let prompt = next_step(&mut agent).await;
+        let prompt = next_step(&mut agent, &Value::Null).await;
         let steer = agent.read().await;
         agent
             .write(&json!({"id": steer["id"], "error": {"code": -32601, "message": "unknown"}}))
@@ -604,14 +663,8 @@ async fn stopping_a_command_ends_the_turn_and_holds_new_messages_for_the_next() 
     assert_eq!(sent[1]["params"]["_meta"]["cancelTrigger"], "ctrl_c");
 }
 
-#[tokio::test]
-async fn compaction_shows_one_row_from_start_to_finish() {
-    let (mut handle, agent) = start("compact.2", PermissionMode::ApprovalRequired).await;
-    handle.send(DriverCommand::prompt("go"));
-    until(&mut handle, turn_ended).await;
-    handle.send(DriverCommand::prompt("/compact"));
-    let events = until(&mut handle, turn_ended).await;
-    let states: Vec<_> = events
+fn compactions(events: &[DriverEvent]) -> Vec<(String, ItemStatus)> {
+    events
         .iter()
         .filter_map(|event| match event {
             DriverEvent::Tool {
@@ -619,13 +672,298 @@ async fn compaction_shows_one_row_from_start_to_finish() {
             } if body.is_compaction() => Some((key.clone(), *status)),
             _ => None,
         })
+        .collect()
+}
+
+#[tokio::test]
+async fn compaction_shows_one_row_from_start_to_finish() {
+    for (name, prompt, end, stopped) in [
+        (
+            "compact.2",
+            "/compact",
+            ItemStatus::Completed,
+            StopReason::EndTurn,
+        ),
+        (
+            "compact_fail.1",
+            "/compact",
+            ItemStatus::Failed,
+            StopReason::Failed,
+        ),
+        (
+            "compact_cancel.1",
+            "/compact keep the API notes",
+            ItemStatus::Cancelled,
+            StopReason::Cancelled,
+        ),
+    ] {
+        let (mut handle, agent) = start(name, PermissionMode::ApprovalRequired).await;
+        handle.send(DriverCommand::prompt("go"));
+        until(&mut handle, turn_ended).await;
+        handle.send(DriverCommand::prompt(prompt));
+        if stopped == StopReason::Cancelled {
+            handle.send(DriverCommand::Interrupt);
+        }
+        let events = until(&mut handle, turn_ended).await;
+        let states = compactions(&events);
+        assert_eq!(states.len(), 2, "{name}: {states:?}");
+        assert_eq!(states[0].0, states[1].0, "{name}");
+        assert_eq!(states[0].1, ItemStatus::Running, "{name}");
+        assert_eq!(states[1].1, end, "{name}");
+        assert_eq!(stop(&events), stopped, "{name}");
+        if stopped != StopReason::EndTurn {
+            handle.send(DriverCommand::prompt("after"));
+            let next = until(&mut handle, turn_ended).await;
+            assert!(compactions(&next).is_empty(), "{name}: {next:?}");
+        }
+        drop(handle);
+        agent.await.unwrap();
+    }
+}
+
+struct Scripted {
+    agent: AgentEnd,
+}
+
+impl Scripted {
+    async fn answer(&mut self, method: &str, result: Value) -> Value {
+        let request = self.agent.read().await;
+        assert_eq!(request["method"], method, "{request}");
+        respond(&mut self.agent, &request, result).await;
+        request["params"].clone()
+    }
+
+    async fn turn(&mut self) -> Value {
+        self.answer("session/set_mode", json!({})).await;
+        self.answer("session/set_model", json!({})).await;
+        self.answer("session/prompt", json!({"stopReason": "end_turn"}))
+            .await["prompt"]
+            .clone()
+    }
+}
+
+fn opened(commands: &[&str]) -> Value {
+    let commands: Vec<_> = commands.iter().map(|name| json!({"name": name})).collect();
+    json!({"method": "session/update", "params": {"sessionId": "s-1", "update": {
+        "sessionUpdate": "available_commands_update", "availableCommands": commands
+    }}})
+}
+
+#[tokio::test]
+async fn a_skill_gets_only_the_words_typed_after_it() {
+    let (mut agent, writer, reader) = pipe();
+    let server = tokio::spawn(async move {
+        greet(&mut agent, &hello("x.2"), &json!("s-1")).await;
+        agent.write(&opened(&["compact", "ship"])).await;
+        let mut agent = Scripted { agent };
+        [agent.turn().await, agent.turn().await, agent.turn().await]
+    });
+    let config = SessionConfig::new("t-1", "/workspace", "grok");
+    let mut handle = session::start_io(AcpProfile::grok(), config, writer, reader)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    for prompt in ["/ship fix it", "and test it", "/ship again"] {
+        handle.send(DriverCommand::prompt(prompt));
+        until(&mut handle, turn_ended).await;
+    }
+    let [skill, plain, again] = server.await.unwrap();
+    assert_eq!(skill, json!([{"type": "text", "text": "/ship fix it"}]));
+    assert!(
+        plain[1]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("<runtime_info>"),
+        "{plain}"
+    );
+    assert_eq!(again, json!([{"type": "text", "text": "/ship again"}]));
+}
+
+#[tokio::test]
+async fn a_command_sent_while_grok_works_waits_for_its_own_turn() {
+    let (mut agent, writer, reader) = pipe();
+    let server = tokio::spawn(async move {
+        greet(&mut agent, &hello("x.2"), &json!("s-1")).await;
+        agent.write(&opened(&["ship"])).await;
+        let mut agent = Scripted { agent };
+        agent.answer("session/set_mode", json!({})).await;
+        agent.answer("session/set_model", json!({})).await;
+        let prompt = agent.agent.read().await;
+        assert_eq!(prompt["method"], "session/prompt");
+        let steered = agent
+            .answer("_x.ai/interject", json!({"result": {"status": "queued"}}))
+            .await;
+        respond(&mut agent.agent, &prompt, json!({"stopReason": "end_turn"})).await;
+        steered
+    });
+    let config = SessionConfig::new("t-1", "/workspace", "grok");
+    let mut handle = session::start_io(AcpProfile::grok(), config, writer, reader)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("go"));
+    handle.send(DriverCommand::prompt("/ship it"));
+    handle.send(DriverCommand::prompt("/srv/app is the folder"));
+    let events = until(&mut handle, turn_ended).await;
+    let held: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::SteerRejected(prompt) => Some(prompt.text.as_str()),
+            _ => None,
+        })
         .collect();
-    assert_eq!(states.len(), 2, "{states:?}");
-    assert_eq!(states[0].0, states[1].0);
-    assert_eq!(states[0].1, ItemStatus::Running);
-    assert_eq!(states[1].1, ItemStatus::Completed);
-    drop(handle);
-    agent.await.unwrap();
+    assert_eq!(held, ["/ship it"]);
+    assert_eq!(server.await.unwrap()["text"], "/srv/app is the folder");
+}
+
+#[tokio::test]
+async fn a_message_sent_while_grok_compacts_by_itself_still_joins_the_turn() {
+    let (mut agent, writer, reader) = pipe();
+    let server = tokio::spawn(async move {
+        greet(&mut agent, &hello("x.2"), &json!("s-1")).await;
+        let mut agent = Scripted { agent };
+        agent.answer("session/set_mode", json!({})).await;
+        agent.answer("session/set_model", json!({})).await;
+        let prompt = agent.agent.read().await;
+        agent
+            .agent
+            .write(&json!({"method": "_x.ai/session_notification", "params": {
+                "sessionId": "s-1", "update": {"sessionUpdate": "auto_compact_started"}
+            }}))
+            .await;
+        let steered = agent
+            .answer("_x.ai/interject", json!({"result": {"status": "queued"}}))
+            .await;
+        agent
+            .agent
+            .write(
+                &json!({"method": "_x.ai/session_notification", "params": {
+                    "sessionId": "s-1", "update": {"sessionUpdate": "auto_compact_completed", "tokens_after": 900}
+                }}),
+            )
+            .await;
+        respond(&mut agent.agent, &prompt, json!({"stopReason": "end_turn"})).await;
+        steered
+    });
+    let config = SessionConfig::new("t-1", "/workspace", "grok");
+    let mut handle = session::start_io(AcpProfile::grok(), config, writer, reader)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("go"));
+    let mut events = until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::Tool { body, .. } if body.is_compaction()),
+    )
+    .await;
+    handle.send(DriverCommand::prompt("also this"));
+    events.extend(until(&mut handle, turn_ended).await);
+    let states: Vec<_> = compactions(&events).into_iter().map(|row| row.1).collect();
+    assert_eq!(states, [ItemStatus::Running, ItemStatus::Completed]);
+    assert_eq!(server.await.unwrap()["text"], "also this");
+}
+
+async fn reopen(points: Value, rewound: Option<Value>) -> (Vec<DriverEvent>, Option<Value>) {
+    let (agent, writer, reader) = pipe();
+    let server = tokio::spawn(async move {
+        let hello = hello("x.2");
+        let mut agent = Scripted { agent };
+        agent
+            .answer("initialize", hello["initialize"].clone())
+            .await;
+        agent.answer("authenticate", json!({})).await;
+        agent
+            .answer("session/resume", hello["session"].clone())
+            .await;
+        agent.answer("_x.ai/rewind/points", points).await;
+        let rewound = rewound?;
+        let failed = rewound["success"] == false;
+        let asked = agent.answer("_x.ai/rewind/execute", rewound).await;
+        if failed {
+            let mut opened = hello["session"].clone();
+            opened["sessionId"] = json!("s-2");
+            agent.answer("session/new", opened).await;
+        }
+        Some(asked)
+    });
+    let config = SessionConfig {
+        resume: Some("s-1".into()),
+        resume_at: Some(
+            parse_timestamp("2026-12-23T03:25:07.000Z")
+                .unwrap()
+                .to_string(),
+        ),
+        ..SessionConfig::new("t-1", "/workspace", "grok")
+    };
+    let mut handle = session::start_io(AcpProfile::grok(), config, writer, reader)
+        .await
+        .unwrap();
+    let events = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Ready { .. })
+    })
+    .await;
+    (events, server.await.unwrap())
+}
+
+#[tokio::test]
+async fn reopening_after_a_rollback_drops_every_prompt_sent_later() {
+    let points = json!({"rewind_points": [
+        {"prompt_index": 0, "created_at": "2026-12-23T03:25:05.704597+00:00"},
+        {"prompt_index": 2, "created_at": "2026-12-23T03:25:07.356644+00:00"},
+        {"prompt_index": 3, "created_at": "2026-12-23T03:25:09.356644+00:00"}
+    ]});
+    let (events, asked) = reopen(points.clone(), Some(json!({"success": true}))).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        asked.unwrap(),
+        json!({"sessionId": "s-1", "targetPromptIndex": 2, "mode": "conversation_only", "force": true})
+    );
+
+    let (events, _) = reopen(
+        points,
+        Some(json!({"success": false, "error": "Cannot rewind to prompt #2"})),
+    )
+    .await;
+    assert!(
+        matches!(&events[0], DriverEvent::ResumeFailed { detail } if detail == "Cannot rewind to prompt #2"),
+        "{events:?}"
+    );
+
+    let kept = json!({"rewind_points": [
+        {"prompt_index": 0, "created_at": "2026-12-23T03:25:05.704597+00:00"}
+    ]});
+    let (events, asked) = reopen(kept, None).await;
+    assert_eq!((events.len(), asked), (1, None));
+}
+
+#[tokio::test]
+async fn every_turn_records_where_a_rollback_would_cut() {
+    let (events, _) = run(
+        "ask.2",
+        PermissionMode::ApprovalRequired,
+        |handle, event| {
+            if let DriverEvent::Approval(request) = event {
+                handle.send(DriverCommand::Answer {
+                    request_key: request.request_key.clone(),
+                    decision: Decision::AllowOnce,
+                });
+            }
+        },
+    )
+    .await;
+    let cursors: Vec<i64> = events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::TurnCursor { native_id } => Some(native_id.parse().unwrap()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cursors.len(), 2);
+    assert!(cursors[0] <= cursors[1]);
+    assert!(matches!(
+        events[events.len() - 2],
+        DriverEvent::TurnCursor { .. }
+    ));
 }
 
 #[tokio::test]
@@ -910,7 +1248,7 @@ async fn a_mode_change_restarts_grok_and_resumes_the_session() {
     let mut handle = started.unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::prompt("first"));
-    let prompt = next_step(&mut before).await;
+    let prompt = next_step(&mut before, &Value::Null).await;
     respond(&mut before, &prompt, json!({"stopReason": "end_turn"})).await;
     until(&mut handle, turn_ended).await;
 

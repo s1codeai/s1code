@@ -318,7 +318,7 @@ impl Runtime {
 
     fn send_initial_prompt(&mut self, mut prompt: Prompt) {
         let note = match self.store().background_note(&self.thread_id) {
-            Ok(_) if prompt.attachments.is_empty() && maintenance_command(&prompt.text) => None,
+            Ok(_) if prompt.text.trim_start().starts_with('/') => None,
             Ok(note) => note,
             Err(error) => {
                 tracing::error!(thread = %self.thread_id, %error, "background note read failed");

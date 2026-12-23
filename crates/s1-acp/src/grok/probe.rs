@@ -6,8 +6,11 @@ use s1_provider::json::owned_text_of;
 use s1_provider::process::{agent_command, kill_child};
 use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
 use serde_json::{Value, json};
+use tokio::io::BufReader;
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
-use super::extension::{auth_method, initialize_meta};
+use super::account;
+use super::extension::{API_KEY, CACHED_TOKEN, auth_method, initialize_meta};
 use crate::peer::{Framing, Peer};
 use crate::profile::AcpProfile;
 use crate::protocol::{initialize, parse_session_meta};
@@ -20,8 +23,13 @@ pub(crate) async fn check(profile: &AcpProfile, command: LaunchCommand) -> Provi
     let Ok(work) = tempfile::tempdir() else {
         return ProviderStatus::default();
     };
-    if let Some(hello) = greet(profile, &command, work.path()).await {
-        return status(&hello);
+    if let Some(mut visit) = Visit::open(profile, &command, work.path()).await {
+        let mut status = status(&visit.hello);
+        if auth_method(&visit.hello) == Some(CACHED_TOKEN) {
+            account::describe(&mut visit.peer, &mut status).await;
+        }
+        visit.close().await;
+        return status;
     }
     match cli_version(&command).await {
         Some(line) => ProviderStatus::installed(release(&line)),
@@ -29,25 +37,45 @@ pub(crate) async fn check(profile: &AcpProfile, command: LaunchCommand) -> Provi
     }
 }
 
-pub(super) async fn greet(
-    profile: &AcpProfile,
-    command: &LaunchCommand,
-    cwd: &Path,
-) -> Option<Value> {
-    let mut agent = agent_command(&command.program, &command.env);
-    agent
-        .args(&profile.subcommand)
-        .args(&command.args)
-        .env_clear()
-        .envs(&command.env)
-        .current_dir(cwd);
-    let (mut child, io) = spawn_piped(&mut agent).ok()?;
-    let mut peer = Peer::new(io, None, Framing::Lenient);
-    let mut greeting = initialize("s1code-provider-test", env!("CARGO_PKG_VERSION"));
-    greeting["_meta"] = initialize_meta();
-    let hello = tokio::time::timeout(PROBE_TIMEOUT, peer.exchange("initialize", greeting)).await;
-    kill_child(&mut child).await;
-    hello.ok()?.ok()?.ok()
+pub(super) struct Visit {
+    child: Child,
+    peer: Peer<ChildStdin, BufReader<ChildStdout>>,
+    pub(super) hello: Value,
+}
+
+impl Visit {
+    pub(super) async fn open(
+        profile: &AcpProfile,
+        command: &LaunchCommand,
+        cwd: &Path,
+    ) -> Option<Self> {
+        let mut agent = agent_command(&command.program, &command.env);
+        agent
+            .args(&profile.subcommand)
+            .args(&command.args)
+            .env_clear()
+            .envs(&command.env)
+            .current_dir(cwd);
+        let (child, io) = spawn_piped(&mut agent).ok()?;
+        let mut visit = Self {
+            child,
+            peer: Peer::new(io, None, Framing::Lenient),
+            hello: Value::Null,
+        };
+        let mut greeting = initialize("s1code-provider-test", env!("CARGO_PKG_VERSION"));
+        greeting["_meta"] = initialize_meta();
+        let answer = visit.peer.exchange("initialize", greeting);
+        let Ok(Ok(Ok(hello))) = tokio::time::timeout(PROBE_TIMEOUT, answer).await else {
+            visit.close().await;
+            return None;
+        };
+        visit.hello = hello;
+        Some(visit)
+    }
+
+    pub(super) async fn close(mut self) {
+        kill_child(&mut self.child).await;
+    }
 }
 
 fn release(line: &str) -> Option<String> {
@@ -59,7 +87,7 @@ fn release(line: &str) -> Option<String> {
 fn status(hello: &Value) -> ProviderStatus {
     let method = auth_method(hello);
     let account = match method {
-        Some("xai.api_key") => ProviderAccount {
+        Some(API_KEY) => ProviderAccount {
             kind: Some("apiKey".into()),
             ..ProviderAccount::default()
         },

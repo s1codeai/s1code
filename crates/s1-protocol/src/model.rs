@@ -541,10 +541,12 @@ impl Capabilities {
             },
             AgentKind::Grok => Self {
                 permission_modes: vec![ApprovalRequired, Auto, FullAccess],
+                plan: true,
                 steer: true,
                 questions: true,
                 attachments: native.attachments,
                 reports_usage: true,
+                rollback: true,
                 compact: true,
                 ..Self::default()
             },
@@ -894,9 +896,11 @@ mod tests {
                 AgentKind::Grok,
                 Capabilities {
                     permission_modes: vec![ApprovalRequired, Auto, FullAccess],
+                    plan: true,
                     steer: true,
                     questions: true,
                     reports_usage: true,
+                    rollback: true,
                     compact: true,
                     ..acp.clone()
                 },

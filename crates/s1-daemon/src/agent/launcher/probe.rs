@@ -87,6 +87,17 @@ impl StatusCache {
     }
 }
 
+fn reads_limits(kind: AgentKind) -> bool {
+    match kind {
+        AgentKind::Claude
+        | AgentKind::Codex
+        | AgentKind::Agy
+        | AgentKind::Grok
+        | AgentKind::Opencode => true,
+        AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake | AgentKind::Pi => false,
+    }
+}
+
 pub(super) fn provider_health(
     kind: AgentKind,
     enabled: bool,
@@ -172,10 +183,8 @@ impl Launcher {
             .filter_map(|spec| {
                 let previous = cache.results.get(&spec.id);
                 if let Some(fresh) = limits_only
-                    && (!matches!(
-                        spec.kind,
-                        AgentKind::Claude | AgentKind::Codex | AgentKind::Agy | AgentKind::Opencode
-                    ) || cache.pending.contains_key(&spec.id)
+                    && (!reads_limits(spec.kind)
+                        || cache.pending.contains_key(&spec.id)
                         || (!fresh && previous.is_some_and(|p| now_ms() - p.checked_at < 60_000)))
                 {
                     return None;

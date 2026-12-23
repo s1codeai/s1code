@@ -10,7 +10,7 @@ use s1_provider::json::{owned_text_of, str_of, text_of};
 use s1_provider::process::agent_command;
 use serde_json::Value;
 
-use super::probe::greet;
+use super::probe::Visit;
 use crate::profile::AcpProfile;
 
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(4);
@@ -21,7 +21,13 @@ pub(crate) async fn read(
     command: &LaunchCommand,
     cwd: &Path,
 ) -> Option<ProviderCatalog> {
-    let (hello, report) = tokio::join!(greet(profile, command, cwd), inspect(command, cwd));
+    let greet = async {
+        let visit = Visit::open(profile, command, cwd).await?;
+        let hello = visit.hello.clone();
+        visit.close().await;
+        Some(hello)
+    };
+    let (hello, report) = tokio::join!(greet, inspect(command, cwd));
     if hello.is_none() && report.is_none() {
         return None;
     }
