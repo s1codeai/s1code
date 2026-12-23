@@ -1,0 +1,11 @@
+{"role":"user","message":{"content":[{"type":"text","text":"Check the build on macOS."}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"I'll read the docs first."}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"read_file","input":{"target_file":"/Users/lume/agent/repos/demo/README.md"}}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"read_file","input":{"target_file":"/Users/lume/agent/repos/demo/MISSING.md"}}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"grep","input":{}}]}}
+{"role":"tool","message":{"content":[{"type":"text","text":"{\n  \"tool_call_id\": \"turn-0:step:4:tool\",\n  \"tool_name\": \"grep\",\n  \"tool_result\": {\"resultType\": \"ripgrepSearchResult\", \"value\": {\"internal\": {\"results\": [], \"limitHit\": false}}}\n}"},{"type":"text","text":"{\n  \"tool_call_id\": \"turn-0:step:2:tool\",\n  \"tool_name\": \"read_file\",\n  \"tool_args\": {\"target_file\": \"/Users/lume/agent/repos/demo/README.md\"},\n  \"tool_result\": {\"resultType\": \"readFileResult\", \"value\": {\"contents\": \"# Demo\", \"totalLines\": 1}}\n}"}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"run_terminal_cmd","input":{"command":"sw_vers -productVersion"}}]}}
+{"role":"tool","message":{"content":[{"type":"text","text":"{\n  \"tool_call_id\": \"turn-0:step:6:tool\",\n  \"tool_name\": \"run_terminal_cmd\",\n  \"tool_args\": {\"command\": \"sw_vers -productVersion\"},\n  \"tool_result\": {\"resultType\": \"runTerminalCommandV2Result\", \"value\": {\"output\": \"26.6.2\\n\", \"exitCode\": 0, \"isRunningInBackground\": false}}\n}"}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"run_terminal_cmd","input":{"command":"cargo build"}}]}}
+{"role":"tool","message":{"content":[{"type":"text","text":"{\n  \"tool_call_id\": \"turn-0:step:8:tool\",\n  \"tool_name\": \"run_terminal_cmd\",\n  \"tool_args\": {\"command\": \"cargo build\"},\n  \"tool_result\": {\"resultType\": \"runTerminalCommandV2Result\", \"value\": {\"output\": \"cargo: command not found\\n\", \"exitCode\": 127, \"isRunningInBackground\": false}}\n}"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"The build cannot run: cargo is missing on macOS 26.6.2."}]}}

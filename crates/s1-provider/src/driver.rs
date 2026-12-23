@@ -38,6 +38,7 @@ pub struct SessionConfig {
     pub instructions: Vec<Instruction>,
     pub interaction_mode: InteractionMode,
     pub auto_compact: bool,
+    pub cloud: bool,
 }
 
 impl SessionConfig {
@@ -66,6 +67,7 @@ impl SessionConfig {
             instructions: Vec::new(),
             interaction_mode: InteractionMode::default(),
             auto_compact: true,
+            cloud: false,
         }
     }
 }
@@ -124,6 +126,9 @@ pub enum DriverEvent {
     },
     ResumeFailed {
         detail: String,
+    },
+    CloudAgent {
+        url: String,
     },
     TurnCursor {
         native_id: String,

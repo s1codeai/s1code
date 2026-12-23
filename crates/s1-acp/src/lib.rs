@@ -3,6 +3,7 @@ pub use agy::setup as agy_setup;
 mod client_policy;
 mod elicitation;
 mod grok;
+pub use grok::cloud as grok_cloud;
 pub use grok::setup as grok_setup;
 pub mod mcp;
 mod media;
@@ -60,7 +61,18 @@ impl Provider for AcpProvider {
 
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
         let profile = self.profile.clone();
-        Box::pin(session::start(profile, config))
+        if !config.cloud {
+            return Box::pin(session::start(profile, config));
+        }
+        Box::pin(async move {
+            match profile.vendor {
+                Some(Vendor::Grok) => Ok(grok::cloud::start(config, grok::cloud::POLL)),
+                None => Err(StartError::Failed(format!(
+                    "{} has no cloud agents",
+                    profile.harness
+                ))),
+            }
+        })
     }
 
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {

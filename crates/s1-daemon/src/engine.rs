@@ -385,6 +385,9 @@ impl Engine {
 
     pub fn resume_recovered_work(&self) -> Result<(), RpcError> {
         self.resume_checkpoints()?;
+        for thread in self.store().cloud_followers()? {
+            self.runtime(&thread).send(Command::FollowCloudAgent);
+        }
         for thread in self.store().threads()? {
             if self.store().pending_turn(&thread.thread_id)?.is_some() {
                 self.runtime(&thread.thread_id).send(Command::Wake);

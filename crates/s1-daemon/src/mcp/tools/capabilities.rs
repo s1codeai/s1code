@@ -1,7 +1,7 @@
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{AgentInfo, ModelInfo};
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::{InteractionMode, ProviderOption};
+use s1_protocol::task::{InteractionMode, Isolation, ProviderOption};
 use serde::{Deserialize, Serialize};
 
 use super::launch::MAX_BATCH_THREADS;
@@ -11,6 +11,7 @@ use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
 
 const LISTED_MODEL_LIMIT: usize = 8;
+const CLOUD_CONSTRAINT: &str = "`isolation:\"cloud\"` runs the task on the provider's cloud machine. The current branch must be on the remote, and uncommitted changes are pushed there on a temporary branch. The folder must be trusted in the provider's CLI. `target.options` do not apply. `task_cancel` only stops following: the cloud agent runs on until it finishes or the user stops it on its page.";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -44,6 +45,7 @@ struct Provider {
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted_models: Option<usize>,
     runtime_modes: Vec<PermissionMode>,
+    isolations: Vec<Isolation>,
     can_run_child_task: bool,
     can_run_cross_provider_child_task: bool,
     constraints: Vec<String>,
@@ -165,12 +167,19 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
             .collect(),
         omitted_models: (omitted > 0).then_some(omitted),
         runtime_modes: agent.capabilities.permission_modes.clone(),
+        isolations: Isolation::ALL
+            .iter()
+            .copied()
+            .filter(|isolation| *isolation != Isolation::Cloud || agent.capabilities.cloud)
+            .collect(),
         can_run_child_task: ready,
         can_run_cross_provider_child_task: ready,
-        constraints: if ready {
-            Vec::new()
-        } else {
+        constraints: if !ready {
             vec![format!("{}.", unavailable_reason(agent))]
+        } else if agent.capabilities.cloud {
+            vec![CLOUD_CONSTRAINT.to_owned()]
+        } else {
+            Vec::new()
         },
     }
 }

@@ -268,6 +268,10 @@ impl Runtime {
             ),
             Next::Rejected(..) => (TurnId::new(), false, None),
         };
+        if let Err(error) = self.start_new_cloud_agent() {
+            tracing::error!(thread = %self.thread_id, %error, "cloud agent reset failed");
+            return None;
+        }
         if let Err(error) = self.seed_own_history() {
             tracing::warn!(thread = %self.thread_id, %error, "subagent history seed failed");
         }
@@ -413,7 +417,7 @@ impl Runtime {
                 .shared
                 .launcher
                 .capabilities(&thread.agent_id)
-                .is_some_and(|c| c.steer),
+                .is_some_and(|c| c.steer && thread.cloud.is_none()),
             settings: DriverSettings::from(&thread),
             commands: handle.commands,
             events: handle.events,
@@ -456,7 +460,11 @@ impl Runtime {
         kind: AgentKind,
         extra_roots: Vec<PathBuf>,
     ) -> SessionConfig {
-        let (mcp, instructions) = match self.shared.mcp.mount(thread, kind) {
+        let mounted = match thread.cloud {
+            Some(_) => None,
+            None => self.shared.mcp.mount(thread, kind),
+        };
+        let (mcp, instructions) = match mounted {
             Some(mount) => (Some(mount.server), mount.instructions),
             None => (None, Vec::new()),
         };
@@ -480,6 +488,7 @@ impl Runtime {
             instructions,
             interaction_mode: thread.interaction_mode,
             auto_compact: true,
+            cloud: thread.cloud.is_some(),
         }
     }
 

@@ -62,6 +62,7 @@ const systemTexts: Record<SystemCode, () => string> = {
   sideChatContext: () => t("system.sideChatContext"),
   branchNotRenamed: () => t("system.branchNotRenamed"),
   worktreeSubmodulesFailed: () => t("system.worktreeSubmodulesFailed"),
+  cloudAgentContinues: () => t("system.cloudAgentContinues"),
 };
 
 function systemText(code: SystemCode | null | undefined): string {

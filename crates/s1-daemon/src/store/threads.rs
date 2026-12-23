@@ -69,6 +69,7 @@ pub(super) fn patch_thread(
                 WHEN (?4 IS NOT NULL AND NULLIF(?4, '') IS NOT model_id)
                   OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
             interaction_mode = COALESCE(?11, interaction_mode),
+            cloud = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN cloud ELSE NULL END,
             pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
          WHERE thread_id = ?1",
     )?
@@ -359,6 +360,18 @@ impl Store {
             return Ok(None);
         }
         self.thread(id).map(Some)
+    }
+
+    pub fn set_cloud(
+        &self,
+        id: &ThreadId,
+        run: &s1_protocol::model::CloudRun,
+    ) -> StoreResult<ThreadSummary> {
+        self.conn.locked().execute(
+            "UPDATE threads SET cloud = ?2 WHERE thread_id = ?1",
+            params![id.as_str(), serde_json::to_string(run)?],
+        )?;
+        self.thread(id)
     }
 
     pub fn set_git_status(
@@ -786,6 +799,7 @@ impl NewThread {
             project_id: self.project_id,
             parent_thread_id: self.parent_thread_id,
             delegation_result: None,
+            cloud: None,
             title: self.title,
             agent_id: self.agent_id,
             model_id: self.model_id,

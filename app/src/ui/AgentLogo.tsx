@@ -1,5 +1,6 @@
 import { motionEnabled } from "./motion";
 import { Image, View, type ImageAsset } from "nsh";
+import { t } from "nsh/i18n";
 import claude from "../../assets/logos/claude.svg";
 import deepseek from "../../assets/logos/deepseek.svg";
 import geminiMono from "../../assets/logos/gemini-mono.svg";
@@ -46,10 +47,30 @@ export type AgentLogoProps = {
   size?: LogoSize;
   mono?: LogoTone;
   pulse?: boolean;
+  cloud?: boolean;
   testID?: string;
 };
 
 export function AgentLogo(props: AgentLogoProps) {
+  return (
+    <If when={props.cloud} else={<Logo {...props} />}>
+      <View class="shrink-0 flex-row items-center gap-0.5">
+        <Logo {...props} />
+        <CloudMark tone={props.mono} />
+      </View>
+    </If>
+  );
+}
+
+export function CloudMark(props: { tone?: LogoTone }) {
+  return (
+    <View class="shrink-0" role="image" accessibilityLabel={t("agent.cloud")}>
+      <Icon name="cloud" size={14} tone={props.tone ?? "3"} />
+    </View>
+  );
+}
+
+function Logo(props: AgentLogoProps) {
   const size = () => props.size ?? 16;
   const fallbackSize = (): 14 | 16 | 18 => {
     const value = size();

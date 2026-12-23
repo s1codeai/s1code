@@ -30,6 +30,7 @@ impl Runtime {
             DriverEvent::Limits(limits) => self.on_limits(limits),
             DriverEvent::GitStatus(status) => self.on_git_status(status.as_ref()),
             DriverEvent::Ready { native_id } => self.on_ready(&native_id),
+            DriverEvent::CloudAgent { url } => self.on_cloud_agent(url),
             DriverEvent::TurnCursor { native_id } => self.on_turn_cursor(&native_id),
             DriverEvent::ResumeFailed { detail } => self.on_resume_failed(&detail),
             DriverEvent::Text {

@@ -68,6 +68,7 @@ pub(super) enum Variant {
     Approval,
     Nested,
     Relay,
+    Cloud,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -399,6 +400,7 @@ pub(super) const VARIANTS: &[(&str, &str, Variant)] = &[
     ("inbox-approval", "inbox", Variant::Approval),
     ("delegate-nested", "delegate", Variant::Nested),
     ("delegate-relay", "delegate", Variant::Relay),
+    ("delegate-cloud", "delegate", Variant::Cloud),
 ];
 
 pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<Variant>)> {

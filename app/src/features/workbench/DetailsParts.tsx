@@ -26,7 +26,7 @@ export function SummaryBody(props: { testID?: string; ref?: (view: ViewRef) => v
 }
 
 export function SummaryIcon(props: { children?: JSX.Element }) {
-  return <View class="w-4 shrink-0 items-center">{props.children}</View>;
+  return <View class="min-w-4 shrink-0 items-center">{props.children}</View>;
 }
 
 export function SummaryItem(props: { label: string; testID?: string; disabled?: boolean; onPress: () => void; children: JSX.Element }) {

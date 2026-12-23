@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use s1_protocol::ids::{ClientMsgId, RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ActionCode, DelegationStatus};
-use s1_protocol::model::{ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{
+    CloudRun, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{
     CompletionDelivery, CompletionWake, DelegationMode, InteractionMode, Isolation, ProviderOption,
@@ -174,7 +176,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         return Ok(respond(cx.engine, &existing)?);
     }
     let agents = cx.engine.agents();
-    let child = resolve_child(
+    let mut child = resolve_child(
         cx.engine,
         &agents,
         &parent,
@@ -183,6 +185,9 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         args.interaction_mode,
     )?;
     let isolation = args.isolation.unwrap_or(Isolation::Shared);
+    if isolation == Isolation::Cloud {
+        child.move_to_cloud()?;
+    }
     let mode = args.mode.unwrap_or(DelegationMode::Async);
     let ordinal = cx.store().tasks_for_parent(&parent.thread_id)?.len() + 1;
     let title = subagent_title(
@@ -194,9 +199,14 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     let at = now_ms();
     let project = cx.store().project(&parent.project_id)?;
     let reservation =
-        (isolation == Isolation::Shared || project.is_scratch()).then_some(reservation);
+        (isolation != Isolation::Worktree || project.is_scratch()).then_some(reservation);
     let new = child.new_thread(&parent, title.clone());
-    let thread = create_child_thread(cx, &parent, &project, isolation, new, at).await?;
+    let mut thread = create_child_thread(cx, &parent, &project, isolation, new, at).await?;
+    if isolation == Isolation::Cloud {
+        thread = cx
+            .store()
+            .set_cloud(&thread.thread_id, &CloudRun::default())?;
+    }
     cx.engine.hub().thread_upserted(&thread);
     let task = DelegatedTask {
         task_id: task_id_for(&thread.thread_id),

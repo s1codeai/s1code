@@ -221,7 +221,7 @@ stateDiagram-v2
 | `completionDelivery` | `pending` / `claimed` / `delivered` | 已被 `task_status` 或 `s1_thread_read` 读过的结果不重复投递 |
 | `pendingQuestion`、`pendingApproval` | 请求 id、类别、所属 run | 审批冒泡到父线程；`wait` 遇到时结束等待 |
 | `model`、`executedModel`、`options` | 请求的 / provider 报告的 | 界面显示 |
-| `role`、`isolation`、`runtimeMode`、`interactionMode`、`title` | 派发参数 | 界面与审计 |
+| `role`、`isolation`、`runtimeMode`、`interactionMode`、`title` | 派发参数；`isolation` 比 T3 多一个 `cloud`（ARCHITECTURE.md §9.4） | 界面与审计 |
 | `remoteChild` | `{ environmentId, threadId, label }` | 派到其他环境的子任务 |
 | `resultContextTransferId` | 结果的上下文转移 id | 配合 `s1_thread_transfer` |
 | `clientRequestId` 回执 | 命令 id | 重试幂等 |

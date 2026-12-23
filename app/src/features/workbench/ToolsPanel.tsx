@@ -8,7 +8,7 @@ import { workspaceName } from "../../shared/names";
 import { openIssue, openPullRequest, openWorkbench } from "../../shared/panes";
 import { isOnline, projectOf } from "../../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
-import { AgentLogo } from "../../ui/AgentLogo";
+import { AgentLogo, CloudMark } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Chevron, Reveal } from "../../ui/motion";
 import { FADE, scrollEdges } from "../../ui/scrollEdges";
@@ -123,7 +123,12 @@ function CrewRow(props: { member: CrewMember }) {
   return (
     <Row testID={`details-session-${thread().threadId}`} label={titleOf(thread())}
       icon={<AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} />}
-      note={<Note text={statusOf(props.member)} tone={crewLooks[props.member.state].tone} />}
+      note={
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <If when={thread().cloud}><CloudMark /></If>
+          <Note text={statusOf(props.member)} tone={crewLooks[props.member.state].tone} />
+        </View>
+      }
       onPress={() => openMember(props.member)} />
   );
 }

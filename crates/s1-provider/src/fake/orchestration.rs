@@ -340,6 +340,7 @@ impl<'session> Turn<'session> {
                 .await
             }
             Flow::Delegate if self.variant == Some(Variant::Nested) => self.delegate_nested().await,
+            Flow::Delegate if self.variant == Some(Variant::Cloud) => self.delegate_cloud().await,
             Flow::Delegate => self.delegate_reviews().await,
             Flow::Worktree => self.delegate_worktrees().await,
             Flow::Inbox => self.launch_inbox().await,
@@ -383,6 +384,19 @@ impl<'session> Turn<'session> {
             }),
         )
         .await
+    }
+
+    async fn delegate_cloud(&mut self) -> Result<(), Stop> {
+        for (title, model, isolation) in [
+            ("Connection test on macOS", "tools", "cloud"),
+            ("Connection test on Windows", "steer", "cloud"),
+            ("Review the connection code", "markdown", "shared"),
+        ] {
+            self.mcp_call("delegate_task", json!({
+                "target": {"model": model}, "task": title, "title": title, "isolation": isolation
+            })).await?;
+        }
+        Ok(())
     }
 
     async fn delegate_worktrees(&mut self) -> Result<(), Stop> {

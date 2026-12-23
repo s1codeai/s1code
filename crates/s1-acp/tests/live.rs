@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use s1_acp::AcpProvider;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::task::BackgroundKind;
-use s1_provider::DriverEvent;
 use s1_provider::testing::{live, shutdown};
+use s1_provider::{DriverCommand, DriverEvent, SessionConfig};
 
 async fn check_background(provider: AcpProvider, cli: &str, model: &str, effort: Option<&str>) {
     let dir = tempfile::tempdir().unwrap();
@@ -134,4 +136,38 @@ fn assert_completed_tool(events: &[DriverEvent], name: &str) {
     });
     assert!(completed, "expected completed {name}: {events:?}");
     assert!(live::roster(events).is_empty(), "{events:?}");
+}
+
+#[tokio::test]
+#[ignore = "reads the finished Grok cloud agent named by S1_GROK_CLOUD_AGENT without starting one"]
+async fn live_grok_cloud_agent_reads_back() {
+    use s1_provider::testing::turn_ended;
+    let agent = std::env::var("S1_GROK_CLOUD_AGENT").unwrap();
+    let mut config = SessionConfig::new("live", std::env::current_dir().unwrap(), "grok");
+    config.env = std::env::vars().collect();
+    config.resume = Some(format!("{agent}@0"));
+    config.cloud = true;
+    let mut handle = s1_acp::grok_cloud::start(config, Duration::from_secs(1));
+    handle.send(DriverCommand::Prompt(s1_provider::Prompt {
+        wake: true,
+        ..Default::default()
+    }));
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    let ended = loop {
+        let event = s1_provider::testing::next_within(&mut handle, Duration::from_secs(60)).await;
+        let kind = match &event {
+            DriverEvent::Tool { status, body, .. } if status.is_terminal() => {
+                let shown = serde_json::to_value(body).unwrap();
+                format!("{} {:?}", shown["kind"], status)
+            }
+            DriverEvent::Text { .. } => "text".into(),
+            _ => "other".into(),
+        };
+        *counts.entry(kind).or_default() += 1;
+        if turn_ended(&event) {
+            break event;
+        }
+    };
+    eprintln!("{counts:#?}\n{ended:?}");
+    assert!(counts["text"] > 0);
 }

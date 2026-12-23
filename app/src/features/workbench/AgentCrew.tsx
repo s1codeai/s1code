@@ -4,7 +4,7 @@ import { keptScroll } from "../../lib/scroll";
 import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
 import { allThreads, approvals, isOnline, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { AgentLogo } from "../../ui/AgentLogo";
+import { AgentLogo, CloudMark } from "../../ui/AgentLogo";
 import { AppMark } from "../../ui/AppMark";
 import { corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
@@ -70,7 +70,7 @@ function Face(props: { member: CrewMember }) {
   return (
     <View class="relative size-10 shrink-0 items-center justify-center rounded-full border border-line-2 bg-raised shadow-sm"
       classList={{ "border-warning": props.member.requests > 0 }}>
-      <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={18} />
+      <AgentLogo kind={agentKind(thread().agentId, thread().envId)} cloud={thread().cloud} size={18} />
       <View class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-raised"
         classList={{ [crewLooks[props.member.state].dot]: true }} />
     </View>
@@ -162,6 +162,7 @@ function ProgressRow(props: { member: CrewMember; nested?: boolean }) {
         </View>
         <View class="min-w-0 flex-1 gap-0.5 px-2 py-2.5">
           <View class="min-w-0 flex-row items-center gap-1">
+            <If when={thread().cloud}><CloudMark /></If>
             <Txt weight="semibold" grow lines={1}>{agentName(thread().agentId, thread().envId)}</Txt>
             <Txt size="kbd" tone="4" lines={1} tabular>{time()}</Txt>
             <Txt size="kbd" tone={crewLooks[props.member.state].tone} lines={1}>{statusOf(props.member)}</Txt>
@@ -203,7 +204,7 @@ function FeaturedTask(props: { member: CrewMember; single: boolean }) {
       tooltip={<Tip placement="left" label={joinParts([action(), threadModelLabel(thread())])} detail={detail()} />}>
       <View class={`min-w-0 flex-row items-center gap-2 px-2 ${corner.row}`}
         classList={{ "py-1.5": props.single, "h-7": !props.single, "bg-warning/10": waiting() }}>
-        <SummaryIcon><AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} /></SummaryIcon>
+        <SummaryIcon><AgentLogo kind={agentKind(thread().agentId, thread().envId)} cloud={thread().cloud} size={16} /></SummaryIcon>
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="min-w-0 flex-row items-center gap-1">
             <Txt weight="medium" grow lines={1}>{title()}</Txt>

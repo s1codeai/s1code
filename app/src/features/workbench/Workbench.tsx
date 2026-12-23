@@ -1,4 +1,4 @@
-import { keymap, Scroll, signal, View } from "nsh";
+import { openUrl, keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { absolutePath, isOnline, LOCAL, threadKey } from "../../store/session";
@@ -342,6 +342,9 @@ function SideChat(props: { pane: ChatPane }) {
                 onPress={() => bringToMainChat(title())}
                 testID="side-chat-bring-back"
               />
+            </If>
+            <If when={thread()?.cloudUrl}>
+              {(url) => <IconButton icon="cloud" size="small" label={t("agent.openCloudPage")} tip testID="side-chat-cloud" onPress={() => void openUrl(url())} />}
             </If>
             <If when={!side()}>
               <IconButton

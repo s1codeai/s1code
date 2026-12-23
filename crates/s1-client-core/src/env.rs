@@ -900,6 +900,7 @@ mod tests {
             project_id: ProjectId::from_raw("prj_1"),
             parent_thread_id: parent.map(ThreadId::from_raw),
             delegation_result: None,
+            cloud: None,
             title: id.into(),
             agent_id: "claude".into(),
             model_id: None,
