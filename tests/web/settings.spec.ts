@@ -458,6 +458,26 @@ test("compact settings keep the search focused and return to the originating res
   await expect(agents).toBeFocused();
 });
 
+test("a settings row takes focus only as a search target and gives it up on the next press", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-chat").click();
+  const row = id("settings-row-settings.start");
+  await row.click({ position: { x: 40, y: 20 } });
+  await expect(row).not.toBeFocused();
+  await expect(row).not.toHaveAttribute("tabindex");
+
+  await id("settings-search").getByRole("textbox").fill("continue chats");
+  await id("settings-result-settings.continueAfterRestart").click();
+  const target = id("settings-row-settings.continueAfterRestart");
+  await expect(target).toBeFocused();
+  await id("settings-page-chat").getByText("Chats", { exact: true }).last().click();
+  await expect(target).not.toBeFocused();
+  await target.click({ position: { x: 40, y: 20 } });
+  await expect(target).not.toBeFocused();
+});
+
 test("commit writing is reachable from the palette and preserves custom instructions across reconnect", async ({ page }) => {
   let socket: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {

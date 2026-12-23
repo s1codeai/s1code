@@ -607,6 +607,15 @@ const HOMES: &[Home] = &[
         fix: "popup panels take a width tier: pass size=\"small\" | \"medium\" | \"large\" to Popover, InteractiveHoverCard, HintPanel or HoverCard (panelWidths in app/src/ui/layout.ts); menus fit their content (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "setting-cell",
+        pattern: r"\bmx-3\b[^\x22\x60\n]*\bborder-t border-line-1\b|\bborder-t border-line-1\b[^\x22\x60\n]*\bmx-3\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/styles.ts"],
+        fix: "rows in a settings card take their separator and inset from settingCell, so the line is as wide as the hover fill (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -1904,6 +1913,11 @@ mod tests {
                 "popup-trigger-press",
                 "<Menu label={l} trigger={(ref) => <Button size=\"small\" label=\"\" />}>",
                 "<ContextMenu trigger={<Button label=\"a\" />}>",
+            ),
+            (
+                "setting-cell",
+                "<View class=\"mx-3 flex-row border-t border-line-1 py-2\">",
+                "<View class={`flex-row py-2 ${settingCell}`}>",
             ),
             (
                 "popup-width",

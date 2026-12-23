@@ -130,7 +130,8 @@ test("agent updates stay on the Agents page and add no sidebar button", async ({
   await id("nav-settings").click();
   await expect(id("settings-nav-agents")).toContainText(/[1-9]/);
   await id("settings-nav-agents").click();
-  await expect(id("agent-update-fake")).toHaveText("Update");
+  await expect(id("update-agent-start-local-fake")).toHaveText("Update");
+  await expect(id("agent-fake").getByRole("button", { name: "Update" })).toHaveCount(0);
   await id("provider-row-fake").click();
   await expect(id("update-agent-local-fake")).toContainText("1.0.0 → 1.1.0");
   await id("settings-subpage-back").click();
@@ -143,7 +144,33 @@ test("agent updates stay on the Agents page and add no sidebar button", async ({
   await expect(id("sidebar-updates")).toHaveCount(0);
 });
 
-test("pending updates show localized highlights on hover without changing the click action", async ({ page }) => {
+test("a failed agent update leaves the list once the agent is turned off", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => route.send(JSON.stringify(JSON.parse(String(data), (_key, value) =>
+      value?.agent_id === "fake" && "enabled" in value && "kind" in value
+        ? { ...value, update: { status: "failed", failure: { code: "command_failed", exit_code: 7 }, output: "no space left" } }
+        : value))));
+  });
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-agents").click();
+  const row = id("update-agent-local-fake");
+  await expect(row).toContainText("The update command exited with code 7.");
+  await expect(id("update-agent-start-local-fake")).toHaveText("Retry");
+  const height = (await row.boundingBox())!.height;
+  await expect(row).not.toContainText("no space left");
+  await id("update-agent-output-local-fake").click();
+  await expect(row).toContainText("no space left");
+  expect((await row.boundingBox())!.height).toBeGreaterThan(height);
+  await id("provider-toggle-fake").click();
+  await expect(row).toHaveCount(0);
+  await id("provider-toggle-fake").click();
+  await expect(row).toBeVisible();
+});
+
+test("pending updates show the version on hover without changing the click action", async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);
   await page.addInitScript(() => {
     localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN");
@@ -160,7 +187,7 @@ test("pending updates show localized highlights on hover without changing the cl
   });
   await page.goto("/");
   const update = id("sidebar-updates");
-  const card = id("updates-notice-popover");
+  const card = id("updates-panel");
   const news = id("whats-new-dialog");
   await expect(update).toBeVisible();
   await expect(update).toHaveText("");
@@ -181,20 +208,16 @@ test("pending updates show localized highlights on hover without changing the cl
   await expect(page.getByRole("menu")).toHaveCount(0);
   await update.hover();
   await expect(card).toContainText("9.1.0");
-  await expect(card).not.toContainText("Fake Agent");
-  await expect(id("updates-highlights")).toContainText("重连后保留草稿");
-  await expect(card).not.toContainText("@example");
-  await expect(card).not.toContainText("恢复未读标记");
-  await expect(id("updates-release-notes")).toHaveCount(0);
+  await expect(card).not.toContainText("重连后保留草稿");
   await id("nav-search").hover();
   await expect(card).toBeHidden();
   await update.hover();
   await expect(card).toBeVisible();
-  const chip = await id("updates-notice-notes").boundingBox();
-  if (!chip) throw new Error("Missing the release notes chip");
+  const chip = await id("updates-notes").boundingBox();
+  if (!chip) throw new Error("Missing the release notes button");
   await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2, { steps: 24 });
   await expect(card).toBeVisible();
-  await id("updates-notice-notes").click();
+  await id("updates-notes").click();
   await expect(card).toBeHidden();
   await expect(news.getByTestId("updates-release-notes")).toContainText("修复文件预览");
   await expect(news.getByTestId("updates-release-notes")).toContainText("#45");
@@ -207,16 +230,9 @@ test("pending updates show localized highlights on hover without changing the cl
   await expect(id("confirm-dialog")).toHaveCount(0);
   await id("nav-settings").click();
   await id("settings-nav-about").click();
-  const preview = id("updates-preview");
-  await id("about-check-updates").hover();
-  await expect(preview).toContainText("重连后保留草稿");
-  await expect(preview).toContainText("已就绪");
-  await id("about-update-details").click();
-  await expect(id("updates-progress-popover")).toContainText("重连后保留草稿");
-  await expect(preview).toBeHidden();
-  await id("updates-notice-notes").click();
+  await expect(id("about-app")).toContainText("已就绪，等待你重启");
+  await id("updates-notes").click();
   await expect(news.getByTestId("updates-release-notes")).toContainText("修复文件预览");
-  await expect(id("updates-progress-popover")).toBeHidden();
   await id("dialog-close").click();
   await expect(news).toBeHidden();
   await id("about-check-updates").click();
@@ -275,15 +291,13 @@ test("a failed check can retry in About without adding a sidebar button", async 
   await expect(id("conversation")).toBeVisible();
   await id("nav-settings").click();
   await id("settings-nav-about").click();
-  await expect(id("about-app-update-failure")).toContainText("Could not check app updates.");
-  await id("about-check-updates").click();
-  const notice = id("updates-notice-popover");
-  await expect(notice).toContainText("Could not check app updates. Could not reach the update server.");
-  await expect(notice).not.toContainText("provider");
-  await id("updates-recheck").click();
-  await expect(notice).toContainText("Could not check app updates.");
-  await page.keyboard.press("Escape");
-  await expect(notice).toBeHidden();
+  await expect(id("updates-check-failed")).toContainText("Could not check app updates.");
+  const check = id("about-check-updates");
+  const before = await check.boundingBox();
+  await check.click();
+  await expect(id("about-app")).toContainText("Could not check app updates. Could not reach the update server.");
+  await expect(id("updates-panel")).toHaveCount(0);
+  expect(await check.boundingBox()).toEqual(before);
   await id("settings-back").click();
   await expect(id("nav-settings")).toBeVisible();
   await expect(id("sidebar-updates")).toHaveCount(0);

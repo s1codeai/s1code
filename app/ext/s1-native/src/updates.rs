@@ -568,6 +568,7 @@ fn agent_views(
 ) -> Vec<AgentMaintenanceView> {
     live.into_iter()
         .flat_map(|live| live.store.env().agents())
+        .filter(|agent| agent.enabled)
         .filter_map(|agent| {
             let candidate = machine
                 .agents

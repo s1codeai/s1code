@@ -1,6 +1,5 @@
 import { nativeBrowser } from "../../store/browser";
 import { updateAction } from "../updates/actions";
-import { updates } from "../../store/updates";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
@@ -190,7 +189,7 @@ function appCommands(): PaletteCommand[] {
       id: "action:check-updates", label: updateAction().label, keywords: [t("updates.check"), t("updates.everything"), t("updates.updateAll")],
       group, icon: updateAction().icon, run: () => {
         const action = updateAction();
-        if (!action.press || (!updates().run && !updates().hasUpdates)) {
+        if (!action.press || !action.main) {
           openSetting("about");
           setSettingsOpen(true);
         }

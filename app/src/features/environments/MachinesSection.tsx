@@ -21,9 +21,9 @@ export function MachinesSection(props: {
 }) {
   const width = signal(0);
   const adding = signal(false);
-  let below: ViewRef | undefined;
+  let heading: ViewRef | undefined;
   const frame = pending();
-  const show = () => frame.frame(() => below?.reveal({ vertical: "nearest", animated: false }));
+  const show = () => frame.frame(() => heading?.reveal({ vertical: "nearest", animated: false }));
   const ordered = computed(() => {
     const rank = (env: EnvironmentView) => env.kind === "local" ? 0 : Number(!env.pinned) + 1;
     return [...props.machines].sort((a, b) => rank(a) - rank(b));
@@ -53,6 +53,7 @@ export function MachinesSection(props: {
         selected={current()[0]?.envId ?? null}
         adding={adding() || !ordered().length}
         onSelect={(envId) => {
+          if (!adding() && envId === current()[0]?.envId) return;
           adding.set(false);
           props.onSelect(envId);
           show();
@@ -69,7 +70,8 @@ export function MachinesSection(props: {
           </Each>
         </SettingGroup>
       </If>
-      <View ref={(view) => { below = view; }}>
+      <View class="relative">
+        <View ref={(view) => { heading = view; }} class="pointer-events-none absolute inset-x-0 top-0 h-18" />
         <If when={adding() || !ordered().length} else={
           <Each of={current()} key={(env) => env.envId}>{(env) => <MachineDetail env={env()} />}</Each>
         }>

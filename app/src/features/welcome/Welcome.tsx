@@ -32,6 +32,7 @@ import { MainTitleBar } from "../shell/Chrome";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { logProblem } from "../../lib/problems";
 import { NoticeHost } from "../../ui/TopNotice";
+import { settingCell } from "../../ui/styles";
 
 const reopened = signal(false);
 const dismissed = signal(false);
@@ -114,7 +115,7 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
           <SettingCard>
             <VirtualRows each={candidates()} keyExtractor={candidate => candidate.path} estimatedItemSize={54}>
               {(candidate) => (
-                <View testID={`welcome-project-${candidate().path}`} class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-2">
+                <View testID={`welcome-project-${candidate().path}`} class={`flex-row items-center gap-3 py-2 ${settingCell}`}>
                   <Checkbox label={candidate().title} checked={props.selection().has(candidate().path)} onChange={(checked) => toggle(candidate(), checked)} />
                   <View class="min-w-0 flex-1">
                     <Txt lines={1}>{candidate().title}</Txt>

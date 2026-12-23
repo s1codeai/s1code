@@ -1,5 +1,5 @@
 import { sidebarWidth } from "../sidebar/view";
-import { computed, effect, keymap, Scroll, View, type JSX, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
+import { computed, keymap, Scroll, View, type JSX, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
 import { watch } from "../../lib/reactive";
@@ -243,9 +243,7 @@ function Page() {
 function Content() {
   let scroll: ScrollRef | undefined;
   const section = () => sections.find((entry) => entry.page === settingsPage());
-  effect(() => {
-    settingsSubpage();
-    searching();
+  watch(() => [settingsPage(), settingsSubpage(), searching()], () => {
     if (!targetRow()) scroll?.scrollTo({ y: 0, animated: false });
   });
   return (

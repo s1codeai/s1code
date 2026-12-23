@@ -236,35 +236,28 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(page.getByTestId(/^env-remote-status-/)).toHaveText(/^Connected · /);
     await id("settings-nav-about").click();
     await expect(id("about-app-update-available")).toBeVisible();
-    await id("about-update-details").click();
-    const notice = id("updates-notice-popover");
-    await expect(notice).not.toContainText("Open s1code on that machine");
-    await id("updates-skipped").click();
-    await expect(notice).toContainText("Open s1code on that machine");
+    const machines = id("about-update-machines");
+    await expect(machines).toContainText("Open or update s1code there");
     await host.call("desktopUpdate.register", { version: hello.daemon_version, capability: "available" });
-    await expect(notice).not.toContainText("Open s1code on that machine");
-    await expect(notice).toContainText("s1code on ");
-    await expect(notice).not.toContainText("Fake Agent");
-    await expect(notice).toContainText("→ 9.0.0");
-    await expect(id("updates-notice-start")).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(notice).toBeHidden();
+    await expect(machines).not.toContainText("Open or update s1code there");
+    await expect(machines).toContainText(hello.daemon_version);
+    await expect(id("about-check-updates")).toHaveText("Update all");
+    await expect(id("about-check-updates")).toBeEnabled();
     await id("settings-nav-agents").click();
     const remoteAgent = page.getByTestId(/^update-agent-(?!local-|start-).+-fake$/);
     await id("providers-target").click();
     await id("providers-target-local").click();
-    await expect(id("agent-update-fake")).toHaveText("View updates");
+    await expect(id("update-agent-local-fake")).toContainText("Fake Agent · ");
     await expect(remoteAgent).toContainText("Fake Agent · ");
     await expect(id("agents-update-all")).toBeEnabled();
     await page.getByTestId(/^update-agent-start-(?!local-).+-fake$/).click();
     await expect(remoteAgent).toHaveCount(0);
-    await expect(id("agent-update-fake")).toBeVisible();
+    await expect(id("update-agent-local-fake")).toBeVisible();
     await expect(id("agents-update-all")).toHaveCount(0);
     await id("settings-nav-machines").click();
     await expect(id("environments-update-all")).toHaveText("Update all");
     await id("settings-back").click();
     await id("sidebar-updates").click();
-    await expect(notice).toHaveCount(0);
     await expect(id("confirm-dialog")).toHaveCount(0);
     const { update_id, target_version } = (await phase("checking")).event.desktop.update;
     expect(target_version).toBe("9.0.0");
@@ -284,6 +277,33 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(page.getByText(/The update could not be installed\./).first()).toBeVisible();
   } finally {
     socket.destroy();
+    await peer.stop();
+  }
+});
+
+test("choosing a machine keeps the page where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 420 });
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-machines").click();
+    await pairFromMachines(page, peer.invitation().href);
+    const remote = page.getByTestId(/^env-map-node-[0-9a-f]{8}-/);
+    await expect(remote).toBeVisible();
+    await page.mouse.move(700, 300);
+    await page.mouse.wheel(0, -2_000);
+    const local = id("env-map-node-local");
+    await expect(id("settings-page-machines").getByText("Machines", { exact: true })).toBeInViewport();
+    const place = await local.boundingBox();
+    for (const node of [local, remote, remote, local]) {
+      await node.click();
+      await expect(node).toHaveAttribute("aria-selected", "true");
+      await page.evaluate(() => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled))));
+      expect(await local.boundingBox()).toEqual(place);
+    }
+  } finally {
     await peer.stop();
   }
 });

@@ -18,8 +18,6 @@ export function machineNotice(machine: UpdateMachineView): boolean {
   return machine.envId !== LOCAL && machine.updateAvailable;
 }
 
-export const versionMismatch = computed(() => updates().machines.find(mismatch));
-
 const noticeKeys = computed(() => {
   const view = updates();
   const keys = [...view.updateKeys];

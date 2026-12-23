@@ -1,4 +1,4 @@
-import { View, type JSX, type ViewRef } from "nsh";
+import { inputModality, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { translate } from "../../i18n/locale";
 import type { SettingsSubpage } from "../../shared/dialogs";
@@ -11,7 +11,7 @@ import { Select, type SelectOption } from "../../ui/Select";
 import { RowArrow, RowEnd, SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
-import { focusOnRequest, targetRow } from "./navigation";
+import { focusOnRequest, leaveRow, lightRow, litRow } from "./navigation";
 import { targetFocus } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
@@ -44,25 +44,22 @@ type Saving = Promise<ActionResult | void>;
 
 type RowReset = { visible: boolean; disabled?: boolean; save: () => Saving };
 
-export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable"> & {
+export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable" | "onBlur"> & {
   entry: SettingEntry;
   title?: string;
   reset?: RowReset;
 }) {
-  const ref = focusOnRequest(() => props.entry.id, targetRow);
+  const ref = focusOnRequest(() => props.entry.id, litRow);
   const id = () => `settings-row-${props.entry.id}`;
   const resetLabel = () => t("settings.resetNamed", { setting: props.entry.label() });
-  let view: ViewRef | undefined;
   return (
     <SettingRow
       {...props}
       testID={props.testID ?? id()}
       title={props.title ?? props.entry.label()}
-      rowRef={(next) => {
-        view = next;
-        ref(next);
-      }}
-      focusable={targetRow() === props.entry.id || props.reset !== undefined}
+      rowRef={ref}
+      focusable={litRow() === props.entry.id}
+      onBlur={() => leaveRow(props.entry.id)}
       description={props.description}
     >
       {props.children || props.reset?.visible ? (
@@ -78,7 +75,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
                   testID={`${id()}-reset`}
                   disabled={reset().disabled}
                   onPress={() => {
-                    view?.focus();
+                    if (inputModality() === "keyboard") lightRow(props.entry.id);
                     persist(reset().save());
                   }}
                 />
@@ -139,16 +136,16 @@ export function SegmentedRow<V extends string>(props: ControlRow & { testID: str
   );
 }
 
-export function Target(props: { entry: SettingEntry; shrink?: boolean; children: JSX.Element }) {
-  const ref = focusOnRequest(() => props.entry.id, targetRow);
+export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
+  const ref = focusOnRequest(() => props.entry.id, litRow);
   return (
     <View
       testID={`settings-row-${props.entry.id}`}
       ref={ref}
-      focusable={targetRow() === props.entry.id}
+      focusable={litRow() === props.entry.id}
+      onBlur={() => leaveRow(props.entry.id)}
       accessibilityLabel={props.entry.label()}
-      class={targetFocus}
-      classList={{ [`min-w-0 shrink ${corner.row}`]: props.shrink === true }}
+      class={`-mx-2 px-2 ${corner.row} ${targetFocus}`}
     >
       {props.children}
     </View>
@@ -157,7 +154,7 @@ export function Target(props: { entry: SettingEntry; shrink?: boolean; children:
 
 
 export function LinkRow(props: { entry: SettingEntry; description?: string; detail?: string; status?: Status | null; leading?: JSX.Element; testID?: string; disabled?: boolean; onPress: () => void; children?: JSX.Element }) {
-  const ref = focusOnRequest(() => props.entry.id, targetRow);
+  const ref = focusOnRequest(() => props.entry.id, litRow);
   return (
     <SettingRow
       testID={props.testID ?? `settings-row-${props.entry.id}`}

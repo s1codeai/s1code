@@ -36,7 +36,6 @@ const downloadFailed = (app: App) => app.waitUntil(() => app.shows("id:about-app
 async function startFromAbout(app: App) {
   await app.waitFor("id:about-check-updates >> text:Update all");
   await app.press("id:about-check-updates");
-  expect(app.shows("id:updates-notice-popover")).toBe(false);
   expect(app.shows("id:confirm-dialog")).toBe(false);
 }
 
@@ -50,9 +49,10 @@ test("agent updates live on the Agents page and never raise the sidebar button",
   expect(app.shows("id:about-app-update-available")).toBe(false);
   expect(app.texts()).toContain("Channel switching is available in the installed desktop app.");
   await app.press("id:settings-nav-agents");
-  await app.waitFor("id:agent-update-fake");
+  await app.waitFor("id:settings-agent-updates-group >> id:update-agent-local-fake");
+  expect(app.shows("id:agent-fake >> text:Update")).toBe(false);
   await app.press("id:provider-row-fake");
-  await app.waitFor("id:update-agent-local-fake >> text:Update available: 1.0.0 → 1.1.0");
+  await app.waitFor("id:update-agent-local-fake >> text:1.0.0 → 1.1.0");
   await app.press("id:settings-subpage-back");
   await app.waitFor("id:agents-update-all >> text:Update all");
   await app.press("id:settings-back");
@@ -61,8 +61,8 @@ test("agent updates live on the Agents page and never raise the sidebar button",
 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-agents");
-  await app.press("id:agent-update-fake");
-  await app.waitFor("id:agent-update-fake", { state: "gone", timeout: 20000 });
+  await app.press("id:update-agent-start-local-fake");
+  await app.waitFor("id:update-agent-local-fake", { state: "gone", timeout: 20000 });
   expect(app.shows("id:agents-update-all")).toBe(false);
   expect(app.shows("id:settings-nav-agents >> text:1")).toBe(false);
   expect(app.shows("id:updates-updated")).toBe(false);
@@ -71,11 +71,11 @@ test("agent updates live on the Agents page and never raise the sidebar button",
   expect(app.shows("id:settings-agent-updates-group")).toBe(false);
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-check-updates >> text:Check for updates");
+  const check = app.layout("id:about-check-updates");
   await app.press("id:about-check-updates");
-  await app.waitFor("id:updates-notice-popover >> text:Nothing to update.");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
-  await app.keyboard.press("escape");
-  await app.waitFor("id:updates-notice-popover", { state: "gone" });
+  await app.waitUntil(() => app.enabled("id:about-check-updates"));
+  expect(app.shows("id:updates-panel")).toBe(false);
+  expect(app.layout("id:about-check-updates")).toEqual(check);
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
   expect(app.shows("id:sidebar-updates")).toBe(false);
@@ -97,25 +97,25 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update all");
   expect(app.shows("id:sidebar-updates >> text:Update all")).toBe(false);
   await showSidebarDetails(app);
-  await app.waitFor("id:updates-notice-popover >> id:updates-heading >> text:s1code");
-  expect(app.texts().some((text) => text.endsWith("→ 9.1.0"))).toBe(true);
-  expect(app.shows("id:updates-notice-popover >> text:Fake Agent")).toBe(false);
+  await app.waitFor("id:updates-panel >> text:s1code 9.1.0");
+  expect(app.texts().some((text) => /^Current version \d+\.\d+\.\d+$/.test(text))).toBe(true);
+  expect(app.shows("id:updates-machines")).toBe(false);
   expect(app.shows("id:confirm-dialog")).toBe(false);
   expect(app.shows("id:env-notice")).toBe(false);
   await app.keyboard.press("escape");
-  await app.waitFor("id:updates-notice-popover", { state: "gone" });
+  await app.waitFor("id:updates-panel", { state: "gone" });
 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
-  expect(app.texts().some((text) => /^Update available: \d+\.\d+\.\d+ → 9\.1\.0$/.test(text))).toBe(true);
+  expect(app.texts().some((text) => text === "Updates available: s1code 9.1.0")).toBe(true);
   await app.waitFor("id:about-check-updates >> text:Update all");
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
 
   await showSidebarDetails(app);
-  await app.waitFor("id:updates-dismiss-notice");
-  await app.press("id:updates-dismiss-notice");
+  await app.waitFor("id:updates-dismiss");
+  await app.press("id:updates-dismiss");
   await app.waitFor("id:sidebar-updates", { state: "gone" });
   const dismissed = app.storage()["update-notice-dismissals"] ?? "";
   expect(dismissed).toContain("9.1.0");
@@ -144,7 +144,7 @@ test("about updates everything in place and retries a failed download from the s
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-agents");
   await app.waitFor("id:provider-row-fake");
-  const hadProviderUpdate = app.shows("id:agent-update-fake");
+  const hadProviderUpdate = app.shows("id:update-agent-local-fake");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
   await startFromAbout(app);
@@ -161,7 +161,7 @@ test("about updates everything in place and retries a failed download from the s
   await app.waitFor("id:settings-nav-agents");
   await app.press("id:settings-nav-agents");
   await app.waitFor("id:provider-row-fake");
-  expect(app.shows("id:agent-update-fake")).toBe(hadProviderUpdate);
+  expect(app.shows("id:update-agent-local-fake")).toBe(hadProviderUpdate);
 }, 45000);
 
 for (const platform of ["macos", "windows"] as const) {
@@ -195,14 +195,13 @@ async function manualNightlyRestart(platform: "macos" | "windows") {
   await app.press("id:about-update-channel");
   await app.press("id:about-update-channel-nightly");
   await app.waitFor("id:about-app-update-available");
-  expect(app.texts().some((text) => /^Update available: \d+\.\d+\.\d+ → 0\.2\.0-nightly\.20261210\.1$/.test(text))).toBe(true);
+  expect(app.texts().some((text) => text === "Updates available: s1code 0.2.0-nightly.20261210.1")).toBe(true);
 
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
   await showSidebarDetails(app);
-  await app.waitFor("id:updates-highlights >> text:Delta patches enabled");
-  expect(app.shows("id:updates-release-notes")).toBe(false);
-  await app.press("id:updates-notice-notes");
+  expect(app.shows("text:Delta patches enabled")).toBe(false);
+  await app.press("id:updates-notes");
   await app.waitFor("id:whats-new-dialog >> id:updates-release-notes");
   await app.waitFor("id:whats-new-dialog >> text:0.2.0-nightly.20261210.1");
   await app.waitFor("id:updates-card", { state: "gone" });
@@ -273,6 +272,25 @@ test("the sidebar update button keeps its size and centers its spinner while dow
   }
 }, 45000);
 
+test("the update panel keeps its size and its button in place while an update fails and retries", async () => {
+  const fixture = JSON.stringify({ stable: { version: "9.1.0", notesByLocale: { en: "- Faster restarts" } }, downloadFailure: "checksumMismatch" });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
+    locale: "en", "app-updater-fixture": fixture,
+  } });
+  await app.waitFor("id:sidebar-updates", { timeout: 20000 });
+  await showSidebarDetails(app);
+  const panel = app.layout("id:updates-panel")!;
+  const action = app.layout("id:updates-action")!;
+  await app.press("id:updates-action");
+  await app.waitFor("id:updates-panel >> text:s1code: The download failed checksum verification.");
+  await app.waitFor("id:updates-action >> text:Retry");
+  const failed = app.layout("id:updates-action")!;
+  expect(app.layout("id:updates-panel")).toEqual(panel);
+  expect({ y: failed.y, right: failed.x + failed.width }).toEqual({ y: action.y, right: action.x + action.width });
+  await app.press("id:updates-dismiss");
+  await app.waitFor("id:updates-panel", { state: "gone" });
+}, 45000);
+
 test("about keeps one status line when the nightly check fails", async () => {
   const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
@@ -286,13 +304,13 @@ test("about keeps one status line when the nightly check fails", async () => {
   await app.press("id:about-update-channel");
   await app.press("id:about-update-channel-nightly");
   await app.waitFor("id:about-app >> text:Could not check app updates. The release could not be found.");
-  expect(app.shows("id:about-app-update-failure")).toBe(true);
+  expect(app.shows("id:updates-check-failed")).toBe(true);
   expect(app.layout("id:about-app")!.height).toBe(hero.height);
   expect(app.layout("id:about-update-channel")!.y).toBe(channel.y);
   await app.press("id:about-update-channel");
   await app.press("id:about-update-channel-stable");
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("You're on the latest version")));
-  expect(app.shows("id:about-app-update-failure")).toBe(false);
+  expect(app.shows("id:updates-check-failed")).toBe(false);
 }, 45000);
 
 test("package builds are distinct from app releases and manual downloads cannot be installed", async () => {
@@ -304,11 +322,10 @@ test("package builds are distinct from app releases and manual downloads cannot 
   await app.waitFor("id:sidebar-updates");
   expectAlignedIcons(app);
   await showSidebarDetails(app, true);
-  await app.waitFor("id:updates-notice-popover");
-  expect(app.texts().some((text) => text.includes("界面热更新"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("9.2.0（构建 42）"))).toBe(true);
-  await app.press("id:updates-dismiss-notice");
-  await app.waitFor("id:updates-notice-popover", { state: "gone" });
+  await app.waitFor("id:updates-panel");
+  expect(app.texts()).toContain("s1code 9.2.0");
+  await app.press("id:updates-dismiss");
+  await app.waitFor("id:updates-panel", { state: "gone" });
   expect(app.storage()["update-notice-dismissals"]).toContain("42");
   const manual = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-updater-fixture": JSON.stringify({ stable: { version: "9.2.0", url: "https://example.com", canInstall: false } }),
@@ -317,11 +334,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   await manual.press("id:nav-settings");
   await manual.press("id:settings-nav-about");
   await manual.waitFor("id:about-app-update-available");
-  await manual.press("id:about-update-details");
-  await manual.waitFor("id:updates-download-manual");
-  await manual.waitFor("id:updates-notice-popover >> id:updates-notice-start");
-  expect(manual.shows("id:confirm-dialog")).toBe(false);
-  expect(manual.enabled("id:updates-notice-start")).toBe(false);
+  await manual.waitFor("id:about-check-updates >> text:Download update");
 }, 45000);
 
 test("a failed update stays on its About row when the window reopens", async () => {

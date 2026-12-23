@@ -10,6 +10,7 @@ import { IconButton } from "../../../ui/IconButton";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Select, type SelectOption } from "../../../ui/Select";
 import { RowEnd, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { settingCell } from "../../../ui/styles";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
@@ -184,7 +185,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
       <SettingGroup label={t("settings.page.models")} testID={`models-${props.agent.agentId}`}
         trailing={props.agent.models.length ? <Txt size="small" tone="4" tabular>{shownCount()}</Txt> : undefined}>
         <Target entry={modelRows(props.agent).list}>
-          <View class="mx-3 flex-row border-t border-line-1 py-2">
+          <View class={`flex-row pb-1.5 pt-2.5 ${settingCell}`}>
             <SearchField
               testID={`models-${props.agent.agentId}-search`}
               placeholder={t("settings.model.search")}
@@ -194,9 +195,13 @@ export function ProviderModelList(props: { agent: AgentView }) {
             />
           </View>
         </Target>
-        <VirtualRows each={shown()} keyExtractor={model => model.modelId} estimatedItemSize={57} initialScrollIndex={initial()}>
-          {(model) => <ModelRow agent={props.agent} model={model()} />}
-        </VirtualRows>
+        <View class="overflow-hidden">
+          <View class="-mt-px">
+            <VirtualRows each={shown()} keyExtractor={model => model.modelId} estimatedItemSize={57} initialScrollIndex={initial()}>
+              {(model) => <ModelRow agent={props.agent} model={model()} />}
+            </VirtualRows>
+          </View>
+        </View>
         <If when={canAdd()}>
           <SettingRow dense title={t("settings.model.addAs", { model: query().trim() })}>
             <Button variant="outline" icon="plus" label={t("settings.model.add")} onPress={add} testID={`models-${props.agent.agentId}-add`} />

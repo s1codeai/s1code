@@ -17,7 +17,7 @@ import { Menu, MenuItem } from "../../../ui/Menu";
 import { AddRow, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { errorStatus, warningStatus } from "../../../ui/Status";
 import { settingsTarget as env } from "../../environments/target";
-import { AgentMaintenanceRows } from "../../updates/SettingsUpdates";
+import { AgentUpdates } from "../../updates/SettingsUpdates";
 import { LimitMeters } from "../../usage/LimitMeters";
 import { openSubpage } from "../navigation";
 import { LinkRow, Row, settingText, SwitchRow, Target } from "../rows";
@@ -238,7 +238,7 @@ export function AccountPage(props: { agent: AgentView; action?: "signIn" | "new"
         trailing={<Button variant="outline" label={t("settings.agents.rename")} disabled={!writable()} onPress={() => renaming.set(true)} testID="provider-rename" />}
       />
       <AccountGroup agent={props.agent} action={props.action} writable={writable()} save={save} />
-      <AgentMaintenanceRows envId={env()} agentId={props.agent.agentId} />
+      <AgentUpdates only={{ envId: env(), agentId: props.agent.agentId }} />
       <If when={props.agent.limits?.windows.length}>
         <SettingGroup label={t("settings.agents.limits")} testID="provider-limits">
           <SettingBlock><LimitMeters agent={props.agent} now={now()} testID={`provider-limit-${props.agent.agentId}`} /></SettingBlock>
