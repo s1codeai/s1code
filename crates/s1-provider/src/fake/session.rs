@@ -77,6 +77,21 @@ async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
     })
 }
 
+pub(super) fn stop_detached(detached: &mut Vec<String>, events: &EventSink, key: &str) {
+    let running = detached.len();
+    detached.retain(|kept| kept != key);
+    if detached.len() < running {
+        events.subagent(
+            key,
+            DriverEvent::TurnEnded {
+                stop: StopReason::Cancelled,
+                failure: None,
+                usage: Usage::default(),
+            },
+        );
+    }
+}
+
 struct Session {
     profile: Profile,
     capabilities: Capabilities,
@@ -162,6 +177,9 @@ impl Session {
                 }
                 DriverCommand::SetInteractionMode(mode) => self.interaction = mode,
                 DriverCommand::Interrupt => self.stop_background(),
+                DriverCommand::StopSubagent { key } => {
+                    stop_detached(&mut self.detached, &self.events, &key);
+                }
                 DriverCommand::Shutdown => break,
                 _ => {}
             }
@@ -169,15 +187,8 @@ impl Session {
     }
 
     fn stop_background(&mut self) {
-        for key in self.detached.drain(..) {
-            self.events.subagent(
-                &key,
-                DriverEvent::TurnEnded {
-                    stop: StopReason::Cancelled,
-                    failure: None,
-                    usage: Usage::default(),
-                },
-            );
+        for key in self.detached.clone() {
+            stop_detached(&mut self.detached, &self.events, &key);
         }
         self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
     }

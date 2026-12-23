@@ -314,6 +314,7 @@ impl Session {
                     self.on_interrupt();
                 }
             }
+            DriverCommand::StopSubagent { .. } => {}
             DriverCommand::SetMode(mode) => self.policy.mode = mode,
             DriverCommand::SetInteractionMode(mode) => self.policy.interaction = mode,
             DriverCommand::Configure(options) => {

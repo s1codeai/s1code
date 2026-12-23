@@ -57,11 +57,11 @@ export const pendingChats = (page: Page) => page.getByTestId("pending-chat").fil
 
 const threadRow = (page: Page, title: string) => page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
 
-export const scenarioTest = test.extend<{ startChat: (model: string, title: string) => Promise<void> }>({
+export const scenarioTest = test.extend<{ startChat: (model: string, prompt: string, title?: string) => Promise<void> }>({
   startChat: async ({ page, baseURL }, use) => {
     const created: string[] = [];
-    await use(async (model, title) => {
-      await startScenario(page, model, title);
+    await use(async (model, prompt, title = prompt) => {
+      await startScenario(page, model, prompt);
       await expect(threadRow(page, title)).toHaveAttribute("aria-selected", "true");
       const { threadId } = await activeThread(page, baseURL!);
       created.push(threadId);

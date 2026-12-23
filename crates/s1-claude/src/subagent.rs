@@ -16,6 +16,7 @@ struct Child {
     turn: Turn,
     tasks: TaskState,
     detached: bool,
+    stopping: bool,
     reply: Option<String>,
 }
 
@@ -128,6 +129,27 @@ impl Subagents {
             .find_map(|(key, child)| (child.launch_key == launch).then_some(key.as_str()))
     }
 
+    pub fn request_stop(&mut self, key: &str) {
+        if let Some(child) = self.children.get_mut(key) {
+            child.stopping = true;
+        }
+    }
+
+    pub fn take_stops(&mut self) -> Vec<String> {
+        let launches = &self.launches;
+        self.children
+            .values_mut()
+            .filter(|child| child.stopping)
+            .filter_map(|child| {
+                let (task, _) = launches
+                    .iter()
+                    .find(|(_, launch)| **launch == child.launch_key)?;
+                child.stopping = false;
+                Some(task.clone())
+            })
+            .collect()
+    }
+
     fn stored_launch(&self, frame: &Value, task: &str) -> Option<String> {
         let path = crate::tasks::session_file(
             self.projects.as_deref()?,
@@ -199,6 +221,7 @@ impl Subagents {
                 turn: Turn::sidechain(&self.cwd),
                 tasks: TaskState::default(),
                 detached: launch.is_some(),
+                stopping: false,
                 reply: None,
             },
         );

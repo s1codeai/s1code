@@ -32,7 +32,7 @@ import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { hasImage, itemKey, isProviderFailure } from "./rows";
 import { browserSettings } from "../workbench/browser/state";
-import { WebLink, WebLinks, outputLinks, remoteLinks } from "./WebLinks";
+import { WebLink, WebLinks, outputLinks, webLinks } from "./WebLinks";
 import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { ObjectRow } from "./ObjectRow";
@@ -433,7 +433,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
           <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
         </If>
         <If when={kind() === "thought"}>
-          <Markdown text={props.value.text} size="small" hostLinks={remoteLinks(scope.selection())}
+          <Markdown text={props.value.text} size="small" hostLinks={webLinks(scope.selection(), "small")}
             onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>

@@ -149,7 +149,12 @@ export function threadOf(threadId: string, envId?: string): ThreadView | undefin
 
 export function isRelayed(thread: ThreadView | undefined): boolean {
   if (thread?.creationSource !== "provider" || !thread.parentThreadId) return false;
-  return threadOf(thread.parentThreadId, thread.envId)?.runningChildren.includes(thread.threadId) === true;
+  return threadOf(thread.parentThreadId, thread.envId)?.relayedChildren.includes(thread.threadId) === true;
+}
+
+export function stopsAlone(thread: ThreadView | undefined): boolean {
+  if (!thread) return false;
+  return !isRelayed(thread) || agentOf(thread.agentId, thread.envId)?.capabilities.stopSubagent === true;
 }
 
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {

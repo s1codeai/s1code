@@ -55,7 +55,10 @@ impl Runtime {
         handle(&self.shared, &child).send(Command::Mirror {
             parent: self.thread_id.clone(),
             parent_item: self.tools.get(&key).map(|tool| tool.item_id.clone()),
-            proxy: self.conn.as_ref().map(|c| c.commands.clone()),
+            proxy: self.conn.as_ref().map(|conn| Proxy {
+                key,
+                commands: conn.commands.clone(),
+            }),
             update,
         });
     }
@@ -228,7 +231,7 @@ impl Runtime {
         &mut self,
         parent: ThreadId,
         parent_item: Option<ItemId>,
-        proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
+        proxy: Option<Proxy>,
         update: SubagentUpdate,
     ) {
         if self.turn.is_some() && !self.mirroring {
@@ -273,6 +276,24 @@ impl Runtime {
                     self.on_driver_event(event);
                 }
             },
+        }
+    }
+
+    pub(super) fn stop_mirrored(&self) {
+        let supported = self.store().thread(&self.thread_id).is_ok_and(|thread| {
+            self.shared
+                .launcher
+                .capabilities(&thread.agent_id)
+                .is_some_and(|caps| caps.stop_subagent)
+        });
+        if !supported {
+            tracing::debug!(thread = %self.thread_id, "the agent cannot stop one subagent");
+            return;
+        }
+        if let Some(proxy) = &self.proxy {
+            let _ = proxy.commands.send(DriverCommand::StopSubagent {
+                key: proxy.key.clone(),
+            });
         }
     }
 

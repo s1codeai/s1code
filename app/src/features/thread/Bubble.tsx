@@ -33,7 +33,8 @@ import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
-import { BrowserReference, remoteLinks } from "./WebLinks";
+import { messageReferences } from "./AgentText";
+import { BrowserReference, webLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { EditComposer, QueuedComposer } from "../composer/EditComposer";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
@@ -236,7 +237,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
       </If>
       <If when={text().length > 0}>
         <View ref={surface} testID={scopedTestId(scope, `bubble-${props.itemId}`)} class={bubbleFrame}>
-          <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+          <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
         </View>
       </If>
     </View>
@@ -344,7 +345,7 @@ export function QueuedBubble(props: { itemId: string }) {
             </If>
             <If when={(value()?.text ?? "").length > 0}>
               <View ref={surface} class={bubbleFrame}>
-                <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
+                <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
               </View>
             </If>
           </View>

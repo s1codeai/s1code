@@ -1,7 +1,7 @@
 import type { JSX, Modifiers } from "nsh";
-import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
+import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewInline } from "nsh/base";
 import { bodyText } from "./styles";
-import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
+import { HOST_LINK, inlineText, routeLinks, type MessageLinks } from "./MessageLinks";
 import { markdownParts } from "./Markdown";
 import { eachInline } from "./textDocument";
 import { Mention, type MentionHint, type MentionKind } from "./Mention";
@@ -46,38 +46,75 @@ export function messageDocument(parts: MessagePart[]): TextViewDocument {
   return doc;
 }
 
-export function MessageText(props: { parts: MessagePart[]; testID?: string; hostLinks?: MessageLinks; onLinkPress?: (url: string, modifiers: Modifiers) => void }) {
+export type MessageReference = { kind: "web" | "file" | "thread" | "pullRequest" | "issue"; href: string; label: string };
+
+export type MessageReferences = {
+  link: (url: string, text: string) => MessageReference | undefined;
+  code: (code: string) => MessageReference | undefined;
+  render: (node: TextViewCustomNode) => JSX.Element;
+};
+
+const REFERENCE = "reference";
+
+function referenceNode({ kind, href, label }: MessageReference): TextViewInline {
+  if (kind === "web") return { type: "link", url: href, content: [{ type: "text", text: label }] };
+  return { type: "custom", name: REFERENCE, text: label, attributes: { kind, href: encodeURIComponent(href) } };
+}
+
+export function referDocument(doc: TextViewDocument, references: Pick<MessageReferences, "link" | "code">): TextViewDocument {
+  eachInline(doc, (items) => {
+    for (const [i, item] of items.entries()) {
+      let found: MessageReference | undefined;
+      if (item.type === "link") found = references.link(item.url, inlineText(item.content));
+      if (item.type === "code") found = references.code(item.code);
+      if (found) items[i] = referenceNode(found);
+    }
+  });
+  return doc;
+}
+
+export function MessageText(props: { parts: MessagePart[]; testID?: string; hostLinks?: MessageLinks; references?: MessageReferences; onLinkPress?: (url: string, modifiers: Modifiers) => void }) {
   const mention = (index: string | undefined) => {
     const part = props.parts[Number(index)];
     return part?.kind === "text" ? undefined : part;
+  };
+  const document = () => {
+    const parsed = messageDocument(props.parts);
+    return routeLinks(props.references ? referDocument(parsed, props.references) : parsed, props.hostLinks);
+  };
+  const custom = (node: TextViewCustomNode) => {
+    if (node.name === HOST_LINK && props.hostLinks && node.attributes?.url) {
+      return props.hostLinks.render(node.attributes.url, node.text ?? node.attributes.url);
+    }
+    if (props.references && node.name === REFERENCE) return props.references.render(node);
+    return (
+      <If when={mention(node.attributes?.index)}>
+        {(part) => {
+          const value = part();
+          return value.kind !== "mention" ? value.render() : (
+            <Mention
+              kind={value.mention}
+              agentKind={value.agentKind}
+              label={value.label}
+              place="message"
+              copyText={value.copyText}
+              hint={value.hint}
+              onPress={value.onPress}
+            />
+          );
+        }}
+      </If>
+    );
   };
   return (
     <TextView
       testID={props.testID}
       selectable
-      document={routeLinks(messageDocument(props.parts), props.hostLinks)}
+      document={document()}
       class={`text-fg-1 ${bodyText()}`}
       classes={{ ...markdownParts(), root: "text-fg-1", paragraph: "text-fg-1" }}
       onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)}
-      renderCustom={(node) => node.name === HOST_LINK && props.hostLinks && node.attributes?.url
-        ? props.hostLinks.render(node.attributes.url, node.text ?? node.attributes.url) : (
-        <If when={mention(node.attributes?.index)}>
-          {(part) => {
-            const value = part();
-            return value.kind !== "mention" ? value.render() : (
-              <Mention
-                kind={value.mention}
-                agentKind={value.agentKind}
-                label={value.label}
-                place="message"
-                copyText={value.copyText}
-                hint={value.hint}
-                onPress={value.onPress}
-              />
-            );
-          }}
-        </If>
-      )}
+      renderCustom={custom}
     />
   );
 }

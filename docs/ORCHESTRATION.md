@@ -230,6 +230,8 @@ stateDiagram-v2
 
 每个父 run 维护 `delegatedCompletion`：`disposition`、`nextGeneration`、`delivery { generation, messageId, taskIds }`。照 T3 `Orchestrator.ts:2301` 实现：子任务到终态时，若无在途投递就分配新一代，把所有已终态且未送达的兄弟任务放进同一条唤醒消息；provider 确认收到后标记送达，再为期间新完成的任务预留下一代。
 
+子任务结束后（含被停止），用户或其他 Agent 再给子线程发消息，会以新的任务 id 记一个跟进任务，结束时同样唤醒父线程；子线程自己给自己发的消息不算。子线程还有排队消息或已经开始下一轮时，任务不结算。
+
 ### 5.3 线程
 
 - **运行状态**：`idle`、`preparing`、`queued`、`starting`、`running`、`waiting`、`completed`、`interrupted`、`failed`、`cancelled`、`rolled_back`（T3 全集）。
@@ -394,7 +396,7 @@ sequenceDiagram
 | :--- | :--- |
 | 对话里 | 子任务显示为一项，点击后默认在右侧面板以标签打开，⌘/Ctrl 点击或中键在主视图打开；设置项「Open subagents and side chats in」可改默认 |
 | 线程内 | 「Agents」列出本线程的子任务 |
-| 原生子 Agent | Claude、Codex 自己派生的子 Agent 只读展示，审批带子 Agent 名字冒泡到父线程 |
+| 原生子 Agent | Claude、Codex 自己派生的子 Agent 有自己的子线程，审批带子 Agent 名字冒泡到父线程；停止与追问见 `ARCHITECTURE.md` §9.3 |
 | 审批 | 子任务的审批出现在父线程，带子任务名字，可直接在父线程处理；Claude 有待批审批时直接输入回复，等于拒绝并把反馈交给那个 Agent |
 | 停止与归档 | 停止父线程连带停止子任务；有进行中的子任务时父线程不能归档 |
 | 远程子任务 | 可只读地实时观看对方机器上的线程 |

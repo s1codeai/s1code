@@ -31,6 +31,7 @@ type Log = Arc<Mutex<Vec<DriverCommand>>>;
 type DriverEvents = mpsc::UnboundedSender<DriverEvent>;
 
 struct ScriptedProvider {
+    kind: AgentKind,
     source: mpsc::UnboundedSender<DriverEvents>,
     log: Log,
     configs: Arc<Mutex<Vec<SessionConfig>>>,
@@ -38,7 +39,7 @@ struct ScriptedProvider {
 
 impl Provider for ScriptedProvider {
     fn capabilities(&self) -> s1_protocol::model::Capabilities {
-        s1_protocol::model::Capabilities::native()
+        s1_protocol::model::Capabilities::of(self.kind)
     }
 
     fn start(&self, config: SessionConfig) -> Start {
@@ -296,6 +297,9 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                         let _ = tx.send(event);
                     }
                 }
+                DriverCommand::StopSubagent { key } => {
+                    let _ = tx.send(DriverEvent::subagent(&key, ended(StopReason::Cancelled)));
+                }
                 DriverCommand::Shutdown => break,
                 _ => {}
             }
@@ -333,6 +337,7 @@ async fn harness_for(kind: AgentKind) -> Harness {
         .with_provider(
             kind,
             Arc::new(ScriptedProvider {
+                kind,
                 source,
                 log: log.clone(),
                 configs: Arc::clone(&configs),
@@ -340,6 +345,7 @@ async fn harness_for(kind: AgentKind) -> Harness {
         ),
     );
     let engine = Engine::new(store.clone(), launcher, "test");
+    s1_daemon::mcp::wake::spawn(engine.clone());
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(
         engine.clone(),
@@ -498,6 +504,49 @@ impl Harness {
         })
         .await
         .unwrap()
+    }
+
+    async fn until_report(&mut self, status: &str, result: &str) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = self.events.recv().await.unwrap();
+                if let Some((id, ThreadEvent::UserMsg { item } | ThreadEvent::Item { item })) =
+                    frame.thread_event()
+                    && id == self.thread
+                    && matches!(&item.body, ItemBody::UserMsg { text, .. }
+                        if text.starts_with("Delegated task ")
+                            && text.contains(&format!("[{status}]:\n{result}")))
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    fn start_subagent(&self, tx: &DriverEvents, key: &str) {
+        for event in [
+            DriverEvent::tool(key, ItemStatus::Running, delegate(None)),
+            DriverEvent::Subagent {
+                key: key.into(),
+                update: SubagentUpdate::Started {
+                    title: Some(key.into()),
+                    model: None,
+                },
+            },
+        ] {
+            tx.send(event).unwrap();
+        }
+    }
+
+    fn logged(&self, wanted: impl Fn(&DriverCommand) -> bool) -> usize {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|command| wanted(command))
+            .count()
     }
 
     fn prompts_ending(&self, text: &str) -> usize {
@@ -714,6 +763,20 @@ async fn steering_a_native_subagent_waits_until_its_parent_stops_driving_it() {
         h.until_child(false).await;
         assert_eq!(h.prompts_ending(text), 1);
     }
+    tx.send(ended(StopReason::EndTurn)).unwrap();
+    h.until_report("completed", "seen ").await;
+    let summaries: Vec<_> = h
+        .store
+        .tasks_for_parent(&parent)
+        .unwrap()
+        .into_iter()
+        .map(|task| task.summary.unwrap_or_default())
+        .collect();
+    assert_eq!(summaries.len(), 2);
+    assert!(
+        summaries.iter().all(|text| text.starts_with("seen ")),
+        "{summaries:?}"
+    );
 }
 
 #[tokio::test]
@@ -1458,4 +1521,137 @@ async fn detached_delegations_report_failure_and_idle_stop_cancels_the_remaining
         stopped.completion_delivery,
         Some(CompletionDelivery::Disposed)
     );
+}
+
+#[tokio::test]
+async fn stopping_one_native_subagent_keeps_its_parent_and_sibling_running() {
+    let mut h = harness_for(AgentKind::Claude).await;
+    let parent = h.thread.clone();
+    h.send(&parent, "manual").await;
+    let tx = h.next_driver().await;
+    h.start_subagent(&tx, "one");
+    let first = h.until_child(true).await;
+    h.start_subagent(&tx, "two");
+    let second = h.until_child(true).await;
+    assert_ne!(first, second);
+    h.cancel(&first).await;
+    h.until_row(&first, DelegationStatus::Cancelled).await;
+    assert_eq!(
+        h.logged(|c| matches!(c, DriverCommand::StopSubagent { key } if key == "one")),
+        1
+    );
+    assert_eq!(h.logged(|c| matches!(c, DriverCommand::Interrupt)), 0);
+    for id in [&parent, &second] {
+        assert!(h.store.thread(id).unwrap().status.is_busy());
+    }
+}
+
+#[tokio::test]
+async fn an_agent_without_single_stops_refuses_to_stop_one_subagent() {
+    let mut h = harness_for(AgentKind::Codex).await;
+    let parent = h.thread.clone();
+    h.send(&parent, "manual").await;
+    let tx = h.next_driver().await;
+    h.start_subagent(&tx, "one");
+    let child = h.until_child(true).await;
+    let refused = h
+        .client
+        .request::<s1_protocol::ops::RunCancel>(&s1_protocol::ops::ThreadRef {
+            thread_id: child.clone(),
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(ref error) if error.code == s1_protocol::error::ErrorCode::StopUnsupported),
+        "{refused:?}"
+    );
+    assert_eq!(
+        h.logged(|c| matches!(
+            c,
+            DriverCommand::StopSubagent { .. } | DriverCommand::Interrupt
+        )),
+        0
+    );
+    assert!(h.store.thread(&child).unwrap().status.is_busy());
+}
+
+#[tokio::test]
+async fn a_stopped_subagent_the_user_continues_reports_to_its_parent() {
+    let mut h = harness_for(AgentKind::Claude).await;
+    let parent = h.thread.clone();
+    h.send(&parent, "manual").await;
+    let tx = h.next_driver().await;
+    h.start_subagent(&tx, "one");
+    let child = h.until_child(true).await;
+    h.cancel(&child).await;
+    h.until_row(&child, DelegationStatus::Cancelled).await;
+    tx.send(ended(StopReason::EndTurn)).unwrap();
+    h.until_turn_ends(&parent).await;
+    assert!(h.store.tasks_for_parent(&parent).unwrap().is_empty());
+    h.send(&child, "/compact").await;
+    h.until_child(false).await;
+    assert!(h.store.tasks_for_parent(&parent).unwrap().is_empty());
+    h.send(&child, "keep going").await;
+    let work = h.store.thread(&parent).unwrap().background;
+    assert!(
+        work.iter()
+            .any(|w| w.delegated && w.child_thread_id.as_ref() == Some(&child)),
+        "{work:?}"
+    );
+    h.until_report("completed", "seen ").await;
+    h.until_turn_ends(&parent).await;
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
+}
+
+#[tokio::test]
+async fn a_delegated_child_the_user_continues_wakes_its_parent_again() {
+    let mut h = harness().await;
+    let parent = h.store.thread(&h.thread).unwrap();
+    let child = h
+        .store
+        .create_thread(
+            s1_daemon::store::NewThread {
+                project_id: parent.project_id.clone(),
+                parent_thread_id: Some(parent.thread_id.clone()),
+                title: "Review".into(),
+                agent_id: parent.agent_id.clone(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode: parent.permission_mode,
+                interaction_mode: parent.interaction_mode,
+                created_by: s1_protocol::model::Actor::Agent,
+                creation_source: CreationSource::Mcp,
+            },
+            1,
+        )
+        .unwrap()
+        .thread_id;
+    h.store
+        .insert_task(&s1_daemon::store::DelegatedTask {
+            task_id: s1_protocol::ids::TaskId::new(),
+            parent_thread_id: h.thread.clone(),
+            parent_run_id: None,
+            child_thread_id: Some(child.clone()),
+            title: "Review".into(),
+            task: "Review".into(),
+            role: None,
+            isolation: s1_protocol::task::Isolation::Shared,
+            mode: s1_protocol::task::DelegationMode::Async,
+            provider_instance_id: "nat".into(),
+            model: None,
+            options: Vec::new(),
+            runtime_mode: PermissionMode::ApprovalRequired,
+            interaction_mode: s1_protocol::task::InteractionMode::Default,
+            status: DelegationStatus::Cancelled,
+            completion_wake: s1_protocol::task::CompletionWake::Always,
+            completion_delivery: Some(s1_protocol::task::CompletionDelivery::Delivered),
+            summary: None,
+            client_request_id: None,
+            created_at: 1,
+            updated_at: 1,
+            completed_at: Some(1),
+        })
+        .unwrap();
+    h.send(&child, "keep going").await;
+    h.until_report("completed", "seen ").await;
 }

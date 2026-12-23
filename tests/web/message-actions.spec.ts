@@ -51,3 +51,31 @@ test.describe("with motion", () => {
     await expect(page.getByTestId("stop")).toBeHidden();
   });
 });
+
+test("a web link in a sent message is one link that opens from its icon and reads as its whole address", async ({ page, context, startChat }) => {
+  await context.route("https://docs.example/**", (route) => route.fulfill({ body: "docs" }));
+  await startChat("steer", "Read https://docs.example/guide first");
+  await expect(page.getByTestId("conversation")).toContainText("Send a follow-up prompt");
+  const link = page.getByTestId(/^bubble-text-/).first().getByRole("link", { name: "https://docs.example/guide" });
+  const [popup] = await Promise.all([page.waitForEvent("popup"), link.click({ position: { x: 6, y: 10 } })]);
+  expect(popup.url()).toBe("https://docs.example/guide");
+  await page.getByTestId("stop").click();
+  await expect(page.getByTestId("stop")).toBeHidden();
+});
+
+test("a long web address shortens to stay inside its bubble at every width", async ({ page, startChat }) => {
+  await startChat("steer", "https://docs.example/a/very/long/address/that/does/not/fit/on/one/line/of/a/bubble/index.html?with=query", "Generated Title");
+  const chat = page.getByTestId("conversation");
+  await expect(chat).toContainText("Send a follow-up prompt");
+  const bubble = chat.getByTestId(/^bubble-itm_/).first();
+  const room = async () => {
+    const [outer, inner] = [(await bubble.boundingBox())!, (await bubble.getByRole("link").boundingBox())!];
+    return outer.x + outer.width - inner.x - inner.width;
+  };
+  for (const width of [1180, 900, 760, 721, 600, 400, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(room).toBeGreaterThanOrEqual(12);
+  }
+  await page.getByTestId("stop").click();
+  await expect(page.getByTestId("stop")).toBeHidden();
+});

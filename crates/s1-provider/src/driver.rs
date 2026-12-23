@@ -256,6 +256,9 @@ pub struct Prompt {
 pub enum DriverCommand {
     Prompt(Prompt),
     Interrupt,
+    StopSubagent {
+        key: String,
+    },
     SetMode(PermissionMode),
     SetInteractionMode(InteractionMode),
     Configure(TurnOptions),

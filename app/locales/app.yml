@@ -4587,6 +4587,10 @@ background.stopAll:
   en: "Stop all"
   zh-CN: "全部停止"
 
+background.stopSubagent:
+  en: "Stop subagent"
+  zh-CN: "停止子任务"
+
 background.stopped:
   en: "Stopped"
   zh-CN: "已停止"
