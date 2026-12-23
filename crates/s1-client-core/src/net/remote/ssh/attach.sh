@@ -74,6 +74,20 @@ answer() {
   esac
 }
 
+resume_daemon() {
+  existing="$(cat "$state/pid" 2>/dev/null || true)"
+  saved="$(cat "$state/identity" 2>/dev/null || true)"
+  [ -n "$saved" ] && [ "$(identity "$existing" || true)" = "$saved" ] || return 1
+  tries=0
+  while [ "$(identity "$existing" || true)" = "$saved" ]; do
+    if grant="$(answer)"; then return 0; fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 50 ] || fail start
+    sleep 0.2
+  done
+  return 1
+}
+
 start_daemon() {
   say step start
   rm -f "$state/legacy-listener"
@@ -105,7 +119,7 @@ if [ -z "$daemon" ]; then
     daemon="$(first_runnable "$state"/versions/*/s1-daemon)"
   [ -n "$daemon" ] || install_daemon "$releases/latest/download" latest || fail download
 fi
-grant="$(answer)" || start_daemon
+grant="$(answer)" || resume_daemon || start_daemon
 listener="$(cat "$root/remote-listener" 2>/dev/null || true)"
 if [ -z "$listener" ]; then
   if [ "$purpose" = pair ]; then

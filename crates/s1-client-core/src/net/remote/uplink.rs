@@ -37,7 +37,7 @@ struct Road {
     online: bool,
     capable: bool,
     handoff: bool,
-    origin: Option<Arc<str>>,
+    origin: Option<ActiveAddress>,
 }
 
 #[derive(Debug)]
@@ -115,8 +115,7 @@ impl Uplink {
         let capable = offered.is_some_and(|offered| offered.attachment_transfer);
         let origin = status
             .filter(|_| capable)
-            .and_then(|status| status.active_address.as_deref())
-            .map(Arc::from);
+            .and_then(|status| status.active_address.clone());
         self.enter(Road {
             online: true,
             capable,
@@ -560,8 +559,15 @@ impl<H: Host, R: FnMut(&Partial)> Transfer<'_, H, R> {
     }
 }
 
-async fn carry<H: Host>(host: &H, source: &Source, parcel: Parcel, range: Range<u64>) -> Answer {
+async fn carry<H: Host>(
+    host: &H,
+    source: &Source,
+    origin: &ActiveAddress,
+    parcel: Parcel,
+    range: Range<u64>,
+) -> Answer {
     match read(source, range).await {
+        Ok(_) if !origin.live() => Answer::Unusable,
         Ok(body) => Answer::of(host.post(Parcel { body, ..parcel }).await),
         Err(reason) => Answer::Refused(reason),
     }
@@ -574,7 +580,7 @@ async fn pieces<H: Host>(
     partial: &mut Partial,
     report: &mut impl FnMut(&Partial),
     road: u64,
-    origin: &str,
+    origin: &ActiveAddress,
 ) -> End {
     let size = source.size();
     let clock = seat.uplink.clock;
@@ -602,7 +608,7 @@ async fn pieces<H: Host>(
                     Step::Idle => break None,
                 };
             let parcel = Parcel {
-                url: format!("{origin}{}", remote::UPLOAD),
+                url: format!("{}{}", origin.origin, remote::UPLOAD),
                 token: partial.grant.token.clone(),
                 start: range.start,
                 body: Vec::new(),
@@ -613,7 +619,7 @@ async fn pieces<H: Host>(
             flying.push(range.clone());
             running.push(async move {
                 Landed {
-                    answer: carry(host, source, parcel, range.clone()).await,
+                    answer: carry(host, source, origin, parcel, range.clone()).await,
                     flight,
                     range,
                     known,

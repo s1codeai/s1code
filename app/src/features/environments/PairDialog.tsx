@@ -14,15 +14,13 @@ import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
-import { defaultDeviceName, pairRequest, receivePairingLinks, sshAvailable } from "./actions";
+import { defaultDeviceName, includesPairingCode, pairRequest, receivePairingLinks, sshAvailable } from "./actions";
 
 type Preview = PairingPreview & { attemptId: string };
 
 const SUGGESTED_HOSTS = 4;
 
 const looksLikeSsh = (value: string) => /^ssh(:\/\/|\s)/i.test(value.trim());
-
-const looksLikeLink = (value: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim()) && value.includes("#");
 
 export function PairDialogHost() {
   const address = signal("");
@@ -91,13 +89,15 @@ export function PairDialogHost() {
   watch(pairRequest, (request) => {
     abandon();
     resetForm(request?.ssh ? "ssh" : "pair");
+    if (request?.address) address.set(request.address);
     deviceName.set("");
     if (request?.incoming) void read(request.incoming);
   });
-  const needsCode = () => !ssh() && !looksLikeLink(address());
+  const needsCode = () => !ssh() && !includesPairingCode(address());
   const canInspect = () => !portError() && address().trim() !== "" && (!needsCode() || code().trim() !== "");
+  const expected = () => route()?.envId ?? pairRequest()?.expected;
   const inspect = () =>
-    read(ssh() ? previewSshPairing(address(), user(), port(), route()?.envId) : previewPairing(address(), needsCode() ? code() : undefined, route()?.envId));
+    read(ssh() ? previewSshPairing(address(), user(), port(), expected()) : previewPairing(address(), needsCode() ? code() : undefined, expected()));
   const connect = task(async () => {
     const attempt = preview();
     if (!attempt) return;
@@ -193,11 +193,13 @@ export function PairDialogHost() {
                 label={ssh() ? t("remote.pair.sshHost") : t("remote.pair.link")}
                 placeholder={ssh() ? "me@server" : t("remote.pair.linkPlaceholder")}
                 value={address()}
+                masked={includesPairingCode(address())}
                 mono
                 width="full"
                 autoFocus
                 submitOnly
                 onEdit={(value) => {
+                  if (address().trim() !== value.trim()) code.set("");
                   address.set(value);
                   error.set(null);
                 }}
@@ -258,6 +260,7 @@ export function PairDialogHost() {
                   label={t("remote.pair.code")}
                   placeholder={t("remote.pair.codePlaceholder")}
                   value={code()}
+                  masked
                   mono
                   width="full"
                   submitOnly

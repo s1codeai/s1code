@@ -260,6 +260,23 @@ impl RenameAccess {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct ActiveAddress {
+    origin: std::sync::Arc<str>,
+    #[cfg(not(target_arch = "wasm32"))]
+    forward: Option<ssh::Forward>,
+}
+
+impl ActiveAddress {
+    fn live(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(forward) = &self.forward {
+            return forward.live();
+        }
+        true
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub host_browser: bool,
     pub hello: Option<std::sync::Arc<s1_protocol::ops::HelloResult>>,
@@ -278,7 +295,7 @@ pub struct Status {
     pub attempt: u32,
     pub retry_at: Option<i64>,
     pub active_route: Option<String>,
-    active_address: Option<String>,
+    active_address: Option<ActiveAddress>,
     pub failure: Option<Failure>,
     pub routes: Vec<Route>,
 }
@@ -394,6 +411,16 @@ impl Route {
 
     fn address(&self) -> &str {
         address(&self.origin, self.link.as_ref())
+    }
+
+    fn check_forward(&self) -> Result<(), Failure> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.network == RouteNetwork::Ssh
+            && !self.link.as_ref().is_some_and(|tunnel| tunnel.running())
+        {
+            return Err(Failure::EndpointUnavailable);
+        }
+        Ok(())
     }
 
     async fn linked(&self, preferred: bool, expected: &str) -> Result<Self, Failure> {
@@ -908,10 +935,7 @@ pub async fn preview(raw: &str) -> Result<Invitation, Failure> {
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn preview_ssh(target: &str) -> Result<Invitation, Failure> {
     let (origin, link, code) = ssh::pair(target).await?;
-    let descriptor = descriptor(&http()?, &link.origin).await?;
-    if descriptor.environment_id != link.environment {
-        return Err(Failure::IdentityMismatch);
-    }
+    let descriptor = link.describe(&http()?).await?;
     check_pairing_major(PROTOCOL_VERSION.major, descriptor.protocol_version.major)?;
     Ok(Invitation {
         descriptor,
@@ -922,8 +946,14 @@ pub async fn preview_ssh(target: &str) -> Result<Invitation, Failure> {
 }
 
 pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Failure> {
-    let dialed = address(&invitation.origin, invitation.link.as_ref());
-    let current = descriptor(&http()?, dialed).await?;
+    let client = http()?;
+    let current = match &invitation.link {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(tunnel) => tunnel.describe(&client).await?,
+        #[cfg(target_arch = "wasm32")]
+        Some(never) => match *never {},
+        None => descriptor(&client, &invitation.origin).await?,
+    };
     if current.environment_id != invitation.descriptor.environment_id {
         return Err(Failure::IdentityMismatch);
     }
@@ -947,6 +977,10 @@ async fn redeem(
     } = invitation;
     check_pairing_major(PROTOCOL_VERSION.major, desc.protocol_version.major)?;
     let renewable = desc.capabilities.access_token_renewal;
+    #[cfg(not(target_arch = "wasm32"))]
+    if link.as_ref().is_some_and(|tunnel| !tunnel.running()) {
+        return Err(Failure::EndpointUnavailable);
+    }
     let dialed = address(&origin, link.as_ref());
     let issued = exchange(dialed, code, label, transport, renewable).await?;
     let mut entry = Saved {
@@ -1029,6 +1063,10 @@ pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
             .map(Saved::revision)
             .or_else(|| report.removed.get(&entry.id).copied());
         if catalog::save(expected, &mut entry, None).await? {
+            #[cfg(not(target_arch = "wasm32"))]
+            for link in issued.routes.iter().filter_map(|route| route.link.as_ref()) {
+                ssh::retain(link).await;
+            }
             return Ok(entry);
         }
         if report.invalid && previous.is_none() {
@@ -1350,6 +1388,7 @@ async fn ticket(
     if maintenance {
         headers.push((remote::MAINTENANCE.into(), remote::MAINTENANCE_VALUE.into()));
     }
+    route.check_forward()?;
     response(client, "POST", target, headers, vec![]).await
 }
 
@@ -1378,6 +1417,7 @@ async fn socket(
     url.set_query(Some(
         &serde_urlencoded::to_string(query).map_err(|_| Failure::InvalidResponse)?,
     ));
+    route.check_forward()?;
     let opened = async {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1689,6 +1729,7 @@ async fn renew_direct(
         client_label: None,
         scope: None,
     };
+    route.check_forward()?;
     let token: SessionToken = response(
         client,
         "POST",
@@ -1786,7 +1827,13 @@ async fn reach_route(
         .filter(|_| route.connect);
     let route = route.linked(preferred, &saved.id).await?;
     let dialed = route.clone();
-    let probe = connect::probe(client, dialed.address(), cloud, &saved.id);
+    let probe = async {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(tunnel) = &dialed.link {
+            return tunnel.describe(client).await;
+        }
+        connect::probe(client, dialed.address(), cloud, &saved.id).await
+    };
     let admission = admit(client, saved.clone(), route.clone(), eager);
     reach(route, probe, admission).await
 }
@@ -2009,7 +2056,11 @@ fn connected(status: &mut Status, entry: &Saved, route: &Route) {
     status.retry_at = None;
     status.maintenance = None;
     status.active_route = Some(route.id.clone());
-    status.active_address = Some(route.address().to_owned());
+    status.active_address = Some(ActiveAddress {
+        origin: route.address().into(),
+        #[cfg(not(target_arch = "wasm32"))]
+        forward: route.link.as_ref().map(ssh::Forward::watch),
+    });
     status.failure = None;
     status.failed_hop = None;
 }
@@ -2440,6 +2491,30 @@ mod tests {
             "routes": [{ "id": origin, "origin": origin, "network": "public" }]
         }))
         .unwrap()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn removing_one_ssh_route_retires_only_its_own_forward() {
+        let mut original = saved("ssh://build");
+        original.routes[0].network = RouteNetwork::Ssh;
+        let mut second = original.routes[0].clone();
+        second.id = "ssh://alias".into();
+        second.origin = second.id.clone();
+        original.routes.push(second);
+        let mut kept = original.clone();
+        kept.routes.pop();
+        assert_eq!(
+            ssh::retiring(&original.status(), Some(&kept)),
+            ["ssh://alias"]
+        );
+        assert!(ssh::retiring(&original.status(), Some(&original)).is_empty());
+        kept.preferences.enabled = false;
+        assert_eq!(
+            ssh::retiring(&original.status(), Some(&kept)),
+            ["ssh://build", "ssh://alias"]
+        );
+        assert!(ssh::retiring(&kept.status(), None).is_empty());
     }
 
     fn answer(request: &Request, result: serde_json::Value) -> ServerMessage {

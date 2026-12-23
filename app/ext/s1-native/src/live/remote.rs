@@ -594,7 +594,9 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 drop(_guard);
-                finish_ssh(retiring).await;
+                if !finish_ssh(retiring).await {
+                    return ActionResult::failed(FailureCode::SshReleaseUnconfirmed);
+                }
             }
             ActionResult::ok()
         }
@@ -677,7 +679,9 @@ pub async fn forget(id: String) -> ActionResult {
     #[cfg(not(target_arch = "wasm32"))]
     {
         drop(_guard);
-        finish_ssh(retiring).await;
+        if !finish_ssh(retiring).await {
+            return ActionResult::failed(FailureCode::SshReleaseUnconfirmed);
+        }
     }
     ActionResult::ok()
 }
@@ -695,10 +699,12 @@ fn retiring_ssh(id: &str, next: Option<&Saved>) -> (String, Vec<String>) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn finish_ssh((id, origins): (String, Vec<String>)) {
-    if !origins.is_empty() {
-        let _ = offload(async move { remote::ssh::retire(&id, origins).await }).await;
-    }
+async fn finish_ssh((id, origins): (String, Vec<String>)) -> bool {
+    origins.is_empty()
+        || matches!(
+            offload(async move { remote::ssh::retire(&id, origins).await }).await,
+            Some(Ok(()))
+        )
 }
 
 fn uninstall(id: &str) {

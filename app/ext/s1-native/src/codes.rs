@@ -447,6 +447,7 @@ mirror!(
         SshHostChanged,
         SshPlatform,
         SshSetup,
+        SshReleaseUnconfirmed,
         EnvironmentMismatch,
         EnvironmentStorage,
         UnknownEnvironment,

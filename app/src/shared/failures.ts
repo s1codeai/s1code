@@ -102,6 +102,7 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   sshHostChanged: () => t("remote.failure.sshHostChanged"),
   sshPlatform: () => t("remote.failure.sshPlatform"),
   sshSetup: () => t("remote.failure.sshSetup"),
+  sshReleaseUnconfirmed: () => t("remote.failure.sshRelease"),
   relayChanged: () => t("failure.relayChanged"),
   stopUnsupported: () => t("failure.stopUnsupported"),
   unsupported: () => t("failure.unsupported"),

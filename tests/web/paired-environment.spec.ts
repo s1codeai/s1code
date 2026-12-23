@@ -35,7 +35,18 @@ test("pairing through the dialog adds a remote environment that restores after r
     await dialog.getByTestId("pair-continue").click();
     await expect(dialog.getByTestId("pair-error")).toHaveText("That is not a valid pairing link");
 
+    const passcode = dialog.getByTestId("pair-code").locator("input");
+    await link.fill(invitation.origin);
+    await expect(passcode).toHaveValue("");
+    await expect(passcode).toHaveAttribute("type", "password");
+    await expect(dialog.getByTestId("pair-continue")).toBeDisabled();
+    await link.fill(`s1code://pair?pairingUrl=${encodeURIComponent(invitation.href)}`);
+    await expect(link).toHaveAttribute("type", "password");
+    await expect(passcode).toHaveCount(0);
+    await expect(dialog.getByTestId("pair-continue")).toBeEnabled();
     await link.fill(invitation.href);
+    await expect(link).toHaveAttribute("type", "password");
+    await expect(passcode).toHaveCount(0);
     await dialog.getByTestId("pair-continue").click();
     await expect(dialog.getByTestId("pair-preview")).toContainText(invitation.origin);
     await dialog.getByTestId("pair-device-name").locator("input").fill("Browser fixture");

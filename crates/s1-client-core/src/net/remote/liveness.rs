@@ -237,6 +237,7 @@ async fn better_route(client: &Http, entry: &mut Saved, route: &Route, base: &Ba
 }
 
 pub(super) async fn describe_route(route: Route) -> Result<Descriptor, Failure> {
+    route.check_forward()?;
     bounded(descriptor(&http()?, route.address()), ROUTE_CHECK_TIMEOUT).await
 }
 

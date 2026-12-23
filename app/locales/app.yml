@@ -7383,6 +7383,10 @@ remote.failure.sshPlatform:
   en: "s1code doesn’t run on this host’s system"
   zh-CN: "s1code 不支持这台主机的系统"
 
+remote.failure.sshRelease:
+  en: "SSH disconnected here. The remote service may still be running. Check its status before starting another copy."
+  zh-CN: "本机已断开 SSH，远端服务可能仍在运行。再次启动前请先检查服务状态。"
+
 remote.failure.sshSetup:
   en: "s1code couldn’t be installed or started on this host"
   zh-CN: "没能在这台主机上安装或启动 s1code"

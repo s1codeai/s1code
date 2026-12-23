@@ -15,16 +15,23 @@ import {
   setEnvironmentPinned,
   setEnvironmentSshAlias,
 } from "../../store/environments";
-import type { EnvironmentView, PairingPreview, RouteView } from "../../store/types";
+import type { ActionResult, EnvironmentView, PairingPreview, RouteView } from "../../store/types";
 import { isUnlinked } from "./presentation";
 
 export type PairRequest = {
+  address?: string;
+  expected?: string;
   route?: { envId: string; name: string };
   incoming?: Promise<PairingPreview>;
   ssh?: boolean;
 };
 
 export const pairRequest = signal<PairRequest | null>(null);
+
+export function includesPairingCode(value: string) {
+  const address = value.trim();
+  return /^s1code:\/\/pair\?/i.test(address) || (/^[a-z][a-z0-9+.-]*:\/\//i.test(address) && address.includes("#"));
+}
 
 export const defaultDeviceName = () => (platform.os === "web" ? t("remote.pair.webDevice") : t("remote.pair.appDevice"));
 
@@ -62,8 +69,15 @@ export function retry(env: EnvironmentView) {
   report(retryEnvironment(env.envId));
 }
 
+async function disconnectResult(action: Promise<ActionResult>): Promise<ActionResult> {
+  const result = await action;
+  if (result.code !== "sshReleaseUnconfirmed") return result;
+  report(result, undefined, null);
+  return { ok: true };
+}
+
 export function toggleEnabled(env: EnvironmentView) {
-  reportAsync(setEnvironmentEnabled(env.envId, !env.enabled));
+  reportAsync(disconnectResult(setEnvironmentEnabled(env.envId, !env.enabled)));
 }
 
 export function saveSshAlias(env: EnvironmentView, alias: string) {
@@ -87,7 +101,7 @@ export async function removeRoute(env: EnvironmentView, route: RouteView) {
     body: t("remote.route.removeBody", { name: environmentName(env) }),
     action: t("remote.route.remove"),
     destructive: true,
-  }, () => removeEnvironmentRoute(env.envId, route.id));
+  }, () => disconnectResult(removeEnvironmentRoute(env.envId, route.id)));
 }
 
 export function copyDiagnostics(env: EnvironmentView) {
@@ -130,5 +144,5 @@ export async function forget(env: EnvironmentView) {
     body: unlinked ? t("remote.forget.unlinkedBody") : body,
     action: t("remote.forget.action"),
     destructive: true,
-  }, () => forgetEnvironment(env.envId));
+  }, () => disconnectResult(forgetEnvironment(env.envId)));
 }

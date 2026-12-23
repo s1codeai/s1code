@@ -46,6 +46,20 @@ function Answer {
   if ($LASTEXITCODE -eq 0) { , @($lines) } else { $null }
 }
 
+function Resume-Daemon {
+  $id = Get-Content "$state\pid" -ErrorAction SilentlyContinue
+  $born = Get-Content "$state\born" -ErrorAction SilentlyContinue
+  if (!$id -or !$born) { return $null }
+  foreach ($tick in 1..50) {
+    $proc = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if (!$proc -or $proc.StartTime.ToUniversalTime().Ticks -ne [long]$born) { return $null }
+    $reply = Answer
+    if ($reply) { return $reply }
+    Start-Sleep -Milliseconds 200
+  }
+  Fail 'start'
+}
+
 function Start-Daemon {
   Say 'step' 'start'
   Remove-Item "$state\legacy-listener" -ErrorAction SilentlyContinue
@@ -83,6 +97,7 @@ try {
     if (-not $daemon) { Fail 'download' }
   }
   $grant = Answer
+  if (-not $grant) { $grant = Resume-Daemon }
   if (-not $grant) { $grant = Start-Daemon }
   $address = Get-Content "$root\remote-listener" -ErrorAction SilentlyContinue
   if (!$address) {

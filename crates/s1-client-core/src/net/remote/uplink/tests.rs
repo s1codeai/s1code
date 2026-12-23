@@ -191,7 +191,11 @@ fn road(origin: &str) -> Road {
     Road {
         online: true,
         capable: true,
-        origin: Some(Arc::from(origin)),
+        origin: Some(ActiveAddress {
+            origin: Arc::from(origin),
+            #[cfg(not(target_arch = "wasm32"))]
+            forward: None,
+        }),
         ..Road::default()
     }
 }

@@ -243,7 +243,8 @@ async fn a_forward_is_ready_once_its_port_answers() {
         ssh.forward(
             &target(),
             (Ipv4Addr::LOCALHOST, 4100).into(),
-            ENVIRONMENT.into(),
+            ENVIRONMENT,
+            free_port(None).await.unwrap(),
         )
         .await
     });
@@ -313,7 +314,8 @@ async fn ssh_failures_are_named() {
             ssh.forward(
                 &target(),
                 (Ipv4Addr::LOCALHOST, 1).into(),
-                ENVIRONMENT.into()
+                ENVIRONMENT,
+                free_port(None).await.unwrap()
             )
             .await
             .err(),
@@ -451,8 +453,13 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         let ssh = Ssh::client().await.unwrap();
         let started = std::time::Instant::now();
         let took = |step: &str| println!("{step}: {} ms", started.elapsed().as_millis());
+        let discarded = remote::preview_ssh(&target).await.unwrap().link.unwrap();
+        let previous = discarded.origin.clone();
+        discarded.close().await;
+        drop(discarded);
         let invitation = remote::preview_ssh(&target).await.unwrap();
         took("prepared");
+        assert_eq!(invitation.link.as_ref().unwrap().origin, previous);
         let mut saved = remote::confirm(invitation, "SSH test".into())
             .await
             .unwrap();
@@ -497,9 +504,18 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
             .unwrap();
         let closing = retiring(&saved.status(), Some(&disabled));
         assert_eq!(closing, [format!("ssh://{target}")]);
-        retire(&saved.id, closing).await;
+        retire(&saved.id, closing).await.unwrap();
         assert!(!saved.routes[0].link.as_ref().unwrap().running());
         assert!(uploaded, "file chunks must go through the SSH forward");
+        let enabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(true))
+            .await
+            .unwrap();
+        let reopened = open(&enabled.routes[0].origin, &enabled.id).await.unwrap();
+        let only_forward = Arc::downgrade(&reopened);
+        drop(reopened);
+        assert!(only_forward.upgrade().is_none());
+        close_all().await;
+        took("application quit after losing the last forward");
     })
     .await;
 }
@@ -646,7 +662,9 @@ async fn an_interactive_machine_reuses_the_response_until_it_is_switched_off() {
                 saved.routes[0].link.as_ref().unwrap()
             ));
             remote::remove(&saved.id).await.unwrap();
-            retire(&saved.id, retiring(&saved.status(), None)).await;
+            retire(&saved.id, retiring(&saved.status(), None))
+                .await
+                .unwrap();
             assert!(!forward.running());
         };
         let mut attempts = 0;
@@ -734,7 +752,9 @@ async fn a_running_private_listener_is_reused_without_taking_ownership() {
             forward.close().await;
         }
         remote::remove(&restored.id).await.unwrap();
-        retire(&restored.id, retiring(&restored.status(), None)).await;
+        retire(&restored.id, retiring(&restored.status(), None))
+            .await
+            .unwrap();
     })
     .await;
 }
@@ -816,4 +836,242 @@ Host qa
     for present in ["ci", "qa", "qa.local", "ci.private:2200"] {
         assert!(discovered.iter().any(|s| s == present), "{discovered:?}");
     }
+}
+
+#[tokio::test]
+async fn disconnect_must_receive_a_completion_record_from_the_remote_shell() {
+    let host = Host::new();
+    let ssh = Ssh {
+        program: install_script(
+            host.dir.path(),
+            "quiet-ssh",
+            "#!/bin/sh\ncat >/dev/null\nexit 0\n",
+        ),
+        ..host.ssh.clone()
+    };
+    assert!(ssh.release(&target(), ENVIRONMENT).await.is_err());
+}
+
+#[tokio::test]
+async fn refusing_to_stop_an_unverified_process_keeps_its_ownership_record() {
+    let host = Host::new();
+    host.install(DAEMON);
+    host.attach(Purpose::Open).await.unwrap();
+    let record = host.path(".s1code/ssh/identity");
+    let saved = std::fs::read(&record).unwrap();
+    let pid = host.pid().unwrap();
+    std::fs::write(&record, "mismatch").unwrap();
+    let refused = host.ssh.release(&target(), ENVIRONMENT).await;
+    let kept = host.pid();
+    let running = host.path(".s1code/up").exists();
+    std::fs::write(record, &saved).unwrap();
+    std::fs::write(host.path(".s1code/ssh/pid"), &pid).unwrap();
+    std::fs::write(host.path(".s1code/ssh/launcher"), LAUNCHER).unwrap();
+    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    assert!(refused.is_err());
+    assert_eq!(kept, Some(pid));
+    assert!(running);
+}
+
+#[tokio::test]
+async fn a_single_missed_ready_check_must_not_spawn_another_copy() {
+    let host = Host::new();
+    host.install(&DAEMON.replace("devices)","devices) if [ -f \"$root/miss\" ]; then rm \"$root/miss\"; exit 1; fi;")
+        .replace("serve)","serve) if [ -f \"$root/starts\" ]; then echo repeated >\"$root/duplicate\"; exit 2; fi;"));
+    host.attach(Purpose::Open).await.unwrap();
+    std::fs::write(host.path(".s1code/miss"), "").unwrap();
+    let second = host.attach(Purpose::Open).await;
+    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    assert!(second.is_ok(), "{second:?}");
+    assert!(!host.path(".s1code/duplicate").exists());
+}
+
+#[tokio::test]
+async fn only_exact_archive_versions_may_select_a_remote_installation_directory() {
+    let host = Host::new();
+    host.install(DAEMON);
+    std::fs::create_dir_all(host.path(".s1code")).unwrap();
+    std::fs::write(host.path(".s1code/up"), "").unwrap();
+    std::fs::write(host.path(".s1code/environment-id"), ENVIRONMENT).unwrap();
+    std::fs::write(host.path(".s1code/remote-port"), "4100").unwrap();
+    for bad in [
+        "latest",
+        "1.0",
+        "../other",
+        "v1.2.3",
+        "1.2.3/next",
+        "1.2.3-rc.1/..",
+    ] {
+        assert!(
+            matches!(
+                host.ssh.attach(&target(), bad, Purpose::Open).await,
+                Err(Error::InvalidTarget)
+            ),
+            "{bad}"
+        );
+    }
+    for good in ["1.2.3", "1.2.3-rc.1"] {
+        host.ssh
+            .attach(&target(), good, Purpose::Open)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn cancelling_an_unretained_ssh_attempt_drops_the_cached_answer_immediately() {
+    let ssh = Ssh::new("discard-temporary-password".into());
+    let target: Target = "unused.test".parse().unwrap();
+    let login = Arc::new(auth::Login::new("temporary".into(), false).unwrap());
+    let weak = Arc::downgrade(&login);
+    let mut slot = manager::acquire(&ssh, &target).await;
+    slot.login = Some(login);
+    drop(slot);
+    assert!(weak.upgrade().is_none());
+}
+
+#[tokio::test]
+async fn a_changed_alias_never_receives_a_cached_answer_or_a_stop() {
+    let host = Host::new();
+    host.install(DAEMON);
+    host.attach(Purpose::Open).await.unwrap();
+    let alias = host.path("current");
+    let script = format!("#!/bin/sh\ncat '{}'\n", alias.display());
+    let reader = Ssh {
+        program: install_script(host.dir.path(), "resolve", &script),
+        ..host.ssh.clone()
+    };
+    let mut slot = manager::Slot::default();
+    std::fs::write(&alias, "hostname one.test\nuser dev\nport 22\n").unwrap();
+    slot.resolve(&reader, &target()).await.unwrap();
+    slot.login = Some(Arc::new(
+        auth::Login::new("temporary".into(), false).unwrap(),
+    ));
+    slot.retained = Some(ENVIRONMENT.to_owned());
+    std::fs::write(&alias, "hostname two.test\nuser dev\nport 22\n").unwrap();
+    let stopped = slot
+        .shutdown(&reader, &target(), ENVIRONMENT, true, true)
+        .await;
+    let running = host.path(".s1code/up").exists();
+    slot.resolve(&reader, &target()).await.unwrap();
+    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    assert_eq!(stopped, Err(Failure::IdentityMismatch));
+    assert!(running && slot.login.is_none() && slot.retained.is_none());
+}
+
+#[tokio::test]
+async fn a_retained_remote_is_still_owned_when_the_last_forward_was_already_lost() {
+    let host = Host::new();
+    host.install(DAEMON);
+    let remote: Target = "new-session.test".parse().unwrap();
+    host.attach(Purpose::Open).await.unwrap();
+    let mut slot = manager::acquire(&host.ssh, &remote).await;
+    slot.resolve(&host.ssh, &remote).await.unwrap();
+    slot.retained = Some(ENVIRONMENT.to_owned());
+    drop(slot);
+    let mut slot = manager::acquire(&host.ssh, &remote).await;
+    let saved = slot.retained.clone();
+    let result = slot
+        .shutdown(&host.ssh, &remote, ENVIRONMENT, true, true)
+        .await;
+    if result.is_err() {
+        host.ssh.release(&target(), ENVIRONMENT).await.unwrap()
+    }
+    assert_eq!(saved.as_deref(), Some(ENVIRONMENT));
+    assert_eq!(result, Ok(()));
+    assert!(!host.path(".s1code/up").exists());
+    assert!(slot.retained.is_none());
+}
+
+fn invitation_with_forward(origin: String, child: Child) -> crate::net::remote::Invitation {
+    use crate::net::remote::Invitation;
+    let tunnel = Tunnel {
+        key: (LAUNCHER.into(), target()),
+        pending_login: Mutex::default(),
+        borrowed: Mutex::default(),
+        child: Mutex::new(child),
+        environment: ENVIRONMENT.into(),
+        remote: (Ipv4Addr::LOCALHOST, 4100).into(),
+        origin,
+    };
+    Invitation {
+        descriptor: serde_json::from_value(serde_json::json!({
+            "environmentId":ENVIRONMENT, "label":"Test",
+            "protocolVersion":s1_protocol::PROTOCOL_VERSION,"directEndpoints":[]
+        }))
+        .unwrap(),
+        origin: format!("ssh://{}", target()),
+        code: "test".into(),
+        link: Some(Arc::new(tunnel)),
+    }
+}
+
+#[tokio::test]
+async fn a_closed_forward_is_never_probed_when_confirming_a_pending_invitation() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let mut child = Command::new("true").spawn().unwrap();
+    child.wait().await.unwrap();
+    let invitation =
+        invitation_with_forward(format!("http://{}", listener.local_addr().unwrap()), child);
+    tokio::select! {
+        biased;
+        _=listener.accept()=>panic!("a dead forward was probed"),
+        result=crate::net::remote::confirm(invitation,"test".into())=>assert_eq!(result.err(),Some(Failure::EndpointUnavailable))
+    }
+}
+
+#[tokio::test]
+async fn a_live_forward_recovers_a_truncated_descriptor_but_rejects_a_changed_identity() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    assert_ne!(free_port(Some(port)).await.unwrap(), port);
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let child = Command::new("cat")
+        .stdin(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let tunnel = invitation_with_forward(origin, child).link.unwrap();
+    let monitor = Forward::watch(&tunnel);
+    let serve = async {
+        for id in [
+            None,
+            Some(ENVIRONMENT),
+            Some("00000000-0000-4000-a000-000000000002"),
+        ] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut input = vec![0; 4096];
+            assert!(socket.read(&mut input).await.unwrap() > 0);
+            let data = serde_json::json!({
+                "environmentId": id.unwrap_or(ENVIRONMENT),"label":"working",
+                "protocolVersion":s1_protocol::PROTOCOL_VERSION, "directEndpoints":[]
+            })
+            .to_string();
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                data.len()
+            );
+            socket.write_all(header.as_bytes()).await.unwrap();
+            socket
+                .write_all(if id.is_none() { b"{" } else { data.as_bytes() })
+                .await
+                .unwrap();
+            socket.shutdown().await.unwrap();
+        }
+    };
+    let probe = async {
+        let http = crate::net::remote::http().unwrap();
+        assert_eq!(
+            tunnel.describe(&http).await.unwrap().environment_id,
+            ENVIRONMENT
+        );
+        assert!(monitor.live());
+        assert_eq!(
+            tunnel.describe(&http).await.err(),
+            Some(Failure::IdentityMismatch)
+        );
+    };
+    tokio::join!(serve, probe);
+    drop(tunnel);
+    assert!(!monitor.live());
 }

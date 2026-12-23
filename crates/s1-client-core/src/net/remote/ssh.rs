@@ -23,6 +23,7 @@ mod tests;
 
 pub use auth::{Prompt, answer, prompts};
 pub use hosts::discover;
+pub(super) use manager::retain;
 pub use manager::{close_all, retire, retiring};
 
 struct Script {
@@ -257,16 +258,8 @@ pub(super) async fn pair(target: &str) -> Result<(String, Arc<Tunnel>, String), 
     }) {
         Some(tunnel) => tunnel,
         None => {
-            let tunnel = Arc::new(
-                ssh.authorized(&target, &mut slot, |cmd, target| {
-                    let environment = attached.environment.clone();
-                    async move { cmd.forward(&target, attached.listener, environment).await }
-                })
-                .await?,
-            );
-            slot.tunnel = Arc::downgrade(&tunnel);
-            slot.retained = false;
-            tunnel
+            slot.forward(&ssh, &target, attached.listener, &attached.environment)
+                .await?
         }
     };
     Ok((format!("ssh://{target}"), tunnel, code))
@@ -279,17 +272,16 @@ pub(super) async fn open(origin: &str, expected: &str) -> Result<Arc<Tunnel>, Fa
     slot.resolve(&ssh, &target).await?;
     if let Some(tunnel) = slot.tunnel.upgrade().filter(|tunnel| tunnel.running()) {
         let client = super::http()?;
-        if let Ok(answer) = super::bounded(
-            super::descriptor(&client, &tunnel.origin),
-            Duration::from_secs(5),
-        )
-        .await
-        {
-            if answer.environment_id != expected {
-                return Err(Failure::IdentityMismatch);
+        if tunnel.environment != expected {
+            return Err(Failure::IdentityMismatch);
+        }
+        match tunnel.describe(&client).await {
+            Ok(_) => {
+                slot.retain(&tunnel);
+                return Ok(tunnel);
             }
-            slot.retained = true;
-            return Ok(tunnel);
+            Err(Failure::IdentityMismatch) => return Err(Failure::IdentityMismatch),
+            Err(_) => (),
         }
     }
     if let Some(previous) = slot.tunnel.upgrade() {
@@ -303,15 +295,10 @@ pub(super) async fn open(origin: &str, expected: &str) -> Result<Arc<Tunnel>, Fa
     if attached.environment != expected {
         return Err(Failure::IdentityMismatch);
     }
-    let tunnel = Arc::new(
-        ssh.authorized(&target, &mut slot, |cmd, target| {
-            let environment = attached.environment.clone();
-            async move { cmd.forward(&target, attached.listener, environment).await }
-        })
-        .await?,
-    );
-    slot.tunnel = Arc::downgrade(&tunnel);
-    slot.retained = true;
+    let tunnel = slot
+        .forward(&ssh, &target, attached.listener, expected)
+        .await?;
+    slot.retain(&tunnel);
     Ok(tunnel)
 }
 
@@ -556,6 +543,9 @@ impl Ssh {
         version: &str,
         purpose: Purpose,
     ) -> Result<Attached, Error> {
+        if !semver::Version::parse(version).is_ok_and(|parsed| parsed.build.is_empty()) {
+            return Err(Error::InvalidTarget);
+        }
         let purpose = match purpose {
             Purpose::Pair => "pair",
             Purpose::Open => "open",
@@ -579,7 +569,12 @@ impl Ssh {
                 COMMAND_TIMEOUT,
             )
             .await?;
-        if output
+        if !output.lines().any(|line| {
+            matches!(
+                line,
+                "s1-attach release stopped" | "s1-attach release borrowed"
+            )
+        }) || output
             .lines()
             .any(|line| line.starts_with("s1-attach error "))
         {
@@ -592,9 +587,13 @@ impl Ssh {
         &self,
         target: &Target,
         remote: SocketAddr,
-        environment: String,
+        environment: &str,
+        local: u16,
     ) -> Result<Tunnel, Error> {
-        match self.forward_via(target, remote, &environment, None).await {
+        match self
+            .forward_via(target, remote, environment, local, None)
+            .await
+        {
             Err(Error::Authentication) => {
                 let Some(path) = self
                     .resolve(target)
@@ -610,7 +609,7 @@ impl Ssh {
                 {
                     return Err(Error::Authentication);
                 }
-                self.forward_via(target, remote, &environment, Some(&path))
+                self.forward_via(target, remote, environment, local, Some(&path))
                     .await
             }
             result => result,
@@ -632,9 +631,9 @@ impl Ssh {
         target: &Target,
         remote: SocketAddr,
         environment: &str,
+        local: u16,
         control: Option<&str>,
     ) -> Result<Tunnel, Error> {
-        let local = free_port().await?;
         let mapping = format!("127.0.0.1:{local}:{remote}");
         let mut options = vec![
             "-o",
@@ -690,6 +689,8 @@ impl Ssh {
         }
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, local));
         Ok(Tunnel {
+            key: (self.launcher.clone(), target.clone()),
+            pending_login: Mutex::new(self.login.clone()),
             child: Mutex::new(child),
             borrowed: Mutex::new(borrowed),
             environment: environment.to_owned(),
@@ -725,8 +726,29 @@ impl Drop for Borrowed {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+pub(super) struct Forward(std::sync::Weak<Tunnel>);
+
+impl Forward {
+    pub(super) fn watch(tunnel: &Arc<Tunnel>) -> Self {
+        Self(Arc::downgrade(tunnel))
+    }
+
+    pub(super) fn live(&self) -> bool {
+        self.0.upgrade().is_some_and(|tunnel| tunnel.running())
+    }
+}
+
+impl PartialEq for Forward {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+impl Eq for Forward {}
+
 pub struct Tunnel {
+    key: (String, Target),
+    pending_login: Mutex<Option<Arc<auth::Login>>>,
     borrowed: Mutex<Option<Borrowed>>,
     child: Mutex<Child>,
     pub(super) environment: String,
@@ -734,8 +756,20 @@ pub struct Tunnel {
     pub origin: String,
 }
 
+impl fmt::Debug for Tunnel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tunnel")
+            .field("environment", &self.environment)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Tunnel {
     async fn close(&self) {
+        self.pending_login
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         let borrowed = self
             .borrowed
             .lock()
@@ -754,7 +788,37 @@ impl Tunnel {
         }
     }
 
-    fn running(&self) -> bool {
+    pub(super) async fn describe(
+        &self,
+        client: &super::Http,
+    ) -> Result<super::Descriptor, Failure> {
+        let check = async {
+            for attempt in 0..3 {
+                if !self.running() {
+                    return Err(Failure::EndpointUnavailable);
+                }
+                let result = super::descriptor(client, &self.origin).await;
+                if !self.running() {
+                    return Err(Failure::EndpointUnavailable);
+                }
+                match result {
+                    Ok(server) if server.environment_id != self.environment => {
+                        return Err(Failure::IdentityMismatch);
+                    }
+                    Err(
+                        Failure::EndpointUnavailable | Failure::InvalidResponse | Failure::Refused,
+                    ) if attempt < 2 => {
+                        tokio::time::sleep(FORWARD_PROBE).await;
+                    }
+                    other => return other,
+                }
+            }
+            Err(Failure::EndpointUnavailable)
+        };
+        super::bounded(check, Duration::from_secs(5)).await
+    }
+
+    pub(super) fn running(&self) -> bool {
         self.child
             .lock()
             .is_ok_and(|mut child| matches!(child.try_wait(), Ok(None)))
@@ -789,7 +853,12 @@ async fn collect(stream: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-async fn free_port() -> Result<u16, Error> {
+async fn free_port(preferred: Option<u16>) -> Result<u16, Error> {
+    if let Some(port) = preferred
+        && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok()
+    {
+        return Ok(port);
+    }
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .and_then(|listener| listener.local_addr())
