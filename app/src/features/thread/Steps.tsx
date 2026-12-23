@@ -277,7 +277,6 @@ function FoldedImages(props: { items: ItemView[]; rowKey: string }) {
         <StepLine
           testID={scopedTestId(scope, "tool-images-toggle")}
           text={{ verb: tn("detail.toolImages", outputs().length), live: false, expandable: true }}
-          disclosure
           open={open()}
           onToggle={() => toggleExpanded(scope.threadId(), key())}
         />
@@ -515,7 +514,6 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
         testID={scopedTestId(scope, "trace-segment")}
         text={text()}
         active={props.tail}
-        disclosure
         open={props.open}
         onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
       />
@@ -541,7 +539,6 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; stopped:
     <StepLine
       testID={scopedTestId(scope, "worked")}
       text={{ verb: props.stopped ? t("step.stopped") : t("step.worked"), object: formatDuration(props.durationMs), summary: summary(), live: false, expandable: props.itemIds.length > 0 }}
-      disclosure={props.itemIds.length > 0}
       open={props.open}
       onToggle={props.itemIds.length ? () => toggleExpanded(scope.threadId(), props.rowKey) : undefined}
     />

@@ -9,17 +9,19 @@ import { chatColumn } from "../../ui/appearance";
 import { isNarrow } from "../../ui/layout";
 import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
-import { PANEL_WIDTH } from "./ToolsPanel";
+import { TOOLS_WIDTH } from "./ToolsPanel";
 
 export const railPinned = () => !workbenchOpen() && toolsPreference();
 export const detailsOpen = () => temporaryTools() || railPinned();
 
 const RAIL_RESERVE = 36;
-const PANEL_RESERVE = PANEL_WIDTH + 16;
+const PANEL_RESERVE = TOOLS_WIDTH + 20;
 const MIN_READING_WIDTH = 480;
 
 export const panelDocks = (width: number) => !isNarrow() && width >= MIN_READING_WIDTH + PANEL_RESERVE;
 export const panelExpanded = (width: number) => !isNarrow() && (temporaryExpanded() || (toolsExpanded() && panelDocks(width)));
+
+export const panelCovers = () => !isNarrow() && detailsOpen() && temporaryExpanded();
 
 export function toolsClearance(width: number) {
   if (!detailsOpen()) return 0;

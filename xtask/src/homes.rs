@@ -68,6 +68,15 @@ const HOMES: &[Home] = &[
         fix: "join a primary action and its menu with SplitRow from app/src/ui/SplitRow.tsx",
     },
     Home {
+        name: "side-veil",
+        pattern: r"\bfunction SideVeil\b|\bbg-linear-to-[rl] from-background",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/SideVeil.tsx"],
+        fix: "fade content under a side panel with SideVeil from app/src/ui/SideVeil.tsx",
+    },
+    Home {
         name: "avatar",
         pattern: r"\bfunction \w*Avatar\b",
         scan: APP,

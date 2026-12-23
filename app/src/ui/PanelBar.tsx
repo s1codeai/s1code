@@ -7,7 +7,7 @@ import { Txt } from "./Txt";
 type PanelLead = "control" | "text" | "icon";
 
 const LEAD_LINE = 24;
-const END_LINE = 26;
+const END_LINE = 22;
 const leads: Record<PanelLead, (height: RowHeight) => number> = {
   control: () => 8,
   text: () => 16,

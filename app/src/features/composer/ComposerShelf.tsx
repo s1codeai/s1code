@@ -8,6 +8,7 @@ import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
 const BUTTON = 28;
 const GAP = 8;
+export const shelfHeight = BUTTON + GAP;
 
 export function ComposerShelf(props: { chips: NoticeChip[] }) {
   const scope = ThreadScopeContext();
@@ -18,7 +19,7 @@ export function ComposerShelf(props: { chips: NoticeChip[] }) {
   const slide = glide(crowded, () => scope.threadId(), "fold");
   return (
     <View class="relative z-20 h-0 w-full">
-      <View class="absolute inset-x-0 bottom-0" style={{ height: BUTTON + GAP, pointerEvents: "box-none" }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <View class="absolute inset-x-0 bottom-0" style={{ height: shelfHeight, pointerEvents: "box-none" }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
         <View class="absolute bottom-0" style={{ left: composerInset, maxWidth: room() + chipGap }}>
           <NoticeChips chips={props.chips} identity={scope.threadId()} testID={scopedTestId(scope, "notice-chips")} room={width() ? room() : undefined} onWidth={(next) => chipsWidth.set(next)} />
         </View>

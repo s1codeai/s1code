@@ -40,6 +40,25 @@ test("the file panel isolates workspace HTML and saves the original document", a
   expect((await download).suggestedFilename()).toBe("report.html");
 });
 
+test("every expandable step shows its chevron on hover and keeps it while open", async ({ page }) => {
+  await openSeededThread(page);
+  const chat = page.getByTestId("conversation");
+  const chevron = (row: Locator) => row.getByTestId("step-chevron");
+  const rest = () => page.mouse.move(4, 4);
+  const worked = await topmostWorked(chat);
+  await rest();
+  await expect(chevron(worked)).toHaveCSS("opacity", "0");
+  await worked.hover();
+  await expect(chevron(worked)).toHaveCSS("opacity", "1");
+  await worked.click();
+  await rest();
+  await expect(chevron(worked)).toHaveCSS("opacity", "1");
+  const segment = chat.locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true }).first();
+  await expect(chevron(segment)).toHaveCSS("opacity", "0");
+  await segment.hover();
+  await expect(chevron(segment)).toHaveCSS("opacity", "1");
+});
+
 test("an image can open before its first read and late Git status does not reload it", async ({ page }) => {
   const publishStatus = new Map<string, () => void>();
   const firstRead = Promise.withResolvers<() => void>();

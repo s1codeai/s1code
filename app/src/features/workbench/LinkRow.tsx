@@ -22,7 +22,7 @@ export type LinkRowProps = {
   menu?: { label: string; testID?: string; items: () => JSX.Element };
   rail?: boolean;
   current?: boolean;
-  edge?: "panel" | "content";
+  edge?: "content";
   testID?: string;
   markID?: string;
   onPress: () => void;
@@ -33,7 +33,7 @@ export function LinkRow(props: LinkRowProps) {
   return (
     <View class={props.edge === "content" ? "px-1" : "px-2"}>
       <ListItem
-        edge={props.edge ?? "panel"}
+        edge={props.edge}
         label={props.title}
         accessibilityLabel={[props.reference, props.title, props.detail].filter(Boolean).join(", ")}
         testID={props.testID}

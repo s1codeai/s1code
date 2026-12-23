@@ -46,7 +46,7 @@ function ThreadTitle(props: { thread: ThreadView }) {
   );
 }
 
-export function Topbar(props: { width: number; covered: boolean }) {
+export function Topbar(props: { width: number; room: number; covered: boolean }) {
   return (
     <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
       {(thread) => (
@@ -59,7 +59,7 @@ export function Topbar(props: { width: number; covered: boolean }) {
           </If>
           <View class="flex-1" />
           <If when={!props.covered}>
-            <ThreadTools thread={thread()} width={props.width} workbenchToggle={!workbenchOpen()} />
+            <ThreadTools thread={thread()} width={props.width} room={props.room} workbenchToggle={!workbenchOpen()} />
           </If>
         </>
       )}

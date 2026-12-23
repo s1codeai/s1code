@@ -187,7 +187,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       </ContextMenu>
       <If when={!!actionSelection()}>
         <View
-          class={`absolute right-3.5 top-2 bg-raised ${corner.compact}`}
+          class={`absolute right-2.5 top-2 bg-raised ${corner.compact}`}
           onTouchStart={startActionPress}
           onTouchEnd={endActionPress}
           onTouchCancel={endActionPress}
@@ -210,7 +210,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       </If>
       <If when={exit()}>
         {(ended) => (
-          <View testID="terminal-exited" class="shrink-0 flex-row items-center gap-3 border-t border-line-1 py-2 pl-4 pr-3.5">
+          <View testID="terminal-exited" class="shrink-0 flex-row items-center gap-3 border-t border-line-1 py-2 pl-4 pr-2.5">
             <Txt size="small" tone="3" grow>
               {ended().code === null ? t("terminal.ended") : t("terminal.exited", { code: String(ended().code) })}
             </Txt>

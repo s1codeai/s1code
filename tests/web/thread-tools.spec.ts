@@ -46,7 +46,7 @@ test("thread tools separate summaries and workbench navigation", async ({ page }
   await page.goto("/");
   const id = (name: string) => page.getByTestId(name);
   await expect(id("details-card")).toBeVisible();
-  await expect(id("details-card")).toHaveCSS("width", "36px");
+  await expect(id("details-card")).toHaveCSS("width", "28px");
   await expect(id("toggle-details")).toHaveCount(0);
   await id("details-changes").hover();
   await expect(page.getByTestId("hint-text")).toHaveText(/^Changes( · .+)?$/);
@@ -430,7 +430,7 @@ test("the pull request card keeps its rows and its button while it loads and aft
   expect(settled.top).toBeLessThanOrEqual(top ?? 0);
 });
 
-test("every card opened from the rail is as wide as the expanded panel", async ({ page, baseURL }) => {
+test("every card opened from the rail has one width and one gap to the rail", async ({ page, baseURL }) => {
   await linkedPullRequest(page, baseURL ?? "", "mergeable");
   await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
@@ -438,10 +438,10 @@ test("every card opened from the rail is as wide as the expanded panel", async (
     await id(`details-${kind}`).click();
     await expect(id(`details-${kind}`)).toHaveAttribute("aria-expanded", "true");
     await expect(id("details-panel")).toHaveCSS("width", "280px");
+    const card = (await id("details-panel").boundingBox())!;
+    const icon = (await id(`details-${kind}`).boundingBox())!;
+    expect(icon.x - card.x - card.width).toBe(8);
   }
-  await page.keyboard.press("Escape");
-  await id("tools-expand").click();
-  await expect(id("tools-surface")).toHaveCSS("width", "280px");
 });
 
 test("the next step confirms a merge in place and can be cancelled", async ({ page, baseURL }) => {
