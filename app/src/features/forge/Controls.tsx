@@ -47,7 +47,7 @@ const stateIcons: Record<ForgeListOptions["state"], IconName> = {
   all: "filter", open: "pull-request", closed: "stop", merged: "merged",
 };
 const involvementIcons: Record<ForgeListOptions["involvement"], IconName> = {
-  all: "subagents", authored: "rename", reviewing: "chat", assigned: "agent", mentioned: "chat",
+  all: "filter", authored: "rename", reviewing: "chat", assigned: "person", mentioned: "chat",
 };
 
 function FilterSelect<T extends string>(props: {
@@ -227,7 +227,7 @@ export function FilterMenu(props: {
       trigger={<MenuIconTrigger icon="filter" label={t("review.filterAndSort")} active={isFiltered(props.filter)} testID="forge-filters" />}>
       <FilterSelect label={t("forge.state")} icon="pending" testID="forge-state" value={props.filter.state}
         options={states[props.scope]} name={(state) => stateLabels[state]()} optionIcon={(state) => stateIcons[state]} onSelect={(state) => props.onChange({ state })} />
-      <FilterSelect label={t("forge.involvement")} icon="agent" testID="forge-involvement" value={props.filter.involvement}
+      <FilterSelect label={t("forge.involvement")} icon="person" testID="forge-involvement" value={props.filter.involvement}
         options={involvements[props.scope]} name={(value) => involvementLabels[value]()} optionIcon={(value) => involvementIcons[value]}
         onSelect={(involvement) => props.onChange({ involvement })} />
       <FilterSelect label={t("forge.sort")} icon="arrow-down" testID="forge-sort" value={props.filter.sort}
@@ -239,7 +239,7 @@ export function FilterMenu(props: {
           loadingLabel={t("forge.loadingPeople")} load={(query) => filterCandidates(groups(), "authors", query)}
           choose={([author]) => props.onChange({ author })} />
       </SubMenu>
-      <SubMenu label={t("issue.assignees")} icon="agent" value={props.filter.assignee ?? t("forge.any")} testID="forge-assignee">
+      <SubMenu label={t("issue.assignees")} icon="person" value={props.filter.assignee ?? t("forge.any")} testID="forge-assignee">
         <SearchFilter label={t("issue.assignees")} picked={props.filter.assignee ? [props.filter.assignee] : []}
           single candidates={[]} load={(query) => filterCandidates(groups(), "assignees", query)}
           loadingLabel={t("forge.loadingPeople")} choose={([assignee]) => props.onChange({ assignee })} />
