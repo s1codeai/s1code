@@ -80,7 +80,7 @@ impl Engine {
         self.titles().cancel(thread_id);
         let children = self.store().delete_thread(thread_id)?;
         self.request_worktree_cleanup();
-        self.clean_up_checkpoints();
+        self.clean_up_deleted_threads();
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
         });

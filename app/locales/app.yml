@@ -3204,6 +3204,10 @@ files.typeSize:
   en: "%{type} · %{size}"
   zh-CN: "%{type} · %{size}"
 
+files.cloudOnly:
+  en: "This file is still on the cloud machine"
+  zh-CN: "这个文件还在云端机器上"
+
 files.offline:
   en: "Reconnect to preview this file"
   zh-CN: "重连后可预览此文件"

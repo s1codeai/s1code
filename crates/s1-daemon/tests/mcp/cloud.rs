@@ -1,5 +1,11 @@
+use s1_protocol::ErrorCode;
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::SystemCode;
+use s1_protocol::ops::{
+    ThreadDelete, ThreadRef, ViewedImageParams, ViewedImageRead, WorkspaceFileParams,
+    WorkspaceFileRead,
+};
+use s1_protocol::rpc::{Op, Request};
 
 use super::*;
 
@@ -8,6 +14,7 @@ struct Cloud {
     token: String,
     task: TaskId,
     child: ThreadId,
+    home: tempfile::TempDir,
 }
 
 impl Cloud {
@@ -17,6 +24,7 @@ impl Cloud {
 
     async fn delegated_to(pace: Duration, target: Value) -> Self {
         let h = paced_harness(pace, PermissionMode::FullAccess).await;
+        let home = with_home(&h);
         start_parent_turn(&h).await;
         let token = token(&h);
         let started = call(
@@ -31,6 +39,7 @@ impl Cloud {
             task: TaskId::from_raw(id("taskId")),
             child: ThreadId::from_raw(id("childThreadId")),
             token,
+            home,
             h,
         }
     }
@@ -52,6 +61,24 @@ impl Cloud {
                 .any(|item| !matches!(item.body, ItemBody::UserMsg { .. }))
         })
         .await;
+    }
+
+    async fn ask<O: Op>(&self, params: &O::Params) -> Result<O::Output, ErrorCode> {
+        let request = Request::new::<O>("1", params).unwrap();
+        let reply = self.h.engine.handle(&request).await;
+        reply
+            .map(|value| serde_json::from_value(value).unwrap())
+            .map_err(|error| error.code)
+    }
+
+    async fn read(&self, thread_id: &ThreadId, path: &str) -> Result<String, ErrorCode> {
+        let params = WorkspaceFileParams {
+            thread_id: thread_id.clone(),
+            path: path.into(),
+        };
+        self.ask::<WorkspaceFileRead>(&params)
+            .await
+            .map(|file| file.text)
     }
 
     fn status(&self) -> DelegationStatus {
@@ -214,4 +241,79 @@ async fn a_follow_up_continues_the_same_cloud_agent() {
     assert_eq!(store.agent_session(&cloud.child).unwrap(), session);
     assert_eq!(store.thread(&cloud.child).unwrap().cloud, page);
     assert!(store.transfers_touching(&cloud.child).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn files_of_the_cloud_machine_open_from_their_local_copies() {
+    let cloud = Cloud::delegated_to(Duration::ZERO, json!({ "model": "cloud-files" })).await;
+    cloud.until(|_| cloud.status().is_terminal()).await;
+    let parent = &cloud.h.thread.thread_id;
+    for thread in [&cloud.child, parent] {
+        let report = cloud.read(thread, "/opt/cursor/artifacts/report.md").await;
+        assert!(report.unwrap().starts_with("# Connection report"));
+    }
+    let nested = cloud.read(&cloud.child, "artifacts/report.html").await;
+    assert!(nested.unwrap().contains("Parser report"));
+
+    let looked_at = cloud
+        .h
+        .engine
+        .store()
+        .timeline(&cloud.child)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.viewed_image().is_some())
+        .unwrap();
+    let image = cloud
+        .ask::<ViewedImageRead>(&ViewedImageParams {
+            thread_id: cloud.child.clone(),
+            item_id: looked_at.item_id,
+        })
+        .await
+        .unwrap();
+    assert_eq!(image.mime_type, "image/png");
+}
+
+#[tokio::test]
+async fn a_path_of_the_cloud_machine_never_opens_this_machines_file() {
+    let cloud = Cloud::delegated_to(Duration::ZERO, json!({ "model": "cloud-files" })).await;
+    cloud.until(|_| cloud.status().is_terminal()).await;
+    let here = cloud.home.path().join("here.md");
+    std::fs::write(&here, "local").unwrap();
+    for path in [
+        here.to_str().unwrap(),
+        "/opt/cursor/artifacts/connection_test.mp4",
+        "/opt/cursor/artifacts/../../../here.md",
+        "~/here.md",
+    ] {
+        let read = cloud.read(&cloud.child, path).await;
+        assert_eq!(read, Err(ErrorCode::NotFound), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_result_says_where_the_copies_are_and_deleting_the_chat_removes_them() {
+    let cloud = Cloud::delegated_to(Duration::ZERO, json!({ "model": "cloud-files" })).await;
+    cloud.until(|_| cloud.status().is_terminal()).await;
+    let copies = cloud
+        .home
+        .path()
+        .join("cloud-files")
+        .join(cloud.child.as_str());
+    let status = call(
+        &cloud.h,
+        &cloud.token,
+        "task_status",
+        json!({ "taskId": cloud.task }),
+    )
+    .await;
+    let summary = status["summary"].as_str().unwrap();
+    assert!(summary.contains(copies.to_str().unwrap()), "{summary}");
+    assert!(copies.join("opt/cursor/artifacts/report.md").is_file());
+
+    let deleted = ThreadRef {
+        thread_id: cloud.child.clone(),
+    };
+    cloud.ask::<ThreadDelete>(&deleted).await.unwrap();
+    assert!(!copies.exists());
 }

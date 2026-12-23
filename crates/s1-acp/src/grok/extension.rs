@@ -9,6 +9,7 @@ use s1_provider::{ApprovalRequest, DriverEvent};
 use serde_json::{Value, json};
 
 use super::children::Children;
+use super::cloud::files;
 use super::cloud::history::{self, History};
 use super::question::{self, Asks};
 use super::tool::{self, Role};
@@ -326,24 +327,25 @@ impl Extension {
     fn update(&mut self, params: &Value, in_turn: bool, window: Option<u64>) -> Vec<Signal> {
         let session = str_of(params, "sessionId").unwrap_or_default();
         let admitted;
+        let mut signals = Vec::new();
         let update = match &mut self.history {
             Some(history) => {
                 let Some(update) = history.admit(params) else {
                     return Vec::new();
                 };
+                signals.extend(files::returned(&update).into_iter().map(Signal::Event));
                 admitted = update;
                 &admitted
             }
             None => &params["update"],
         };
         if session != self.session {
-            if history::replayed(params) && self.children.ended(session) {
-                return Vec::new();
+            if !(history::replayed(params) && self.children.ended(session)) {
+                let events = self.children.update(session, update.clone());
+                signals.extend(events.into_iter().map(Signal::Event));
             }
-            let events = self.children.update(session, update.clone());
-            return events.into_iter().map(Signal::Event).collect();
+            return signals;
         }
-        let mut signals = Vec::new();
         if let Some(prompt) = str_of(&params["_meta"], "promptId")
             && self.prompt.as_deref() != Some(prompt)
             && (in_turn || opens_turn(update))

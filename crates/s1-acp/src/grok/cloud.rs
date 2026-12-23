@@ -1,3 +1,4 @@
+pub(in crate::grok) mod files;
 pub(crate) mod history;
 mod watch;
 
@@ -31,6 +32,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
 const MAX_LOST: u32 = 30;
 const NOT_FOUND: i64 = -32002;
+const LAUNCH: &str = "send";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pace {
@@ -127,6 +129,9 @@ struct Cli {
 impl Cli {
     async fn cloud(&self, args: &[&str], limit: Duration) -> Result<Value, Failure> {
         let mut command = agent_command(&self.config.program, &self.config.env);
+        if self.config.trusts_folder && args[0] == LAUNCH {
+            command.arg("--trust");
+        }
         command
             .arg("cloud")
             .args(args)
@@ -159,7 +164,7 @@ impl Cli {
 
     async fn launch(&self, text: &str, model: Option<&str>) -> Result<(String, String), Failure> {
         let message = format!("--message={text}");
-        let mut args = vec!["send", "--format", "json", &message];
+        let mut args = vec![LAUNCH, "--format", "json", &message];
         if let Some(model) = model {
             args.extend(["--model", model]);
         }

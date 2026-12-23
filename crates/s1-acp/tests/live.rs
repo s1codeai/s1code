@@ -161,6 +161,7 @@ async fn live_grok_cloud_agent_reads_back() {
                 format!("{} {:?}", shown["kind"], status)
             }
             DriverEvent::Text { .. } => "text".into(),
+            DriverEvent::CloudFile { path, bytes } => format!("{path} {}", bytes.len()),
             _ => "other".into(),
         };
         *counts.entry(kind).or_default() += 1;
@@ -170,6 +171,29 @@ async fn live_grok_cloud_agent_reads_back() {
     };
     eprintln!("{counts:#?}\n{ended:?}");
     assert!(counts["text"] > 0);
+}
+
+#[tokio::test]
+#[ignore = "asks the finished Grok cloud agent named by S1_GROK_CLOUD_AGENT for a screenshot"]
+async fn live_grok_cloud_agent_returns_a_screenshot() {
+    use s1_provider::attachment::image_mime_from_bytes;
+    use s1_provider::testing::{turn_ended, until_within, user_prompt};
+    let agent = std::env::var("S1_GROK_CLOUD_AGENT").unwrap();
+    let mut config = SessionConfig::new("live", std::env::current_dir().unwrap(), "grok");
+    config.env = std::env::vars().collect();
+    config.model = Some("grok-4.7".into());
+    config.resume = Some(serde_json::json!({"agent": agent, "texts": 0}).to_string());
+    config.cloud = true;
+    let mut handle = AcpProvider::grok().start(config).await.unwrap();
+    handle.send(DriverCommand::Prompt(user_prompt(
+        "Take one screenshot of the current desktop to /opt/cursor/artifacts/screen_now.png and look at it with your read tool. Change nothing else. Then reply DONE.",
+    )));
+    let events = until_within(&mut handle, Duration::from_secs(120), turn_ended).await;
+    let screen = events.iter().find_map(|event| match event {
+        DriverEvent::CloudFile { path, bytes } if path.ends_with("screen_now.png") => Some(bytes),
+        _ => None,
+    });
+    assert!(image_mime_from_bytes(screen.unwrap()).is_some());
 }
 
 #[tokio::test]

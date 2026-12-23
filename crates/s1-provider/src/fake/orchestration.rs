@@ -341,6 +341,9 @@ impl<'session> Turn<'session> {
             }
             Flow::Delegate if self.variant == Some(Variant::Nested) => self.delegate_nested().await,
             Flow::Delegate if self.variant == Some(Variant::Cloud) => self.delegate_cloud().await,
+            Flow::Delegate if self.variant == Some(Variant::CloudFiles) => {
+                self.await_cloud_files().await
+            }
             Flow::Delegate => self.delegate_reviews().await,
             Flow::Worktree => self.delegate_worktrees().await,
             Flow::Inbox => self.launch_inbox().await,
@@ -394,6 +397,18 @@ impl<'session> Turn<'session> {
         ] {
             self.mcp_call("delegate_task", json!({
                 "target": {"model": model}, "task": title, "title": title, "isolation": isolation
+            })).await?;
+        }
+        Ok(())
+    }
+
+    async fn await_cloud_files(&mut self) -> Result<(), Stop> {
+        for (title, model, isolation) in [
+            ("Connection report from macOS", "cloud-files", "cloud"),
+            ("Review the connection code", "markdown", "shared"),
+        ] {
+            self.mcp_call("delegate_task", json!({
+                "target": {"model": model}, "task": title, "title": title, "isolation": isolation, "mode": "wait"
             })).await?;
         }
         Ok(())

@@ -39,6 +39,7 @@ pub struct SessionConfig {
     pub interaction_mode: InteractionMode,
     pub auto_compact: bool,
     pub cloud: bool,
+    pub trusts_folder: bool,
 }
 
 impl SessionConfig {
@@ -68,6 +69,7 @@ impl SessionConfig {
             interaction_mode: InteractionMode::default(),
             auto_compact: true,
             cloud: false,
+            trusts_folder: false,
         }
     }
 }
@@ -129,6 +131,10 @@ pub enum DriverEvent {
     },
     CloudAgent {
         url: String,
+    },
+    CloudFile {
+        path: String,
+        bytes: Vec<u8>,
     },
     TurnCursor {
         native_id: String,

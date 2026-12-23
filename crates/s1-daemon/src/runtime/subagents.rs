@@ -264,6 +264,7 @@ impl Runtime {
                 event @ (DriverEvent::Text { .. }
                 | DriverEvent::TextDone { .. }
                 | DriverEvent::Tool { .. }
+                | DriverEvent::CloudFile { .. }
                 | DriverEvent::Plan { .. }
                 | DriverEvent::Approval(_)
                 | DriverEvent::ApprovalWithdrawn { .. }

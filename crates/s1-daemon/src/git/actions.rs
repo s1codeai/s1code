@@ -449,6 +449,9 @@ impl Engine {
             if !thread.status.is_busy() && self.store().queue_len(&thread.thread_id)? == 0 {
                 continue;
             }
+            if self.store().works_on_cloud_machine(&thread.thread_id)? {
+                continue;
+            }
             let project = self.store().project(&thread.project_id)?;
             let cwd = crate::runtime::checkout_of(&thread, &project.workspace_root);
             let checkout = repo::toplevel(&cwd)

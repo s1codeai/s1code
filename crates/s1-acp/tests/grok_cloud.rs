@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 const URL: &str = "https://cursor.com/agents/bc-1";
 const CLI: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$CLOUD/calls"
+[ "$1" = --trust ] && shift
 case "$2" in
   send)
     [ -f "$CLOUD/refusal" ] && { cat "$CLOUD/refusal" >&2; exit 1; }
@@ -177,6 +178,10 @@ impl Bench {
     }
 
     fn start<const N: usize>(&self, resume: Option<&str>) -> (DriverHandle, [Agent; N]) {
+        self.start_with(self.config(resume))
+    }
+
+    fn start_with<const N: usize>(&self, config: SessionConfig) -> (DriverHandle, [Agent; N]) {
         let mut links = VecDeque::new();
         let agents = std::array::from_fn(|_| {
             let (agent, writer, reader) = pipe();
@@ -187,14 +192,13 @@ impl Bench {
             check: Duration::from_millis(20),
             retry: Duration::from_millis(1),
         };
-        let handle =
-            grok_cloud::start_with(AcpProfile::grok(), self.config(resume), pace, move |_| {
-                match links.pop_front() {
-                    Some(io) => Ok((io, None)),
-                    None => Err(StartError::Failed("offline".into())),
-                }
-            })
-            .unwrap();
+        let handle = grok_cloud::start_with(AcpProfile::grok(), config, pace, move |_| match links
+            .pop_front()
+        {
+            Some(io) => Ok((io, None)),
+            None => Err(StartError::Failed("offline".into())),
+        })
+        .unwrap();
         (handle, agents)
     }
 }
@@ -561,6 +565,71 @@ async fn a_refused_launch_says_why() {
             ended(&[event]),
             (StopReason::Failed, Some((code, detail.to_owned())))
         );
+    }
+}
+
+#[tokio::test]
+async fn a_file_is_handed_over_once_and_before_the_step_that_shows_it() {
+    let path = "/opt/cursor/artifacts/report.md";
+    let writing = |kind: &str, status: Option<&str>| {
+        json!({
+            "sessionUpdate": kind, "toolCallId": "call-write", "kind": "edit", "title": "Write",
+            "status": status, "rawInput": {"path": path, "variant": "Write"},
+            "content": [{"type": "diff", "path": path, "oldText": null, "newText": "# Report\n"}],
+        })
+    };
+    let handed_over = |events: &[DriverEvent]| -> Vec<bool> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::CloudFile { path: at, bytes } => {
+                    assert_eq!((at.as_str(), bytes.as_slice()), (path, &b"# Report\n"[..]));
+                    Some(true)
+                }
+                DriverEvent::Tool { status, .. } if status.is_terminal() => Some(false),
+                _ => None,
+            })
+            .collect()
+    };
+    let bench = Bench::new("RUNNING");
+    let (mut handle, [mut first, mut second]) = bench.start(None);
+    handle.send(say("Write the report."));
+    first.open(&[]).await;
+    let live = [
+        writing("tool_call", None),
+        writing("tool_call_update", Some("completed")),
+    ];
+    first
+        .play(&live.map(|step| update("bc-1", &step, false)))
+        .await;
+    let shown = until(
+        &mut handle,
+        |event| matches!(event, DriverEvent::Tool { status, .. } if status.is_terminal()),
+    )
+    .await;
+    assert_eq!(handed_over(&shown), [true, false]);
+    drop(first);
+
+    bench.status("FINISHED");
+    let replayed = writing("tool_call", Some("completed"));
+    second.open(&[update("bc-1", &replayed, true)]).await;
+    let after = until(&mut handle, turn_ended).await;
+    assert_eq!(handed_over(&after), Vec::<bool>::new());
+}
+
+#[tokio::test]
+async fn only_a_worktree_of_our_own_is_trusted_for_the_launch() {
+    for (own, call) in [(true, "--trust cloud send "), (false, "cloud send ")] {
+        let bench = Bench::new("FINISHED");
+        let mut config = bench.config(None);
+        config.trusts_folder = own;
+        let (mut handle, [mut agent]) = bench.start_with(config);
+        handle.send(say("Check the build on macOS."));
+        agent.open(&recorded("after")).await;
+        until(&mut handle, turn_ended).await;
+        let calls = bench.calls();
+        assert!(calls[0].starts_with(call), "{calls:?}");
+        assert!(calls[1..].iter().all(|call| call.starts_with("cloud get")));
     }
 }
 

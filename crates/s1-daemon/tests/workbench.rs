@@ -34,6 +34,7 @@ use s1_transport::Connection;
 mod common;
 
 struct Harness {
+    store: Arc<Store>,
     client: DaemonClient,
     events: tokio::sync::mpsc::UnboundedReceiver<EventFrame>,
     project: ProjectSummary,
@@ -92,7 +93,7 @@ fn repo(dir: &Path) {
 
 async fn setup(init: impl FnOnce(&Path)) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
-    let engine = Engine::new(store, common::fake_launcher(Duration::ZERO), "test");
+    let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
     engine.start_project_auto_pull();
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
@@ -124,6 +125,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
         .await
         .unwrap();
     Harness {
+        store,
         client,
         events,
         project,
@@ -567,7 +569,7 @@ async fn vcs_ref_switch_preserves_dirty_and_option_like_paths() {
 }
 
 #[tokio::test]
-async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
+async fn only_a_chat_running_here_blocks_ref_changes_on_its_checkout_and_none_blocks_commits() {
     let mut h = setup(repo).await;
     h.subscribe().await;
     h.client
@@ -636,6 +638,20 @@ async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
         .await
         .unwrap();
     assert!(matches!(committed.commit, GitCommitStep::Created { .. }));
+
+    let page = Some("https://example.com/agents/1".to_owned());
+    for (url, blocked) in [(None, true), (page, false)] {
+        let run = s1_protocol::model::CloudRun { url };
+        h.store.set_cloud(&h.thread, &run).unwrap();
+        let switched = h
+            .client
+            .request::<VcsSwitchRef>(&VcsSwitchRefParams {
+                checkout: h.project_checkout(),
+                ref_name: "main".into(),
+            })
+            .await;
+        assert_eq!(switched.is_err(), blocked, "{switched:?}");
+    }
 }
 
 #[tokio::test]

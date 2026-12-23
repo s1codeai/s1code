@@ -395,7 +395,9 @@ fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
             }),
         None => None,
     };
-    let summary = terminal.then(|| task.summary.clone()).flatten();
+    let summary = terminal
+        .then(|| crate::mcp::wake::result_of(engine, task))
+        .flatten();
     Ok(TaskView {
         task_id: task.task_id.clone(),
         child_thread_id: child.cloned(),

@@ -1,24 +1,21 @@
-import { computed, Scroll, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
-import { keptScroll } from "../../lib/scroll";
-import { currentEnvId, currentThreadId } from "../../store/selection";
+import { currentEnvId, currentThread, currentThreadId } from "../../store/selection";
 import { fileKind, type WorkspaceSubject } from "../../store/assets";
-import { DownloadButton, FilePreview } from "../thread/openFile";
+import { CloudOnly, DownloadButton, FilePreview } from "../thread/openFile";
+import { FileMarkdown, MarkdownToggle } from "../thread/FileMarkdown";
 import { absolutePath, isHostPath, rootOf } from "../../store/session";
 import type { FailureCode, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
 import { ResultPane } from "../../ui/Result";
-import { Markdown } from "../../ui/Markdown";
 import { FileIcon } from "../../ui/FileIcon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { PanelNote } from "../../ui/PanelBar";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
-import { threadImageResolver } from "../thread/images";
 import { copyFeedback, copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { clearFileLine, fileLineTarget, recentFiles } from "../../shared/panes";
@@ -28,7 +25,6 @@ import { fileLineNumbers, fileWrap, isMarkdown, markdownRendered, type FileDoc }
 import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
-import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function workspaceFile(path: string): WorkspaceSubject {
   return { kind: "workspace", envId: currentEnvId() ?? "", threadId: currentThreadId(), path };
@@ -59,14 +55,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
     <>
       <DownloadButton subject={workspaceFile(props.path)} testID="file-download" />
       <If when={isMarkdown(props.path)}>
-        <IconButton
-          icon={markdownRendered() ? "code" : "file"}
-          size="small"
-          label={markdownRendered() ? t("files.showSource") : t("files.showPreview")}
-          tip
-          onPress={() => { props.doc.clearSelection(); markdownRendered.set(!markdownRendered()); }}
-          testID="file-markdown-toggle"
-        />
+        <MarkdownToggle onToggle={props.doc.clearSelection} />
       </If>
     </>
   );
@@ -221,7 +210,11 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
         when={ready()}
         else={
           <If when={props.doc.loading()} else={
-            <FilePanelError text={readFailure(props.doc.view()?.error)} testID="file-read-error" retryID="file-read-retry" retry={props.doc.retry} />
+            <If when={props.doc.view()?.error === "notFound" ? currentThread()?.cloudUrl : undefined} else={
+              <FilePanelError text={readFailure(props.doc.view()?.error)} testID="file-read-error" retryID="file-read-retry" retry={props.doc.retry} />
+            }>
+              {(page) => <CloudOnly page={page()} />}
+            </If>
           }>
             <FilePanelLoading testID="file-loading" label={t("files.loading")} />
           </If>
@@ -257,9 +250,7 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
                   }
                 >
                   <ResultPane scope={key()} copier={copyFeedback}>
-                    <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown" {...keptScroll(() => `preview:${key()}`)}>
-                      <Markdown windowed text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
-                    </Scroll>
+                    <FileMarkdown text={value().text} place={key()} envId={currentEnvId()} threadId={currentThreadId()} path={props.path} />
                   </ResultPane>
                 </If>
               )}

@@ -1,5 +1,5 @@
 use std::fs::{File, Metadata};
-use std::io;
+use std::io::{self, Read};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -18,6 +18,7 @@ use s1_protocol::asset::{
 use s1_protocol::ops::AttachmentImageParams;
 use s1_protocol::platform::canonicalize;
 use s1_protocol::{ErrorCode, RpcError, Timestamp};
+use s1_provider::attachment::image_mime_from_bytes;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
@@ -53,6 +54,14 @@ struct Opened {
     file: File,
     metadata: Metadata,
     identity: String,
+}
+
+impl Opened {
+    fn image_mime(&mut self) -> Option<&'static str> {
+        let mut head = [0; 12];
+        self.file.read_exact(&mut head).ok()?;
+        image_mime_from_bytes(&head)
+    }
 }
 
 fn open(path: &Path) -> io::Result<Opened> {
@@ -133,9 +142,7 @@ impl Engine {
         let workspace = matches!(params.subject, AssetSubject::Workspace { .. });
         let (path, name, hint) = match params.subject {
             AssetSubject::Workspace { thread_id, path } => {
-                let root = self.thread_workspace(&thread_id)?;
-                let file = files::resolve_readable(&root, &path, &self.host_access(&self.home()))?;
-                (file, path, String::new())
+                (self.thread_file(&thread_id, &path)?, path, String::new())
             }
             AssetSubject::Attachment {
                 thread_id,
@@ -168,12 +175,17 @@ impl Engine {
         if name.len() > 1024 || name.chars().any(char::is_control) || hint.len() > 256 {
             return Err(ErrorCode::InvalidParams.into());
         }
-        let file = open(&path).map_err(|_| RpcError::not_found("file", name))?;
-        let (kind, mime) = if workspace {
+        let mut file = open(&path).map_err(|_| RpcError::not_found("file", name))?;
+        let (kind, mut mime) = if workspace {
             s1_protocol::asset::workspace_preview(original)
         } else {
             preview_type(original, &hint)
         };
+        if kind == PreviewKind::Image
+            && let Some(actual) = file.image_mime()
+        {
+            actual.clone_into(&mut mime);
+        }
         let download = params.purpose == AssetPurpose::Download;
         let grant = Grant {
             name: name.to_owned(),

@@ -485,6 +485,7 @@ impl Runtime {
             interaction_mode: thread.interaction_mode,
             auto_compact: true,
             cloud: thread.cloud.is_some(),
+            trusts_folder: self.works_in_own_checkout(thread),
         }
     }
 

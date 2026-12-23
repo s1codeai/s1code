@@ -25,6 +25,7 @@ use serde_json::Value;
 
 use crate::agent::launcher::Launcher;
 use crate::clock::Clock;
+use crate::cloud_files;
 use crate::rpc::hub::Hub;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
 use crate::store::{RecoveryReport, Store};
@@ -401,7 +402,7 @@ impl Engine {
     }
 
     fn resume_checkpoints(&self) -> Result<(), RpcError> {
-        self.clean_up_checkpoints();
+        self.clean_up_deleted_threads();
         for turn in self.store().turns_missing_checkpoints()? {
             let (thread_id, _) = self.store().turn_ordinal(&turn)?;
             let thread = self.store().thread(&thread_id)?;
@@ -509,9 +510,12 @@ impl Engine {
         })
     }
 
-    pub(super) fn clean_up_checkpoints(&self) {
+    pub(super) fn clean_up_deleted_threads(&self) {
         let checkpoints = Arc::clone(&self.shared.checkpoints);
         let store = Arc::clone(&self.shared.store);
+        if let Err(error) = cloud_files::drop_orphans(&self.home(), &store) {
+            tracing::error!(%error, "cloud file cleanup failed");
+        }
         tokio::spawn(async move { checkpoints.clean_up(&store).await });
     }
 

@@ -1,4 +1,4 @@
-import { Image, resource, Scroll, signal, Video, View, type JSX, type ViewRef } from "nsh";
+import { Image, openUrl, resource, Scroll, signal, Video, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { task } from "../../lib/reactive";
@@ -8,6 +8,7 @@ import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, work
 import { assetResource, fileAction, fileKey, fileKind, filePath, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
 import { currentEnvId, currentThreadId } from "../../store/selection";
+import { threadOf } from "../../store/session";
 import type { AssetView, PreviewKind } from "../../store/types";
 import { AudioPreview } from "../../ui/AudioPreview";
 import { Button } from "../../ui/Button";
@@ -25,6 +26,8 @@ import { Txt } from "../../ui/Txt";
 import { type FailureSlot } from "../../ui/failure";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { formatBytes } from "../workbench/fileTree";
+import { isMarkdown, markdownRendered } from "../workbench/files";
+import { FileMarkdown, MarkdownToggle } from "./FileMarkdown";
 import { baseName } from "./paths";
 
 export type { AttachmentSubject, FileSubject, WorkspaceSubject } from "../../store/assets";
@@ -99,22 +102,31 @@ function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
 
 const TEXT_LIMIT = 256 * 1024;
 
-function AssetText(props: { asset: AssetView; name: string; mermaid: boolean; line?: number; place: string }) {
+function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boolean; source?: boolean }) {
   const text = resource(() => props.asset.url, async (url, { signal }) => {
     if (!props.asset.sizeBytes) return "";
     const reply = await fetch(url, { headers: { Range: `bytes=0-${TEXT_LIMIT - 1}` }, signal });
     if (!reply.ok) throw new Error("File preview unavailable");
     return reply.text();
   });
-  const code = (content: string) => <CodeView path={props.name} testID="file-text" line={props.line} place={props.place} text={content} wrap={false} />;
+  const name = () => fileName(props.subject);
+  const place = () => JSON.stringify(props.subject);
+  const code = (content: string) => (
+    <CodeView path={name()} testID="file-text" line={props.subject.kind === "workspace" ? props.subject.line : undefined} place={place()} text={content} wrap={false} />
+  );
+  const plain = () => (
+    <If when={!props.source && isMarkdown(name()) && markdownRendered()} else={code(text() ?? "")}>
+      <FileMarkdown text={text() ?? ""} place={place()} envId={props.subject.envId} threadId={props.subject.threadId} path={filePath(props.subject)} />
+    </If>
+  );
   return (
     <View class="h-full w-full min-h-0">
       <If when={text.error()} else={
         <If when={text() !== undefined} else={<SkeletonBar class="m-3 h-3 w-32" />}>
-          <If when={props.mermaid} else={code(text() ?? "")}>
+          <If when={props.mermaid} else={plain()}>
             <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="p-3">
               <MermaidBlock code={text() ?? ""} streaming={false}
-                codeView={(value) => <CodeView path={props.name} text={value} wrap inline="body" />} />
+                codeView={(value) => <CodeView path={name()} text={value} wrap inline="body" />} />
             </Scroll>
           </If>
           <If when={props.asset.sizeBytes > TEXT_LIMIT}><PanelNote text={t("files.truncated")} /></If>
@@ -143,12 +155,25 @@ function AssetBody(props: { subject: FileSubject; asset: AssetView; area: Area; 
     case "mermaid":
     case "text":
       if (props.binary) return <InfoCard subject={props.subject} asset={props.asset} />;
-      return <AssetText asset={props.asset} name={name} mermaid={kind === "mermaid"} place={JSON.stringify(props.subject)}
-        line={props.subject.kind === "workspace" ? props.subject.line : undefined} />;
+      return <AssetText asset={props.asset} subject={props.subject} mermaid={kind === "mermaid"} source={props.source} />;
     case "model":
     case "file":
       return <InfoCard subject={props.subject} asset={props.asset} />;
   }
+}
+
+export function CloudOnly(props: { page: string }) {
+  return (
+    <PanelNote centered testID="file-cloud-only" text={t("files.cloudOnly")}>
+      <View class="mt-2">
+        <Button variant="outline" size="small" testID="file-cloud-page" label={t("agent.openCloudPage")} onPress={() => void openUrl(props.page)} />
+      </View>
+    </PanelNote>
+  );
+}
+
+function cloudPage({ kind, envId, threadId }: FileSubject) {
+  return kind === "workspace" && threadId ? threadOf(threadId, envId)?.cloudUrl : undefined;
 }
 
 export function FilePreview(props: { subject: FileSubject; area?: Area; source?: boolean; binary?: boolean }) {
@@ -176,9 +201,13 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
           </Each>}
         </If>
       }>
-        <PanelNote centered testID="asset-unavailable" text={problem()}>
-          <If when={!asset.offline() && !asset.denied()}><Button variant="outline" size="small" label={t("files.retry")} onPress={retry} /></If>
-        </PanelNote>
+        <If when={asset.offline() || asset.denied() ? undefined : cloudPage(props.subject)} else={
+          <PanelNote centered testID="asset-unavailable" text={problem()}>
+            <If when={!asset.offline() && !asset.denied()}><Button variant="outline" size="small" label={t("files.retry")} onPress={retry} /></If>
+          </PanelNote>
+        }>
+          {(page) => <CloudOnly page={page()} />}
+        </If>
       </If>
     </View>
   );
@@ -190,6 +219,7 @@ export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
       <PanelBar testID="files-bar" lead="text">
         <View class="min-w-0 flex-1"><Txt lines={1} middle>{fileName(props.subject)}</Txt></View>
         <DownloadButton subject={props.subject} testID="file-download" />
+        <If when={!props.source && isMarkdown(fileName(props.subject))}><MarkdownToggle /></If>
       </PanelBar>
       <View class="relative min-h-0 flex-1" testID="file-viewer">
         <ResultPane scope={fileKey(props.subject)} copier={copyFeedback}>

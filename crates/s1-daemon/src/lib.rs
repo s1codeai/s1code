@@ -6,6 +6,7 @@ pub mod awake;
 mod browser;
 pub mod checkpoint;
 pub mod clock;
+mod cloud_files;
 pub mod engine;
 pub mod environment_label;
 pub mod forge;
