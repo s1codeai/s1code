@@ -22,7 +22,7 @@ impl DaemonLaunch {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.home.join("client-launch.lock"))?;
+            .open(self.home.join(s1_protocol::platform::CLIENT_LAUNCH_LOCK))?;
         if !try_exclusive(&guard)? || occupied(&self.home.join(s1_protocol::platform::DAEMON_LOCK))?
         {
             return Ok(None);

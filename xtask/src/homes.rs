@@ -254,7 +254,7 @@ const HOMES: &[Home] = &[
         extensions: RUST,
         code: Code::All,
         homes: &["crates/s1-transport/src/parts.rs"],
-        fix: "compress and split large messages with s1_transport::Packed",
+        fix: "use s1_transport::Packed for large messages or s1_transport::deflate for raw DEFLATE streams",
     },
     Home {
         name: "socket-upgrade",
@@ -504,7 +504,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "daemon-ownership-locks",
-        pattern: r#""(?:daemon|(?:run/)?serve|service-launcher)\.lock""#,
+        pattern: r#""(?:daemon|(?:run/)?serve|service-launcher|client-launch)\.lock""#,
         scan: PLATFORM_RUST,
         extensions: RUST,
         code: Code::All,
@@ -2099,6 +2099,11 @@ mod tests {
                 "read-cache",
                 "struct ReadCache<K, V> {}",
                 "ReadCache::new(1, 1)",
+            ),
+            (
+                "daemon-ownership-locks",
+                r#"home.join("client-launch.lock")"#,
+                "home.join(s1_protocol::platform::CLIENT_LAUNCH_LOCK)",
             ),
             (
                 "split-messages",

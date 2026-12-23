@@ -116,6 +116,15 @@ fn target() -> Target {
 async fn attaching_starts_a_daemon_once_and_release_stops_only_that_one() {
     let host = Host::new();
     host.install(DAEMON);
+    let home = host.path(".s1code");
+    std::fs::create_dir_all(home.join("runtime")).unwrap();
+    std::fs::write(home.join(platform::DAEMON_LOCK), "").unwrap();
+    std::fs::write(
+        home.join("runtime").join(platform::SERVICE_LAUNCHER_LOCK),
+        "",
+    )
+    .unwrap();
+    let client = std::fs::File::create(home.join(platform::CLIENT_LAUNCH_LOCK)).unwrap();
     let expected = Attached {
         environment: ENVIRONMENT.into(),
         listener: "192.168.1.9:4100".parse().unwrap(),
@@ -123,9 +132,12 @@ async fn attaching_starts_a_daemon_once_and_release_stops_only_that_one() {
     };
     assert_eq!(host.attach(Purpose::Pair).await, Ok(expected.clone()));
     let started = host.pid().unwrap();
+    let released = client.try_lock();
+    drop(client);
     assert_eq!(host.attach(Purpose::Pair).await, Ok(expected.clone()));
     assert_eq!(host.pid().unwrap(), started);
     host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    released.unwrap();
     assert_eq!(host.pid(), None);
     assert!(!host.path(".s1code/up").exists());
 
@@ -354,10 +366,64 @@ esac
         })
     );
     let longest = powershell(
-        ATTACH.windows,
-        &[LAUNCHER, "0.1.4", RELEASES, APPLICATIONS, "pair"],
-    );
+        &ATTACH.windows,
+        &[
+            &"a".repeat(43),
+            "0.1.4-nightly.20261224",
+            RELEASES,
+            APPLICATIONS,
+            "pair",
+        ],
+    )
+    .unwrap();
     assert!(longest.len() < 8191 && !longest.contains(['$', '`', '%']));
+}
+
+#[test]
+#[ignore = "requires pwsh on PATH"]
+fn powershell_waits_for_an_external_owner_and_leaves_it_running() {
+    for owner in [platform::WINDOWS_DAEMON_LOCK, platform::CLIENT_LAUNCH_LOCK] {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join("run")).unwrap();
+        std::fs::write(home.join("environment-id"), ENVIRONMENT).unwrap();
+        std::fs::write(home.join("remote-port"), "4100").unwrap();
+        install_script(
+            home,
+            "s1-daemon.exe",
+            r#"#!/bin/sh
+if [ ! -f "$2/ready" ]; then echo yes >"$2/ready"; exit 1; fi
+if [ "$3" = pair ]; then echo 'Token: ABCD'; fi
+"#,
+        );
+        let run = |script: &Script, args: &[&str]| {
+            let command = powershell(&script.windows, args).unwrap();
+            let (_, body) = command.split_once(" -Command \"").unwrap();
+            let body = body.strip_suffix('"').unwrap();
+            let result = std::process::Command::new("pwsh")
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(format!(
+                    "$env:PATH = $env:S1_HOME\n$hold = [IO.File]::Open((Join-Path $env:S1_HOME '{owner}'),'OpenOrCreate','ReadWrite','None')\n{body}"
+                ))
+                .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+                .env("S1_HOME", home)
+                .env("HOME", home)
+                .env("LOCALAPPDATA", home)
+                .env("USERPROFILE", home)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            String::from_utf8(result.stdout).unwrap()
+        };
+        let result = run(&ATTACH, &[LAUNCHER, "1.2.3", "", "", "pair"]);
+        assert!(!result.contains("step start"), "{owner}: {result}");
+        assert_eq!(
+            attached(&result).map(|v| v.code),
+            Ok(Some("ABCD".to_owned())),
+            "{owner}: {result:?}"
+        );
+        assert!(run(&RELEASE, &[LAUNCHER, ENVIRONMENT]).contains("release borrowed"));
+    }
 }
 
 #[test]
@@ -712,7 +778,7 @@ pub(super) fn isolated_scripts(script: &Script, target: &Target) -> (String, Str
         .as_ref()
         != Some(target)
     {
-        return (script.posix.into(), script.windows.into());
+        return (script.posix.clone(), script.windows.clone());
     }
     let name = isolated_home();
     let (param, tail) = script.windows.split_once('\n').unwrap();
@@ -884,6 +950,41 @@ async fn a_single_missed_ready_check_must_not_spawn_another_copy() {
     host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
     assert!(second.is_ok(), "{second:?}");
     assert!(!host.path(".s1code/duplicate").exists());
+}
+
+#[tokio::test]
+async fn an_external_owner_can_finish_starting_without_an_ssh_launch() {
+    for file in [
+        platform::DAEMON_LOCK,
+        &format!("runtime/{}", platform::SERVICE_LAUNCHER_LOCK),
+        platform::CLIENT_LAUNCH_LOCK,
+    ] {
+        let host = Host::new();
+        host.install(
+            &DAEMON
+                .replace(
+                    "devices)",
+                    "devices) if [ ! -e \"$root/up\" ]; then touch \"$root/up\"; exit 1; fi;",
+                )
+                .replace(
+                    "serve)",
+                    "serve) echo duplicate >\"$root/duplicate\"; exit 1;",
+                ),
+        );
+        let home = host.path(".s1code");
+        std::fs::create_dir_all(home.join("runtime")).unwrap();
+        std::fs::write(home.join("environment-id"), ENVIRONMENT).unwrap();
+        std::fs::write(home.join("remote-port"), "4100").unwrap();
+        let guard = std::fs::File::create(home.join(file)).unwrap();
+        guard.try_lock().unwrap();
+        let opened = host.attach(Purpose::Open).await;
+        assert!(opened.is_ok(), "{file}: {opened:?}");
+        assert!(!home.join("ssh/daemon.log").exists(), "{file}");
+        assert!(!home.join("duplicate").exists(), "{file}");
+        assert!(host.pid().is_none());
+        host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+        assert!(home.join("up").exists());
+    }
 }
 
 #[tokio::test]

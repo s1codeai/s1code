@@ -1,11 +1,14 @@
 pub use dunce::canonicalize;
 
-#[cfg(windows)]
-pub const DAEMON_LOCK: &str = "run/serve.lock";
-#[cfg(unix)]
-pub const DAEMON_LOCK: &str = "daemon.lock";
-#[cfg(unix)]
+pub const WINDOWS_DAEMON_LOCK: &str = "run/serve.lock";
+pub const UNIX_DAEMON_LOCK: &str = "daemon.lock";
 pub const SERVICE_LAUNCHER_LOCK: &str = "service-launcher.lock";
+pub const CLIENT_LAUNCH_LOCK: &str = "client-launch.lock";
+
+#[cfg(unix)]
+pub use UNIX_DAEMON_LOCK as DAEMON_LOCK;
+#[cfg(windows)]
+pub use WINDOWS_DAEMON_LOCK as DAEMON_LOCK;
 
 #[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;

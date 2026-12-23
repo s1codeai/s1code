@@ -74,15 +74,31 @@ answer() {
   esac
 }
 
+try_launch_lock() {
+  if command -v flock >/dev/null 2>&1; then
+    flock -n 0
+  else
+    perl -e 'flock(STDIN, 6) or exit 1'
+  fi
+}
+
+can_launch() {
+  for file in "$root/runtime/@service-lock@" "$root/@daemon-lock@"; do
+    [ ! -f "$file" ] || try_launch_lock <"$file" || return 1
+  done
+  try_launch_lock <&8
+}
+
 resume_daemon() {
+  exec 8>>"$root/@client-lock@"
   existing="$(cat "$state/pid" 2>/dev/null || true)"
   saved="$(cat "$state/identity" 2>/dev/null || true)"
-  [ -n "$saved" ] && [ "$(identity "$existing" || true)" = "$saved" ] || return 1
   tries=0
-  while [ "$(identity "$existing" || true)" = "$saved" ]; do
+  deadline=$(($(date +%s) + 60))
+  while { [ -n "$saved" ] && [ "$(identity "$existing" || true)" = "$saved" ]; } || ! can_launch; do
     if grant="$(answer)"; then return 0; fi
     tries=$((tries + 1))
-    [ "$tries" -lt 50 ] || fail start
+    [ "$tries" -lt 300 ] && [ "$(date +%s)" -lt "$deadline" ] || fail start
     sleep 0.2
   done
   return 1
@@ -91,7 +107,7 @@ resume_daemon() {
 start_daemon() {
   say step start
   rm -f "$state/legacy-listener"
-  nohup "$daemon" --home "$root" serve 9>&- >"$state/daemon.log" 2>&1 </dev/null &
+  nohup "$daemon" --home "$root" serve 8>&- 9>&- >"$state/daemon.log" 2>&1 </dev/null &
   pid=$!
   waited=0
   while [ "$waited" -lt 300 ]; do

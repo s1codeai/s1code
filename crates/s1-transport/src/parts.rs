@@ -65,7 +65,7 @@ impl Packed {
     }
 }
 
-fn deflate(message: &[u8]) -> Result<Vec<u8>> {
+pub fn deflate(message: &[u8]) -> Result<Vec<u8>> {
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(LEVEL));
     encoder.write_all(message)?;
     encoder.finish()

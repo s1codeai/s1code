@@ -3,10 +3,11 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
+use s1_protocol::platform;
 use s1_protocol::update::VERSION;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -27,21 +28,27 @@ pub(super) use manager::retain;
 pub use manager::{close_all, retire, retiring};
 
 struct Script {
-    posix: &'static str,
-    windows: &'static str,
+    posix: String,
+    windows: String,
 }
 
-const ATTACH: Script = Script {
-    posix: concat!(include_str!("ssh/lock.sh"), include_str!("ssh/attach.sh")),
-    windows: concat!(include_str!("ssh/lock.ps1"), include_str!("ssh/attach.ps1")),
-};
-const RELEASE: Script = Script {
-    posix: concat!(include_str!("ssh/lock.sh"), include_str!("ssh/release.sh")),
+static ATTACH: LazyLock<Script> = LazyLock::new(|| Script {
+    posix: concat!(include_str!("ssh/lock.sh"), include_str!("ssh/attach.sh"))
+        .replace("@daemon-lock@", platform::UNIX_DAEMON_LOCK)
+        .replace("@service-lock@", platform::SERVICE_LAUNCHER_LOCK)
+        .replace("@client-lock@", platform::CLIENT_LAUNCH_LOCK),
+    windows: concat!(include_str!("ssh/lock.ps1"), include_str!("ssh/attach.ps1"))
+        .replace("@daemon-lock@", platform::WINDOWS_DAEMON_LOCK)
+        .replace("@client-lock@", platform::CLIENT_LAUNCH_LOCK),
+});
+static RELEASE: LazyLock<Script> = LazyLock::new(|| Script {
+    posix: concat!(include_str!("ssh/lock.sh"), include_str!("ssh/release.sh")).to_owned(),
     windows: concat!(
         include_str!("ssh/lock.ps1"),
         include_str!("ssh/release.ps1")
-    ),
-};
+    )
+    .to_owned(),
+});
 const UNSUPPORTED: &str = "s1-attach error platform";
 const SSH_FAILED: i32 = 255;
 const RELEASES: &str = "https://github.com/s1codeai/s1code/releases";
@@ -315,17 +322,19 @@ fn login_shell(args: &[&str]) -> String {
     format!("sh -c {}", quoted(&script))
 }
 
-fn powershell(script: &str, args: &[&str]) -> String {
+fn powershell(script: &str, args: &[&str]) -> Result<String, Error> {
     let args: String = args
         .iter()
         .map(|arg| format!(" '{}'", arg.replace('\'', "''")))
         .collect();
-    let script = base64::engine::general_purpose::STANDARD.encode(script);
-    format!(
+    let payload = s1_transport::deflate(script.as_bytes()).map_err(|_| Error::Start)?;
+    let script = base64::engine::general_purpose::STANDARD.encode(payload);
+    Ok(format!(
         "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"& \
-         ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(\
-         [Convert]::FromBase64String('{script}')))){args}\""
-    )
+         ([ScriptBlock]::Create(([IO.StreamReader]::new([IO.Compression.DeflateStream]::new(\
+         [IO.MemoryStream]::new([Convert]::FromBase64String('{script}')),\
+         [IO.Compression.CompressionMode]::Decompress))).ReadToEnd())){args}\""
+    ))
 }
 
 fn explain(stderr: &str) -> Error {
@@ -474,12 +483,12 @@ impl Ssh {
         #[cfg(all(test, unix))]
         let (unix, windows) = (isolated.0.as_str(), isolated.1.as_str());
         #[cfg(not(all(test, unix)))]
-        let (unix, windows) = (script.posix, script.windows);
+        let (unix, windows) = (script.posix.as_str(), script.windows.as_str());
         let posix = self.say(target, &login_shell(args), unix, limit).await?;
         if posix.ok && !posix.stdout.contains(UNSUPPORTED) {
             return Ok(posix.stdout);
         }
-        let windows = powershell(windows, args);
+        let windows = powershell(windows, args)?;
         let windows = self.say(target, &windows, "", limit).await?;
         match (windows.ok, posix.ok) {
             (true, _) => Ok(windows.stdout),

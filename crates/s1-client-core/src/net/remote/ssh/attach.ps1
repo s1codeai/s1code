@@ -46,15 +46,25 @@ function Answer {
   if ($LASTEXITCODE -eq 0) { , @($lines) } else { $null }
 }
 
+function Reserve-Launch {
+  $path = Join-Path $root '@daemon-lock@'
+  try {
+    if ([IO.File]::Exists($path)) { [IO.File]::Open($path,'Open','Read','None').Dispose() }
+    $script:launch = [IO.File]::Open((Join-Path $root '@client-lock@'),'OpenOrCreate','ReadWrite','None')
+    return $true
+  } catch [IO.IOException] { return $false }
+}
+
 function Resume-Daemon {
   $id = Get-Content "$state\pid" -ErrorAction SilentlyContinue
   $born = Get-Content "$state\born" -ErrorAction SilentlyContinue
-  if (!$id -or !$born) { return $null }
-  foreach ($tick in 1..50) {
-    $proc = Get-Process -Id $id -ErrorAction SilentlyContinue
-    if (!$proc -or $proc.StartTime.ToUniversalTime().Ticks -ne [long]$born) { return $null }
+  $until = [DateTime]::UtcNow.AddSeconds(60)
+  foreach ($tick in 1..300) {
+    $proc = if ($id -and $born) { Get-Process -Id $id -ErrorAction SilentlyContinue }
+    if ((!$proc -or $proc.StartTime.ToUniversalTime().Ticks -ne [long]$born) -and (Reserve-Launch)) { return $null }
     $reply = Answer
     if ($reply) { return $reply }
+    if ([DateTime]::UtcNow -ge $until) { break }
     Start-Sleep -Milliseconds 200
   }
   Fail 'start'
@@ -115,5 +125,8 @@ try {
   }
 } catch {
   Say 'error' 'start'
-} finally { $lock.Dispose() }
+} finally {
+  if ($script:launch) { $script:launch.Dispose() }
+  $lock.Dispose()
+}
 exit 0
