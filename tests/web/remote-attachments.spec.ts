@@ -1,12 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
+import { paste, pixel } from "./paste";
 import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
 
 type Frame = { id: string; op: string; params: Record<string, unknown> };
 type Sent = { key: unknown; text: unknown; files: string[] };
 type Wire = { forward: () => void; refuse: (code: string, params?: object) => void; drop: () => Promise<void> };
-
-import { paste, pixel } from "./paste";
 
 async function intercept(page: Page, handle: (frame: Frame, wire: Wire) => void) {
   const sent: Sent[] = [];
@@ -448,6 +447,7 @@ test("closing a side chat before the host confirms its first message keeps the c
   first.forward();
   await page.getByTestId("details-side").click();
   await expect(side.getByTestId(/bubble-text-/)).toHaveText(question);
+  await expect(side.getByTestId("side-copy-answer")).toBeVisible();
   expect(removed).toEqual([]);
   await markDone(page, parent);
 });

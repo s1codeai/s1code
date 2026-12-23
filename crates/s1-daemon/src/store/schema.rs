@@ -700,6 +700,82 @@ mod tests {
     }
 
     #[test]
+    fn local_work_and_pairings_survive_each_machine_link_migration() -> anyhow::Result<()> {
+        use crate::store::Store;
+        use s1_protocol::ids::{TaskId, ThreadId};
+        let grants = |db: &Connection| {
+            db.query_row(
+                "SELECT s.scopes, s.standard_access, p.scopes, p.standard_access
+                 FROM auth_sessions s, pairing_links p
+                 WHERE s.id='fixture-session' AND p.digest='fixture-grant'",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, bool>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, bool>(3)?,
+                    ))
+                },
+            )
+        };
+        for stopped_at in 48..=53 {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("fixture.sqlite3");
+            std::fs::write(
+                &path,
+                include_bytes!("../../tests/fixtures/schema-v48.sqlite3"),
+            )?;
+            let mut db = Connection::open(&path)?;
+            configure(&db)?;
+            let original = grants(&db)?;
+            for (version, step) in MIGRATIONS
+                .iter()
+                .filter(|(v, _)| *v > 48 && *v <= stopped_at)
+            {
+                apply(&mut db, *version, step)?;
+            }
+            assert_eq!(
+                db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+                stopped_at
+            );
+            drop(db);
+
+            let store = Store::open(&path)?;
+            let id = ThreadId::from_raw("fixture-thread");
+            assert!(store.thread(&id)?.handoff.is_none());
+            assert!(store.peer_session_for_thread(&id)?.is_none());
+            assert!(store.moved_branches(&id)?.is_empty());
+            let task = store
+                .task(&TaskId::from_raw("fixture-local-task"))?
+                .unwrap();
+            assert_eq!(task.summary.as_deref(), Some("Local review finished"));
+            assert!(task.remote_child.is_none() && task.remote_stop.is_none());
+            drop(store);
+
+            let mut db = Connection::open(&path)?;
+            configure(&db)?;
+            assert_eq!(migrate(&mut db)?, SCHEMA_VERSION);
+            assert_eq!(grants(&db)?, original);
+            assert_eq!(
+                db.execute("DELETE FROM auth_sessions WHERE id='fixture-session'", [])?,
+                1
+            );
+            assert!(db.query_row(
+                "SELECT issuer_session IS NULL FROM pairing_links WHERE digest='fixture-grant'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )?);
+            assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+            assert_eq!(
+                db.pragma_query_value(None, "integrity_check", |r| r.get::<_, String>(0))?,
+                "ok"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn migrates_checked_in_databases_to_latest() {
         for (version, fixture) in [
             (

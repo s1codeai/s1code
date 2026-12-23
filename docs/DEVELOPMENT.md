@@ -220,8 +220,23 @@ Pick the lowest layer that reproduces the issue.
 | Approvals, reconnect, crash recovery | `cargo test -p s1-daemon --test session` and `./scripts/live-e2e.sh` |
 | Orchestration and `/mcp` tools | `cargo test -p s1-daemon --test mcp` |
 | Settings persistence and hot reload | `cargo test -p s1-daemon --test settings` |
+| Machine grants and revocation | `cargo test -p s1-daemon --features dev-ws,fake-agent --test session peers::` |
+| Remote work, lost handoff receipts and restart | `cargo test -p s1-daemon --features dev-ws,fake-agent --test mcp links::` |
+| Machine map, linking and handoff | `npm --prefix tests/web test -- remote-settings.spec.ts peer-request.spec.ts handoff.spec.ts` |
 | Layout, styles, and themes | `./scripts/dev.sh` and a capture of the preview (§5.5) |
 | Window, focus, shortcuts, IME, native controls | `./scripts/shots.sh <suite> macos` or `./scripts/native.sh <port>`, only when the developer asks |
+
+### SSH lifecycle
+
+Run `cargo test -p s1-client-core --features net --lib net::remote::ssh::tests` on macOS or Linux. With `pwsh` on the path, `cargo test -p s1-client-core --features net --lib powershell_waits_for_an_external -- --ignored` also runs the encoded PowerShell commands against an isolated service fixture.
+
+For a live test, use a disposable host with a verified host key and a key-based SSH alias. Set `S1_SSH_TARGET` to the alias. Give each run a fresh directory name, including after a failed attempt.
+
+```sh
+S1_SSH_TEST_HOME="s1t-$(uuidgen)" cargo test -p s1-client-core --features net --lib a_real_machine_pairs -- --ignored --nocapture
+```
+
+The test can download a daemon, pair, upload, reconnect, stop and restart it. The test launcher puts its remote data in the named directory under `/tmp` on Unix or the SSH user's profile on Windows. Check the final shutdown even after the last forward is gone. A failed test can leave the service running. Verify the launcher, process and directory before removing any test data. Discard the disposable host when finished.
 
 ### Diagnosing a failed shard
 
@@ -233,7 +248,7 @@ Pick the lowest layer that reproduces the issue.
 ### Daemon fixtures
 
 - Time: use a current-thread Tokio test with `start_paused = true` and `tokio::time::advance` for monotonic deadlines, and `Clock::fixed` for UTC deadlines.
-- Migrations: the migration test opens copies of the version 7, 8, and 9 databases in `crates/s1-daemon/tests/fixtures/`. Add a fixture when the schema changes.
+- Migrations: open copies of the synthetic databases in `crates/s1-daemon/tests/fixtures/`. Add a fixture from the previous schema when the schema changes. For machine links, test reopening between migration steps with existing local work and device grants.
 - GitHub: copy `scripts/fixtures/fake-github/state.json` into a temporary directory and pass the copy to `scripts/fake-github.py <state-file>`. The fixture prints its loopback URL. Give that URL to the Fake Agent through the daemon's `S1_FAKE_GITHUB_URL` environment variable, open a project from `scripts/sandbox-repo.sh`, and use `git-switch` to select its alternate branch. Send `/pr`, `/ci fail`, `/ci pass`, `/review`, `/issue`, or `/merge` to Fake, or select `pr-open`, `pr-failed`, or `pr-merged` and send ordinary text. These scenarios drive the fixture directly. The M7 GitHub handlers will use its GraphQL and REST routes when mounted.
 - Fake `gh`: put `scripts/fixtures/fake-github/bin` first on the isolated test process's `PATH`. It supports the passive version, login status, and token queries. Set `S1_FAKE_GH_LOGGED_OUT=1` for the signed-out case.
 
