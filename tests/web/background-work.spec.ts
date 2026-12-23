@@ -168,8 +168,11 @@ test("one background subagent stops alone, and continuing it brings the result b
   await list.getByRole("button", { name: "Stop subagent", exact: true }).click();
   await expect(page.getByTestId("background-work")).toHaveCount(0);
   await expect(side.getByTestId("side-stop")).toHaveCount(0);
+  await side.getByTestId("side-agent-menu").click();
+  await pickScenario(page, "profile", "side-agent-menu");
   await side.getByTestId("side-composer-input").locator("textarea").fill("Carry on");
   await side.getByTestId("side-send").click();
+  await expect(side).toContainText('"profile":"fake"');
   await expect(main.getByText("Received the delegated task update.", { exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("background-work")).toHaveCount(0);
   await markDone(page, "Review the parser and stop it (en)");

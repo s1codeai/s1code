@@ -11,7 +11,7 @@ export async function clickAndWaitForHistory(item: Locator) {
   ]);
 }
 
-export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" = "new-agent-menu") {
+export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" | "side-agent-menu" = "new-agent-menu") {
   await page.getByTestId("picker-open-search").click();
   await page.getByTestId("picker-search").locator("input").fill(model);
   await page.getByTestId(`model-${model}`).click();
