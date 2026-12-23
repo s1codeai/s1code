@@ -69,6 +69,7 @@ impl Profile {
             AgentKind::Acp => "fake-acp",
             AgentKind::Agy => "fake-agy",
             AgentKind::Dsh => "fake-dsh",
+            AgentKind::Grok => "fake-grok",
             AgentKind::Pi => "fake-pi",
             AgentKind::Opencode => "fake-opencode",
         }

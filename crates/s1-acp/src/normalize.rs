@@ -6,10 +6,10 @@ use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntrySt
 use s1_provider::{DriverEvent, Generated, OutputPace};
 use serde_json::{Map, Value};
 
-pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
+pub fn compaction_row(session: &str, serial: u64, status: ItemStatus) -> DriverEvent {
     DriverEvent::Tool {
-        key: format!("compact:{session}:{request}"),
-        status: ItemStatus::Completed,
+        key: format!("compact:{session}:{serial}"),
+        status,
         body: ItemBody::compaction(),
         urgent: false,
     }
@@ -90,6 +90,9 @@ impl Meter {
             output_tokens: output,
             context_tokens: self.gauge.map(|(used, _)| used).filter(|used| *used > 0),
             context_window: self.gauge.map(|(_, size)| size).filter(|size| *size > 0),
+            cache_read_tokens: field("cachedReadTokens"),
+            cache_write_tokens: field("cachedWriteTokens"),
+            reported_cost_nanos: field("costNanos"),
             ..Usage::default()
         }
     }

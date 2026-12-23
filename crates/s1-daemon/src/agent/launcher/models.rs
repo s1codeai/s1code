@@ -105,9 +105,12 @@ fn legacy(kind: AgentKind, id: &str) -> bool {
                 | "gemini-pro-agent"
                 | "gemini-3.1-pro-low"
         ),
-        AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake | AgentKind::Opencode | AgentKind::Pi => {
-            false
-        }
+        AgentKind::Acp
+        | AgentKind::Dsh
+        | AgentKind::Fake
+        | AgentKind::Grok
+        | AgentKind::Opencode
+        | AgentKind::Pi => false,
     }
 }
 

@@ -191,6 +191,7 @@ fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::
         .with_settings(settings)
         .with_provider(AgentKind::Acp, Arc::new(s1_acp::AcpProvider::generic()))
         .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
+        .with_provider(AgentKind::Grok, Arc::new(s1_acp::AcpProvider::grok()))
         .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
         .with_provider(
             AgentKind::Claude,

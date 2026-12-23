@@ -28,12 +28,13 @@ export const installGuides: Record<BuiltIn, string> = {
   claude: "https://code.claude.com/docs/en/overview",
   codex: "https://learn.chatgpt.com/docs/cli",
   agy: "https://antigravity.google/docs/cli/tutorial",
+  grok: "https://docs.grok.com/build/overview",
   dsh: "https://github.com/DeepSeek-ai/deepseek-harness",
   pi: "https://docs.pi.dev/latest/quickstart",
   opencode: "https://www.open-code.ai/en/docs",
 };
 
-export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy"];
+export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy", "grok"];
 
 export const browserSignIn = (kind: AgentKind) => FIRST_CLASS.includes(kind);
 

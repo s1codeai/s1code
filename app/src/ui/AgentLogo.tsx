@@ -5,6 +5,7 @@ import deepseek from "../../assets/logos/deepseek.svg";
 import geminiMono from "../../assets/logos/gemini-mono.svg";
 import github from "../../assets/logos/github.svg";
 import gemini from "../../assets/logos/gemini.png";
+import grok from "../../assets/logos/grok.svg";
 import openai from "../../assets/logos/openai.svg";
 import opencode from "../../assets/logos/opencode.svg";
 import piMono from "../../assets/logos/pi-mono.svg";
@@ -24,6 +25,7 @@ const marks: Record<string, Mark> = {
   codex: { src: openai, mono: openai, tint: "ink" },
   agy: { src: gemini, mono: geminiMono },
   gemini: { src: gemini, mono: geminiMono },
+  grok: { src: grok, mono: grok, tint: "ink" },
   dsh: { src: deepseek, mono: deepseek, tint: "deepseek" },
   pi: { src: pi, mono: piMono },
   opencode: { src: opencode, mono: opencode, tint: "ink" },

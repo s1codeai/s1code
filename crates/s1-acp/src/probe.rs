@@ -36,6 +36,7 @@ pub async fn probe(profile: &AcpProfile, command: LaunchCommand) -> ProviderStat
         ProbeStrategy::AcpHandshake { history, version } => {
             probe_acp_handshake(profile, command, *history, *version, false).await
         }
+        ProbeStrategy::GrokInitialize => crate::grok::probe::check(profile, command).await,
     }
 }
 

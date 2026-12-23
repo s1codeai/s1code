@@ -25,7 +25,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 最常见缺陷是只改通测试的那一条路径。交付前逐条核对，并在回复中说明哪些适用及验证证据：
 
-- **Agent**：Claude Code、Codex、agy（Gemini）、DeepSeek Harness（`dsh`）、pi、OpenCode、通用 ACP——每个都要有明确结论，哪怕是「不支持」。修一个驱动的缺陷时，在其余驱动里搜同样的写法并逐个给出结论。
+- **Agent**：Claude Code、Codex、agy（Gemini）、Grok Build（`grok`）、DeepSeek Harness（`dsh`）、pi、OpenCode、通用 ACP——每个都要有明确结论，哪怕是「不支持」。修一个驱动的缺陷时，在其余驱动里搜同样的写法并逐个给出结论。
 - **语言**：`en` 与 `zh-CN` 同步更新；界面布局先看英文（英文通常更长）。
 - **分层**：协议改动按 `s1-protocol` → `s1-daemon` → `s1-client-core` → `app/ext/s1-native` → `app/` 核对。
 - **入口**：左栏、`⌘K` 搜索、设置页、右键菜单；修一处不等于修全。

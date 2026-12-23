@@ -436,6 +436,7 @@ string_enum! {
         Codex => "codex",
         Dsh => "dsh",
         Fake => "fake",
+        Grok => "grok",
         Opencode => "opencode",
         Pi => "pi",
     }
@@ -447,6 +448,7 @@ impl AgentKind {
             Self::Claude => Some("CLAUDE_CONFIG_DIR"),
             Self::Codex => Some("CODEX_HOME"),
             Self::Dsh => Some("DSH_HOME"),
+            Self::Grok => Some("GROK_HOME"),
             Self::Pi => Some("PI_CODING_AGENT_DIR"),
             Self::Opencode => Some("XDG_DATA_HOME"),
             _ => None,
@@ -461,6 +463,7 @@ impl AgentKind {
             Self::Codex => "Codex",
             Self::Dsh => "DeepSeek Harness",
             Self::Fake => "Fake Agent",
+            Self::Grok => "Grok Build",
             Self::Opencode => "OpenCode",
             Self::Pi => "pi",
         }
@@ -533,6 +536,15 @@ impl Capabilities {
                 permission_modes: native.permission_modes,
                 questions: true,
                 attachments: native.attachments,
+                compact: true,
+                ..Self::default()
+            },
+            AgentKind::Grok => Self {
+                permission_modes: vec![ApprovalRequired, Auto, FullAccess],
+                steer: true,
+                questions: true,
+                attachments: native.attachments,
+                reports_usage: true,
                 compact: true,
                 ..Self::default()
             },
@@ -874,6 +886,17 @@ mod tests {
                 AgentKind::Agy,
                 Capabilities {
                     questions: true,
+                    compact: true,
+                    ..acp.clone()
+                },
+            ),
+            (
+                AgentKind::Grok,
+                Capabilities {
+                    permission_modes: vec![ApprovalRequired, Auto, FullAccess],
+                    steer: true,
+                    questions: true,
+                    reports_usage: true,
                     compact: true,
                     ..acp.clone()
                 },

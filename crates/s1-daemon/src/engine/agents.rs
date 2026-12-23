@@ -170,6 +170,7 @@ impl Engine {
             && match spec.kind {
                 AgentKind::Claude
                 | AgentKind::Codex
+                | AgentKind::Grok
                 | AgentKind::Pi
                 | AgentKind::Opencode
                 | AgentKind::Fake => true,

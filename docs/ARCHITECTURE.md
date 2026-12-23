@@ -99,7 +99,7 @@ flowchart LR
 | `crates/s1-protocol` | RPC 信封、归一化事件与条目、DTO、错误码、版本协商 |
 | `crates/s1-transport` | 本机 Unix 套接字与远程 WebSocket 字节流上的帧连接，以及大块内容的分片与限流。客户端核心和 Daemon 的测试通过开发依赖启用 `testing`，共用同一条模拟慢链路 |
 | `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff。Daemon 集成测试通过开发依赖启用 `fake-agent`，用 `FakeProvider` 离线验证会话 |
-| `crates/s1-acp` | 通用 ACP 驱动：JSON-RPC stdio 握手（一次握手协商 v1 或 v2）、能力协商、`configOptions`、权限、HTTP `mcpServers` 与声明式配置（内置 `agy`、`dsh` 与自定义 `kind = "acp"`） |
+| `crates/s1-acp` | 通用 ACP 驱动：JSON-RPC stdio 握手（一次握手协商 v1 或 v2）、能力协商、`configOptions`、权限、HTTP `mcpServers` 与声明式配置（内置 `agy`、`grok`、`dsh` 与自定义 `kind = "acp"`） |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-pi` | pi 原生驱动：`pi --mode rpc` 严格 JSONL、`--extension` 桥接 `/mcp` 与审批、`--no-session` 被动探测 |
@@ -283,7 +283,7 @@ Thread 流的订阅规则：
 
 #### 斜杠目录
 
-斜杠菜单的命令与技能来自 `agent.workspaceCatalog`，Daemon 按（Agent，工作目录）缓存并合并并发请求，`agent.refresh` 清空缓存。来源只用官方接口：Claude Code 取 `initialize` 响应里的 `commands`，Codex 用 `skills/list`；`agy` 与通用 ACP 的命令只在会话内下发，暂返回空目录。
+斜杠菜单的命令与技能来自 `agent.workspaceCatalog`，Daemon 按（Agent，工作目录）缓存并合并并发请求，`agent.refresh` 清空缓存。来源只用官方接口：Claude Code 取 `initialize` 响应里的 `commands`，Codex 用 `skills/list`，Grok Build 取 `initialize` 的 `availableCommands` 与 `grok inspect --json` 的技能；`agy` 与通用 ACP 的命令只在会话内下发，暂返回空目录。
 
 #### 侧聊
 
@@ -419,12 +419,13 @@ Web 客户端没有本机监听能力，链接交给系统浏览器，不提供�
 | Claude Code | `s1-claude` | 每个 Thread 一个 `claude` 进程，空闲 2 分钟关闭；仍有后台 Agent、后台命令或 Monitor 时照 T3 不关闭，后台工作结束后 Claude 自行发起的回合记为新一轮。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 查询目录，`agy login --status` 和 `agy usage --json` 按版本探测账号与额度；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission`；`/mcp` 照 T3 用 `deferred-proxy` 暴露 |
+| Grok Build（`grok`） | `s1-acp` | 每个 Thread 一个 `grok agent stdio` 进程，换权限档时重启并恢复会话 | 官方为工具集成提供的 ACP 入口，同时支持 1.x 与 2.x；`_x.ai/*` 扩展（提问、计划、插话、后台任务、子 Agent、自唤醒）只在 `grok/` 里翻译成标准更新；一次被动 `initialize` 同时得到版本、登录状态与模型目录；3 档权限（无 `auto-accept-edits`）；`/mcp` 用 `deferred-proxy` 暴露 |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；版本号取 `dsh --version`，因为它的 ACP `agentInfo.version` 写死为 `0.0.1`；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume`；`/mcp` 照 T3 用 `deferred-proxy` 暴露 |
 | pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起照 T3 只直接列出三个核心工具，其余交给 pi 的 `tool_search`；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
 | OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置；只支持 OpenCode 2.x 及以上，旧版本在智能体页显示「此版本已不再支持，请升级到最新版本」 |
 | 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动注册表已安装版本或本机自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式；MCP 优先使用 HTTP，其次 stdio，再次 ACP，以 `deferred-proxy` 暴露 |
 
-**执行中提问。** 各 Agent 的提问统一成 `Question` 条目，由 `question.answer` 作答：Claude 是 `AskUserQuestion`；Codex 在 Plan 模式是 `item/tool/requestUserInput`；默认模式通过 `features.default_mode_request_user_input` 开放（§15），Codex 0.179 把提问作为带 `questions` 的 `delivery: "async"` 消息发出，再用一个接一个的 10 分钟 `sleep` 项挂起等待。驱动照 T3 上报「靠消息作答」的提问（`MessageQuestion`），`sleep` 项不进时间线。Daemon 把答案按「题目 + 换行 + 答案」拼成一条消息：轮次还在就 steer 进当前轮，轮次已结束就开新一轮发出，不另起用户气泡。这种提问不随轮次结束、停止或 Daemon 重启取消，只在作答或用户用 `question.dismiss` 不答关掉时结束。轮次结束后线程状态照常反映这一轮的结果，待答提问由线程摘要的 `pending_request` 带出，侧栏据此标为需要处理；OpenCode 把 `question` 工具的表单（`form.created`）转成提问，选项回传原值，跳过或无法显示时带说明取消表单，让本轮继续；ACP 在握手中声明 `elicitation.form`，`elicitation/create` 表单按字段转成提问，`agy` 的 `q<N>_other` 这类可选补充字段并入对应题目，作为自定义回答。`dsh` 的 ACP 模式不加载提问工具，pi 没有内置提问工具，两者不支持。
+**执行中提问。** 各 Agent 的提问统一成 `Question` 条目，由 `question.answer` 作答：Claude 是 `AskUserQuestion`；Codex 在 Plan 模式是 `item/tool/requestUserInput`；默认模式通过 `features.default_mode_request_user_input` 开放（§15），Codex 0.179 把提问作为带 `questions` 的 `delivery: "async"` 消息发出，再用一个接一个的 10 分钟 `sleep` 项挂起等待。驱动照 T3 上报「靠消息作答」的提问（`MessageQuestion`），`sleep` 项不进时间线。Daemon 把答案按「题目 + 换行 + 答案」拼成一条消息：轮次还在就 steer 进当前轮，轮次已结束就开新一轮发出，不另起用户气泡。这种提问不随轮次结束、停止或 Daemon 重启取消，只在作答或用户用 `question.dismiss` 不答关掉时结束。轮次结束后线程状态照常反映这一轮的结果，待答提问由线程摘要的 `pending_request` 带出，侧栏据此标为需要处理；OpenCode 把 `question` 工具的表单（`form.created`）转成提问，选项回传原值，跳过或无法显示时带说明取消表单，让本轮继续；ACP 在握手中声明 `elicitation.form`，`elicitation/create` 表单按字段转成提问，`agy` 的 `q<N>_other` 这类可选补充字段并入对应题目，作为自定义回答；Grok Build 用 `_x.ai/ask_user_question`，按题目原文回传选项，自己输入的内容放进 `annotations.notes`。`dsh` 的 ACP 模式不加载提问工具，pi 没有内置提问工具，两者不支持。
 
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 
@@ -464,7 +465,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 归一化后的条目只有固定的几类，且**只携带代码与数据，不携带句子**：类别与动作代码见 `crates/s1-protocol/src/item.rs` 的 `ItemBody` 与 `ActionCode`。动作代码到 `"Read"` / `"读取"` 这类文字的映射在视图层，见 FRONTEND.md §4。
 
-**ACP 后台命令。** 轮次结束时，驱动只把仍未完成的工具调用列入后台工作，按 `toolCallId` 跟踪后续状态。`dsh` 的 `0.2.2-rc.5` 版在启动后台命令后就把 `bash` 调用标为 `completed`，没有通过 `ACP` 提供任务生命周期或单独停止任务的接口。因此后台栏无法列出或停止这类命令。模型仍能使用 `job_list`、`job_output` 和 `job_kill`。驱动不从工具结果或助手文字推断任务状态。
+**ACP 后台命令。** 轮次结束时，驱动只把仍未完成的工具调用列入后台工作，按 `toolCallId` 跟踪后续状态。`dsh` 的 `0.2.2-rc.5` 版在启动后台命令后就把 `bash` 调用标为 `completed`，没有通过 `ACP` 提供任务生命周期或单独停止任务的接口。因此后台栏无法列出或停止这类命令。模型仍能使用 `job_list`、`job_output` 和 `job_kill`。驱动不从工具结果或助手文字推断任务状态。Grok Build 把转入后台的命令也标为 `completed`，驱动按 `_x.ai/task_backgrounded` 与 `_x.ai/task_completed` 让原条目保持运行到任务真正结束；只有这类任务列入后台工作；被停止的前台命令收不到结束更新，驱动在轮次结束时标为已取消。后台任务或子 Agent 结束后，Grok 会用新的 `promptId` 自行开始一轮，驱动据此上报 `WakeStarted`，由同一 `prompt_id` 的 `turn_completed` 结束。
 
 ### 9.3 原生子 Agent
 
@@ -475,7 +476,8 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 - `Codex` 在同一连接上推送子线程事件。空闲释放后，已有子线程可能只发来 `interacted`，驱动据此重建路由。子线程给父线程发消息时，路由方向不变。`multi-agent v2` 拒绝从外部直接向子线程输入，原生线程标识只用于关联。只有提供方传来了明文 `userMessage`，子线程才会显示任务原文。
 - `Claude` 的 `SendMessage` 可以在后台恢复已结束的子 Agent。新一轮的启动与结束通知引用这次发送，文本与工具帧的 `parent_tool_use_id` 仍引用首次调用。驱动按 `task_id` 关联两者，重连后可从子会话元数据找回首次调用。排队回执只给正在运行的子 Agent 追加消息。同步调用缺少最终文本时，用 `task_notification` 的 `summary` 或 `tool_use_result.content` 补上。审批按工具调用标识路由。
 - `Gemini`（`agy`）的 `ACP` 只转发需要审批的子 Agent 调用（带 `<子会话 id>:` 前缀）。驱动读取 `agy` 落盘的子会话记录、`logs/transcript.jsonl` 和双方的 `messages/` 收件箱。子 Agent 运行期间每秒读一次，按工具名和参数合并重复调用。收到 `send_message` 的成功回执后，用子会话收件箱确认追问和首次调用，只接受追问之后的回报，避免用上一轮的回报提前结束。
-- 三家的原生子会话都不能从外部续接（T3 把这类子对话设为只读）。子 Thread 被追问时，Daemon 先把它自己的历史作为上下文交给新会话（与分叉相同的上下文转交），再发送这条消息。父对话的 Agent 仍在驱动它时，消息一律排队，等这一轮结束再发，不能插话，也不提供单独的停止按钮；客户端按父线程的后台工作列表判断。
+- Grok Build 在同一连接上推送子会话的更新，`subagent_spawned` 给出子会话标识，驱动按描述与先后对应到启动它的调用。子 Agent 的审批以 `x.ai/requestingSessionId` 归属。带 `resumed_from` 的启动续写原来的子 Thread。
+- 各家的原生子会话都不能从外部续接（T3 把这类子对话设为只读）。子 Thread 被追问时，Daemon 先把它自己的历史作为上下文交给新会话（与分叉相同的上下文转交），再发送这条消息。父对话的 Agent 仍在驱动它时，消息一律排队，等这一轮结束再发，不能插话，也不提供单独的停止按钮；客户端按父线程的后台工作列表判断。
 
 ---
 
@@ -495,7 +497,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 ### 10.2 保证范围
 
 - 四档语义在 **Agent 发起审批请求的范围内**一致：Claude 的 `can_use_tool`、Codex 的服务端审批请求只在 Agent 决定询问时出现，命令都在 Agent 自己的进程里执行，Daemon 拦不住不询问的调用。
-- 通用 ACP 与 `dsh` 照 T3 `clientPolicy.ts` 回答 `session/request_permission`：读、搜、思考类请求一律放行；逐项审批档其余请求都询问用户；自动接受编辑档只在改动路径全部可解析且位于工作目录或该会话获准的跟踪目录内时放行编辑、删除、移动，其余询问；`auto` 与完全访问档全部放行。`agy` 前三档交给原生模式，`full-access` 映射到原生 `default` 并由客户端自动放行 `session/request_permission`。Agent 不发权限请求而在自己进程内直接写入时，客户端无法拦截，这与 T3 一致。
+- 通用 ACP 与 `dsh` 照 T3 `clientPolicy.ts` 回答 `session/request_permission`：读、搜、思考类请求一律放行；逐项审批档其余请求都询问用户；自动接受编辑档只在改动路径全部可解析且位于工作目录或该会话获准的跟踪目录内时放行编辑、删除、移动，其余询问；`auto` 与完全访问档全部放行。Grok Build 沿用同一套规则，但 `auto` 档送到客户端的请求都是它自己拒绝放行的，一律询问用户；「本会话允许」只使用随会话失效的 `allow-edits-session`，其他 `allow_always` 选项会写入项目授权，不提供。`agy` 前三档交给原生模式，`full-access` 映射到原生 `default` 并由客户端自动放行 `session/request_permission`。Agent 不发权限请求而在自己进程内直接写入时，客户端无法拦截，这与 T3 一致。
 - 执行隔离由 Agent 自己的模式加沙箱提供，例如 Codex 的 `readOnly` / `workspaceWrite`。
 - 项目根目录中的对话可使用已跟踪的外部目录。Daemon 同时传递已保存的绝对路径和解析后的真实路径，跳过已消失或已位于项目根目录内的目录。工作树对话没有额外目录。驱动沿用当前权限档位，ACP 仅在 Agent 声明 `additionalDirectories` 时向其发送目录。
 
@@ -711,6 +713,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 选区加入侧聊 | 只能加入主对话 | 另有「加入侧聊」与 `⇧⌘S` | 按 Cursor 的入口 |
 | Windows Agent 会话回收 | 通过 `taskkill /T /F` 回收进程树 | 通过 Job Object 管理会话内的进程 | 父进程先退出时仍可回收后代 |
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
+| Grok Build 接入 | 2026-12-01 起经 `Cursor SDK`（Node）驱动，旧的 `grok` ACP 驱动已删除 | 直接驱动本机官方 CLI 的 `grok agent stdio`，行为对照 T3 `b8008aae` 的 ACP 驱动 | 官方文档推荐工具集成走 ACP，SDK 面向脚本与 CI，无法在运行中询问审批。开发者于 2026-12-23 决定与官方推荐一致 |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
 | 用户附件上传 | 加入草稿即调 `attachments.createUploadUrl`，再向签名 HTTP 地址整件 `POST`，同时 3 个 | 加入草稿即申请授权，同样并行 3 个，按往返时延自动调整的小块发送并支持续传，令牌放在请求头。本机文件直接写入 Daemon 的暂存路径。旧主机继续用 `base64` 请求 | 整件发送会占满慢速上行。2 Mbit/s、150 ms 往返的实测里，上传期间置顶的 `P95` 从 755 ms 降到 280 ms，总耗时多 3%。开发者于 2026-12-15 把网络方案交给实施方按实测决定 |

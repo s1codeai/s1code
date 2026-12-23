@@ -768,23 +768,23 @@ printf '%s\n' '{"id":3,"result":{}}'
 fn dsh_maps_runtime_modes_to_its_native_permission_presets() {
     let dsh = AcpProfile::dsh();
     assert_eq!(
-        dsh.mode_env(PermissionMode::ApprovalRequired),
+        dsh.launch(PermissionMode::ApprovalRequired).env,
         Some(("DSH_PERMISSION_MODE", "read-only"))
     );
     assert_eq!(
-        dsh.mode_env(PermissionMode::AutoAcceptEdits),
+        dsh.launch(PermissionMode::AutoAcceptEdits).env,
         Some(("DSH_PERMISSION_MODE", "workspace-write"))
     );
     assert_eq!(
-        dsh.mode_env(PermissionMode::Auto),
+        dsh.launch(PermissionMode::Auto).env,
         Some(("DSH_PERMISSION_MODE", "workspace-write"))
     );
     assert_eq!(
-        dsh.mode_env(PermissionMode::FullAccess),
+        dsh.launch(PermissionMode::FullAccess).env,
         Some(("DSH_PERMISSION_MODE", "danger-full-access"))
     );
     assert_eq!(
-        AcpProfile::generic().mode_env(PermissionMode::FullAccess),
+        AcpProfile::generic().launch(PermissionMode::FullAccess).env,
         None
     );
 }
@@ -947,7 +947,7 @@ fn agy_profile_exposes_full_access_mapped_to_default_mode() {
     );
     assert_eq!(agy.mode_id(PermissionMode::Auto), Some("auto"));
     assert_eq!(agy.mode_id(PermissionMode::FullAccess), Some("default"));
-    assert_eq!(agy.mode_env(PermissionMode::FullAccess), None);
+    assert_eq!(agy.launch(PermissionMode::FullAccess).env, None);
 }
 
 #[tokio::test]

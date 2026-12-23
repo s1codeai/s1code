@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::Decision;
@@ -44,6 +44,7 @@ pub struct SessionMeta {
     pub models: Vec<ModelInfo>,
     pub efforts: Vec<String>,
     pub commands: HashSet<String>,
+    pub windows: HashMap<String, u64>,
 }
 
 pub fn command_names(update: &Value) -> HashSet<String> {
@@ -140,6 +141,9 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
             return;
         };
         if seen.insert(id.to_owned()) {
+            if let Some(window) = entry["_meta"]["totalContextTokens"].as_u64() {
+                meta.windows.insert(id.to_owned(), window);
+            }
             meta.models.push(ModelInfo {
                 model_id: id.to_owned(),
                 name: text_of(entry, "name").unwrap_or(id).to_owned(),

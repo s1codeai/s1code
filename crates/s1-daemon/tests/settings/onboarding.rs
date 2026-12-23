@@ -16,7 +16,8 @@ async fn welcome(home: &Path) -> Harness {
     let launcher = Launcher::new(AgentRegistry::builtin(), env)
         .with_provider(s1_protocol::AgentKind::Claude, fake.clone())
         .with_provider(s1_protocol::AgentKind::Codex, fake.clone())
-        .with_provider(s1_protocol::AgentKind::Agy, fake);
+        .with_provider(s1_protocol::AgentKind::Agy, fake.clone())
+        .with_provider(s1_protocol::AgentKind::Grok, fake);
     harness_with_launcher(Arc::new(launcher)).await
 }
 
@@ -131,6 +132,30 @@ async fn welcome_replays_code_login_and_rejects_stale_flow_and_interaction_ids()
         .await
         .unwrap();
     auth_phase(&h, result, AuthPhase::Succeeded).await;
+}
+
+#[tokio::test]
+async fn welcome_signs_in_to_grok_with_the_code_its_cli_prints() {
+    let dir = tempfile::tempdir().unwrap();
+    nix::unistd::mkfifo(&dir.path().join("callback"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    install_script(
+        dir.path(),
+        "grok",
+        include_str!("../fixtures/welcome/grok.sh"),
+    );
+    let h = welcome(dir.path()).await;
+    let state = start_auth(&h, "grok", "grok", CallbackMode::Client).await;
+    let state = auth_phase(&h, state, AuthPhase::Waiting).await;
+    let Some(Interaction::DeviceCode { url, user_code, .. }) = &state.interaction else {
+        panic!("{state:?}");
+    };
+    assert_eq!(
+        url,
+        "https://accounts.x.ai/oauth2/device?user_code=G2RN-ZHSQ"
+    );
+    assert_eq!(user_code, "G2RN-ZHSQ");
+    std::fs::write(dir.path().join("callback"), "approved\n").unwrap();
+    auth_phase(&h, state, AuthPhase::Succeeded).await;
 }
 
 #[tokio::test]

@@ -49,6 +49,10 @@ impl Driver {
             AgentKind::Claude => (Some(s1_claude::setup::INSTALL), s1_claude::setup::METHODS),
             AgentKind::Codex => (Some(s1_codex::setup::INSTALL), s1_codex::setup::METHODS),
             AgentKind::Agy => (Some(s1_acp::agy_setup::INSTALL), s1_acp::agy_setup::METHODS),
+            AgentKind::Grok => (
+                Some(s1_acp::grok_setup::INSTALL),
+                s1_acp::grok_setup::METHODS,
+            ),
             AgentKind::Acp
             | AgentKind::Dsh
             | AgentKind::Fake
@@ -135,6 +139,7 @@ impl Driver {
             }
             AgentKind::Codex => s1_codex::setup::authenticate(&launch, method, mode, cx).await,
             AgentKind::Agy => s1_acp::agy_setup::authenticate(&launch, cwd.path(), cx).await,
+            AgentKind::Grok => s1_acp::grok_setup::authenticate(&launch, cwd.path(), cx).await,
             AgentKind::Pi
             | AgentKind::Opencode
             | AgentKind::Acp
@@ -648,6 +653,10 @@ mod tests {
             (
                 AgentKind::Agy,
                 Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+            ),
+            (
+                AgentKind::Grok,
+                Some("irm https://x.ai/cli/unified/install.ps1 | iex"),
             ),
             (AgentKind::Codex, Some("npm install -g @openai/codex")),
             (AgentKind::Acp, None),

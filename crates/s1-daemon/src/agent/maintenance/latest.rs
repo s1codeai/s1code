@@ -197,6 +197,12 @@ impl Endpoints {
                 let manifest: Value = serde_json::from_str(&body).ok()?;
                 agy_version(&manifest)
             }
+            Source::Grok => {
+                let args = ["update", "--check", "--json"];
+                let report = probe(executable?, &args, env, &[0]).await?;
+                let report: Value = serde_json::from_str(&report).ok()?;
+                parse_field(&report, &["latestVersion"])
+            }
             Source::Mise(tool) => {
                 let value = probe(executable?, &["latest", tool], env, &[0]).await?;
                 version(&value)

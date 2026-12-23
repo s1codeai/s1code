@@ -212,7 +212,7 @@ impl Launcher {
         }
         if matches!(
             spec.kind,
-            AgentKind::Claude | AgentKind::Agy | AgentKind::Codex
+            AgentKind::Claude | AgentKind::Agy | AgentKind::Codex | AgentKind::Grok
         ) && let Some(home) = s1_provider::shell_env::home_from_env(&env)
             && let Some(path) = s1_provider::shell_env::merge_path_entries(
                 env.get("PATH").map(String::as_str),
@@ -223,6 +223,9 @@ impl Launcher {
         }
         if spec.kind == AgentKind::Agy {
             env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
+        }
+        if spec.kind == AgentKind::Grok {
+            env.insert("GROK_DISABLE_AUTOUPDATER".into(), "1".into());
         }
         let program = settings
             .binary()
@@ -298,7 +301,7 @@ impl Launcher {
             .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id))?;
         let args: &[&str] = match spec.kind {
             AgentKind::Claude => &["auth", "login"],
-            AgentKind::Codex => &["login"],
+            AgentKind::Codex | AgentKind::Grok => &["login"],
             AgentKind::Agy => s1_acp::agy_setup::login_args(
                 self.statuses
                     .locked()

@@ -821,6 +821,7 @@ async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
         .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
         .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
         .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
+        .with_provider(AgentKind::Grok, Arc::new(s1_acp::AcpProvider::grok()))
         .with_provider(AgentKind::Pi, Arc::new(s1_pi::PiProvider::new()))
         .with_provider(
             AgentKind::Opencode,
@@ -833,6 +834,7 @@ async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
         AgentKind::Codex,
         AgentKind::Agy,
         AgentKind::Dsh,
+        AgentKind::Grok,
         AgentKind::Pi,
         AgentKind::Opencode,
         AgentKind::Acp,

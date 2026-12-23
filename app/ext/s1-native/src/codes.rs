@@ -728,6 +728,7 @@ mirror!(
         Codex,
         Dsh,
         Fake,
+        Grok,
         Opencode,
         Pi,
     }

@@ -162,6 +162,7 @@ fn locations(engine: &Engine) -> Vec<Location> {
                 | AgentKind::Agy
                 | AgentKind::Dsh
                 | AgentKind::Fake
+                | AgentKind::Grok
                 | AgentKind::Opencode => return None,
             };
             let directory = canonicalize(&dir).ok()?;

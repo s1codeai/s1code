@@ -337,7 +337,7 @@ test("Welcome only mounts nearby projects and keeps selections as their rows are
 
 test("welcome offers local setup guidance for drivers without an installer", async ({ page }) => {
   const requests: string[] = [];
-  const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy"];
+  const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy", "grok"];
   await intercept(page, ({ op }, _reply, forward) => {
     if (op === "provider.setup.terminal" || op === "provider.install.start") requests.push(op);
     else forward();
@@ -348,7 +348,7 @@ test("welcome offers local setup guidance for drivers without an installer", asy
   await id("settings-nav-about").click();
   await id("about-open-welcome").click();
   for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install guide");
-  for (const kind of ["claude", "codex", "agy"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
+  for (const kind of ["claude", "codex", "agy", "grok"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
   await id("welcome-install-acp").click();
   await expect(id("agent-command-acp")).toBeVisible();
   await expect(id("settings-row-settings.provider.command-acp")).toBeFocused();

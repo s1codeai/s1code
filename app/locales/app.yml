@@ -6385,6 +6385,10 @@ settings.provider.anotherCodex:
   en: "Another ChatGPT account"
   zh-CN: "另一个 ChatGPT 账号"
 
+settings.provider.anotherGrok:
+  en: "Another Grok account"
+  zh-CN: "另一个 Grok 账号"
+
 settings.provider.anotherDeepSeek:
   en: "Separate DeepSeek config"
   zh-CN: "独立 DeepSeek 配置"

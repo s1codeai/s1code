@@ -1,10 +1,12 @@
 import { t } from "nsh/i18n";
-import type { AgentStatus, AgentView } from "../../../store/types";
+import type { AgentKind, AgentStatus, AgentView } from "../../../store/types";
 import { busyStatus, errorStatus, warningStatus, type Status } from "../../../ui/Status";
 
 export function providerChecking(agent: AgentView): boolean {
   return agent.enabled && (agent.status === "checking" || agent.probePending);
 }
+
+const keyVendors: Partial<Record<AgentKind, string>> = { codex: "OpenAI", grok: "xAI" };
 
 export function providerPlan(agent: AgentView, compact = false): string {
   const health = agent.health;
@@ -17,7 +19,7 @@ export function providerPlan(agent: AgentView, compact = false): string {
   if (type === "oauth-personal" && agent.kind === "agy") return t("settings.provider.googleAccount");
   if (type === "agent-platform") return t("settings.provider.googlePlatform");
   if (type === "gemini-api-key") return t("settings.provider.apiBilling", { provider: "Gemini" });
-  if (type === "apiKey") return t("settings.provider.apiBilling", { provider: agent.kind === "codex" ? "OpenAI" : "Anthropic" });
+  if (type === "apiKey") return t("settings.provider.apiBilling", { provider: keyVendors[agent.kind] ?? "Anthropic" });
   if (type === "claudeAi") return t("settings.provider.claudeAccount");
   const label = health?.authLabel;
   const suffix = " Subscription";

@@ -270,7 +270,7 @@ stateDiagram-v2
 | 可视化与预览 | 只保留讲 `html_render` 的那一条，去掉 `html_preview` 与 `preview_*` 的句子，标题改为 `Visuals`；与编排规则一起注入所有 Agent |
 | 设备与智能体浏览器 | 设备工具未挂载。浏览器操作规则随 `preview_*` 工具说明提供，关闭来源或禁止项目访问后撤下工具 |
 | PR 链接规则 | 仓库绑定 GitHub 时注入 |
-| `<runtime_info>` | 由各驱动注入：Claude 追加到系统提示开头（`Claude Code`，不带模型）；Codex 作为单独的 `s1code_runtime` 条目，每轮按当前模型与 effort 重建；OpenCode 存为 `s1code_runtime` 指令条目，模型变化时重写；ACP 系 Agent（通用 ACP 为 `acp`、agy 为 `Antigravity`、dsh 为 `DeepSeek Harness`）作为提示里的单独文本块，内容变化或压缩后才重发；pi 不注入（同 T3）。只承诺可点击的文件链接与图片嵌入，s1code 不渲染视频和音频，所以去掉了这两项 |
+| `<runtime_info>` | 由各驱动注入：Claude 追加到系统提示开头（`Claude Code`，不带模型）；Codex 作为单独的 `s1code_runtime` 条目，每轮按当前模型与 effort 重建；OpenCode 存为 `s1code_runtime` 指令条目，模型变化时重写；ACP 系 Agent（通用 ACP 为 `acp`、agy 为 `Antigravity`、grok 为 `Grok Build`、dsh 为 `DeepSeek Harness`）作为提示里的单独文本块，内容变化或压缩后才重发；pi 不注入（同 T3）。只承诺可点击的文件链接与图片嵌入，s1code 不渲染视频和音频，所以去掉了这两项 |
 | Claude：Background work you wait on | 原样 |
 | Claude：`send_to_user`（Text the user must read mid-turn） | 原样 |
 | ACP：交互模式块（Default、Plan） | 原样 |
@@ -317,7 +317,7 @@ stateDiagram-v2
 
 | Agent | 工具暴露（照 T3） | 直接列出 | 规则 |
 | :--- | :--- | :--- | :--- |
-| agy、DeepSeek Harness、通用 ACP | `deferred-proxy`，由 `AcpProfile.mcp_exposure` 决定（T3 的 `deferMcpTools: "proxy"`）。HTTP 接入带 `s1code-tool-exposure` 头；stdio 桥用 `S1_ACP_MCP_TOOL_EXPOSURE` 转发，MCP-over-ACP 桥同样转发，两者只转发 `deferred-proxy` | 3 个核心工具、`tool_search`、`tool_call` | 照 `t3AcpPromptWithInstructions` 包成 `<s1code_instructions>` 前置、用户原文放进 `<user_request>`：交互模式块（Default 或 Plan）、编排规则、`deferred-proxy` 句子。交互模式、是否挂载 `/mcp` 或暴露方式变化后，压缩完成后，以及上一轮没有正常结束（取消、拒绝、失败）时再发一次；以 `/` 开头的原生命令前不加 |
+| agy、Grok Build、DeepSeek Harness、通用 ACP | `deferred-proxy`，由 `AcpProfile.mcp_exposure` 决定（T3 的 `deferMcpTools: "proxy"`）。HTTP 接入带 `s1code-tool-exposure` 头；stdio 桥用 `S1_ACP_MCP_TOOL_EXPOSURE` 转发，MCP-over-ACP 桥同样转发，两者只转发 `deferred-proxy` | 3 个核心工具、`tool_search`、`tool_call` | 照 `t3AcpPromptWithInstructions` 包成 `<s1code_instructions>` 前置、用户原文放进 `<user_request>`：交互模式块（Default 或 Plan）、编排规则、`deferred-proxy` 句子。交互模式、是否挂载 `/mcp` 或暴露方式变化后，压缩完成后，以及上一轮没有正常结束（取消、拒绝、失败）时再发一次；以 `/` 开头的原生命令前不加 |
 | pi | 不带头；扩展自己按 pi 的内置 `tool_search` 延迟加载，照 T3 扩展把 `tool_search` 设为激活 | `orchestrator_capabilities`、`delegate_task`、`task_status`（`S1_PI_MCP_DIRECT`） | `--append-system-prompt`，压缩后仍在 |
 | OpenCode | 不带头，列出全部可见工具（T3 同样） | 全部 | 会话级 `instructions` 条目 |
 

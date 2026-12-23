@@ -84,10 +84,10 @@ impl crate::engine::Engine {
 }
 
 pub fn offers_background_wait(kind: s1_protocol::AgentKind) -> bool {
-    use s1_protocol::AgentKind::{Acp, Agy, Claude, Codex, Dsh, Fake, Opencode, Pi};
+    use s1_protocol::AgentKind::{Acp, Agy, Claude, Codex, Dsh, Fake, Grok, Opencode, Pi};
     match kind {
         Claude | Fake => true,
-        Acp | Agy | Codex | Dsh | Opencode | Pi => false,
+        Acp | Agy | Codex | Dsh | Grok | Opencode | Pi => false,
     }
 }
 

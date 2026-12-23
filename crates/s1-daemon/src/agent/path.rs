@@ -63,6 +63,7 @@ pub(crate) fn home_location(kind: AgentKind) -> Option<(&'static str, &'static s
         AgentKind::Claude => "~/.claude",
         AgentKind::Codex => "~/.codex",
         AgentKind::Dsh => "~/.dsh",
+        AgentKind::Grok => "~/.grok",
         AgentKind::Pi => "~/.pi/agent",
         AgentKind::Opencode => "~/.local/share",
         AgentKind::Acp | AgentKind::Agy | AgentKind::Fake => return None,

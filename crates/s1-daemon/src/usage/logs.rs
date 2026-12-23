@@ -46,6 +46,7 @@ impl Source {
             AgentKind::Acp
             | AgentKind::Dsh
             | AgentKind::Fake
+            | AgentKind::Grok
             | AgentKind::Opencode
             | AgentKind::Pi => None,
         }

@@ -40,6 +40,7 @@ pub(crate) fn permission_event(
     tool: &Value,
     tools: &ToolCalls,
     subagents: &mut Subagents,
+    refine: impl FnOnce(&mut ApprovalRequest, &Value),
 ) -> DriverEvent {
     let id = tool["toolCallId"].as_str();
     let merged = id
@@ -55,16 +56,15 @@ pub(crate) fn permission_event(
     if let Some(owner) = id.and_then(|id| subagents.owner(id)) {
         subagents.requests.insert(key.clone(), owner);
     }
-    subagents.request_event(
-        &key,
-        DriverEvent::Approval(ApprovalRequest {
-            tool_key: id.map(|id| subagents.tool_key(id)),
-            title: merged["title"].as_str().map(str::to_owned),
-            path: merged["locations"][0]["path"].as_str().map(str::to_owned),
-            always_ask: true,
-            ..ApprovalRequest::new(key.clone(), action(&merged))
-        }),
-    )
+    let mut request = ApprovalRequest {
+        tool_key: id.map(|id| subagents.tool_key(id)),
+        title: merged["title"].as_str().map(str::to_owned),
+        path: merged["locations"][0]["path"].as_str().map(str::to_owned),
+        always_ask: true,
+        ..ApprovalRequest::new(key.clone(), action(&merged))
+    };
+    refine(&mut request, &merged);
+    subagents.request_event(&key, DriverEvent::Approval(request))
 }
 
 pub(crate) fn emit_update(

@@ -539,6 +539,7 @@ mod tests {
                         &frame["params"]["toolCall"],
                         &tools,
                         &mut subagents,
+                        |_, _| {},
                     );
                     tx.emit(event);
                 }
@@ -684,7 +685,7 @@ mod tests {
         let gated = format!("{child}:call_9");
         let call = json!({"sessionUpdate": "tool_call", "toolCallId": gated, "name": "run_command", "args": {"CommandLine": command, "WaitMsBeforeAsync": 5000}, "status": "pending", "kind": "execute", "title": command, "rawInput": {"CommandLine": command, "WaitMsBeforeAsync": 5000}});
         emit_update(&call, &tx, &mut tools, &mut subagents);
-        let approval = permission_event("7".into(), &call, &tools, &mut subagents);
+        let approval = permission_event("7".into(), &call, &tools, &mut subagents, |_, _| {});
         let transcript = system(child).join("logs/transcript.jsonl");
         let report = "Created sub-gemini.txt; ls showed fixture.";
         let lines = [
