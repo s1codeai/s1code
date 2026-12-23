@@ -911,6 +911,7 @@ mod tests {
             last_seq: 0,
             worktree_path: None,
             worktree_removed: false,
+            handoff: None,
             worktree_recovery: None,
             worktree_setup: None,
             branch: None,

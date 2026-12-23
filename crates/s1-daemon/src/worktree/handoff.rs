@@ -26,6 +26,9 @@ impl Engine {
 
     fn local_handoff_thread(&self, id: &ThreadId) -> Result<ThreadSummary, RpcError> {
         let thread = self.store().thread(id)?;
+        if thread.handoff_frozen() {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
         if thread.worktree_setup.is_some() {
             return Err(ErrorCode::ThreadBusy.into());
         }

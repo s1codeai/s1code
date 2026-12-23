@@ -33,9 +33,10 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
         return scope.has(Capability::Issues);
     }
     match name {
-        "s1_environment_links" | "s1_environment_link" | "s1_environment_unlink" => {
-            scope.has(Capability::PeerLinks)
-        }
+        "s1_thread_handoff"
+        | "s1_environment_links"
+        | "s1_environment_link"
+        | "s1_environment_unlink" => scope.has(Capability::PeerLinks),
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
         "link_pull_request"
         | "link_pull_requests"

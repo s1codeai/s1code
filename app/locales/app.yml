@@ -6739,6 +6739,254 @@ peer.bothHint:
   en: "Agents on %{source} and %{target} will have the same permission on each other’s machine."
   zh-CN: "%{source} 和 %{target} 上的 Agent 将按相同权限互相访问。"
 
+move.connect:
+  en: "Connect with a code"
+  zh-CN: "用配对码连接"
+
+move.takeOver:
+  en: "You already have access there. This device will take ownership of the conversation without raising its approval level."
+  zh-CN: "你已连接目标机。此设备会接管对话，审批权限保持不变。"
+
+move.auto:
+  en: "This device will try to connect using the full-access link."
+  zh-CN: "此设备会尝试通过完全访问的关联直接连接到目标机。"
+
+move.from:
+  en: "Moved from %{name}"
+  zh-CN: "从 %{name} 移交"
+
+move.original:
+  en: "Open original conversation"
+  zh-CN: "查看原对话"
+
+move.instructions:
+  en: "Instructions the agent will receive"
+  zh-CN: "目标机上的 Agent 将收到以下指令"
+
+move.title:
+  en: "Continue on another machine"
+  zh-CN: "在其他机器上继续"
+
+move.hint:
+  en: "Move the conversation, unpushed commits and uncommitted changes. The copy here will become read-only."
+  zh-CN: "带上对话、未推送的提交和未提交的改动。移交成功后，这里的对话将变为只读。"
+
+move.scratch:
+  en: "Move the conversation and its own folder. Ignored files, .env files and node_modules stay here. This copy will become read-only."
+  zh-CN: "带上对话及其独立目录。忽略项、.env 文件和 node_modules 留在原机。移交成功后，这里的对话将变为只读。"
+
+move.busy:
+  en: "Finish the current turn, clear the queue and wait for workspace setup to finish."
+  zh-CN: "请先结束当前轮次、处理排队消息，等工作区准备好。"
+
+move.children:
+  en: "Wait for background work and subagents to finish, or stop them first."
+  zh-CN: "请先等待后台任务和子 Agent 完成，或停止它们。"
+
+move.readOnly:
+  en: "This link is read-only."
+  zh-CN: "这条关联只允许读取。"
+
+move.fenced:
+  en: "Take ownership on this machine before moving the conversation again."
+  zh-CN: "请先在本机接管这条对话，再移交到其他机器。"
+
+move.invalid:
+  en: "The destination could not verify this transfer."
+  zh-CN: "目标机器无法验证这次移交。"
+
+move.changed:
+  en: "The conversation or its workspace changed. Check the latest messages and try again."
+  zh-CN: "对话或工作区已发生变化，请检查最新消息后重试。"
+
+move.projectMissing:
+  en: "Add this repository to the other machine first."
+  zh-CN: "请先在对方机器上添加这个仓库。"
+
+move.projectFailed:
+  en: "Project setup did not finish. The conversation stayed here."
+  zh-CN: "项目未准备好，对话仍留在这里。"
+
+move.incompatible:
+  en: "Update s1code on the other machine to move conversations."
+  zh-CN: "请更新对方机器上的 s1code 后再移交对话。"
+
+move.noAccess:
+  en: "Check the link and permission on both machines."
+  zh-CN: "请检查两台机器的关联和权限。"
+
+move.gitError:
+  en: "Git could not transfer the checkout. Check both repositories."
+  zh-CN: "Git 无法移交工作区，请检查两边的仓库。"
+
+move.notRepository:
+  en: "This folder needs a Git repository with at least one commit."
+  zh-CN: "这个目录需要是 Git 仓库，并且至少有一次提交。"
+
+move.conflict:
+  en: "Finish the merge, rebase or other Git operation before moving."
+  zh-CN: "请先完成合并、变基或其他进行中的 Git 操作。"
+
+move.diverged:
+  en: "The destination branch has its own changes. Resolve the difference before moving."
+  zh-CN: "目标分支有独立改动。请先处理分支差异，再移交。"
+
+move.base:
+  en: "The destination is missing a base commit. Fetch it there or push the branch first."
+  zh-CN: "目标机缺少基础提交。请先在对方拉取，或推送本地分支。"
+
+move.submodule:
+  en: "Check submodule changes and access before moving this checkout."
+  zh-CN: "请检查子模块的改动和访问权限，再移交工作区。"
+
+move.lfs:
+  en: "Push the Git LFS objects to a trusted remote before moving."
+  zh-CN: "请先将 Git LFS 对象推送到可信远端。"
+
+move.tracked:
+  en: "Another tracked folder has work that cannot travel with this repository."
+  zh-CN: "其他跟踪目录有无法随当前仓库移交的工作。"
+
+move.unsafe:
+  en: "This folder cannot be moved safely. Check for links, nested repositories or unsupported file names."
+  zh-CN: "无法安全移交此目录。请检查链接、嵌套仓库或不支持的文件名。"
+
+move.large:
+  en: "A move can carry up to 50 MiB. Push commits or reduce the files first. A folder without a project can have up to 10,000 entries."
+  zh-CN: "单次移交上限为 50 MiB。请先推送提交或减少文件。无项目目录最多包含 10,000 个条目。"
+
+move.storage:
+  en: "Could not save the move. Check disk space and permissions."
+  zh-CN: "无法保存移交状态，请检查磁盘空间和权限。"
+
+move.agent:
+  en: "The selected agent, model or permission mode is unavailable on that machine."
+  zh-CN: "目标机无法使用当前 Agent、模型或权限模式。"
+
+move.interrupted:
+  en: "The transfer stopped before the other machine saved it. Continue here or try again."
+  zh-CN: "对方保存前传输已中断。你可以在这里继续或重试。"
+
+move.waiting:
+  en: "Moving to %{name} after this turn"
+  zh-CN: "这轮结束后移交到 %{name}"
+
+move.preparing:
+  en: "Preparing to move to %{name}"
+  zh-CN: "正在准备移交到 %{name}"
+
+move.sending:
+  en: "Moving to %{name}…"
+  zh-CN: "正在移交到 %{name}…"
+
+move.checking:
+  en: "Checking whether %{name} received the conversation"
+  zh-CN: "正在确认 %{name} 是否已接收对话"
+
+move.moved:
+  en: "Continued on %{name}"
+  zh-CN: "已在 %{name} 上继续"
+
+move.received:
+  en: "Moved here from %{name} with limited access"
+  zh-CN: "从 %{name} 移交至此，权限受限"
+
+move.failed:
+  en: "Could not move to %{name}"
+  zh-CN: "未能移交到 %{name}"
+
+move.waitHint:
+  en: "Sending a new message keeps the conversation here."
+  zh-CN: "再发一条消息，就会把对话留在这里。"
+
+move.sendingHint:
+  en: "You can close this view. The transfer continues in the background."
+  zh-CN: "可以关闭此页面，移交将在后台继续。"
+
+move.checkHint:
+  en: "This copy stays read-only until the other machine confirms. Reconnect or renew the link to check again."
+  zh-CN: "收到对方确认前，这里保持只读。请恢复连接或重新关联后再检查。"
+
+move.movedHint:
+  en: "This copy is read-only. Your files are still here."
+  zh-CN: "这里的对话是只读副本，原文件仍保留在本机。"
+
+move.receiveHint:
+  en: "The agent can modify only conversations started through that link. Taking ownership lets it use this machine’s links and removes that restriction."
+  zh-CN: "Agent 目前只能更改通过原关联创建的对话。接管后会解除这项限制，并允许使用本机的其他关联。"
+
+move.open:
+  en: "Open conversation"
+  zh-CN: "打开目标对话"
+
+move.keep:
+  en: "Keep here"
+  zh-CN: "留在这里"
+
+move.check:
+  en: "Check again"
+  zh-CN: "重新确认"
+
+move.adopt:
+  en: "Take ownership"
+  zh-CN: "在本机接管"
+
+move.request:
+  en: "Continue this conversation on another machine?"
+  zh-CN: "要在其他机器上继续这条对话吗？"
+
+move.accepted:
+  en: "Move scheduled"
+  zh-CN: "已安排移交"
+
+move.completed:
+  en: "Conversation moved"
+  zh-CN: "对话已移交"
+
+move.requestFailed:
+  en: "Move failed"
+  zh-CN: "移交失败"
+
+move.declined:
+  en: "Conversation kept here"
+  zh-CN: "对话已留在这里"
+
+move.suggest:
+  en: "Suggested machine · %{name}"
+  zh-CN: "建议的机器 · %{name}"
+
+move.confirm:
+  en: "Move conversation"
+  zh-CN: "移交对话"
+
+move.to:
+  en: "Move to %{name}"
+  zh-CN: "移交到 %{name}"
+
+move.add:
+  en: "Add project and move"
+  zh-CN: "添加项目并移交"
+
+move.adding:
+  en: "Waiting for the project to be ready…"
+  zh-CN: "正在等待项目就绪…"
+
+move.select:
+  en: "Choose a project"
+  zh-CN: "选择项目"
+
+move.project:
+  en: "Destination project"
+  zh-CN: "目标项目"
+
+move.none:
+  en: "Link a machine to continue this conversation there."
+  zh-CN: "请先关联一台机器，再将对话移交过去。"
+
+move.loading:
+  en: "Checking linked machines…"
+  zh-CN: "正在检查已关联的机器…"
+
 peer.title:
   en: "Agent links"
   zh-CN: "Agent 互联"

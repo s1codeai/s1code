@@ -90,6 +90,7 @@ const environmentsById = computed(() => firstBy(environmentsSignal(), env => env
 export const environmentOf = (envId: string) => environmentsById().get(envId);
 export const isInterrupted = (envId: string) => recovery.interrupted(envId, environmentOf(envId)?.connection);
 export const localEnvironment = () => environmentOf(LOCAL);
+export const hostKey = (envId: string) => localEnvironment()?.machineId === envId ? LOCAL : envId;
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
 export function hasPermission(envId: string, permission: Exclude<keyof ConnectionPermissionsView, "level" | "hostBrowser">): boolean {
   const env = environmentOf(envId);
@@ -145,6 +146,15 @@ export const isDone = (thread: Pick<ThreadView, "archived" | "settled">) => thre
 export function threadOf(threadId: string, envId?: string): ThreadView | undefined {
   if (envId === undefined) return firstThreadById().get(threadId);
   return threadsByKey().get(threadKey({ envId, threadId }));
+}
+
+export function movedCopy(thread: ThreadView): boolean {
+  const move = thread.handoff;
+  if (move?.phase !== "moved" || !move.threadId) return false;
+  const destination = hostKey(move.environmentId);
+  const host = environmentOf(destination);
+  if (!host?.enabled) return false;
+  return host.connection === "online" || !!threadOf(move.threadId, destination);
 }
 
 export function isRelayed(thread: ThreadView | undefined): boolean {

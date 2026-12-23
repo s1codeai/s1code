@@ -24,6 +24,7 @@ pub(crate) mod background;
 mod checkpoints;
 mod connect;
 mod events;
+pub(crate) mod handoff;
 mod history;
 mod link_cards;
 mod permissions;
@@ -256,7 +257,7 @@ const THREAD_SELECT: &str =
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
            AND (threads.status = 'waiting_approval' OR json_extract(payload_json, '$.by_message'))
-         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision
+         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, handoff
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -293,6 +294,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
         worktree_recovery: r.json_opt(32)?,
+        handoff: r.json_opt(42)?,
         worktree_setup: r.parsed_opt(33, WorktreeSetup::parse)?,
         branch: r.get(11)?,
         local_checkout_branch: r.get(35)?,
@@ -336,7 +338,9 @@ pub(crate) fn setup_in_progress(thread: &ThreadSummary) -> bool {
 fn setup_busy(tx: &rusqlite::Transaction<'_>, column: &str, id: &str) -> StoreResult<bool> {
     Ok(tx.query_row(
         &format!(
-            "SELECT EXISTS(SELECT 1 FROM threads WHERE {column}=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled','sparse_patterns_unavailable')))"
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE {column}=?1 AND
+            ((worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled','sparse_patterns_unavailable')))
+             OR json_extract(handoff,'$.phase') IN ('waiting','preparing','sending','checking')))"
         ),
         [id],
         |row| row.get::<_, bool>(0),
@@ -495,6 +499,75 @@ mod tests {
             )
             .unwrap();
         (store, thread)
+    }
+
+    #[test]
+    fn a_departing_thread_cannot_dispatch_restart_or_roll_back_until_the_result_is_known() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let token = ClientMsgId::new();
+        let status = |state: &str| {
+            let encoded = serde_json::json!({"id":"test","environment_id":"peer","label":"work","phase":state});
+            store
+                .conn
+                .locked()
+                .execute(
+                    "UPDATE threads SET handoff=?1 WHERE thread_id=?2",
+                    params![encoded.to_string(), id.as_str()],
+                )
+                .unwrap();
+        };
+
+        for phase in ["preparing", "sending", "checking", "moved"] {
+            status(phase);
+            assert_eq!(
+                store
+                    .listed_threads(None, false)
+                    .unwrap()
+                    .iter()
+                    .any(|t| &t.thread_id == id),
+                phase != "moved"
+            );
+            assert_eq!(&store.thread(id).unwrap().thread_id, id);
+            assert!(
+                matches!(
+                    store.enqueue_message(id, &token, "late", 1),
+                    Err(StoreError::ThreadBusy)
+                ),
+                "{phase}"
+            );
+            assert!(
+                matches!(
+                    store.start_turn(id, &TurnId::new(), TurnTrigger::User, 2),
+                    Err(StoreError::ThreadBusy)
+                ),
+                "{phase}"
+            );
+            assert!(
+                matches!(store.roll_back(id, 0, None, 3), Err(StoreError::ThreadBusy)),
+                "{phase}"
+            );
+            if phase != "moved" {
+                assert!(matches!(
+                    store.delete_thread(id),
+                    Err(StoreError::ThreadBusy)
+                ));
+                assert!(matches!(
+                    store.remove_project(&thread.project_id),
+                    Err(StoreError::ThreadBusy)
+                ));
+            }
+        }
+        status("failed");
+        assert!(
+            store
+                .listed_threads(None, false)
+                .unwrap()
+                .iter()
+                .any(|t| &t.thread_id == id)
+        );
+        store.enqueue_message(id, &token, "here", 4).unwrap();
+        assert_eq!(store.queue_len(id).unwrap(), 1);
     }
 
     #[test]

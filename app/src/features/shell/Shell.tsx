@@ -37,6 +37,8 @@ import { catalogReady, environments, localOnline, source } from "../../store/ses
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
+import { HandoffDialogHost } from "../thread/HandoffDialog";
+import { trackMoves } from "../environments/linkedView";
 import { LinkedThreadHost } from "../environments/LinkedConversation";
 import { SshVerificationHost } from "../environments/SshVerification";
 import { PairDialogHost } from "../environments/PairDialog";
@@ -137,6 +139,7 @@ export function Shell() {
     if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "machines") || (isNarrow() && narrowNav()) || !!query();
     return sidebarHidden();
   };
+  trackMoves();
   trackSettling();
   trackPlace();
   trackDone();
@@ -211,6 +214,7 @@ export function Shell() {
       <IssueDialogHost />
       <PairDialogHost />
       <SshVerificationHost />
+      <HandoffDialogHost />
       <LinkedThreadHost />
       <SignInDialog />
       <AccountDialog />

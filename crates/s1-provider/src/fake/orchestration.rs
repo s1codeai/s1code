@@ -11,6 +11,7 @@ pub(super) enum Flow {
     Worktree,
     Inbox,
     SidebarReview,
+    MoveThread,
     MachineLink,
     Secret,
 }
@@ -364,6 +365,14 @@ impl<'session> Turn<'session> {
             Flow::Delegate => self.delegate_reviews().await,
             Flow::Worktree => self.delegate_worktrees().await,
             Flow::Inbox => self.launch_inbox().await,
+            Flow::MoveThread if self.prompt.ends_with("Check the transferred workspace.")=>{
+                let history=self.prompt.contains("Previous chat context");
+                if history {self.message("Resumed with the conversation and its workspace.").await}
+                else {self.message("No earlier messages received.").await}
+            }
+            Flow::MoveThread => self.mcp_call("s1_thread_handoff",json!({
+                "continuationPrompt":"Check the transferred workspace."
+            })).await,
             Flow::MachineLink => self.mcp_call("s1_environment_link",json!({
                 "hint":"Build host","reason":"Run the tests on another machine.","requestedAccess":"read-only"
             })).await,

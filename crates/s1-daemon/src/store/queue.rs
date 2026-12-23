@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::attachment::Attachment;
 use s1_protocol::context::MessageContext;
 use s1_protocol::event::ThreadEvent;
+use s1_protocol::handoff::Origin;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{ContextResetReason, DelegatedFrom, Item, ItemBody, ItemStatus};
 use s1_protocol::model::{ThreadSummary, Timestamp};
@@ -24,6 +25,7 @@ pub struct QueuedMessage {
     pub turn_id: TurnId,
     pub text: String,
     pub delegated_from: Option<DelegatedFrom>,
+    pub moved_from: Option<Box<Origin>>,
     pub fresh_context: bool,
     pub output_schema: Option<Value>,
     pub own_turn: bool,
@@ -57,7 +59,9 @@ impl QueuedMessage {
     }
 
     pub(crate) fn is_user_authored(&self) -> bool {
-        self.delegated_from.is_none() && !crate::mcp::wake::is_wake(self)
+        self.delegated_from.is_none()
+            && self.moved_from.is_none()
+            && !crate::mcp::wake::is_wake(self)
     }
 
     pub(crate) fn pending_event(&self) -> ThreadEvent {
@@ -79,6 +83,7 @@ impl QueuedMessage {
                 text: self.text.clone(),
                 client_msg_id: self.client_msg_id.clone(),
                 delegated_from: self.delegated_from.clone(),
+                moved_from: self.moved_from.clone(),
                 attachments: self.attachments.clone(),
                 context: self.context.clone(),
             },
@@ -122,6 +127,8 @@ struct QueuePayload {
     text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     delegated_from: Option<DelegatedFrom>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moved_from: Option<Box<Origin>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     fresh_context: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +183,7 @@ pub struct NewMessage {
     pub show_pending: bool,
     pub text: String,
     pub delegated_from: Option<DelegatedFrom>,
+    pub moved_from: Option<Box<Origin>>,
     pub fresh_context: bool,
     pub output_schema: Option<Value>,
     pub own_turn: bool,
@@ -227,6 +235,7 @@ impl QueueRow {
             item_id: payload.item_id,
             text: payload.text,
             delegated_from: payload.delegated_from,
+            moved_from: payload.moved_from,
             fresh_context: payload.fresh_context,
             output_schema: payload.output_schema,
             own_turn: payload.own_turn,
@@ -244,6 +253,7 @@ fn payload_of(entry: &QueuedMessage) -> QueuePayload {
         turn_id: Some(entry.turn_id.clone()),
         text: entry.text.clone(),
         delegated_from: entry.delegated_from.clone(),
+        moved_from: entry.moved_from.clone(),
         fresh_context: entry.fresh_context,
         output_schema: entry.output_schema.clone(),
         own_turn: entry.own_turn,
@@ -470,7 +480,7 @@ impl Store {
     ) -> StoreResult<()> {
         tx.execute(
             "UPDATE thread_queue SET kind='held' WHERE thread_id=?1 AND kind='follow_up'
-             AND json_type(payload_json, '$.transition') IS NULL AND json_type(payload_json, '$.delegated_from') IS NULL",
+             AND json_type(payload_json, '$.transition') IS NULL AND json_type(payload_json, '$.delegated_from') IS NULL AND json_type(payload_json, '$.moved_from') IS NULL",
             [thread.as_str()],
         )?;
         Ok(())
@@ -597,6 +607,7 @@ impl Store {
             }
             return Ok(Enqueued::Duplicate(item));
         }
+        super::handoff::writable(tx, thread)?;
         if let Some(change) = &message.transition {
             Self::reserve_transition(tx, thread, change)?;
         }
@@ -612,6 +623,7 @@ impl Store {
             turn_id: TurnId::new(),
             text: message.text,
             delegated_from: message.delegated_from,
+            moved_from: message.moved_from,
             own_turn: message.own_turn || message.fresh_context || message.output_schema.is_some(),
             fresh_context: message.fresh_context,
             output_schema: message.output_schema,
@@ -725,6 +737,7 @@ impl Store {
     ) -> StoreResult<(usize, Vec<(u64, ThreadEvent)>)> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        super::handoff::writable(&tx, thread)?;
         let before = pending_messages(&tx, thread)?;
         let reorder = matches!(
             mutation,

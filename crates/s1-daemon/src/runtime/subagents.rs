@@ -354,6 +354,7 @@ impl Runtime {
             ItemBody::UserMsg {
                 text,
                 client_msg_id: None,
+                moved_from: None,
                 delegated_from: Some(DelegatedFrom {
                     parent_thread_id: parent,
                     agent_id,

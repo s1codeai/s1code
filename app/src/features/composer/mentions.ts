@@ -1,3 +1,4 @@
+import type { MoveView } from "../../store/types";
 import { threadToken } from "./richDraft";
 import { defaultVariant, modelChoices } from "./modelChoices";
 
@@ -9,7 +10,7 @@ export type MentionAgent = {
   models: { modelId: string; name: string; hidden: boolean; more?: boolean; efforts?: string[]; isDefault?: boolean }[];
 };
 
-type MentionThread = { threadId: string; title: string; envId: string };
+type MentionThread = { threadId: string; title: string; envId: string; handoff?: Pick<MoveView, "phase"> | null };
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
@@ -100,6 +101,7 @@ export function threadSuggestions<T extends MentionThread>(
   const needle = query.trim().toLowerCase();
   const out: Suggestion[] = [];
   for (const thread of threads) {
+    if (thread.handoff?.phase === "moved") continue;
     const here = thread.envId === envId;
     const remote = thread.envId === "local" ? localId : thread.envId;
     if (!here && (!remote || !linked?.has(remote))) continue;

@@ -1,5 +1,6 @@
 pub(crate) mod cards;
 mod client;
+pub(crate) mod handoff;
 pub(crate) mod mcp;
 mod oauth;
 mod read;
@@ -26,6 +27,9 @@ const MAX_PEERS: usize = 100;
 pub(crate) struct Peers {
     pub(crate) changes: watch::Sender<()>,
     reads: read::Readers,
+    workers: handoff::Workers,
+    sending: tokio::sync::Semaphore,
+    arrivals: Arc<tokio::sync::Semaphore>,
     authorizations: oauth::Authorizations,
     folder: PathBuf,
     local: reqwest::Client,
@@ -50,6 +54,9 @@ impl Peers {
         };
         Ok(Self {
             changes: watch::channel(()).0,
+            workers: Default::default(),
+            sending: tokio::sync::Semaphore::new(3),
+            arrivals: Arc::new(tokio::sync::Semaphore::new(3)),
             authorizations: Default::default(),
             reads: Default::default(),
             folder: home.join("secrets").join("peer-links"),
@@ -141,6 +148,7 @@ pub(super) fn handles(path: &str) -> bool {
             | oauth::REVOKE
             | MCP
             | PAIR_CLIENT
+            | handoff::ENDPOINT
             | READ_THREAD
     )
 }
@@ -172,6 +180,9 @@ pub(super) async fn serve(
     let now = engine.clock().now_ms();
     let auth = &origin.peers.authorizations;
     let path = parts.uri.path();
+    if path == handoff::ENDPOINT {
+        return handoff::serve(engine, origin, parts.headers, body).await;
+    }
     let limit = if path == MCP { 1024 * 1024 } else { 16 * 1024 };
     let bytes = tokio::time::timeout(Duration::from_secs(10), Limited::new(body, limit).collect())
         .await
@@ -198,6 +209,8 @@ pub(crate) fn handles_rpc(op: &str) -> bool {
             | PeerPair::NAME
             | PeerIssue::NAME
             | PeerRemove::NAME
+            | PeerHandoff::NAME
+            | PeerHandoffOptions::NAME
             | PeerAnswer::NAME
             | PeerNames::NAME
             | PeerRead::NAME
@@ -206,13 +219,22 @@ pub(crate) fn handles_rpc(op: &str) -> bool {
 }
 
 pub(crate) async fn admin(
-    engine: &Engine,
+    engine: &Arc<Engine>,
     origin: &Origin,
     request: &s1_protocol::Request,
     caller: Option<&Grants>,
 ) -> Result<Value, RpcError> {
     let peers = &origin.peers;
     match request.op.as_str() {
+        PeerHandoffOptions::NAME => serde_json::to_value(
+            handoff::options(engine, request.params::<PeerHandoffOptions>()?).await,
+        ),
+        PeerHandoff::NAME => {
+            if caller.is_some_and(|grants| !grants.contains(Scope::Operate)) {
+                return Err(ErrorCode::InsufficientScope.into());
+            }
+            serde_json::to_value(handoff::decide(engine, request.params::<PeerHandoff>()?).await)
+        }
         PeerRead::NAME => serde_json::to_value(
             peers
                 .reads
@@ -238,30 +260,7 @@ pub(crate) async fn admin(
                 .await,
         ),
         PeerIssue::NAME => {
-            let input = request.params::<PeerIssue>()?;
-            let grants = input.access.grants();
-            if input.label.len() > 256 || input.label.chars().any(char::is_control) {
-                return Err(ErrorCode::InvalidParams.into());
-            }
-            if caller.is_some_and(|current| {
-                grants
-                    .scopes()
-                    .iter()
-                    .any(|scope| !current.contains(*scope))
-            }) {
-                return Err(ErrorCode::InsufficientScope.into());
-            }
-            let options = PairOptions {
-                ttl_seconds: Some(180),
-                label: Some(input.label),
-                scopes: grants.scopes().to_vec(),
-                ..Default::default()
-            };
-            serde_json::to_value(
-                origin
-                    .grant(engine, &grants, &options, GrantKind::Peer(input.access))
-                    .map_err(management::rpc_error)?,
-            )
+            return issue(engine, origin, request, caller);
         }
         PeerNames::NAME => {
             request.params::<PeerNames>()?;
@@ -302,5 +301,38 @@ pub(crate) async fn admin(
         }
         other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
     }
+    .map_err(RpcError::internal)
+}
+
+fn issue(
+    engine: &Engine,
+    origin: &Origin,
+    request: &s1_protocol::Request,
+    caller: Option<&Grants>,
+) -> Result<Value, RpcError> {
+    let input = request.params::<PeerIssue>()?;
+    let grants = input.access.grants();
+    if input.label.len() > 256 || input.label.chars().any(char::is_control) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    if caller.is_some_and(|current| {
+        grants
+            .scopes()
+            .iter()
+            .any(|scope| !current.contains(*scope))
+    }) {
+        return Err(ErrorCode::InsufficientScope.into());
+    }
+    let options = PairOptions {
+        ttl_seconds: Some(180),
+        label: Some(input.label),
+        scopes: grants.scopes().to_vec(),
+        ..Default::default()
+    };
+    serde_json::to_value(
+        origin
+            .grant(engine, &grants, &options, GrantKind::Peer(input.access))
+            .map_err(management::rpc_error)?,
+    )
     .map_err(RpcError::internal)
 }

@@ -71,6 +71,45 @@ impl DraftStore {
         }
     }
 
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().filter_map(|(key, entry)| {
+            matches!(entry, StoredDraft::Known(_)).then_some(key.as_str())
+        })
+    }
+
+    pub fn move_content(
+        &mut self,
+        from: &str,
+        to: &str,
+        mut renew: impl FnMut(&Attachment) -> Attachment,
+    ) -> bool {
+        if from.is_empty()
+            || to.is_empty()
+            || from == to
+            || self.entries.contains_key(to)
+            || self.launches.contains_key(to)
+            || !matches!(self.entries.get(from), Some(StoredDraft::Known(_)))
+        {
+            return false;
+        }
+        let Some(StoredDraft::Known(mut draft)) = self.entries.remove(from) else {
+            return false;
+        };
+        let mut offsets = std::mem::take(&mut draft.attachment_offsets);
+        draft.uploaded.clear();
+        for file in &mut draft.attachments {
+            let offset = offsets.remove(&file.id);
+            *file = renew(file);
+            if let Some(offset) = offset {
+                draft.attachment_offsets.insert(file.id.clone(), offset);
+            }
+        }
+        self.removed.retain(|(owner, _)| owner != from);
+        self.entries
+            .insert(to.to_owned(), StoredDraft::Known(draft));
+        true
+    }
+
     pub fn launch(&mut self, key: String, id: String) {
         let draft = match self.entries.remove(&key) {
             Some(StoredDraft::Known(draft)) => draft,
@@ -671,6 +710,45 @@ mod tests {
             label: "parser.rs".into(),
             path: "src/parser.rs".into(),
         }
+    }
+
+    #[test]
+    fn a_move_preserves_the_destination_draft_and_replaces_host_scoped_uploads() {
+        let mut store = DraftStore::default();
+        store.edit("source".into(), |draft| {
+            draft.set_text("finish this".into());
+            draft.add_context(selection()).unwrap();
+            draft.add_attachment(image("local-old", 8)).unwrap();
+            draft.position_attachments(&[("local-old".into(), 5)]);
+        });
+        store.edit("dest".into(), |draft| draft.set_text("other".into()));
+        assert!(!store.move_content("source", "dest", |_| panic!("no upload")));
+        assert_eq!(store.get("dest").unwrap().text(), "other");
+        let before = store.get("source").unwrap().clone();
+        assert!(
+            store.move_content("source", "available", |file| Attachment {
+                id: "local-new".into(),
+                ..file.clone()
+            })
+        );
+        let after = store.get("available").unwrap();
+        assert_eq!(after.text(), before.text());
+        assert_eq!(
+            after.context_for(after.text()),
+            before.context_for(before.text())
+        );
+        assert_eq!(after.attachment_offset("local-new"), Some(5));
+        assert_eq!(after.attachment_offset("local-old"), None);
+        assert_eq!(after.attachments()[0].id, "local-new");
+        assert!(store.get("source").is_none());
+        assert!(!store.move_content("source", "available", |_| panic!("only once")));
+        assert!(
+            !store
+                .persisted(Vec::new(), |id| (id == "local-old")
+                    .then(|| "stale-host-id".into()))
+                .unwrap()
+                .contains("stale-host-id")
+        );
     }
 
     #[test]

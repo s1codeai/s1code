@@ -1345,6 +1345,7 @@ async fn thread_search_snippets_index_context_labels_instead_of_links() {
                     .into(),
             client_msg_id: None,
             delegated_from: None,
+            moved_from: None,
             attachments: Vec::new(),
             context: None,
         },

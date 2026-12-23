@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { formatElapsed, formatStamp, joinDots, joinParts, tn } from "../../i18n/format";
 import { pending } from "../../lib/timers";
 import { HoverCard } from "../../ui/Tip";
-import { approvals } from "../../store/session";
+import { hostKey, approvals } from "../../store/session";
 import type { ItemLayout, ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { isNarrow } from "../../ui/layout";
@@ -100,7 +100,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
     const envId = child()?.envId ?? remote() ?? via;
     if (!envId) return;
     if (via && previewLinkedThread(via, envId, id)) return;
-    openSideChat(id, envId);
+    openSideChat(id, hostKey(envId));
     props.onNavigate?.();
   };
   const statusTone = () => {

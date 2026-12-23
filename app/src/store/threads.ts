@@ -14,6 +14,7 @@ export const MAX_MEMORY_BYTES = 256 * 1024 * 1024;
 export const composerDrafts = {
   key: (envId: string, threadId: string) => Client.draftKey(envId, threadId),
   restore: (json: string) => Client.draftsRestore(json),
+  followMoves: () => Client.moveDrafts(),
   snapshot: () => Client.draftsSnapshot(),
   text: (threadId: string) => Client.draftText(threadId),
   message: (key: string) => Client.draftMessage(key),

@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import type { ActionResult, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, PairingPreview, PeerAccess, SshPromptView } from "./types";
+import type { ActionResult, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, SshPromptView } from "./types";
 
 const blankToNull = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -47,6 +47,8 @@ export const linkPeerWithCode = (source: string, url: string, code: string, acce
 export const unlinkPeer = (source: string, target: string) => Client.unlinkPeer(source, target);
 export const pairThroughPeer = (source: string, target: string, label: string) => Client.pairThroughPeer(source, target, label);
 
+export const moveOptions = (thread: ThreadRef, card?: string) => Client.moveOptions(thread.envId, thread.threadId, card ?? null);
+export const decideMove = (thread: ThreadRef, input: MoveInput) => Client.decideMove(thread.envId, thread.threadId, input);
 export const answerLinkRequest = (envId: string, threadId: string, itemId: string, target: string | null): Promise<ActionResult> =>
   Client.answerLinkRequest(envId, threadId, itemId, target);
 

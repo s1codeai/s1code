@@ -1,3 +1,4 @@
+use super::repo::valid_oid;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -240,10 +241,6 @@ fn oid(output: GitOutput, number: NonZeroU32, completed: u32) -> Result<String, 
     valid_oid(&sha)
         .then_some(sha)
         .ok_or(StackError::Git { number, completed })
-}
-
-fn valid_oid(sha: &str) -> bool {
-    matches!(sha.len(), 40 | 64) && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn safe_remote(value: &str, repo: &Repository) -> bool {

@@ -10,7 +10,7 @@ use super::notices::Notice;
 use crate::engine::Engine;
 use crate::store::{DelegatedTask, QueuedMessage, StoreResult, TaskUpdate};
 
-pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
+pub use s1_protocol::ids::WAKE_CLIENT_PREFIX;
 const INLINE_RESULT_BYTES: usize = 16_000;
 
 pub fn spawn(engine: Arc<Engine>) {
@@ -24,7 +24,10 @@ pub fn spawn(engine: Arc<Engine>) {
         }
         while let Some(notice) = notices.recv().await {
             let result = match &notice {
-                Notice::TurnEnded { thread, stop } => on_turn_ended(&engine, thread, *stop).await,
+                Notice::TurnEnded { thread, stop } => {
+                    crate::remote::peer::handoff::turn_ended(&engine, thread);
+                    on_turn_ended(&engine, thread, *stop).await
+                }
                 Notice::QuestionAsked { thread, request_id } => {
                     on_question(&engine, thread, request_id).await
                 }
@@ -54,7 +57,7 @@ pub fn is_wake(entry: &QueuedMessage) -> bool {
     entry
         .client_msg_id
         .as_ref()
-        .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
+        .is_some_and(ClientMsgId::is_wake)
 }
 
 fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String>> {

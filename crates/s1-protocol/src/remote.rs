@@ -205,6 +205,8 @@ pub struct Capabilities {
     #[serde(default)]
     pub linked_thread_read: bool,
     #[serde(default)]
+    pub thread_handoff: bool,
+    #[serde(default)]
     pub preview_forward: bool,
     #[serde(default)]
     pub agent_browser: bool,

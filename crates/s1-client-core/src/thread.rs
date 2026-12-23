@@ -1129,6 +1129,7 @@ mod tests {
                 text: format!("prompt {n}"),
                 client_msg_id: None,
                 delegated_from: None,
+                moved_from: None,
                 attachments: vec![],
                 context: None,
             };
@@ -1182,6 +1183,7 @@ mod tests {
                 text: "go".into(),
                 client_msg_id: None,
                 delegated_from: None,
+                moved_from: None,
                 attachments: vec![],
                 context: None,
             };

@@ -40,6 +40,8 @@ pub struct EnvironmentView {
     pub restore_error: Option<FailureCode>,
     pub diagnosis: Option<ConnectionDiagnosis>,
     pub rename_blocked: Option<RenameBlocked>,
+    pub machine_id: Option<String>,
+    pub thread_handoff: bool,
     pub manage_links: bool,
     pub source_control_write: bool,
     pub watch_pull_requests: bool,
@@ -311,6 +313,11 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
         }),
         env_id: id.into(),
         rename_blocked: rename_blocked(status.rename_access()),
+        machine_id: Some(id.to_owned()),
+        thread_handoff: status
+            .hello
+            .as_ref()
+            .is_some_and(|hello| hello.capabilities.thread_handoff),
         manage_links: access.is_none_or(|value| value.manage_links),
         source_control_write: access.is_none_or(|value| value.source_control),
         watch_pull_requests: access.is_some_and(|value| value.manage_links),
@@ -776,6 +783,8 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
         permissions: None,
         env_id: env_id.to_owned(),
         rename_blocked: Some(RenameBlocked::NotConnected),
+        machine_id: None,
+        thread_handoff: false,
         manage_links: true,
         source_control_write: true,
         watch_pull_requests: false,

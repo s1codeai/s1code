@@ -589,6 +589,7 @@ mod tests {
             turn_id: s1_protocol::ids::TurnId::new(),
             text: "ab🇯🇵".into(),
             delegated_from: None,
+            moved_from: None,
             fresh_context: false,
             output_schema: None,
             own_turn: false,

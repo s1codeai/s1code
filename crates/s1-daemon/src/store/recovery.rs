@@ -92,7 +92,10 @@ impl Store {
              ORDER BY first_seq",
             params![thread.as_str(), turn.as_str()],
             |item: Item| {
-                (!item.status.is_terminal() && !item.body.answered_by_message()).then_some(item)
+                (!item.status.is_terminal()
+                    && !item.body.answered_by_message()
+                    && !matches!(item.body, ItemBody::HandoffRequest { .. }))
+                .then_some(item)
             },
         )
     }

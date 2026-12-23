@@ -389,6 +389,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Delegation { .. } => "subagent",
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
+        ItemBody::HandoffRequest { .. } => "handoff_request",
         ItemBody::LinkRequest { .. } => "link_request",
         ItemBody::SecretRequest { .. } => "secret_request",
         ItemBody::HtmlRender { .. } => "dynamic_tool",
@@ -436,6 +437,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
             Some(target) => format!("{tool} {target}"),
             None => tool.clone(),
         }),
+        ItemBody::HandoffRequest { request } => request.label.clone(),
         ItemBody::LinkRequest { request } => request.reason.clone(),
         ItemBody::SecretRequest {
             label,
@@ -474,10 +476,9 @@ fn timeline_item(
 ) -> TimelineItem {
     let slice = item_text(&item.body).map(|text| slice_chars(&text, offset, max_chars));
     let (created_by, creation_source) = match &item.body {
-        ItemBody::UserMsg {
-            delegated_from: Some(_),
-            ..
-        } => (Some(Actor::Agent), Some(CreationSource::Mcp)),
+        ItemBody::UserMsg { .. } if !item.body.is_user_authored() => {
+            (Some(Actor::Agent), Some(CreationSource::Mcp))
+        }
         ItemBody::UserMsg { .. } => (Some(Actor::User), Some(CreationSource::Web)),
         ItemBody::AgentMsg { .. }
         | ItemBody::Thought { .. }
@@ -491,6 +492,7 @@ fn timeline_item(
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
+        | ItemBody::HandoffRequest { .. }
         | ItemBody::LinkRequest { .. }
         | ItemBody::SecretRequest { .. }
         | ItemBody::HtmlRender { .. }

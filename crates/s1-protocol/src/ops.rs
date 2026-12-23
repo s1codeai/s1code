@@ -844,6 +844,8 @@ op_table! {
     ConnectHost = "connect.host": crate::connect::HostAction => crate::connect::HostStatus;
     PeerRead = "peer.thread": crate::peer::ThreadRead => Result<crate::peer::ThreadPage, crate::peer::Failure>;
     PeerClose = "peer.close": crate::peer::CloseRead => Empty;
+    PeerHandoffOptions = "peer.handoff.options": crate::handoff::OptionsRequest => Result<crate::handoff::Options,crate::handoff::Problem>;
+    PeerHandoff = "peer.handoff": crate::handoff::Decision => Result<Option<String>,crate::handoff::Problem>;
     PeerAnswer = "peer.answer": crate::peer::Answer => Empty;
     PeerPair = "peer.client_pairing": crate::peer::PairClient => Result<crate::peer::Pairing, crate::peer::Failure>;
     PeerIssue = "peer.issue": crate::peer::Issue => crate::remote::PairingGrant;

@@ -111,7 +111,7 @@ impl Runtime {
         self.announce_turn(&turn_id, trigger, at);
         let selection_refused =
             selected && matches!(&next, Next::Queued(entry) if entry.transition.is_none());
-        let transfer = matches!(&next, Next::Queued(entry) if entry.transfers_history());
+        let transfer = matches!(&next, Next::Queued(entry) if entry.transfers_history() || entry.moved_from.is_some());
         let mut prompts = match next {
             Next::Restart(turn) => {
                 self.system_item(&turn_id, SystemCode::RestartContinuation, Map::new());
@@ -721,7 +721,7 @@ impl Runtime {
         }
         self.shared.mcp.notices.status_changed();
         self.end_stream();
-        if !prompt.wake && entry.delegated_from.is_none() {
+        if entry.is_user_authored() {
             self.cancel_secrets();
         }
         self.driver(DriverCommand::Prompt(prompt))
@@ -858,6 +858,9 @@ impl Runtime {
         let shared = self.shared.clone();
         let thread = self.thread_id.clone();
         let current = shared.store.thread(&thread)?;
+        if current.handoff_frozen() {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
         if current.worktree_removed {
             return Err(RpcError::not_found("worktree", &thread));
         }

@@ -33,35 +33,48 @@ impl Store {
             return Ok(false);
         }
         threads::insert_thread(&tx, thread, BranchName::Final, None)?;
-        thread.latest_user_message_at = items
-            .iter()
-            .filter_map(|(at, body)| matches!(body, ItemBody::UserMsg { .. }).then_some(*at))
-            .max();
         tx.execute(
-            "UPDATE threads SET agent_session_id=?2, context_agent_id=agent_id, latest_user_message_at=?3 WHERE thread_id=?1",
-            params![thread.thread_id.as_str(), native, thread.latest_user_message_at],
+            "UPDATE threads SET agent_session_id=?2, context_agent_id=agent_id WHERE thread_id=?1",
+            params![thread.thread_id.as_str(), native],
         )?;
-        let mut turn = TurnId::new();
-        for (at, body) in items {
-            let user = matches!(body, ItemBody::UserMsg { .. });
-            if user {
-                turn = TurnId::new();
-            }
-            let item = Item::new(turn.clone(), ItemStatus::Completed, body, at);
-            let event = if user {
-                ThreadEvent::UserMsg { item: item.clone() }
-            } else {
-                ThreadEvent::AgentMsg { item: item.clone() }
-            };
-            thread.last_seq = append_in(
-                &tx,
-                &thread.thread_id,
-                &event,
-                Some(&item),
-                thread.updated_at,
-            )?;
-        }
+        append_messages(&tx, thread, items)?;
         tx.commit()?;
         Ok(true)
     }
+}
+
+pub(super) fn append_messages(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &mut ThreadSummary,
+    items: Vec<(Timestamp, ItemBody)>,
+) -> StoreResult<()> {
+    thread.latest_user_message_at = items
+        .iter()
+        .filter_map(|(at, body)| body.is_user_authored().then_some(*at))
+        .max();
+    tx.execute(
+        "UPDATE threads SET latest_user_message_at=?2 WHERE thread_id=?1",
+        params![thread.thread_id.as_str(), thread.latest_user_message_at],
+    )?;
+    let mut turn = TurnId::new();
+    for (at, body) in items {
+        let user = matches!(body, ItemBody::UserMsg { .. });
+        if user {
+            turn = TurnId::new();
+        }
+        let item = Item::new(turn.clone(), ItemStatus::Completed, body, at);
+        let event = if user {
+            ThreadEvent::UserMsg { item: item.clone() }
+        } else {
+            ThreadEvent::AgentMsg { item: item.clone() }
+        };
+        thread.last_seq = append_in(
+            tx,
+            &thread.thread_id,
+            &event,
+            Some(&item),
+            thread.updated_at,
+        )?;
+    }
+    Ok(())
 }

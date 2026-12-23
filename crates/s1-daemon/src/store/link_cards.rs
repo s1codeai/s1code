@@ -2,7 +2,7 @@ use super::*;
 use s1_protocol::ids::ClientMsgId;
 
 impl Store {
-    pub(crate) fn save_link_card(
+    pub(crate) fn save_request_card(
         &self,
         thread: &ThreadId,
         item: Item,
@@ -18,8 +18,8 @@ impl Store {
         } else {
             let current: bool=tx.query_row(
                  "SELECT EXISTS(SELECT 1 FROM thread_items
-                  WHERE thread_id=?1 AND item_id=?2 AND kind='link_request' AND json_extract(payload_json,'$.status')='pending')",
-                 params![thread.as_str(),item.item_id.as_str()],|row|row.get(0))?;
+                  WHERE thread_id=?1 AND item_id=?2 AND kind=?3 AND json_extract(payload_json,'$.status')='pending')",
+                 params![thread.as_str(),item.item_id.as_str(),item.body.kind()],|row|row.get(0))?;
             if !current {
                 return Err(StoreError::AlreadyResolved);
             }

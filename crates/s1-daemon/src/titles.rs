@@ -203,11 +203,11 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
                 text,
                 client_msg_id,
                 attachments,
+                moved_from: None,
                 ..
-            } if !client_msg_id.as_ref().is_some_and(|id| {
-                id.as_str()
-                    .starts_with(crate::mcp::wake::WAKE_CLIENT_PREFIX)
-            }) =>
+            } if !client_msg_id
+                .as_ref()
+                .is_some_and(s1_protocol::ids::ClientMsgId::is_wake) =>
             {
                 Some(Message {
                     role: Role::User,
@@ -232,6 +232,7 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
+            | ItemBody::HandoffRequest { .. }
             | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. } => None,

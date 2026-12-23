@@ -58,6 +58,8 @@ test("thread suggestions carry a clean context link", async () => {
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
   expect(thread?.detail).toBe("repo");
   expect(threadSuggestions([{ threadId: "thr_B", title: "Loose", envId: "local" }], "local", "", () => undefined)[0]?.detail).toBe("");
+  const departed = { threadId: "thr_first", title: "Build", envId: "local", handoff: { phase: "moved" as const } };
+  expect(threadSuggestions([departed], "local", "build", () => undefined)).toEqual([]);
 });
 
 test("mentions resolve workspaces only for the first five matches in the active environment", () => {

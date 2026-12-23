@@ -252,6 +252,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Orchestration(Flow::Inbox)],
     ),
     scenario(
+        "move-thread",
+        "Ask to continue on another machine",
+        &[Orchestration(Flow::MoveThread)],
+    ),
+    scenario(
         "link-machine",
         "Ask the user to link another machine",
         &[Orchestration(Flow::MachineLink)],

@@ -36,6 +36,10 @@ pub(crate) fn compact(text: &str) -> String {
 
 fn summarize(item: &Item) -> Option<String> {
     match &item.body {
+        ItemBody::UserMsg {
+            moved_from: Some(_),
+            ..
+        } => None,
         ItemBody::UserMsg { text, .. } => Some(format!("- User: {}", compact(text))),
         ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
             Some(format!("- Assistant: {}", compact(text)))
@@ -51,6 +55,7 @@ fn summarize(item: &Item) -> Option<String> {
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
+        | ItemBody::HandoffRequest { .. }
         | ItemBody::LinkRequest { .. }
         | ItemBody::SecretRequest { .. }
         | ItemBody::HtmlRender { .. } => None,
@@ -89,6 +94,10 @@ impl SideChatDigest {
 
     fn push(&mut self, item: &Item) -> bool {
         let (who, text) = match &item.body {
+            ItemBody::UserMsg {
+                moved_from: Some(_),
+                ..
+            } => return true,
             ItemBody::UserMsg { text, .. } => ("User", text.trim()),
             ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
                 ("Assistant", text.trim())
@@ -104,6 +113,7 @@ impl SideChatDigest {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
+            | ItemBody::HandoffRequest { .. }
             | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. } => return true,
@@ -157,7 +167,7 @@ pub(crate) fn handoff_context(
         {
             if client_msg_id
                 .as_ref()
-                .is_some_and(|id| id.as_str().starts_with(super::wake::WAKE_CLIENT_PREFIX))
+                .is_some_and(s1_protocol::ids::ClientMsgId::is_wake)
             {
                 return true;
             }
@@ -277,6 +287,7 @@ mod tests {
                 text: text.into(),
                 client_msg_id: None,
                 delegated_from: None,
+                moved_from: None,
                 attachments: Vec::new(),
                 context: None,
             })

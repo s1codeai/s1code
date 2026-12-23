@@ -288,6 +288,8 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree_removed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Box<crate::handoff::State>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_recovery: Option<crate::worktree::WorktreeRecovery>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_setup: Option<crate::worktree::WorktreeSetup>,
@@ -319,6 +321,14 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_user_message_at: Option<Timestamp>,
     pub updated_at: Timestamp,
+}
+
+impl ThreadSummary {
+    pub fn handoff_frozen(&self) -> bool {
+        self.handoff
+            .as_ref()
+            .is_some_and(|state| state.phase.frozen())
+    }
 }
 
 fn enabled_by_default() -> bool {

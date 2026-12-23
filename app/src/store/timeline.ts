@@ -10,6 +10,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "plan":
     case "proposedPlan":
     case "question":
+    case "handoffRequest":
     case "linkRequest":
     case "secretRequest":
     case "htmlRender":
@@ -23,6 +24,8 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
       return previous.path !== next.path || previous.newPath !== next.newPath;
     case "userMsg":
       return previous.clientMsgId !== next.clientMsgId || previous.createdAt !== next.createdAt || previous.wake !== next.wake ||
+        previous.movedFrom?.envId !== next.movedFrom?.envId || previous.movedFrom?.threadId !== next.movedFrom?.threadId ||
+        previous.movedFrom?.label !== next.movedFrom?.label ||
         previous.text !== next.text || previous.attachments.length !== next.attachments.length;
     case "system":
       return previous.systemCode !== next.systemCode || previous.createdAt !== next.createdAt;

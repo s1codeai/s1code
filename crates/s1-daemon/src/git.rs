@@ -7,6 +7,7 @@ mod change_request;
 pub(crate) mod clone;
 mod commit_writing;
 mod diff;
+pub(crate) mod handoff;
 pub(crate) mod head_watch;
 mod history;
 mod init;

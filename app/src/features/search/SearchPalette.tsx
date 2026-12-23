@@ -39,6 +39,7 @@ import { report } from "../../shared/feedback";
 import { doneListing, threadFailure } from "../sidebar/view";
 import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
+import { canMove, showMove, offersMove } from "../thread/move";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
@@ -65,6 +66,7 @@ export function toggleSearch() {
 function chatCommands(cache: WeakMap<ThreadView, PaletteCommand>, items: ThreadView[], group: string): PaletteCommand[] {
   const commands: PaletteCommand[] = [];
   for (const thread of items) {
+    if (thread.handoff?.phase === "moved") continue;
     const label = threadTitle(thread);
     const agent = agentName(thread.agentId, thread.envId);
     const workspace = workspaceName(projectOf(thread));
@@ -143,6 +145,11 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
+    ...(active && offersMove(active) ? [{
+      id: "action:move-to-machine", label: t("move.title"), keywords: ["handoff", "move", "移交", "机器"],
+      group: t("search.chats"), icon: "laptop" as const, disabled: !canMove(active),
+      run: () => showMove(active),
+    }] : []),
     ...(active?.branchPickerAvailable ? [{
       id: "action:switch-branch",
       label: t("branchPicker.switch"),

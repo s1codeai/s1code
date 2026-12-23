@@ -11,7 +11,7 @@ use crate::bridge::Bridge;
 
 use s1_client_core::onboarding as first_run;
 use s1_client_core::updates;
-use s1_protocol::{onboarding, peer, remote, update};
+use s1_protocol::{handoff, onboarding, peer, remote, update};
 
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
@@ -49,6 +49,44 @@ macro_rules! mirror {
     };
 }
 
+mirror!(
+    HandoffProblem = handoff::Problem {
+        Busy,
+        Children,
+        ReadOnly,
+        Fenced,
+        Invalid,
+        Changed,
+        Project,
+        Unavailable,
+        Incompatible,
+        Access,
+        Git,
+        NotRepository,
+        Conflict,
+        Diverged,
+        MissingBase,
+        Submodule,
+        Lfs,
+        TrackedFolders,
+        UnsafeFolder,
+        TooLarge,
+        Storage,
+        Agent,
+        Interrupted
+    }
+);
+mirror!(
+    HandoffPhase = handoff::Phase {
+        Waiting,
+        Preparing,
+        Sending,
+        Checking,
+        Moved,
+        Failed,
+        Received
+    }
+);
 mirror!(
     PreviewKind = asset::PreviewKind {
         Image,
@@ -975,6 +1013,7 @@ pub enum ItemKind {
     ContextReset,
     System,
     SecretRequest,
+    HandoffRequest,
     LinkRequest,
     HtmlRender,
     SentMessage,
@@ -998,6 +1037,7 @@ impl From<&item::ItemBody> for ItemKind {
             ContextReset { .. } => Self::ContextReset,
             System { .. } => Self::System,
             SecretRequest { .. } => Self::SecretRequest,
+            HandoffRequest { .. } => Self::HandoffRequest,
             LinkRequest { .. } => Self::LinkRequest,
             HtmlRender { .. } => Self::HtmlRender,
             SentMessage { .. } => Self::SentMessage,

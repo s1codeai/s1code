@@ -92,6 +92,8 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::ConnectHost::NAME,
     s1_protocol::ops::PeerCreate::NAME,
     s1_protocol::ops::PeerList::NAME,
+    s1_protocol::ops::PeerHandoff::NAME,
+    s1_protocol::ops::PeerHandoffOptions::NAME,
     s1_protocol::ops::PeerAnswer::NAME,
     s1_protocol::ops::PeerRead::NAME,
     s1_protocol::ops::PeerNames::NAME,

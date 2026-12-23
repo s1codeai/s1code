@@ -64,7 +64,13 @@ prefixed_id!(RequestId, "prq_");
 prefixed_id!(TaskId, "tsk_");
 prefixed_id!(ClientMsgId, "cm_");
 
+pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
+
 impl ClientMsgId {
+    pub fn is_wake(&self) -> bool {
+        self.as_str().starts_with(WAKE_CLIENT_PREFIX)
+    }
+
     pub fn initial(thread: &ThreadId) -> Self {
         Self::from_raw(format!("cm_initial_{thread}"))
     }

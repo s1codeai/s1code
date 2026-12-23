@@ -485,11 +485,9 @@ fn message_hits<'a>(
         let mut count = 0;
         for item in cx.store().message_items(&thread.thread_id)? {
             let (source, text) = match &item.body {
-                ItemBody::UserMsg {
-                    text,
-                    delegated_from: None,
-                    ..
-                } => (Source::User, plain_context_text(text)),
+                ItemBody::UserMsg { text, .. } if item.body.is_user_authored() => {
+                    (Source::User, plain_context_text(text))
+                }
                 ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
                     (Source::Assistant, Cow::Borrowed(text.as_str()))
                 }
@@ -505,6 +503,7 @@ fn message_hits<'a>(
                 | ItemBody::Generic { .. }
                 | ItemBody::ContextReset { .. }
                 | ItemBody::System { .. }
+                | ItemBody::HandoffRequest { .. }
                 | ItemBody::LinkRequest { .. }
                 | ItemBody::SecretRequest { .. }
                 | ItemBody::HtmlRender { .. } => continue,

@@ -6,7 +6,14 @@ import { t } from "nsh/i18n";
 
 export type ProjectSource = "folder" | "clone" | "blank";
 
-export const addProjectTarget = signal<{ envId: string; source: ProjectSource } | null>(null);
+export type ProjectTarget = {
+  envId: string;
+  source: ProjectSource;
+  repository?: string;
+  onReady?: (projectId: string) => void;
+};
+
+export const addProjectTarget = signal<ProjectTarget | null>(null);
 
 export const addProjectIn = (envId: string, source: ProjectSource = "folder") => addProjectTarget.set({ envId, source });
 export const openAddProject = (source: ProjectSource = "folder") => addProjectIn(defaultEnvId(), source);

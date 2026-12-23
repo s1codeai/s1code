@@ -4,7 +4,7 @@ import { isNarrow } from "./layout";
 import { focusRing } from "./styles";
 import { Txt } from "./Txt";
 
-export type RadioOption<V extends string = string> = { value: V; label: string; description?: string };
+export type RadioOption<V extends string = string> = { value: V; label: string; description?: string; disabled?: boolean };
 
 export function RadioRows<V extends string>(props: {
   label: string;
@@ -22,7 +22,7 @@ export function RadioRows<V extends string>(props: {
             testID={`${props.testID}-${option().value}`}
             accessibilityLabel={option().label}
             checked={option().value === props.value}
-            disabled={props.disabled}
+            disabled={props.disabled || option().disabled}
             onChange={() => props.onChange(option().value)}
             class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
           >

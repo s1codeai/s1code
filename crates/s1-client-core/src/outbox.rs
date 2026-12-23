@@ -164,6 +164,7 @@ impl Outbox {
                 text: message.text.clone(),
                 client_msg_id: Some(key.clone()),
                 delegated_from: None,
+                moved_from: None,
                 attachments: message.attachments.clone(),
                 context: message.context.clone(),
             },

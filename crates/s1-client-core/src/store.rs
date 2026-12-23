@@ -171,7 +171,11 @@ impl ClientStore {
         at: i64,
     ) -> Result<ThreadChange, ErrorCode> {
         let id = message.thread_id.clone();
-        if self.env.thread(&id).is_some_and(|thread| thread.archived) {
+        if self
+            .env
+            .thread(&id)
+            .is_some_and(|thread| thread.archived || thread.handoff_frozen())
+        {
             return Err(ErrorCode::ThreadBusy);
         }
         let basis = self.env.basis(&id).unwrap_or_default();
@@ -191,7 +195,12 @@ impl ClientStore {
         id: &ThreadId,
         held: impl Fn(&Attachment) -> Held,
     ) -> Option<(MessageDispatchParams, ThreadChange)> {
-        if self.env.configuring(id) {
+        if self.env.configuring(id)
+            || self
+                .env
+                .thread(id)
+                .is_some_and(ThreadSummary::handoff_frozen)
+        {
             return None;
         }
         self.pending(id)?.begin(held)
@@ -519,6 +528,7 @@ mod tests {
                     last_seq: 0,
                     worktree_path: None,
                     worktree_removed: false,
+                    handoff: None,
                     worktree_recovery: None,
                     worktree_setup: None,
                     branch: None,
@@ -752,6 +762,54 @@ mod tests {
         let summary = (*thread).clone();
         frame = EventFrame::env(seq, &EnvEvent::ThreadUpserted { thread });
         (frame, summary)
+    }
+
+    #[test]
+    fn a_reconnected_moved_thread_stops_local_dispatch_and_preserves_the_draft() {
+        use s1_protocol::handoff::{Phase, State};
+        let mut store = ClientStore::default();
+        let id = ThreadId::from_raw("thr_1");
+        store.apply_frame(&settings(&id, 1, 1).0);
+        stage(&mut store, &id, "unsent");
+        for (index, phase) in [
+            Phase::Preparing,
+            Phase::Sending,
+            Phase::Checking,
+            Phase::Moved,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let seq = index as u64 + 2;
+            let mut thread = settings(&id, seq, 1).1;
+            thread.handoff = Some(Box::new(State {
+                id: "move".into(),
+                phase,
+                environment_id: "work".into(),
+                label: "Work".into(),
+                project_id: None,
+                item_id: None,
+                other_thread: None,
+                fenced: false,
+                error: None,
+                after_seq: 1,
+            }));
+            store.apply_frame(&EventFrame::env(
+                seq,
+                &EnvEvent::ThreadUpserted {
+                    thread: Box::new(thread),
+                },
+            ));
+            let draft = Draft::from_message("text".into(), None);
+            let message = draft_message(id.clone(), "late".into(), &draft, "text".into());
+            assert!(matches!(
+                store.stage(message, draft, 1),
+                Err(ErrorCode::ThreadBusy)
+            ));
+            assert!(store.next_delivery(&id, held).is_none());
+        }
+        store.apply_frame(&settings(&id, 6, 1).0);
+        assert_eq!(leaving(&mut store, &id), [("unsent".into(), 1)]);
     }
 
     #[test]

@@ -26,7 +26,7 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openPairDialog } from "../environments/actions";
 import { newChat } from "../sidebar/actions";
-import { addProjectTarget, folderFailure, type ProjectSource } from "./actions";
+import { addProjectTarget, folderFailure, type ProjectSource, type ProjectTarget } from "./actions";
 import { checkAppAccess, watchAppAccess, type AccessCheck } from "./appAccess";
 import { folderChooser, listPath, trackFolder, TrackedFolderLine, trimSlash, type FolderChoice } from "./FolderChooser";
 import { PickerRow } from "./ProjectPicker";
@@ -81,7 +81,7 @@ function afterClone(projects: ProjectView[]) {
 export function AddProjectHost() {
   watch(workspaces, afterClone);
   watchAppAccess();
-  return <If when={addProjectTarget()}>{(target) => <AddProject envId={target().envId} source={target().source} />}</If>;
+  return <If when={addProjectTarget()}>{(target) => <AddProject {...target()} />}</If>;
 }
 
 function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; onPair: () => void }) {
@@ -227,12 +227,14 @@ function RepositoryPicker(props: { envId: string; repo: Repo | null; existing: (
   );
 }
 
-function AddProject(props: { envId: string; source: ProjectSource }) {
+function AddProject(props: ProjectTarget) {
   const env = signal(props.envId);
   const source = signal<ProjectSource>(props.source);
   const name = signal<string | null>(null);
   const folder = signal<string | null>(null);
-  const repo = signal<Repo | null>(null);
+  const repo = signal<Repo | null>(props.repository ? {
+    label: props.repository, url: props.repository, repository: props.repository, lookup: true, private: false,
+  } : null);
   const parent = signal<string | null>(null);
   const leaf = signal<string | null>(null);
   const extras = signal<TrackedFolderView[]>([]);
@@ -298,8 +300,10 @@ function AddProject(props: { envId: string; source: ProjectSource }) {
   };
   const finish = (projectId: string) => {
     const envId = env();
+    const onReady = props.onReady;
     addProjectTarget.set(null);
-    newChat({ envId, projectId });
+    if (onReady) onReady(projectId);
+    else newChat({ envId, projectId });
   };
   const addFolder = async (path: string) => {
     const result = await addProjectAt(path, env(), name()?.trim() || undefined, extras());
@@ -514,6 +518,7 @@ function AddProject(props: { envId: string; source: ProjectSource }) {
     if (error()) return <StatusLine status={errorStatus(error(), { testID: "add-project-error" })} />;
     return undefined;
   };
+  const machine = () => props.onReady ? <Txt tone="3" shrink lines={1}>{placeName(env())}</Txt> : <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openPairDialog(); }} />;
   const formActions = () => (
     <Button testID="add-project-submit" variant="solid" label={primary().label} disabled={!primary().run || !live() || run.busy()} busy={run.busy()}
       onPress={() => void run()} />
@@ -523,7 +528,7 @@ function AddProject(props: { envId: string; source: ProjectSource }) {
       open
       testID="add-project"
       title={choice() ? chooser.title() : t("addProject.title")}
-      meta={choice() ? chooser.meta() : <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openPairDialog(); }} />}
+      meta={choice() ? chooser.meta() : machine()}
       dismissLabel={choice() ? t("addProject.back") : t("common.cancel")}
       dismissTestID={choice() ? "folder-chooser-back" : "dialog-close"}
       busy={run.busy()}

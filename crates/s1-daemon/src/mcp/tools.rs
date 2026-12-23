@@ -96,6 +96,7 @@ s1_protocol::string_enum! {
         ProjectCreate => "s1_project_create",
         ProjectUpdate => "s1_project_update",
         ProjectDelete => "s1_project_delete",
+        ThreadHandoff => "s1_thread_handoff",
         EnvironmentLinks => "s1_environment_links",
         EnvironmentLink => "s1_environment_link",
         EnvironmentUnlink => "s1_environment_unlink",
@@ -354,7 +355,32 @@ impl From<ToolError> for CallError {
     }
 }
 
-pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
+pub async fn call(
+    cx: &Context<'_>,
+    tool: ToolName,
+    mut args: JsonObject,
+) -> Result<Value, CallError> {
+    let Some(origin) = cx.engine.remote.get() else {
+        return scoped(cx, tool, args).await;
+    };
+    let host = origin.identity.id.to_string();
+    let local = |params: &mut JsonObject| {
+        if params.get("environmentId").and_then(Value::as_str) == Some(&host) {
+            params.remove("environmentId");
+        }
+    };
+    if tool == ToolName::DelegateTask
+        && let Some(target) = args.get_mut("target").and_then(Value::as_object_mut)
+    {
+        local(target);
+    }
+    if !is_link_operation(tool) {
+        local(&mut args)
+    }
+    super::HOST_ID.scope(host, scoped(cx, tool, args)).await
+}
+
+async fn scoped(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
     if let Some(fence) = links::fence(cx, tool, &args)? {
         return crate::store::PEER_SESSION
             .scope(fence, dispatch(cx, tool, args))
@@ -363,16 +389,25 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
     dispatch(cx, tool, args).await
 }
 
-async fn dispatch(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
-    if !matches!(
+fn is_link_operation(tool: ToolName) -> bool {
+    matches!(
         tool,
-        ToolName::EnvironmentUnlink | ToolName::EnvironmentLink
-    ) && let Some(id) = args
-        .get("environmentId")
+        ToolName::EnvironmentUnlink | ToolName::EnvironmentLink | ToolName::ThreadHandoff
+    )
+}
+
+fn forward_target(tool: ToolName, args: &JsonObject) -> Option<String> {
+    if is_link_operation(tool) {
+        return None;
+    }
+    args.get("environmentId")
         .and_then(Value::as_str)
         .filter(|id| *id != super::LOCAL_ENVIRONMENT)
         .map(str::to_owned)
-    {
+}
+
+async fn dispatch(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
+    if let Some(id) = forward_target(tool, &args) {
         return crate::remote::peer::mcp::forward(cx, tool, &id, args).await;
     }
     match tool {
@@ -434,6 +469,9 @@ async fn dispatch(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ProjectCreate => encode(projects::create(cx, decode(args)?).await),
         ToolName::ProjectUpdate => encode(projects::update(cx, decode(args)?).await),
         ToolName::ProjectDelete => encode(projects::delete(cx, decode(args)?).await),
+        ToolName::ThreadHandoff => crate::remote::peer::handoff::propose(cx, decode(args)?)
+            .await
+            .map_err(Into::into),
         ToolName::EnvironmentLinks => links::list(cx).await.map_err(Into::into),
         ToolName::EnvironmentLink => crate::remote::peer::cards::request(cx, decode(args)?)
             .await

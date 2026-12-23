@@ -70,6 +70,15 @@ pub(super) fn patch_thread(
     pin_only: bool,
     at: Timestamp,
 ) -> StoreResult<()> {
+    if patch.agent_id.is_some()
+        || patch.permission_mode.is_some()
+        || patch.model_id.is_some()
+        || patch.effort.is_some()
+        || patch.service_tier.is_some()
+        || patch.interaction_mode.is_some()
+    {
+        super::handoff::writable(conn, &patch.thread_id)?;
+    }
     conn.prepare_cached(
         "UPDATE threads SET
             title = COALESCE(?2, title),
@@ -305,6 +314,7 @@ impl Store {
             &self.conn.locked(),
             &format!(
                 "{THREAD_SELECT} WHERE archived_at IS NULL AND (?1 IS NULL OR project_id = ?1)
+                 AND json_extract(handoff, '$.phase') IS NOT 'moved'
                  AND (?2 OR parent_thread_id IS NULL) ORDER BY created_at"
             ),
             params![project.map(ProjectId::as_str), include_children],
@@ -818,6 +828,7 @@ impl NewThread {
             local_checkout_branch: None,
             worktree_path: None,
             worktree_removed: false,
+            handoff: None,
             worktree_recovery: None,
             worktree_setup: None,
             branch: None,

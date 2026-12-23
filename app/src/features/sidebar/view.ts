@@ -8,7 +8,7 @@ import { moving, ROW_LEAVE_MS } from "../../ui/motion";
 import { later } from "../../lib/timers";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
-import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
+import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, movedCopy, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadRef, ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
@@ -317,6 +317,7 @@ export function letLeave(thread: ThreadView) {
 }
 
 export function passesFilter(thread: ThreadView): boolean {
+  if (movedCopy(thread)) return false;
   if (isDone(thread)) return isLeaving(thread);
   const hidden = viewState().hidden;
   return hidden.length === 0 || !hidden.includes(rowState(thread));
@@ -337,7 +338,7 @@ export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; kin: Thre
     return result;
   };
   const roots = all
-    .filter((thread) => isDone(thread) && thread.creationSource !== "sideChat" && !underDone(thread))
+    .filter((thread) => isDone(thread) && !movedCopy(thread) && thread.creationSource !== "sideChat" && !underDone(thread))
     .sort((a, b) => b.updatedAt - a.updatedAt || threadKey(a).localeCompare(threadKey(b)));
   const kin = all.filter(underDone);
   return { roots, kin };

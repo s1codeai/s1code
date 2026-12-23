@@ -786,3 +786,44 @@ async fn a_read_only_link_relays_a_snapshot_and_its_tail_but_stops_on_revocation
         .unwrap();
     assert!(matches!(denied, Err(Failure::Refused)), "{denied:?}");
 }
+
+#[path = "handoff.rs"]
+mod handoff;
+
+#[tokio::test]
+async fn the_machine_id_can_address_the_current_host_without_a_loopback_link() {
+    let node = Linked::new(PermissionMode::FullAccess).await;
+    let auth = token(&node.h);
+    let links = call(&node.h, &auth, "s1_environment_links", json!({})).await;
+    let identity = call(&node.h, &auth, "s1_environment_read", json!({})).await;
+    assert_eq!(identity["environmentId"], links["environmentId"]);
+    assert_eq!(identity["environmentId"], node.id);
+    for id in [&node.id, "local"] {
+        let answer = call(
+            &node.h,
+            &auth,
+            "s1_thread_read",
+            json!({"environmentId":id,"threadId":node.h.thread.thread_id}),
+        )
+        .await;
+        assert_eq!(
+            answer["thread"]["threadId"],
+            node.h.thread.thread_id.as_str(),
+            "{answer}"
+        );
+        assert!(
+            answer["thread"]["link"]
+                .as_str()
+                .is_some_and(|link| link.contains(&node.id)),
+            "{answer}"
+        );
+    }
+    let rejected = call(
+        &node.h,
+        &auth,
+        "s1_environment_link",
+        json!({"environmentId":node.id}),
+    )
+    .await;
+    assert_eq!(rejected["code"], "invalid_request");
+}

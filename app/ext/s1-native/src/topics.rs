@@ -198,6 +198,8 @@ pub fn environment_list() -> Vec<EnvironmentView> {
             view.pinned = s.local_pinned;
             view.restore_error = s.restore_error;
             if let Some(hello) = &s.primary {
+                view.machine_id.clone_from(&hello.environment_id);
+                view.thread_handoff = hello.capabilities.thread_handoff;
                 let local = s.slots.get(LOCAL);
                 if let Some(access) = hello.forge_access {
                     view.manage_links = access.manage_links;

@@ -116,7 +116,7 @@ pub(crate) async fn request(cx: &Context<'_>, args: RequestArgs) -> ToolResult<V
             && matches!(&item.body,ItemBody::LinkRequest{request} if request.environment_id==environment_id)
         {
             settle(&mut item, linked, now)?;
-            let (seq, event) = cx.store().save_link_card(thread, item.clone(), None)?;
+            let (seq, event) = cx.store().save_request_card(thread, item.clone(), None)?;
             cx.engine.hub().publish_thread(thread, seq, &event);
         }
         return result(&item);
@@ -143,7 +143,7 @@ pub(crate) async fn request(cx: &Context<'_>, args: RequestArgs) -> ToolResult<V
     );
     item.item_id = id;
     let answer = result(&item)?;
-    let (seq, event) = cx.store().save_link_card(thread, item, None)?;
+    let (seq, event) = cx.store().save_request_card(thread, item, None)?;
     cx.engine.hub().publish_thread(thread, seq, &event);
     Ok(answer)
 }
@@ -175,7 +175,7 @@ pub(super) async fn answer(engine: &Engine, peers: &Peers, input: Answer) -> Res
     };
     let wake = notice(&outcome);
     settle(&mut item, outcome, now)?;
-    let (seq, event) = engine.store().save_link_card(&thread, item, wake)?;
+    let (seq, event) = engine.store().save_request_card(&thread, item, wake)?;
     engine.hub().publish_thread(&thread, seq, &event);
     engine.notices().status_changed();
     engine.wake(&thread);
@@ -190,7 +190,7 @@ pub(crate) fn cancel(
 ) -> Result<(), StoreError> {
     for mut item in store.pending_link_cards(thread)? {
         settle(&mut item, Outcome::Cancelled, at)?;
-        match store.save_link_card(thread, item, None) {
+        match store.save_request_card(thread, item, None) {
             Ok((seq, event)) => hub.publish_thread(thread, seq, &event),
             Err(StoreError::AlreadyResolved) => (),
             Err(error) => return Err(error),

@@ -586,7 +586,7 @@ function HandoffDetails(props: { itemId: string; sameAgent: boolean }) {
       const item = id && lookup(id);
       if (!item || (item.kind === "contextReset" && !scope.item(item.itemId)?.handoffFrom)) break;
       if (item.kind === "editDiff" && paths.size < 3) paths.add(relativePath(item.newPath ?? item.path, rootOf(scope.thread())));
-      if (item.kind === "userMsg" && !item.wake && item.text.trim().toLowerCase() !== "/compact") {
+      if (item.kind === "userMsg" && !item.wake && !item.movedFrom && item.text.trim().toLowerCase() !== "/compact") {
         request = scope.item(item.itemId);
         break;
       }

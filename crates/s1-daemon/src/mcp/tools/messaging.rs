@@ -145,6 +145,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         dispatch: None,
         text: args.message.as_str().to_owned(),
         delegated_from: Some(delegated_from(&caller)),
+        moved_from: None,
         fresh_context: args.fresh_context,
         output_schema,
         own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),

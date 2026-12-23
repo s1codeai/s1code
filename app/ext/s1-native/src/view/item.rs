@@ -227,6 +227,13 @@ pub struct CommandOutputView {
     pub error: Option<crate::codes::FailureCode>,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MoveOriginView {
+    pub env_id: String,
+    pub thread_id: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ItemView {
     pub output_deferred: Option<bool>,
@@ -276,6 +283,7 @@ pub struct ItemView {
     pub conclusion: Option<String>,
     pub delegated_by: Option<String>,
     pub wake: bool,
+    pub moved_from: Option<MoveOriginView>,
     pub request_id: String,
     pub questions: Vec<QuestionView>,
     pub answers: Vec<AnswerView>,
@@ -288,6 +296,7 @@ pub struct ItemView {
     pub handoff_from: Option<super::env::ModelSelectionView>,
     pub handoff_to: Option<super::env::ModelSelectionView>,
     pub secret: Option<SecretRequestView>,
+    pub handoff_request: Option<crate::peers::handoff::MoveProposal>,
     pub link_request: Option<crate::peers::LinkRequestView>,
     pub html_render: Option<HtmlRenderView>,
     pub created_at: f64,
@@ -317,6 +326,7 @@ pub struct ItemLayout {
     pub system_code: Option<SystemCode>,
     pub reset_reason: Option<ContextResetReason>,
     pub wake: bool,
+    pub moved_from: Option<MoveOriginView>,
     pub client_msg_id: Option<String>,
     pub text: String,
     pub attachments: Vec<AttachmentView>,
@@ -346,6 +356,7 @@ pub fn layout(i: &Item) -> ItemLayout {
         system_code: view.system_code,
         reset_reason: view.reset_reason,
         wake: view.wake,
+        moved_from: view.moved_from,
         client_msg_id: view.client_msg_id,
         text: view.text,
         attachments: view.attachments,
@@ -437,6 +448,9 @@ pub fn item(i: &Item) -> ItemView {
             }
         }
         ItemBody::System { params, .. } => view.system_detail = system_detail(params),
+        ItemBody::HandoffRequest { request } => {
+            view.handoff_request = Some(request.as_ref().into())
+        }
         ItemBody::LinkRequest { request } => view.link_request = Some(request.as_ref().into()),
         ItemBody::SecretRequest { .. } => view.secret = secret_request(&i.body),
         ItemBody::HtmlRender {
@@ -515,6 +529,7 @@ fn shared_fields(i: &Item) -> ItemView {
         | ItemBody::Plan { .. }
         | ItemBody::HtmlRender { .. }
         | ItemBody::Question { .. }
+        | ItemBody::HandoffRequest { .. }
         | ItemBody::LinkRequest { .. }
         | ItemBody::SecretRequest { .. } => {}
         ItemBody::ExecCommand { exit_code, .. } => view.exit_code = *exit_code,
@@ -543,14 +558,20 @@ fn shared_fields(i: &Item) -> ItemView {
             text,
             client_msg_id,
             attachments,
+            moved_from,
             ..
         } => {
+            view.moved_from = moved_from.as_ref().map(|origin| MoveOriginView {
+                env_id: origin.environment_id.clone(),
+                thread_id: origin.thread_id.to_string(),
+                label: origin.label.clone(),
+            });
             view.text.clone_from(text);
             view.attachments = attachments.iter().map(attachment).collect();
             view.client_msg_id = client_msg_id.as_ref().map(ToString::to_string);
             view.wake = client_msg_id
                 .as_ref()
-                .is_some_and(|id| id.as_str().starts_with("s1-wake:"));
+                .is_some_and(s1_protocol::ids::ClientMsgId::is_wake);
         }
         ItemBody::ContextReset { reason, .. } => view.reset_reason = Some((*reason).into()),
         ItemBody::System { code, params } => view.system_code = Some(system_code(*code, params)),

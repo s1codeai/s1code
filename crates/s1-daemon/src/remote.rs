@@ -46,6 +46,7 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     peer_links: true,
     link_pairing_for_link: true,
     linked_thread_read: true,
+    thread_handoff: true,
     result_context: true,
     environment_name: true,
     access_token_renewal: true,
@@ -240,6 +241,7 @@ async fn bind_retained(mut bind: SocketAddr, port_file: &Path) -> io::Result<Tcp
 impl Prepared {
     pub fn activate(self, engine: Arc<Engine>) -> SocketAddr {
         crate::mcp::tools::tasks::remote::resume(&engine);
+        peer::handoff::resume(&engine);
         let host = engine.clone();
         tokio::spawn(async move {
             let mut closed = host.closing();

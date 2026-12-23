@@ -214,3 +214,7 @@ pub async fn fetch_remote_base(
     let sha = resolve_commit(cwd, &tracking).await?;
     Ok((sha, tracking))
 }
+
+pub(crate) fn valid_oid(sha: &str) -> bool {
+    matches!(sha.len(), 40 | 64) && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
+}

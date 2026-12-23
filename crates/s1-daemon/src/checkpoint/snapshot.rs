@@ -456,6 +456,85 @@ async fn snapshot(
     Ok(Snapshot { commit, tree })
 }
 
+pub(crate) struct HandoffSnapshot {
+    pub tip: String,
+    pub index: Snapshot,
+    pub working: Snapshot,
+}
+
+pub(crate) async fn handoff_snapshot(cwd: &Path) -> Result<HandoffSnapshot, CheckpointError> {
+    let repo = resolve(cwd).await?;
+    let tip = repo.head.ok_or(CheckpointError::Unexpected("HEAD"))?;
+    let index = TempIndex::new(&repo.common_dir);
+    if tokio::fs::try_exists(&repo.index).await? {
+        tokio::fs::copy(&repo.index, &index.0).await?;
+    } else {
+        indexed(cwd, &index).args(["read-tree", &tip]).run().await?;
+    }
+    let staged = oid(
+        &indexed(cwd, &index).arg("write-tree").run().await?,
+        "write-tree",
+    )?;
+    let keep: fn(&[u8]) -> bool = if sparse(cwd).await? {
+        assume_unchanged_only
+    } else {
+        manually_flagged
+    };
+    let flagged = flagged_entries(indexed(cwd, &index), keep).await?;
+    if !flagged.is_empty() {
+        indexed(cwd, &index)
+            .args(["update-index", "-z", "--index-info"])
+            .stdin(flagged)
+            .run()
+            .await?;
+    }
+    keep_racy_time(&repo.index, &index).await;
+    add(cwd, &index, &[]).await?;
+    let tree = oid(
+        &indexed(cwd, &index).arg("write-tree").run().await?,
+        "write-tree",
+    )?;
+    let save = async |tree: String, name: &str| -> Result<Snapshot, CheckpointError> {
+        let commit = commit_tree(cwd, &tree, Some(&tip), name, None).await?;
+        Ok(Snapshot { tree, commit })
+    };
+    let index = save(staged, "handoff-index").await?;
+    let working = save(tree, "handoff-files").await?;
+    Ok(HandoffSnapshot {
+        tip,
+        index,
+        working,
+    })
+}
+
+pub(crate) async fn hold_branch(cwd: &Path, commit: &str) -> Result<String, CheckpointError> {
+    commit_tree(
+        cwd,
+        &format!("{commit}^{{tree}}"),
+        Some(commit),
+        "handoff-extra",
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn branch_snapshot(
+    cwd: &Path,
+    shot: &HandoffSnapshot,
+) -> Result<String, CheckpointError> {
+    if shot.working.tree == shot.index.tree {
+        return Ok(shot.working.commit.clone());
+    }
+    commit_tree(
+        cwd,
+        &shot.working.tree,
+        Some(&shot.index.commit),
+        "handoff-branch",
+        None,
+    )
+    .await
+}
+
 const TURN_TRAILER: &str = "s1-turn: ";
 
 fn manually_flagged(record: &[u8]) -> bool {

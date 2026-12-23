@@ -22,7 +22,7 @@
 
 ## 1. 移植规则
 
-1. **照搬**：工具、参数、描述、返回字段、错误码与文案、注入文本、唤醒与权限规则、传输与凭证、多环境、前端交互、评测用例，全部以 T3 开源 `main` `a5031e5e` 为准。
+1. **照搬**：工具、参数、描述、返回字段、错误码与文案、注入文本、唤醒与权限规则、传输与凭证、多环境、前端交互、评测用例，以 `T3 Code` 的 `a5031e5e` 为基线。机器关联和对话移交对照 `22d0e1d6`，见 §9。
 2. **只替换品牌名**：`t3_` → `s1_`，T3 Code → s1code，MCP 服务名 `t3-code` / `t3-code-direct` → `s1code` / `s1code-direct`，`t3-context://` → `s1-context://`，`T3-Mode-Limit` → `S1-Mode-Limit`，`t3code-peer-link` → `s1code-peer-link`。
 3. **产品功能随上线移植**：s1code 还没有的产品功能，工具和说明都不挂。这本身就是 T3 的规则：「Instructions for unavailable tools would steer the model away」（`CodexDeveloperInstructions.ts`）。功能上线时连同 T3 的说明原样加回。
 4. **T3 的做法与 s1code 已定的设计冲突时**，在 §12 显式列出，不自行折中。
@@ -31,7 +31,6 @@
 
 ## 2. 延后范围
 
-- 多环境工具中，`s1_thread_handoff` 与对应的 `thread_import` 在目标端具备接收能力后才可使用。
 - **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、浏览器 / 设备 / HTML 预检 / 主题）。
 
 ---
@@ -129,7 +128,7 @@ flowchart LR
 
 - **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
 - **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 在提供非空 `trackedFolders` 时于克隆成功后登记项目，否则由 `s1_project_create` 登记。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
-- **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
+- **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，已启用远程入口时 `environmentId` 使用本机持久身份，调用方仍可用 `local` 指向当前机器。
 - **工具发现**：照 T3 `McpToolExposure` 与 `registerToolCall`。`deferred` 会话直接列出 `orchestrator_capabilities`、`delegate_task`、`task_status`、`tool_search`，加上本会话搜到过的工具，搜到新工具后先发 `notifications/tools/list_changed` 再返回结果；`deferred-proxy` 会话固定列出这四个加 `tool_call`，搜索结果带 `inputSchema`，整份结果不超过 8,000 字节，放不下的只给名字与描述。搜索按 T3 计分（名字完全相同 100、名字包含 3、描述包含 1），最多 10 个，只在本会话能看到的工具里找；`tool_call` 走与直接调用相同的可见性与参数校验。没列出的工具照 T3 仍可直接调用。没有这个头的会话照旧列出全部可见工具，只是不列这两个；字节预算同样不计它们。头的取值未知时报错（T3 静默忽略）。搜到的工具记在会话凭证上，凭证吊销时一并清除，所以不需要 T3 的 256 会话上限。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
@@ -366,13 +365,15 @@ sequenceDiagram
 
 | 能力 | 做法 |
 | :--- | :--- |
-| 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；启用远程入口的 `s1code` 主机为有编排能力的会话提供机器列表、请求关联和解除关联工具 |
+| 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；启用远程入口的 `s1code` 主机为有编排能力的会话提供机器列表、请求关联、解除关联和提议移交工具 |
 | 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在设置的 Machines 页把它当作一个普通会话列出和吊销，并负责到期与续期 |
 | 用户确认 | `s1_environment_link` 返回已有链接或持久化的请求卡片。请求编号按线程和提供方会话隔离，重试复用原卡片。只有用户能选择机器、确认权限或拒绝。处理结果和唤醒原线程的通知在同一事务内落盘，配对码不进工具结果和对话历史 |
 | 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 `https`；明文 `http` 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
 | 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
 | 远程子任务 | `delegate_task` 带 `target.environmentId` 时，对方开一个普通线程（带 `delegatedFrom`），本机保留任务行与 `remoteChild` 并跟随到结束，再照常唤醒父线程；`clientRequestId` 保证重试幂等（`RemoteDelegation.ts`） |
-| 移交 | `s1_thread_handoff` 弹出确认卡片，用户确认后把线程连同代码与改动移过去：git bundle 走附件，历史走对方的 `thread_import`（`linkedCallersOnly`），`continuationPrompt` 作为对方的第一条消息 |
+| 移交 | `s1_thread_handoff` 只能提议移交当前线程。用户决定是否移交、接收机器和项目。目标端要求可写的机器关联，历史和文件一起校验，`continuationPrompt` 作为新线程的首条续跑消息，保留来源，不计入用户发言。用户已批准但移交失败时通知原智能体一次。已移交副本可以按编号读取，常规列表和搜索只返回仍能继续的对话 |
+| 历史与身份 | 最近的用户消息与智能体答复受条数和字节预算限制，另带已结束子任务的报告。工具运行记录、密钥卡片、唤醒通知及原提供方会话标识留在源机。审批档位取源线程、关联及目标驱动可用范围中的较窄者 |
+| 接管 | 经受限关联抵达的线程保留来源限制，用户接管前无法借目标机的关联继续转移。发起移交的客户端已有对目标的独立管理权限时，核对两端的移交编号及线程身份后可直接接管。接管保留审批档位 |
 | 读写对方线程 | 各线程工具带 `environmentId`。应用没有单独配对目标时，通过原有关联只读查看快照、增量和更早的历史。关闭时主动取消挂起的读取，撤权时中止服务端等待 |
 | 恢复与释放 | 远端子任务按机器、线程与运行编号记录。重启后继续等待原运行。取消与问题送达均指向该次运行，重复发送的回执按消息编号去重，临时失联时退避，明确撤权后结束本地跟踪 |
 | 引用 | `@机器` 只向智能体传递名称与环境身份。建议来自本应用已知的机器和未失效的关联，打开建议时不探测每台机器。引用已关联机器的对话时，保留所属环境和线程编号 |
@@ -423,7 +424,7 @@ sequenceDiagram
 - 不设并发与深度上限；`environmentId` 与全部参数照 T3。
 - 唤醒策略、去掉 `access` 与 `shared` 写入串行、33 个工具、所有线程默认挂载且不提供关闭开关、`wait` 上限 45 秒。
 - Daemon 在本机回环地址提供 `/mcp`（取代 stdio `mcp-bridge`）。
-- 跨 Daemon 的 peer link 规划使用 HTTPS 或 Tailscale 上的 OAuth。`S1 Connect` 只开放客户端会话和签名回调，远端 `/mcp` 需要单独的可达地址。
+- 机器关联使用 `OAuth`。远程入口只接受经过授权的机器调用，提供方会话使用的本地 `/mcp` 不对外开放。
 - 权限四档，加入 `auto`。
 - 模型 chip 按模型厂商 logo 的色相着色（FRONTEND §1 的唯一例外）。
 
@@ -443,7 +444,6 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **文档文本抽取**：T3 为 docx、xlsx、pptx、odt、epub、ipynb 等生成 `.txt` 侧车并在提示里注明；s1code 只给出保存路径，由代理自行读取。
 - **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
-- **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
 - **等待用户的后台任务**：T3 还把 `t3_background_wait`（含 `needsUserAction`）提供给 OpenCode 与 Cursor，ACP 只接受不带它的标记；s1code 只给 Claude（与开发用 Fake）。T3 会为「Needs you」发系统通知并记录标记时间以唤醒稍后提醒；s1code 对提问同样不发通知，也没有按输入唤醒稍后提醒，因此两者都未移植。
 - **shell 创建 PR 的自动关联**：只认 GitHub 的 `gh pr create` / `gh pr new`；T3 的 GitLab（`glab mr create` / `new`）与 TanStack Source（`src pr create` / `new`）不移植。命令按 `s1_protocol::shell::effective_words` 识别，所以 `rtk`、`nice` 等包装下的创建也算（T3 只认 `env`、`time`、`nohup`、`timeout`）；输出按行读取时容忍 `\r\n`。
 - **`workspaceStrategy.repositories`**：照 T3 公布，但工作树仍只为项目根目录的仓库创建，此参数暂不生效。
@@ -464,7 +464,6 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 | `s1_project_update` | `archived` | 项目归档 |
 | `s1_environment_read` | `machine` 与 `platform.machine`，描述里比较各机器负载的句子 | 本机 CPU 与内存负载采集 |
 | `s1_environment_read`、`s1_environment_preferences_update` | `backgroundActivity` | 后台活动档位设置 |
-| `s1_environment_read` | 真实的 `environmentId`（现在固定为 `local`） | 关联环境（M3b） |
 | `read_pull_request_guide` | 没有项目检出该仓库时退回调用方的项目 | 评审导览能在任意检出上生成 |
 | `request_secret` | 1Password 等密钥服务的 `reference` 答复；消费 `secretRef` 的工具 | 密钥服务接入；`s1_mcp_server_update` 等接受 `secretRef` 的工具（`M9.9`） |
 | `<runtime_info>` | 「video, and audio」 | 对话里内嵌视频与音频 |

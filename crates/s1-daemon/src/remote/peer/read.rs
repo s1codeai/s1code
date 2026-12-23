@@ -5,10 +5,9 @@ use s1_protocol::{
     peer::{Query, ThreadPage, ThreadRead, Window},
 };
 use std::{collections::HashMap, sync::Mutex};
-use tokio::sync::oneshot;
 
 #[derive(Default)]
-pub(super) struct Readers(Mutex<HashMap<RequestId, oneshot::Sender<()>>>);
+pub(super) struct Readers(Mutex<HashMap<RequestId, watch::Sender<bool>>>);
 
 struct Active<'a>(&'a Readers, RequestId);
 impl Drop for Active<'_> {
@@ -19,8 +18,8 @@ impl Drop for Active<'_> {
 
 impl Readers {
     pub(super) fn close(&self, key: &RequestId) {
-        if let Some(sender) = self.0.locked().remove(key) {
-            let _ = sender.send(());
+        if let Some(sender) = self.0.locked().get(key) {
+            sender.send_replace(true);
         }
     }
 
@@ -30,11 +29,15 @@ impl Readers {
         engine: &Engine,
         request: ThreadRead,
     ) -> Result<ThreadPage, Failure> {
-        let (sender, mut cancelled) = oneshot::channel();
+        let (sender, mut cancelled) = watch::channel(false);
         let key = request.request_id.clone();
         {
             let mut readers = self.0.locked();
-            if key.as_str().len() > 128 || readers.contains_key(&key) {
+            if readers.len() >= 128
+                || key.as_str().is_empty()
+                || key.as_str().len() > 128
+                || readers.contains_key(&key)
+            {
                 return Err(Failure::Refused);
             }
             readers.insert(key.clone(), sender);
@@ -46,7 +49,7 @@ impl Readers {
         loop {
             tokio::select! {
                 biased;
-                _=&mut cancelled=>return Err(Failure::Refused),
+                _=cancelled.changed()=>return Err(Failure::Refused),
                 change=changed.changed()=>{
                     change.map_err(|_|Failure::Unreachable)?;
                     peers.existing(&request.environment_id,engine.clock().now_ms())?;
@@ -173,4 +176,21 @@ pub(super) async fn serve(
             .map_err(|_| AuthError::Unavailable)?,
     );
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn closing_a_read_keeps_the_key_reserved_until_its_guard_exits() {
+        let readers = Readers::default();
+        let key = RequestId::new();
+        let (send, _) = watch::channel(false);
+        readers.0.locked().insert(key.clone(), send);
+        let guard = Active(&readers, key.clone());
+        readers.close(&key);
+        assert!(readers.0.locked().contains_key(&key));
+        drop(guard);
+        assert!(!readers.0.locked().contains_key(&key));
+    }
 }

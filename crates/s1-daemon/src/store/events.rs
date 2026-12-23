@@ -593,7 +593,7 @@ impl Store {
         let conn = self.conn.locked();
         let mut stmt = conn.prepare(
             "SELECT i.payload_json FROM thread_items i
-             JOIN turns t ON t.turn_id=i.turn_id AND t.thread_id=i.thread_id
+             LEFT JOIN turns t ON t.turn_id=i.turn_id AND t.thread_id=i.thread_id
              WHERE i.thread_id=?1 AND i.turn_id!=?2 AND t.rolled_back_at IS NULL
              AND i.kind IN ('user_msg','agent_msg','sent_message','edit_diff','proposed_plan','context_reset')
              ORDER BY i.first_seq DESC",

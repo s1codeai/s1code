@@ -52,6 +52,7 @@ use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
 use crate::live::remote::{IncomingPairing, PairingPreview, SshPromptView};
+use crate::peers::handoff::{MoveInput, MoveOptions, MoveResult};
 use crate::peers::reading::LinkedThreadView;
 use crate::peers::{
     self, MachineNamesView, PeerListView, PeerOutcome, PeerPreviewView, PeerRemoval,
@@ -588,6 +589,17 @@ impl Client {
 
     pub fn earlier_linked_thread(key: String) -> bool {
         peers::reading::earlier(&key)
+    }
+
+    pub async fn move_options(
+        env_id: String,
+        thread_id: String,
+        card: Option<String>,
+    ) -> MoveOptions {
+        peers::handoff::options(&env_id, thread_id, card).await
+    }
+    pub async fn decide_move(env_id: String, thread_id: String, input: MoveInput) -> MoveResult {
+        peers::handoff::decide(&env_id, thread_id, input).await
     }
 
     pub async fn answer_link_request(
@@ -1336,6 +1348,11 @@ impl Client {
 
     pub fn drafts_restore(saved: String) -> drafts::DraftRestore {
         drafts::restore(&saved)
+    }
+
+    pub fn move_drafts() -> bool {
+        peers::handoff::follow();
+        drafts::follow_moves()
     }
 
     pub fn drafts_snapshot() -> Option<String> {

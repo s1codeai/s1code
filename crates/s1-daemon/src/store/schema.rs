@@ -408,6 +408,10 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE delegated_tasks ADD COLUMN remote_stop TEXT;
         CREATE INDEX delegated_remote_open ON delegated_tasks(task_id)
             WHERE remote_child IS NOT NULL AND completed_at IS NULL;")),
+    (52, Step::Sql("ALTER TABLE threads ADD COLUMN handoff TEXT;
+        ALTER TABLE threads ADD COLUMN handoff_key TEXT;
+        CREATE INDEX handoff_active ON threads(thread_id) WHERE handoff IS NOT NULL;")),
+    (53, Step::Sql("ALTER TABLE threads ADD COLUMN moved_branches TEXT;")),
 ];
 
 fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {

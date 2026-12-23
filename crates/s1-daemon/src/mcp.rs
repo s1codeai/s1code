@@ -128,6 +128,14 @@ pub fn activate(engine: &Arc<Engine>, prepared: Prepared) -> String {
 
 pub const LOCAL_ENVIRONMENT: &str = "local";
 
+tokio::task_local! {static HOST_ID: String;}
+
+fn host_id() -> String {
+    HOST_ID
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| LOCAL_ENVIRONMENT.to_owned())
+}
+
 fn link_label(label: &str) -> String {
     label
         .replace(['[', ']', '\\', '\r', '\n'], " ")
@@ -137,7 +145,7 @@ fn link_label(label: &str) -> String {
 }
 
 pub fn thread_link(thread_id: &ThreadId, title: Option<&str>) -> String {
-    environment_thread_link(LOCAL_ENVIRONMENT, thread_id, title)
+    environment_thread_link(&host_id(), thread_id, title)
 }
 
 pub(crate) fn environment_thread_link(
