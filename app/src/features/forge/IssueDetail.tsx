@@ -160,7 +160,6 @@ export function IssueDetail(props: {
   };
   const width = signal(0);
   const wide = () => roomFor(width()).wide;
-  const scrolled = signal(false);
   type Section = IssueCardSection | "description" | "activity";
   const choices = signal<Partial<Record<Section, boolean>>>({});
   const openByDefault: Record<Section, () => boolean> = {
@@ -208,7 +207,7 @@ export function IssueDetail(props: {
   </>;
   return (
     <View class="@container relative min-h-0 min-w-0 flex-1" testID="issue-panel" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <DetailBar lined={scrolled()} width={width()} title={<>
+      <DetailBar width={width()} title={<>
         <If when={state()}>{(value) => <StatePill state={value()} states={detail()?.states ?? []} writes={writes} />}</If>
         <ForgeReference url={props.url} repository={props.target.repository} number={number()} testID="issue-open-web" />
       </>}>
@@ -226,7 +225,7 @@ export function IssueDetail(props: {
         {props.slots.primary?.(detail())}
       </DetailBar>
       <View class="relative min-h-0 min-w-0 flex-1">
-        <DetailScroll testID="issue-scroll" wide={wide()} onScroll={(y) => scrolled.set(y > 4)} card={card}
+        <DetailScroll testID="issue-scroll" wide={wide()} card={card}
           header={<IssueHeader title={detail()?.title ?? props.title ?? number()} author={detail()?.author ?? props.author} createdAt={detail()?.createdAt ?? props.createdAt}
             loading={showSkeleton()} scope={scope()} writes={writes} />}>
           <If when={detail()} else={

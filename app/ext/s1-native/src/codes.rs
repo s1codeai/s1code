@@ -1036,6 +1036,7 @@ mirror!(
         Diverged,
         NoRemote,
         NoCommitsToPush,
+        Merged,
         UpToDate,
     }
 );

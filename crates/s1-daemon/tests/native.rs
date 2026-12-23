@@ -197,7 +197,8 @@ fn fake_driver(log: Log) -> DriverHandle {
                         usage: Usage::default(),
                     });
                 }
-                DriverCommand::SetMode(_)
+                DriverCommand::StopSubagent { .. }
+                | DriverCommand::SetMode(_)
                 | DriverCommand::SetInteractionMode(_)
                 | DriverCommand::AnswerQuestion { .. }
                 | DriverCommand::Configure(_) => {}

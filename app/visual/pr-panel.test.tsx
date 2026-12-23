@@ -40,10 +40,9 @@ test("mark ready immediately and merge after confirmation", async () => {
   await app.press("id:pr-merge-method");
   await app.press("text:Rebase and merge");
   await app.press("id:pr-merge");
-  await app.waitFor("text:Confirm merge");
-  await app.waitFor("id:pr-merge-target");
+  await app.waitFor("id:pr-merge >> text:Merge into main?");
   await app.press("id:pr-refresh");
-  expect(app.shows("text:Confirm merge")).toBe(true);
+  expect(app.shows("id:pr-merge >> text:Merge into main?")).toBe(true);
   await app.press("id:pr-merge");
   await app.waitFor("text:Merged");
   await app.waitFor("id:tab-pr >> id:tab-pr-merged");

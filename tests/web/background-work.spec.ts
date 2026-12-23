@@ -131,7 +131,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("workbench").getByTestId("side-chat-title")).toContainText("Parser reviewer");
     const side = page.getByTestId("side-chat");
     await expect(side.getByTestId("side-composer-input")).toContainText(text.held);
-    await expect(side.getByTestId("side-stop")).toHaveCount(0);
+    await expect(side.getByTestId("side-stop")).toBeVisible();
     await side.getByTestId("side-composer-input").locator("textarea").fill("Check empty input too");
     await side.getByTestId("side-send").click();
     const queued = side.getByTestId("side-queued-message").filter({ visible: true });
@@ -153,6 +153,27 @@ for (const locale of ["en", "zh-CN"] as const) {
     await markDone(page, `Review the parser in the background (${locale})`);
   });
 }
+
+test("one background subagent stops alone, and continuing it brings the result back to the main chat", async ({ page }) => {
+  await start(page, "en", "background-subagent", "Review the parser and stop it");
+  const main = page.getByTestId("conversation");
+  const list = page.getByTestId("background-work-list");
+  const row = list.getByTestId(/^background-row-/);
+  await page.getByTestId("background-work").click();
+  await row.click();
+  const side = page.getByTestId("side-chat");
+  await expect(side.getByTestId("side-stop")).toBeVisible();
+  await page.getByTestId("background-work").click();
+  await row.hover();
+  await list.getByRole("button", { name: "Stop subagent", exact: true }).click();
+  await expect(page.getByTestId("background-work")).toHaveCount(0);
+  await expect(side.getByTestId("side-stop")).toHaveCount(0);
+  await side.getByTestId("side-composer-input").locator("textarea").fill("Carry on");
+  await side.getByTestId("side-send").click();
+  await expect(main.getByText("Received the delegated task update.", { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("background-work")).toHaveCount(0);
+  await markDone(page, "Review the parser and stop it (en)");
+});
 
 test("the jump to the latest message shares the row with background work and steps aside when they would meet", async ({ page }) => {
   const title = "Read a long answer while CI runs";

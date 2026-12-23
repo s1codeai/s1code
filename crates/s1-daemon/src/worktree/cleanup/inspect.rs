@@ -36,20 +36,6 @@ fn unchecked_entry(path: &Path, candidate: &Candidate) -> ManagedWorktree {
     }
 }
 
-async fn is_unmerged(root: &Path, head: &str, base: &str) -> Option<bool> {
-    GitCommand::new(root)
-        .args(["merge-base", "--is-ancestor", head, base])
-        .allow_non_zero_exit()
-        .run()
-        .await
-        .ok()
-        .and_then(|out| match out.code {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        })
-}
-
 async fn has_own_commits(root: &Path, head: &str, base: &str) -> bool {
     let Ok(steps) = repo::git(
         root,
@@ -270,7 +256,9 @@ impl Engine {
             .compare_with_base(path, root, &mut inspection.worktree)
             .await?;
         let by_pull_request = candidate.merged_as(&head);
-        inspection.worktree.unmerged = is_unmerged(root, &head, &base).await;
+        inspection.worktree.unmerged = repo::is_ancestor(root, &head, &base)
+            .await
+            .map(|merged| !merged);
         if inspection.worktree.unmerged == Some(true) && by_pull_request {
             inspection.worktree.unmerged = Some(false);
         }

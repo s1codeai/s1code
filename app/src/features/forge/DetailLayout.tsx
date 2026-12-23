@@ -23,7 +23,7 @@ function readingInset(width: number) {
 
 export const DetailChrome = context<{ bar: (content: JSX.Element) => JSX.Element; led: boolean; hideList?: () => void } | null>(null);
 
-export function DetailBar(props: { lined: boolean; title?: JSX.Element; width?: number; children: JSX.Element }) {
+export function DetailBar(props: { joined?: boolean; title?: JSX.Element; width?: number; children: JSX.Element }) {
   const chrome = DetailChrome();
   const inset = () => (chrome?.led ? gutter : readingInset(props.width ?? 0)) - barPadding;
   const content = () => <>
@@ -36,7 +36,7 @@ export function DetailBar(props: { lined: boolean; title?: JSX.Element; width?: 
     }>
       {(own) => own().bar(content())}
     </If>
-    <View class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-line-1 transition-opacity duration-150" classList={{ "opacity-0": !props.lined }} />
+    <If when={!props.joined}><View class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-line-1" /></If>
   </View>;
 }
 
@@ -51,10 +51,10 @@ export function HideListItem() {
 }
 
 export function DetailScroll(props: {
-  testID: string; wide: boolean; scrollRef?: (scroller: ScrollRef) => void; onScroll: (y: number) => void;
+  testID: string; wide: boolean; scrollRef?: (scroller: ScrollRef) => void; onScroll?: (y: number) => void;
   header: JSX.Element; card: () => JSX.Element; children: JSX.Element;
 }) {
-  return <Scroll scrollbar={scrollbarTheme} smoothWheel ref={(next) => props.scrollRef?.(next)} onScroll={({ offset }) => props.onScroll(offset.y)}
+  return <Scroll scrollbar={scrollbarTheme} smoothWheel ref={(next) => props.scrollRef?.(next)} onScroll={({ offset }) => props.onScroll?.(offset.y)}
     class="min-h-0 flex-1" testID={props.testID} contentStyle={{ paddingBottom: chatRoom, paddingHorizontal: gutter, paddingTop: 8 }}>
     <View class="w-full flex-row justify-center gap-8">
       <View class="min-w-0 flex-1 gap-4" style={{ maxWidth: readingWidth }}>

@@ -33,6 +33,7 @@ export const quickActions: Record<GitQuickAction, QuickLook> = {
   diverged: { icon: "commit", label: () => t("workbench.history"), hint: () => t("git.action.diverged"), pushHint: () => t("git.menu.behind") },
   noRemote: { icon: "push", label: () => t("repository.publish"), tip: () => t("git.tip.publish"), pushHint: () => t("git.action.noRemote") },
   noCommitsToPush: { icon: "push", label: () => t("git.action.push"), hint: () => t("git.action.noCommitsToPush"), pushHint: () => t("git.action.noCommitsToPush") },
+  merged: { icon: "merged", label: () => t("git.action.merged"), hint: () => t("git.action.mergedHint"), pushHint: () => t("git.action.noCommitsToPush") },
   upToDate: { icon: "check", label: () => t("git.action.inSync"), hint: () => t("git.action.upToDate"), pushHint: () => t("git.action.noCommitsToPush") },
 };
 
@@ -54,6 +55,7 @@ export const quickResults: Record<GitQuickAction, () => string[]> = {
   diverged: noResults,
   noRemote: noResults,
   noCommitsToPush: noResults,
+  merged: noResults,
   upToDate: noResults,
 };
 

@@ -4,7 +4,7 @@ import { canWriteSourceControl } from "../../store/session";
 import type { PullRequestFocus, PullRequestView, ThreadView } from "../../store/types";
 import { failureMessage } from "../forge/failures";
 import { repairPullRequest, type Repair } from "../forge/handoff";
-import { mergeLabel, usePullRequestDecisions, waitLabel } from "../forge/PullRequestActions";
+import { mergeLabel, mergeTargetText, usePullRequestDecisions, waitLabel } from "../forge/PullRequestActions";
 import type { PullRequestDetailState } from "../forge/PullRequestDetail";
 import { loadPanel, openPullRequestAt, pullRequestFocus } from "./PullRequestPanel";
 
@@ -116,9 +116,7 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
   };
   const tip = () => {
     const target = decisions.armed("primary") ? decisions.confirm.value()?.target : undefined;
-    return target ? t("pr.confirmTarget", {
-      method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? panel()?.baseBranch ?? "",
-    }) : undefined;
+    return target ? mergeTargetText({ ...target, base: decisions.base() }) : undefined;
   };
   const problem = () => {
     const failure = data.failure();

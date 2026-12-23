@@ -14,7 +14,7 @@ export type TurnFooter = { itemId: string; endedAt: number };
 
 export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
-  | { kind: "bubble"; key: string; gap: Gap; itemId: string }
+  | { kind: "bubble"; key: string; gap: Gap; itemId: string; setup?: true }
   | { kind: "queued"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; stopped: boolean; open: boolean; itemIds: string[] }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true; names?: ReadonlyMap<string, string> }

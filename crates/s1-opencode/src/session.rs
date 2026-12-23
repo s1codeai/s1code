@@ -324,7 +324,7 @@ impl<'a> Session<'a> {
                     .answer_form(self.client, &request_key, &answers)
                     .await
             }
-            DriverCommand::Shutdown => {}
+            DriverCommand::StopSubagent { .. } | DriverCommand::Shutdown => {}
         }
     }
 

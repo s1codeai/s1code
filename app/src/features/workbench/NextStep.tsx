@@ -67,7 +67,7 @@ function pullSteps(step: PullStep | null): Step[] {
   const running = step.decisions.action.busyKind();
   const label = () => {
     if (running) return writeLabel[running]();
-    return step.armed() ? t("pr.confirmMerge") : pullLabels[action](step.number());
+    return step.armed() ? step.decisions.confirmText() : pullLabels[action](step.number());
   };
   return [{
     id: `pr-${action}`, icon: pullIcons[action], tip: step.tip(), busy: running !== undefined, label: label(),

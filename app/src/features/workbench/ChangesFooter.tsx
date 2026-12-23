@@ -19,16 +19,17 @@ import { quickActions } from "./gitFlow";
 
 const commits = new Set<GitQuickAction>(["commit", "commitPush", "commitPushPr"]);
 const pushes = new Set<GitQuickAction>(["push", "pushCreatePr", "createPr"]);
-const settled = new Set<GitQuickAction>(["upToDate", "noCommitsToPush"]);
+const settled = new Set<GitQuickAction>(["merged", "upToDate", "noCommitsToPush"]);
 const HANDED_MS = 4000;
 
 export function ChangesFooter(props: { thread: ThreadView; controls: GitControls }) {
   const { git } = props.controls;
   const choice = () => git.choice();
   const busy = () => Boolean(git.runningAction() || git.activeProgress());
+  const merged = () => choice() === "merged";
   const pr = () => {
     const current = props.thread.gitStatus?.pr;
-    return current?.state === "open" ? current : undefined;
+    return current?.state === (merged() ? "merged" : "open") ? current : undefined;
   };
   const shared = () => !busy() && !git.failure() && settled.has(choice()) && !git.loading();
   const composes = () => commits.has(git.runningAction() ?? choice()) && canWriteSourceControl(props.thread) && !git.info()?.merging && !git.success();
@@ -45,7 +46,8 @@ export function ChangesFooter(props: { thread: ThreadView; controls: GitControls
           <View class={cardInset.body} testID="changes-synced">
             <SummaryLine>
               <SummaryIcon><Icon name="check-circle" size={16} tone="success" /></SummaryIcon>
-              <Txt lines={1} grow>{t("changes.pushedTo", { number: current().number })}</Txt>
+              <Txt lines={1} grow>{merged() ? t("changes.mergedInto", { number: current().number, base: current().baseBranch ?? "" })
+                : t("changes.pushedTo", { number: current().number })}</Txt>
               <View class="-mr-2 shrink-0"><Button size="small" label={t("changes.viewPr")} testID="changes-view-pr" onPress={() => toolPanel.set("links")} /></View>
             </SummaryLine>
           </View>

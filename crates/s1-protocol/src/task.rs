@@ -90,6 +90,8 @@ pub struct BackgroundWork {
     pub awaited: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_user_action: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delegated: bool,
 }
 
 impl BackgroundWork {
@@ -112,6 +114,7 @@ impl BackgroundWork {
             scheduled_at: None,
             awaited: false,
             needs_user_action: false,
+            delegated: false,
         }
     }
 

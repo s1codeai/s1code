@@ -32,7 +32,8 @@ use crate::tail::{TailHandle, spawn_tail, task_output_root};
 use crate::tasks::{TaskState, fresh_tasks, task_store_dir};
 use crate::wire::{
     CONVERSATION_NOT_FOUND, Priority, context_usage_frame, control_request_id, elicitation_decline,
-    error_response, initialize_frame, interrupt_frame, user_message_frame, uuid_v4,
+    error_response, initialize_frame, interrupt_frame, stop_task_frame, user_message_frame,
+    uuid_v4,
 };
 use s1_provider::process::{AgentChild, GroupWatch};
 
@@ -655,6 +656,10 @@ impl Session {
             DriverCommand::Prompt(prompt) => return self.on_prompt(prompt),
             DriverCommand::Shutdown => return Flow::Stop,
             DriverCommand::Interrupt => self.on_interrupt(),
+            DriverCommand::StopSubagent { key } => {
+                self.subagents.request_stop(&key);
+                self.send_subagent_stops();
+            }
             DriverCommand::SetMode(mode) => self.desired_mode = mode,
             DriverCommand::SetInteractionMode(mode) => self.desired_interaction = mode,
             DriverCommand::Configure(options) => self.desired = options,
@@ -791,6 +796,12 @@ impl Session {
         let generation = process.generation;
         self.write(interrupt_frame(&id));
         self.schedule(INTERRUPT_TIMEOUT, generation, Timer::InterruptDeadline);
+    }
+
+    fn send_subagent_stops(&mut self) {
+        for task in self.subagents.take_stops() {
+            self.write(stop_task_frame(&control_request_id(), &task));
+        }
     }
 
     fn close_after_interrupt(&mut self) {
@@ -1160,6 +1171,7 @@ impl Session {
         let mut tail: Option<TailRequest> = None;
         let Some(turn) = self.turn.as_mut() else {
             self.subagents.observe(frame, None, &mut out);
+            self.send_subagent_stops();
             self.emit_all(out);
             return;
         };
@@ -1183,6 +1195,7 @@ impl Session {
             _ => {}
         }
         self.subagents.observe(frame, Some(&*turn), &mut out);
+        self.send_subagent_stops();
         for key in stopped {
             if let Some(handle) = self.tails.remove(&key) {
                 handle.stop();

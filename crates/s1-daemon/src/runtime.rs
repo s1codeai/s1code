@@ -223,7 +223,7 @@ pub enum Command {
     Mirror {
         parent: ThreadId,
         parent_item: Option<ItemId>,
-        proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
+        proxy: Option<Proxy>,
         update: SubagentUpdate,
     },
     Shutdown {
@@ -408,6 +408,11 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
     RuntimeHandle { tx }
 }
 
+pub struct Proxy {
+    key: String,
+    commands: mpsc::UnboundedSender<DriverCommand>,
+}
+
 struct Conn {
     installation_revision: u64,
     agent_id: String,
@@ -490,7 +495,7 @@ struct Runtime {
     rejected: Vec<Prompt>,
     removed: std::collections::VecDeque<crate::store::RemovedMessage>,
     subagents: HashMap<String, ThreadId>,
-    proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
+    proxy: Option<Proxy>,
     mirroring: bool,
     mirror_item: Option<ItemId>,
     last_message: Option<String>,
@@ -615,7 +620,10 @@ impl Runtime {
             return matches!(
                 command,
                 DriverCommand::Answer { .. } | DriverCommand::AnswerQuestion { .. }
-            ) && self.proxy.as_ref().is_some_and(|p| p.send(command).is_ok());
+            ) && self
+                .proxy
+                .as_ref()
+                .is_some_and(|proxy| proxy.commands.send(command).is_ok());
         }
         self.conn
             .as_ref()
@@ -749,6 +757,10 @@ impl Runtime {
     }
 
     fn cancel(&mut self) {
+        if self.mirroring {
+            self.stop_mirrored();
+            return;
+        }
         if self.turn.is_none() {
             match self.store().thread(&self.thread_id) {
                 Ok(thread)

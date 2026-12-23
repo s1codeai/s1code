@@ -58,6 +58,9 @@ impl Turn<'_> {
             match self.commands.recv().await {
                 Some(DriverCommand::SetInteractionMode(mode)) => *self.interaction = mode,
                 Some(DriverCommand::Configure(options)) => *self.next_model = options.model,
+                Some(DriverCommand::StopSubagent { key }) => {
+                    super::session::stop_detached(self.detached, self.events, &key);
+                }
                 other => return other,
             }
         }

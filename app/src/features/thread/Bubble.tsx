@@ -33,7 +33,8 @@ import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
-import { BrowserReference, remoteLinks } from "./WebLinks";
+import { messageReferences } from "./AgentText";
+import { BrowserReference, webLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { EditComposer, QueuedComposer } from "../composer/EditComposer";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
@@ -43,6 +44,8 @@ import { prefs } from "../settings/prefs";
 import { draftsChanged } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
+import { MessageSlot } from "./MessageStatus";
+import { WorktreeSetup } from "./WorktreeSetup";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival, landed, Morph, moving } from "../../ui/motion";
 import { onGlance } from "./glance";
@@ -182,7 +185,7 @@ const bubbleTint = "bg-bubble dark:bg-surface-1";
 
 const editingMessage = signal<string | null>(null);
 
-export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean; bound: () => boolean }) {
+export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; fresh: (key: string) => boolean; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const enter = () => arrival(props.fresh(props.rowKey));
   const motion = createMotion({ enter: untracked(enter) });
@@ -234,7 +237,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
       </If>
       <If when={text().length > 0}>
         <View ref={surface} testID={scopedTestId(scope, `bubble-${props.itemId}`)} class={bubbleFrame}>
-          <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+          <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
         </View>
       </If>
     </View>
@@ -254,7 +257,12 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
             <MenuItem label={t("rewind.menu")} disabled={!rewindable() || scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
               testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
           </ContextMenu>
-          <If when={!pending()} else={<If when={!undelivered()}><View class="h-6" /></If>}>
+          <If when={!pending() && !props.setup} else={
+            <MessageSlot>
+              <If when={props.setup}><WorktreeSetup /></If>
+              <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
+            </MessageSlot>
+          }>
             <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
               <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt>
               <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
@@ -274,7 +282,6 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </DraftImageThread.Provider>
         )}
       </Morph>
-      <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
     </View>
   );
 }
@@ -338,7 +345,7 @@ export function QueuedBubble(props: { itemId: string }) {
             </If>
             <If when={(value()?.text ?? "").length > 0}>
               <View ref={surface} class={bubbleFrame}>
-                <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
+                <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
               </View>
             </If>
           </View>

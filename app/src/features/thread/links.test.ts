@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
-import { createLinkTagger, fileTarget, threadTarget } from "./links";
+import { codeReference, createLinkTagger, fileTarget, linkReference, threadTarget } from "./links";
 import { splitStructured, stripAnsi } from "./ToolDetail";
+import { webLinks } from "./WebLinks";
 
 const tagInternalLinks = createLinkTagger();
 
@@ -145,4 +146,25 @@ test("server addresses are actionable in prose and code spans without rewriting 
     "运行：<http://localhost:5173/path?lang=zh>，或打开 <http://[::1]:8080/>。",
     ...text.slice(2),
   ]);
+});
+
+test("links and code in a message become references only when they point at a file, chat, pull request or issue", () => {
+  const pull = "https://github.com/a/b/pull/3";
+  expect(linkReference(pull, pull, "/repo")).toEqual({ kind: "pullRequest", href: pull, label: "b#3" });
+  expect(linkReference(pull, "the fix", "/repo")?.label).toBe("the fix");
+  expect(linkReference("./src/a.ts", "a.ts", "/repo")?.kind).toBe("file");
+  expect(linkReference("https://docs.x.ai/build", "https://docs.x.ai/build", "/repo")).toBeUndefined();
+  expect(codeReference("src/main.rs:12", "/repo")).toEqual({ kind: "file", href: "src/main.rs:12", label: "src/main.rs:12" });
+  expect(codeReference("localhost:3000", "/repo")?.href).toBe("http://localhost:3000");
+  for (const code of ["cargo test", "grok agent stdio", "_x.ai/*", "--device-auth"]) expect(codeReference(code, "/repo")).toBeUndefined();
+});
+
+test("a bare web address shows as one piece and a described link stays text that can wrap", () => {
+  const { address } = webLinks();
+  const url = "https://docs.x.ai/build";
+  expect(address(url, url)).toBe(url);
+  expect(address("http://www.x.ai", "www.x.ai")).toBe("http://www.x.ai/");
+  expect(address(url, "the docs")).toBeUndefined();
+  expect(address("mailto:a@b.co", "a@b.co")).toBeUndefined();
+  expect(webLinks({ envId: "remote", threadId: "t" }).address("http://localhost:3000/", "the preview")).toBe("http://localhost:3000/");
 });

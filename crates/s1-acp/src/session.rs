@@ -551,6 +551,7 @@ where
                 self.steer(prompt).await?
             }
             Some(DriverCommand::Prompt(prompt)) => self.begin_turn(prompt).await?,
+            Some(DriverCommand::StopSubagent { .. }) => {}
             Some(DriverCommand::SetMode(next)) => self.set_mode(next).await?,
             Some(DriverCommand::SetInteractionMode(mode)) => self.interaction_mode = mode,
             Some(DriverCommand::Configure(options)) => {

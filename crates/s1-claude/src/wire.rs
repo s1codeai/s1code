@@ -166,6 +166,13 @@ pub fn interrupt_frame(request_id: &str) -> String {
     )
 }
 
+pub fn stop_task_frame(request_id: &str, task: &str) -> String {
+    control_request(
+        request_id,
+        serde_json::json!({"subtype": "stop_task", "task_id": task}),
+    )
+}
+
 #[derive(Serialize)]
 struct UserMessage<'a> {
     #[serde(rename = "type")]

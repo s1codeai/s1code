@@ -82,6 +82,8 @@ pub struct GitStatusPullRequest {
     pub url: String,
     pub base_ref: String,
     pub head_ref: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
     pub state: PullRequestState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_draft: Option<bool>,
@@ -207,6 +209,7 @@ impl ThreadPullRequestLink {
                     .as_ref()
                     .is_some_and(|snapshot| snapshot.state == PullRequestState::Merged),
             needs_user_action: false,
+            delegated: false,
         })
     }
 }
@@ -243,7 +246,7 @@ impl GitStatusPullRequest {
                 state: self.state,
                 title: self.title.clone(),
                 head_branch: self.head_ref.clone(),
-                head_sha: None,
+                head_sha: self.head_sha.clone(),
                 base_branch: self.base_ref.clone(),
                 is_draft: self.is_draft.unwrap_or_default(),
                 updated_at: self.updated_at.clone(),

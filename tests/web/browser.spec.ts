@@ -43,7 +43,7 @@ test("browser settings persist named agent profiles and project overrides", asyn
   await id("setting-browser-profile").click();
   await id("browser-profile-add").click();
   await id("browser-editor-input").locator("input").fill("Staging");
-  await id("browser-editor-save").click();
+  await clickAndWaitForHistory(id("browser-editor-save"));
   const staging = page.getByTestId(/^settings-page-browser/).getByText("Staging", { exact: true });
   await expect(staging).toBeVisible();
   await page.reload();
