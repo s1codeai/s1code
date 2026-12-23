@@ -1,5 +1,11 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { scenarioTest as test } from "./scenarios";
+
+const settled = (view: Locator) => expect.poll(() => view.evaluate((node) => {
+  let running = 0;
+  for (let part: Element | null = node; part; part = part.parentElement) running += part.getAnimations().length;
+  return running;
+})).toBe(0);
 
 test("a sent message shows its actions on hover, on the text's right edge", async ({ page, startChat }) => {
   await startChat("steer", "Line up the actions");
@@ -39,12 +45,14 @@ test.describe("with motion", () => {
         const own = [node, node.parentElement!, node.parentElement!.parentElement!];
         return own.map((part) => getComputedStyle(part).clipPath);
       })).toEqual(["none", "none", "none"]);
+      await settled(composer);
       const open = (await composer.boundingBox())!;
       expect(open.x + open.width).toBe(before.x + before.width);
       expect(open.y).toBe(before.y);
       if (leave === "Escape") await page.keyboard.press("Escape");
       else await page.getByTestId(leave).click();
       await expect(composer).toHaveCount(0);
+      await settled(bubble);
       expect(await bubble.boundingBox()).toEqual(before);
     }
     await page.getByTestId("stop").click();
