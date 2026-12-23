@@ -8,29 +8,15 @@ import type {
   UpdateMachineView, UpdateProgress, UpdateRollbackKind, UpdateSkip, UpdatesView,
 } from "../../store/types";
 
+export const localFirst = (machines: UpdateMachineView[]) =>
+  [...machines].sort((a, b) => Number(b.envId === LOCAL) - Number(a.envId === LOCAL));
+
 export function updateMachineName(id: string, label: string): string {
   const env = environmentOf(id);
   return id === LOCAL && env ? environmentName(env) : label;
 }
 
 const channels: Record<UpdateChannel, () => string> = { stable: () => t("updates.stable"), nightly: () => t("updates.nightly") };
-export function desktopTarget(machine: UpdateMachineView) {
-  return machine.action === "updateDesktop" || machine.skip === "updateOnThatMachine" || machine.skip === "desktopUpdatesDisabled";
-}
-
-export function updateTargetName(machine: UpdateMachineView): string {
-  const name = updateMachineName(machine.envId, machine.label);
-  return desktopTarget(machine) ? t("updates.desktopOnMachine", { machine: name }) : name;
-}
-
-export function planItems(rows: UpdateMachineView[]) {
-  return rows.filter((machine) => machine.action || machine.progress === "ready").map((machine) => ({
-    name: updateTargetName(machine),
-    versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }),
-    machine,
-  }));
-}
-
 export const updateChannel = (channel: UpdateChannel) => channels[channel]();
 
 const skips: Record<UpdateSkip, (channel: string) => string> = {
@@ -136,11 +122,6 @@ export function updateFailure(failure: UpdateFailureView): string {
 
 export function checkFailure(view: UpdatesView): string {
   return view.appFailure ? t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }) : "";
-}
-
-export function appUpdateLabel(view: UpdatesView): string {
-  if (view.appKind === "package") return t("updates.package");
-  return view.appShell ? t("updates.shell") : t("updates.software");
 }
 
 export function appVersions(view: UpdatesView): string {

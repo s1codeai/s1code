@@ -150,6 +150,7 @@ pub struct Run {
     pub phase: RunPhase,
     pub machines: Vec<MachineRun>,
     pub app_percent: Option<u8>,
+    pub app_ready: bool,
     pub app_failure: Option<Problem>,
 }
 
@@ -157,6 +158,7 @@ pub enum Event<'a> {
     Progress(&'a str, Progress),
     DaemonFinished(&'a str, Result<bool, Problem>),
     AppProgress(Option<u8>),
+    AppReady,
     Ready,
     Installing,
     Finished(Option<Problem>),
@@ -181,6 +183,7 @@ impl Run {
                 })
                 .collect(),
             app_percent: None,
+            app_ready: false,
             app_failure: None,
         }
     }
@@ -210,6 +213,7 @@ impl Run {
             Event::AppProgress(percent) => {
                 self.app_percent = percent;
             }
+            Event::AppReady => self.app_ready = true,
             Event::Ready => {
                 self.phase = RunPhase::Ready;
                 for machine in &mut self.machines {
@@ -234,6 +238,7 @@ impl Run {
         self.phase = RunPhase::Updating;
         if self.app_failure.take().is_some() {
             self.app_percent = None;
+            self.app_ready = false;
         }
         for row in &mut self.machines {
             if row.progress == Progress::Failed {
@@ -478,7 +483,7 @@ impl Batch {
         self.plan
             .machines
             .iter()
-            .filter(|machine| machine.daemon.is_some() || machine.restarts_with_app)
+            .filter(|machine| self.staged.contains_key(&machine.id) || machine.restarts_with_app)
             .map(|machine| machine.id.as_str())
     }
 
@@ -512,34 +517,26 @@ impl Batch {
                 && let Some(app) = &self.plan.app
             {
                 host.download_app(app).await?;
+                host.event(Event::AppReady);
             }
             Ok(())
         };
         let (staged, app) = futures::join!(join_all(targets), download);
         self.app_ready = app.is_ok();
-        let mut failed = false;
         for (id, result) in staged {
             if let Ok(token) = result {
                 self.staged.insert(id.clone(), token);
-            } else {
-                failed = true;
             }
         }
-        if failed || app.is_err() {
-            Event::Finished(app.err())
-        } else {
-            Event::Ready
+        match app {
+            Err(problem) => Event::Finished(Some(problem)),
+            Ok(()) if self.staged.is_empty() && self.plan.app.is_none() => Event::Finished(None),
+            Ok(()) => Event::Ready,
         }
     }
 
     pub async fn install(&mut self, host: &impl UpdateHost) -> Event<'static> {
-        if !self.app_ready
-            || self
-                .plan
-                .machines
-                .iter()
-                .any(|machine| machine.daemon.is_some() && !self.staged.contains_key(&machine.id))
-        {
+        if !self.app_ready {
             return Event::Finished(Some(Problem::InvalidReply));
         }
         for bundled in [false, true] {
@@ -548,12 +545,9 @@ impl Batch {
                 if (target.action == DaemonAction::RestartBundled) != bundled {
                     return None;
                 }
-                let prepared = self.staged.remove(&machine.id);
+                let token = self.staged.remove(&machine.id)?;
                 Some(async move {
-                    let result = match prepared {
-                        Some(token) => update_daemon(host, &machine.id, &target, token).await,
-                        None => Err(Problem::InvalidReply),
-                    };
+                    let result = update_daemon(host, &machine.id, &target, token).await;
                     let installed = result.is_ok();
                     host.event(Event::DaemonFinished(&machine.id, result));
                     if installed {

@@ -5,7 +5,7 @@ import { isNarrow } from "./layout";
 import { StatusLine, type Status } from "./Status";
 import type { RowHeight } from "./control";
 import { ControlRow } from "./ControlRow";
-import { focusRing, panel, softCard, targetFocus } from "./styles";
+import { focusRing, panel, settingCell, softCard, targetFocus } from "./styles";
 import { Txt } from "./Txt";
 
 export function SettingsHeader(props: { title?: string; description?: string; lead?: JSX.Element; editor?: JSX.Element; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
@@ -50,11 +50,14 @@ export function SettingGroup(props: { raised?: boolean; label?: string; trailing
   );
 }
 
+export function SettingRows(props: { children: JSX.Element }) {
+  return <View class="overflow-hidden"><View class="-mt-px">{props.children}</View></View>;
+}
+
 export function SettingCard(props: { raised?: boolean; children: JSX.Element; testID?: string }) {
-  const rows = () => <View class="-mt-px">{props.children}</View>;
   return (
     <View testID={props.testID} class={`w-full overflow-hidden ${props.raised ? panel : softCard}`}>
-      <If when={props.raised} else={rows()}><View class="overflow-hidden">{rows()}</View></If>
+      <SettingRows>{props.children}</SettingRows>
     </View>
   );
 }
@@ -72,6 +75,7 @@ export type SettingRowProps = {
   body?: JSX.Element;
   rowRef?: (view: ViewRef) => void;
   focusable?: boolean;
+  onBlur?: () => void;
   testID?: string;
   disabled?: boolean;
   expanded?: boolean;
@@ -117,8 +121,9 @@ export function SettingRow(props: SettingRowProps) {
         testID={props.testID}
         ref={props.rowRef}
         focusable={props.focusable}
+        onBlur={props.onBlur}
         accessibilityLabel={props.focusable ? props.title : undefined}
-        class={`mx-3 border-t border-line-1 focus:rounded-(--radius-row) focus:bg-surface-2 ${targetFocus}`}
+        class={`${settingCell} ${targetFocus}`}
       >
         {content()}
       </View>
@@ -133,7 +138,7 @@ export function SettingRow(props: SettingRowProps) {
           onPress={press()}
           class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
         >
-          <View class="mx-3 border-t border-line-1">{content()}</View>
+          <View class={settingCell}>{content()}</View>
         </BaseButton>
       )}
     </If>
@@ -157,7 +162,7 @@ export function AddRow(props: { label: string; testID?: string; disabled?: boole
       onPress={props.onPress}
       class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
     >
-      <View class="mx-3 min-h-11 flex-row items-center gap-3 border-t border-line-1">
+      <View class={`min-h-11 flex-row items-center gap-3 ${settingCell}`}>
         <View class="min-w-5 shrink-0 items-center"><Icon name="plus" size={16} tone="3" hoverTone="1" /></View>
         <Txt lines={1} shrink>{props.label}</Txt>
       </View>
@@ -171,7 +176,7 @@ export function RowArrow() {
 
 export function SettingBlock(props: { children: JSX.Element; label?: string; testID?: string }) {
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} class="mx-3 border-t border-line-1 py-2.5">
+    <View testID={props.testID} accessibilityLabel={props.label} class={`py-2.5 ${settingCell}`}>
       {props.children}
     </View>
   );
@@ -187,7 +192,7 @@ export function SettingHeroRow(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View testID={props.testID} class="mx-3 flex-row flex-wrap items-center gap-3 border-t border-line-1 py-3.5">
+    <View testID={props.testID} class={`flex-row flex-wrap items-center gap-3 py-3.5 ${settingCell}`}>
       {props.leading}
       <View class="min-w-40 flex-1 gap-0.5">
         <View class="min-w-0 flex-row items-center gap-2">

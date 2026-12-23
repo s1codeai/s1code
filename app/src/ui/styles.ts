@@ -8,7 +8,7 @@ export const InPopover = context(false);
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "on-material" | "warning" | "success" | "destructive" | "focus" | "link" | "reference" | "merged" | "diff-blue" | "diff-orange";
 
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus";
-export const targetFocus = "focus:ring-2 focus:ring-inset focus:ring-focus";
+export const targetFocus = "focus:bg-surface-2";
 export const fieldFocus = "focus-within:border-fg-4";
 export const handleFocus = "group-focus-visible:w-1 group-focus-visible:bg-focus";
 export const referenceHover = "hover:bg-reference-hover focus-visible:bg-reference-hover";
@@ -57,6 +57,7 @@ export const floatingNote = `border border-line-2 py-[7px] pl-3 pr-[7px] ${corne
 export const reelFrame = `h-8.5 ${corner.box}`;
 export const textFrame = `border bg-raised ${corner.card}`;
 export const well = `${corner.box} bg-surface-1`;
+export const settingCell = "border-t border-line-1 px-3";
 export const softCard = `${corner.card} bg-surface-1`;
 export const callout = `${corner.box} bg-surface-2 px-2.5 py-2`;
 export const tag = `h-5 flex-row items-center bg-surface-2 ${corner.glyph}`;

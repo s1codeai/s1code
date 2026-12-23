@@ -8,9 +8,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:sidebar-updates", { timeout: 20000 });
     await app.hover("id:sidebar-updates");
     await app.waitFor("id:updates-card");
-    await app.waitFor("id:updates-notice-popover");
+    await app.waitFor("id:updates-panel");
     expect(app.texts().some((text) => text.includes("0.2.0"))).toBe(true);
-    expect(app.shows("id:updates-notice-popover >> text:Fake Agent")).toBe(false);
+    expect(app.shows("id:updates-panel >> text:Fake Agent")).toBe(false);
     expect(app.shows("id:confirm-dialog")).toBe(false);
     await app.setColorScheme("light");
     await app.screenshot(`app/shots/updates-after-app-${locale}.png`);
@@ -42,12 +42,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:env-status");
     await shot("machines");
     await app.press("id:settings-nav-agents");
-    await app.waitFor("id:agent-update-fake");
+    await app.waitFor("id:update-agent-local-fake");
     await app.waitFor(`id:settings-agent-updates-group >> text:${group}`);
     await app.waitFor("id:settings-nav-agents >> text:1");
     await shot("agents-available");
-    await app.press("id:agent-update-fake");
-    await app.waitFor("id:agent-update-fake-failed");
+    await app.press("id:update-agent-start-local-fake");
+    await app.waitFor(`${agent} >> text:${failure}`);
     await shot("agents");
     await app.setColorScheme("dark");
     await shot("agents-dark");
@@ -96,19 +96,8 @@ for (const locale of ["en", "zh-CN"]) {
     await reopened.waitFor(`${interval} >> text:${locale === "en" ? "Every 5 minutes" : "每 5 分钟"}`);
   }, 60000);
 
-  test(`restart plan and agent command progress in ${locale}`, async () => {
+  test(`agent command progress in ${locale}`, async () => {
     const shot = (app: Awaited<ReturnType<typeof open>>, name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
-    const plan = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
-    await plan.waitFor(`id:update-plan-local >> text:${locale === "en" ? "2 running threads" : "2 个对话运行中"}`);
-    expect(plan.shows("id:update-plan-agent-only")).toBe(false);
-    await plan.setColorScheme("light");
-    await shot(plan, "dialog-restart");
-    await plan.setViewport(400, 760);
-    await plan.waitUntil(() => (plan.layout("id:updates-fixture-dialog")?.width ?? 1000) <= 400);
-    await plan.waitFor("id:update-plan-local >> text:0.0.9 → 0.2.0");
-    await plan.setColorScheme("dark");
-    await shot(plan, "dialog-restart-narrow-dark");
-
     const agents = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 380, storage: { locale, updatesVisualFixture: "progress" } });
     await agents.waitFor("id:update-agent-agent-only-codex >> text:Waiting for the package manager");
     await agents.waitFor("id:update-agent-agent-only-claude >> text:Validating the downloaded package");
@@ -125,12 +114,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-about");
     await app.waitFor("id:about-update-channel");
-    await app.waitFor("id:about-app-checking", { state: "gone" });
+    await app.waitFor("id:updates-checking", { state: "gone" });
     await app.setColorScheme("light");
     await shot("about-current");
     await app.press("id:about-update-channel");
     await app.press("id:about-update-channel-nightly");
-    await app.waitFor("id:about-app-update-failure");
+    await app.waitFor("id:updates-check-failed");
     await shot("about-failure");
     await app.setColorScheme("dark");
     await shot("about-failure-dark");

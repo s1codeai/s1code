@@ -322,35 +322,28 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(page.getByTestId(/^env-remote-status-/)).toHaveText(/^Connected · /);
     await id("settings-nav-about").click();
     await expect(id("about-app-update-available")).toBeVisible();
-    await id("about-update-details").click();
-    const notice = id("updates-notice-popover");
-    await expect(notice).not.toContainText("Open s1code on that machine");
-    await id("updates-skipped").click();
-    await expect(notice).toContainText("Open s1code on that machine");
+    const machines = id("about-update-machines");
+    await expect(machines).toContainText("Update it on that machine");
     await host.call("desktopUpdate.register", { version: hello.daemon_version, capability: "available" });
-    await expect(notice).not.toContainText("Open s1code on that machine");
-    await expect(notice).toContainText("s1code on ");
-    await expect(notice).not.toContainText("Fake Agent");
-    await expect(notice).toContainText("→ 9.0.0");
-    await expect(id("updates-notice-start")).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(notice).toBeHidden();
+    await expect(machines).not.toContainText("Update it on that machine");
+    await expect(machines).toContainText(hello.daemon_version);
+    await expect(id("about-check-updates")).toHaveText("Update all");
+    await expect(id("about-check-updates")).toBeEnabled();
     await id("settings-nav-agents").click();
     const remoteAgent = page.getByTestId(/^update-agent-(?!local-|start-).+-fake$/);
     await id("providers-target").click();
     await id("providers-target-local").click();
-    await expect(id("agent-update-fake")).toHaveText("View updates");
+    await expect(id("update-agent-local-fake")).toContainText("Fake Agent · ");
     await expect(remoteAgent).toContainText("Fake Agent · ");
     await expect(id("agents-update-all")).toBeEnabled();
     await page.getByTestId(/^update-agent-start-(?!local-).+-fake$/).click();
     await expect(remoteAgent).toHaveCount(0);
-    await expect(id("agent-update-fake")).toBeVisible();
+    await expect(id("update-agent-local-fake")).toBeVisible();
     await expect(id("agents-update-all")).toHaveCount(0);
     await id("settings-nav-machines").click();
     await expect(id("environments-update-all")).toHaveText("Update all");
     await id("settings-back").click();
     await id("sidebar-updates").click();
-    await expect(notice).toHaveCount(0);
     await expect(id("confirm-dialog")).toHaveCount(0);
     const { update_id, target_version } = (await phase("checking")).event.desktop.update;
     expect(target_version).toBe("9.0.0");
@@ -370,6 +363,87 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(page.getByText(/The update could not be installed\./).first()).toBeVisible();
   } finally {
     socket.destroy();
+    await peer.stop();
+  }
+});
+
+test("a machine that fails to download does not hold back the other updates", async ({ page }) => {
+  const release = { S1_TEST_RELEASE_VERSION: "9.0.0" };
+  const peers = await Promise.all([startPeer(release, true), startPeer(release, true)]);
+  const id = (key: string) => page.getByTestId(key);
+  const sockets = peers.map((peer) => connect(peer.socket));
+  try {
+    const hosts = await Promise.all(sockets.map(async (socket) => {
+      await once(socket, "connect");
+      const host = framedSession((data: Buffer) => socket.write(data));
+      socket.on("data", host.receive);
+      const hello = await host.call("hello", { version: { major: 1, minor: 0 }, client_name: "desktop", client_version: "0" });
+      await host.call("env.subscribe");
+      await host.call("desktopUpdate.register", { version: hello.daemon_version, capability: "available" });
+      return host;
+    }));
+    await page.addInitScript(() => {
+      localStorage.setItem("nsh:dev.s1code.app:app-updater-fixture", JSON.stringify({ stable: { version: "9.0.0" } }));
+    });
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-machines").click();
+    for (const peer of peers) await pairFromMachines(page, peer.invitation().href);
+    await expect(page.getByTestId(/^env-map-node-[0-9a-f]{8}-/)).toHaveCount(2);
+    await id("settings-back").click();
+    await id("sidebar-updates").hover();
+    const rows = id("updates-panel").getByTestId(/^update-machine-/);
+    await expect(rows).toHaveCount(3);
+    await id("updates-action").click();
+    const started = await Promise.all(hosts.map(async (host) => {
+      const frame = await host.event((entry) => entry.event?.desktop?.update?.phase === "checking");
+      return { host, update_id: frame.event.desktop.update.update_id };
+    }));
+    const [good, bad] = started;
+    if (!good || !bad) throw new Error("Both machines should prepare the update");
+    await good.host.call("desktopUpdate.report", { update_id: good.update_id, phase: "downloading", progress_percent: 43 });
+    await expect(rows.filter({ hasText: "Downloading… · 43%" })).toHaveCount(1);
+    await good.host.call("desktopUpdate.report", { update_id: good.update_id, phase: "ready" });
+    await expect(id("updates-panel")).toContainText("2/3 ready");
+    const waiting = await id("updates-panel").boundingBox();
+    await bad.host.call("desktopUpdate.report", { update_id: bad.update_id, phase: "failed", failure: "download_failed" });
+    await expect(id("updates-action")).toHaveText("Restart and update");
+    await expect(id("updates-panel")).toContainText("1 machine failed");
+    await expect(rows.filter({ hasText: "The download failed." })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Ready" })).toHaveCount(2);
+    expect(await id("updates-panel").boundingBox()).toEqual(waiting);
+    await id("updates-action").click();
+    const installing = await good.host.event((entry) => entry.event?.desktop?.update?.phase === "installing");
+    expect(installing.event.desktop.update.update_id).toBe(good.update_id);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await Promise.all(peers.map((peer) => peer.stop()));
+  }
+});
+
+test("choosing a machine keeps the page where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 420 });
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-machines").click();
+    await pairFromMachines(page, peer.invitation().href);
+    const remote = page.getByTestId(/^env-map-node-[0-9a-f]{8}-/);
+    await expect(remote).toBeVisible();
+    await page.mouse.move(700, 300);
+    await page.mouse.wheel(0, -2_000);
+    const local = id("env-map-node-local");
+    await expect(id("settings-page-machines").getByText("Machines", { exact: true })).toBeInViewport();
+    const place = await local.boundingBox();
+    for (const node of [local, remote, remote, local]) {
+      await node.click();
+      await expect(node).toHaveAttribute("aria-selected", "true");
+      await page.evaluate(() => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled))));
+      expect(await local.boundingBox()).toEqual(place);
+    }
+  } finally {
     await peer.stop();
   }
 });
