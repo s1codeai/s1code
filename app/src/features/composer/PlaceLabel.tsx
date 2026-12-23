@@ -93,7 +93,7 @@ export function PlaceLabel(props: { envId: string; name: string; scratch: boolea
       <If when={props.status} else={<View class={frame()}>{content()}</View>}>
         {(status) => (
           <If when={status().updateCard} else={pressable(status)}>
-            <InteractiveHoverCard label={label()} size="large" testID="env-notice" cardID="place-update-card" placement="top" align="start" offset={8}
+            <InteractiveHoverCard label={label()} size="medium" testID="env-notice" cardID="place-update-card" placement="top" align="start" offset={8}
               delay={250} hoverCorridor triggerClass={classes(contextFill, pressScale, frame())} onPointerPress={status().onPress} trigger={content()}>
               {(close, first) => <UpdatePanel close={close} first={first} />}
             </InteractiveHoverCard>

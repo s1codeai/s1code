@@ -50,11 +50,14 @@ export function SettingGroup(props: { raised?: boolean; label?: string; trailing
   );
 }
 
+export function SettingRows(props: { children: JSX.Element }) {
+  return <View class="overflow-hidden"><View class="-mt-px">{props.children}</View></View>;
+}
+
 export function SettingCard(props: { raised?: boolean; children: JSX.Element; testID?: string }) {
-  const rows = () => <View class="-mt-px">{props.children}</View>;
   return (
     <View testID={props.testID} class={`w-full overflow-hidden ${props.raised ? panel : softCard}`}>
-      <If when={props.raised} else={rows()}><View class="overflow-hidden">{rows()}</View></If>
+      <SettingRows>{props.children}</SettingRows>
     </View>
   );
 }

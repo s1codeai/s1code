@@ -162,13 +162,14 @@ fn updates_keys_name_each_offered_target_and_skip_manual_ones() {
     assert!(!nothing.has_updates());
 }
 
-#[test]
-fn update_interruptions_are_rechecked_for_the_prepared_targets_at_activation() {
+#[tokio::test]
+async fn update_interruptions_are_rechecked_for_the_prepared_targets_at_activation() {
     let old = hello("1.0.0");
     let mut remote = machine("remote", &old);
     remote.running = 0;
     let planned = plan("1.2.0", ReleaseChannel::Stable, None, &[remote]);
-    let batch = Batch::new(planned.clone());
+    let mut batch = Batch::new(planned.clone());
+    batch.prepare(&Script::new(&planned)).await;
     assert_eq!(batch.interrupted(&planned), 0);
     let live = plan(
         "1.2.0",
@@ -199,11 +200,14 @@ fn updates_plan_skips_in_availability_order() {
         row.connection = connection;
         row.daemon_updates = false;
         row.daemon_update = Some(&busy);
-        assert_eq!(
-            plan("1.2.0", ReleaseChannel::Stable, None, &[row]).machines[0].skip,
-            Some(expected)
-        );
+        let planned = plan("1.2.0", ReleaseChannel::Stable, None, &[row]);
+        assert_eq!(planned.machines[0].skip, Some(expected));
+        let offline = matches!(expected, Skip::ConnectionError | Skip::NotConnected);
+        assert_eq!(planned.machines[0].left_out, offline);
     }
+    let mut current = machine("Host", &old);
+    current.connection = Connection::NotConnected;
+    assert!(!plan("1.0.0", ReleaseChannel::Stable, None, &[current]).machines[0].left_out);
     let mut no_service = old.clone();
     no_service.update.self_update = false;
     let mut wrapped = no_service.clone();
@@ -428,7 +432,7 @@ impl UpdateHost for Script {
                 .await
                 .map_err(Problem::from);
         }
-        if env == "failed" && !params.stage_only {
+        if env == "failed" && !params.stage_only || env == "unstaged" && params.stage_only {
             return Err(Problem::Rpc(ErrorCode::UpdateFailed));
         }
         Ok(DaemonUpdateAccepted {
@@ -723,6 +727,47 @@ async fn updates_wait_for_manual_activation_before_remote_changes_and_restart_lo
             "reconnect local",
         ]
     );
+    assert_eq!(host.run.borrow().phase, RunPhase::Finished);
+}
+
+#[tokio::test]
+async fn updates_go_on_with_the_other_machines_when_one_cannot_get_ready() {
+    let daemon = hello("1.0.0");
+    let fleet = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        &[machine("unstaged", &daemon), machine("good", &daemon)],
+    );
+    let host = Script::new(&fleet);
+    let mut batch = Batch::new(fleet.clone());
+    host.event(batch.prepare(&host).await);
+    assert_eq!(host.run.borrow().phase, RunPhase::Ready);
+    assert!(host.run.borrow().app_ready);
+    assert_eq!(batch.restart_ids().collect::<Vec<_>>(), ["good"]);
+    assert_eq!(batch.interrupted(&fleet), 2);
+    host.trace.borrow_mut().clear();
+    host.event(Event::Installing);
+    host.event(batch.install(&host).await);
+    assert_eq!(
+        *host.trace.borrow(),
+        ["update good", "reconnect good", "install app"]
+    );
+    {
+        let run = host.run.borrow();
+        assert_eq!(run.phase, RunPhase::Finished);
+        assert!(run.failed());
+        let row = |id: &str| run.machines.iter().find(|row| row.id == id).unwrap();
+        assert_eq!(
+            row("unstaged").daemon_failure,
+            Some(Problem::Rpc(ErrorCode::UpdateFailed))
+        );
+        assert_eq!(row("good").progress, Progress::Done);
+    }
+    host.trace.borrow_mut().clear();
+    host.run.borrow_mut().resume(1);
+    host.event(batch.prepare(&host).await);
+    assert_eq!(*host.trace.borrow(), ["stage unstaged"]);
     assert_eq!(host.run.borrow().phase, RunPhase::Finished);
 }
 

@@ -31,7 +31,7 @@ const exampleAgents: AgentMaintenanceView[] = [
 ];
 
 const agentOnly: UpdateMachineView = {
-  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false,
+  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false, leftOut: false,
 };
 
 function Place() {

@@ -9231,10 +9231,6 @@ updates.versions:
   en: "%{current} → %{target}"
   zh-CN: "%{current} → %{target}"
 
-updates.fromVersion:
-  en: "Current version %{version}"
-  zh-CN: "当前版本 %{version}"
-
 updates.available:
   en: "Update available: %{current} → %{target}"
   zh-CN: "可更新：%{current} → %{target}"
@@ -9246,10 +9242,6 @@ updates.daemonVersion:
 updates.progress.ready:
   en: "Ready"
   zh-CN: "已就绪"
-
-updates.ready:
-  en: "Ready to restart"
-  zh-CN: "已就绪，等待你重启"
 
 updates.restartAndUpdate:
   en: "Restart and update"
@@ -9274,6 +9266,14 @@ updates.interrupted.one:
 updates.interrupted.other:
   en: "%{count} running threads will be interrupted."
   zh-CN: "将中断 %{count} 个运行中的对话。"
+
+updates.interrupts.one:
+  en: "Interrupts %{count} chat"
+  zh-CN: "会中断 %{count} 个对话"
+
+updates.interrupts.other:
+  en: "Interrupts %{count} chats"
+  zh-CN: "会中断 %{count} 个对话"
 
 updates.retry:
   en: "Retry"
@@ -9315,21 +9315,25 @@ updates.resultDetail:
   en: "%{machine}: %{failure}"
   zh-CN: "%{machine}：%{failure}"
 
-updates.machineFailed:
-  en: "%{machine} failed"
-  zh-CN: "%{machine} 更新失败"
-
-updates.machinesFailed:
-  en: "%{count} failed"
+updates.machinesFailed.one:
+  en: "%{count} machine failed"
   zh-CN: "%{count} 台更新失败"
 
-updates.progressCount:
-  en: "%{done} of %{total} ready"
-  zh-CN: "%{total} 台中已有 %{done} 台就绪"
+updates.machinesFailed.other:
+  en: "%{count} machines failed"
+  zh-CN: "%{count} 台更新失败"
+
+updates.progressUpdated:
+  en: "%{done}/%{total} updated"
+  zh-CN: "%{done}/%{total} 已更新"
+
+updates.progressReady:
+  en: "%{done}/%{total} ready"
+  zh-CN: "%{done}/%{total} 已就绪"
 
 updates.slow:
-  en: "%{status} · %{time}. This is taking longer than usual."
-  zh-CN: "%{status} · %{time}。更新时间比平时长。"
+  en: "%{status} · %{time}, longer than usual"
+  zh-CN: "%{status} · %{time}，比平时久"
 
 updates.percent:
   en: "%{percent}%"
@@ -9420,8 +9424,8 @@ updates.skip.manualUpdate:
   zh-CN: "需要手动更新"
 
 updates.skip.updateOnThatMachine:
-  en: "Open or update s1code there"
-  zh-CN: "请在那台机器上打开或更新 s1code"
+  en: "Update it on that machine"
+  zh-CN: "需在那台机器上更新"
 
 updates.skip.desktopUpdatesDisabled:
   en: "Desktop updates are unavailable on that machine"

@@ -9,7 +9,7 @@ import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Select, type SelectOption } from "../../../ui/Select";
-import { RowEnd, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { RowEnd, SettingGroup, SettingRow, SettingRows } from "../../../ui/Setting";
 import { settingCell } from "../../../ui/styles";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -195,13 +195,11 @@ export function ProviderModelList(props: { agent: AgentView }) {
             />
           </View>
         </Target>
-        <View class="overflow-hidden">
-          <View class="-mt-px">
-            <VirtualRows each={shown()} keyExtractor={model => model.modelId} estimatedItemSize={57} initialScrollIndex={initial()}>
-              {(model) => <ModelRow agent={props.agent} model={model()} />}
-            </VirtualRows>
-          </View>
-        </View>
+        <SettingRows>
+          <VirtualRows each={shown()} keyExtractor={model => model.modelId} estimatedItemSize={57} initialScrollIndex={initial()}>
+            {(model) => <ModelRow agent={props.agent} model={model()} />}
+          </VirtualRows>
+        </SettingRows>
         <If when={canAdd()}>
           <SettingRow dense title={t("settings.model.addAs", { model: query().trim() })}>
             <Button variant="outline" icon="plus" label={t("settings.model.add")} onPress={add} testID={`models-${props.agent.agentId}-add`} />

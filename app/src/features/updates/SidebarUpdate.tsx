@@ -8,7 +8,7 @@ import { floating, menuInset, roundTrigger } from "../../ui/styles";
 import { UpdateMark } from "../../ui/UpdateMark";
 import { updateAction } from "./actions";
 import { updateNoticeShown } from "./notice";
-import { noticeTargets, runClock, runText, slowMachine, visibleUpdateRun } from "./progress";
+import { noticeTargets, runClock, runStatus, visibleUpdateRun } from "./progress";
 import { updatedNotice } from "./results";
 import { UpdatedStrip } from "./Updated";
 import { UpdatePanel } from "./UpdatePanel";
@@ -39,7 +39,7 @@ function UpdateControl() {
   const label = () => action().main ? action().label : t("updates.view");
   const detail = () => {
     const run = visibleUpdateRun();
-    if (run) return runText(run, now(), slowMachine(run, now()));
+    if (run) return runStatus(run, now()).text;
     return joinParts(noticeTargets()) || label();
   };
   return (
@@ -47,7 +47,7 @@ function UpdateControl() {
       <View testID={phase() === "ready" ? "updates-ready" : undefined}>
         <InteractiveHoverCard
           label={action().busy ? detail() : label()}
-          size="large"
+          size="medium"
           testID="sidebar-updates"
           cardID="updates-card"
           placement="top"

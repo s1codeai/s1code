@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { setPref } from "../prefs";
@@ -19,7 +19,7 @@ import { closeSettings } from "../navigation";
 import { reportAsync, reveal } from "../../../shared/feedback";
 import { noticeTargets, runClock, updateRows, updateStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
 import { appVersions, updateChannel } from "../../updates/presentation";
-import { UpdateActions, UpdateMachines } from "../../updates/UpdatePanel";
+import { UpdateButton, UpdateMachines, UpdateNotes } from "../../updates/UpdatePanel";
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
@@ -99,8 +99,19 @@ function AppRow() {
       description={description()}
       status={appStatus(now())}
     >
-      <UpdateActions testID="about-check-updates" />
+      <UpdateNotes variant="outline" />
+      <UpdateButton testID="about-check-updates" />
     </SettingHeroRow>
+  );
+}
+
+function MachineRows() {
+  const now = runClock();
+  const rows = computed(() => updateRows(now()));
+  return (
+    <If when={rows().length > 0}>
+      <SettingBlock><UpdateMachines testID="about-update-machines" rows={rows()} /></SettingBlock>
+    </If>
   );
 }
 
@@ -110,9 +121,7 @@ export function AboutPage() {
       <SettingsHeader title={t("settings.page.about")} />
       <SettingGroup>
         <AppRow />
-        <If when={updateRows().length > 0}>
-          <SettingBlock><UpdateMachines testID="about-update-machines" /></SettingBlock>
-        </If>
+        <MachineRows />
         <SelectRow
           entry={channel}
           value={updates().channel}

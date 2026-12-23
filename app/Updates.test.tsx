@@ -31,7 +31,7 @@ async function showSidebarDetails(app: App, touch = false) {
 }
 
 const downloadFailed = (app: App) => app.waitUntil(() => app.shows("id:about-app >> id:updates-run-line")
-  && app.accessibility("id:updates-run-line")?.name === "s1code: The download failed checksum verification.");
+  && app.accessibility("id:updates-run-line")?.name === "The download failed checksum verification.");
 
 async function startFromAbout(app: App) {
   await app.waitFor("id:about-check-updates >> text:Update all");
@@ -98,7 +98,6 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   expect(app.shows("id:sidebar-updates >> text:Update all")).toBe(false);
   await showSidebarDetails(app);
   await app.waitFor("id:updates-panel >> text:s1code 9.1.0");
-  expect(app.texts().some((text) => /^Current version \d+\.\d+\.\d+$/.test(text))).toBe(true);
   expect(app.shows("id:updates-machines")).toBe(false);
   expect(app.shows("id:confirm-dialog")).toBe(false);
   expect(app.shows("id:env-notice")).toBe(false);
@@ -211,7 +210,7 @@ async function manualNightlyRestart(platform: "macos" | "windows") {
   await app.press("id:settings-nav-about");
   await startFromAbout(app);
   await app.waitFor("id:about-check-updates >> text:Restart and update");
-  await app.waitFor("id:about-app >> text:Ready to restart");
+  await app.waitFor("id:about-app >> text:Ready");
   expect(app.shows("id:updates-floating")).toBe(false);
   await app.press("id:settings-back");
   await app.waitFor("id:updates-ready");
@@ -282,7 +281,7 @@ test("the update panel keeps its size and its button in place while an update fa
   const panel = app.layout("id:updates-panel")!;
   const action = app.layout("id:updates-action")!;
   await app.press("id:updates-action");
-  await app.waitFor("id:updates-panel >> text:s1code: The download failed checksum verification.");
+  await app.waitFor("id:updates-panel >> text:The download failed checksum verification.");
   await app.waitFor("id:updates-action >> text:Retry");
   const failed = app.layout("id:updates-action")!;
   expect(app.layout("id:updates-panel")).toEqual(panel);

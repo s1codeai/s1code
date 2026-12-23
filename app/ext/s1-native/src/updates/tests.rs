@@ -19,6 +19,7 @@ fn ready_batch_accepts_only_one_click_for_the_displayed_run_and_interruption_cou
         running: 0,
         mismatch: false,
         update_available: false,
+        left_out: false,
         restarts_with_app: true,
     });
     let mut fleet = Fleet {

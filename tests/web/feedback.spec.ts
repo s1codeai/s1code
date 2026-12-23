@@ -230,7 +230,7 @@ test("pending updates show the version on hover without changing the click actio
   await expect(id("confirm-dialog")).toHaveCount(0);
   await id("nav-settings").click();
   await id("settings-nav-about").click();
-  await expect(id("about-app")).toContainText("已就绪，等待你重启");
+  await expect(id("about-app")).toContainText("已就绪");
   await id("updates-notes").click();
   await expect(news.getByTestId("updates-release-notes")).toContainText("修复文件预览");
   await id("dialog-close").click();

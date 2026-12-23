@@ -616,6 +616,15 @@ const HOMES: &[Home] = &[
         fix: "rows in a settings card take their separator and inset from settingCell, so the line is as wide as the hover fill (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "setting-rows",
+        pattern: r"\bborder-t border-line-1\b|(?<=[\x22\x60 ])-mt-px\b",
+        scan: &["app/src/features/settings", "app/src/features/environments"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Setting.tsx"],
+        fix: "settings lists share one separator: give each row settingCell and wrap the list in SettingRows or SettingCard, which hide the line above the first row (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -1918,6 +1927,11 @@ mod tests {
                 "setting-cell",
                 "<View class=\"mx-3 flex-row border-t border-line-1 py-2\">",
                 "<View class={`flex-row py-2 ${settingCell}`}>",
+            ),
+            (
+                "setting-rows",
+                "<View class=\"min-h-10 flex-row border-t border-line-1 py-1.5\">",
+                "<SettingRows><View class={`min-h-10 flex-row py-1.5 ${settingCell}`} /></SettingRows>",
             ),
             (
                 "popup-width",

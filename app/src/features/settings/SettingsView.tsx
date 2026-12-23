@@ -153,7 +153,7 @@ function Nav(props: { compact?: boolean }) {
                       <>
                         <If when={groupStarts.get(entry().page)}>
                           {(group) => (
-                            <If when={groupLabels[group()]} else={<View class="mx-2 my-1.5 h-px bg-line-1" />}>
+                            <If when={groupLabels[group()]} else={<View class="my-1.5 h-px bg-line-1" />}>
                               {(label) => <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{label()()}</Txt></View>}
                             </If>
                           )}
@@ -207,22 +207,20 @@ function SettingResults(props: { compact?: boolean }) {
         <SettingCard>
           <If when={results().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
             <VirtualRows each={results()} keyExtractor={({ section, row }) => `${section.page}:${row.id}`}
-              estimatedItemSize={isNarrow() ? 44 : 28} initialScrollIndex={initial()}>
+              estimatedItemSize={41} initialScrollIndex={initial()}>
               {(match) => {
                 const ref = focusOnRequest(() => resultID(match().row), returnFocus);
-                return <ListItem
-                  testID={resultID(match().row)}
-                  buttonRef={ref}
-                  label={match().row.label()}
-                  trailing={
-                    <Txt size="small" tone="4" lines={1}>
-                      {match().row.context ?? match().section.label()}
-                    </Txt>
-                  }
-                  onPress={() => {
-                    openSettingEntry(match().section.page, match().row, resultID(match().row));
-                  }}
-                />;
+                return (
+                  <SettingRow
+                    dense
+                    testID={resultID(match().row)}
+                    rowRef={ref}
+                    title={match().row.label()}
+                    onPress={() => openSettingEntry(match().section.page, match().row, resultID(match().row))}
+                  >
+                    <Txt size="small" tone="4" lines={1}>{match().row.context ?? match().section.label()}</Txt>
+                  </SettingRow>
+                );
               }}
             </VirtualRows>
           </If>
