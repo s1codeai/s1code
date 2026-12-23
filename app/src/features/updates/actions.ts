@@ -1,10 +1,12 @@
+import { openUrl } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { task } from "../../lib/reactive";
 import { confirmAndRun } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
 import { checkUpdates, currentUpdates, installUpdates, retryUpdates, startUpdates, updateAgents, updateBusy, updates } from "../../store/updates";
-import { checkingUpdates, noticeTargets, visibleUpdateRun } from "./progress";
+import type { IconName } from "../../ui/icons";
+import { checkingUpdates, manualApp, visibleUpdateRun } from "./progress";
 import { updateMachineName } from "./presentation";
 
 export const requestUpdates = task(async () => {
@@ -37,15 +39,16 @@ const install = task(async (id: number) => {
   await reportAsync(installUpdates(id, run.interrupted));
 });
 
-export function updateAction() {
+export type UpdateAction = { label: string; icon: IconName; press?: () => void; busy?: boolean; main?: boolean };
+
+export function updateAction(): UpdateAction {
   const run = visibleUpdateRun();
-  if (run?.phase === "ready") return { label: t("updates.restartAndUpdate"), icon: "refresh", press: () => void install(run.id) } as const;
-  if (run?.phase === "finished") return {
-    label: t("updates.retry"), icon: "refresh", press: () => void reportAsync(retryUpdates(run.id)),
-  } as const;
-  if (run) return { label: t("updates.updating"), icon: "arrow-down", press: undefined } as const;
-  if (checkingUpdates()) return { label: t("updates.checkingShort"), icon: "refresh", press: undefined } as const;
-  if (updates().hasUpdates) return { label: t("updates.updateAll"), icon: "arrow-down", press: () => void requestUpdates() } as const;
-  if (noticeTargets().length) return { label: t("updates.view"), icon: "info", press: undefined } as const;
-  return { label: t("updates.check"), icon: "refresh", press: () => checkUpdates() } as const;
+  if (run?.phase === "ready") return { label: t("updates.restartAndUpdate"), icon: "refresh", main: true, press: () => void install(run.id) };
+  if (run?.phase === "finished") return { label: t("updates.retry"), icon: "refresh", main: true, press: () => void reportAsync(retryUpdates(run.id)) };
+  if (run) return { label: t("updates.updating"), icon: "arrow-down", main: true, busy: true };
+  if (checkingUpdates()) return { label: t("updates.check"), icon: "refresh", busy: true };
+  if (updates().hasUpdates) return { label: t("updates.updateAll"), icon: "arrow-down", main: true, press: () => void requestUpdates() };
+  const url = manualApp();
+  if (url) return { label: t("updates.openDownload"), icon: "external", main: true, press: () => void openUrl(url) };
+  return { label: t("updates.check"), icon: "refresh", press: () => checkUpdates() };
 }

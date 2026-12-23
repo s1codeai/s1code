@@ -26,7 +26,7 @@ import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SkeletonBar } from "../../../ui/Skeleton";
-import { SettingGroup, SettingRow } from "../../../ui/Setting";
+import { SettingGroup, SettingRow, SettingRows } from "../../../ui/Setting";
 import { settingsTarget } from "../../environments/target";
 import { SettingsScope } from "../SettingsScope";
 import { SubpageHeader } from "../SubpageHeader";
@@ -295,20 +295,24 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
           <If when={entries()?.length}>
             <Txt size="small" tone="3">{t("worktree.bulk.description")}</Txt>
             <View class={`overflow-hidden border border-line-1 ${corner.box}`}>
-              <VirtualRows each={entries() ?? []} keyExtractor={entry => entry.path} estimatedItemSize={88}>
-                {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
-                  detail={<Txt size="small" tone={entry().ticket ? "destructive" : "3"}>{entry().ticket ? t("worktree.bulk.willRemove")
-                    : protectionText(entry().reason) || t("worktree.bulk.willKeep")}</Txt>} />}
-              </VirtualRows>
+              <SettingRows>
+                <VirtualRows each={entries() ?? []} keyExtractor={entry => entry.path} estimatedItemSize={88}>
+                  {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
+                    detail={<Txt size="small" tone={entry().ticket ? "destructive" : "3"}>{entry().ticket ? t("worktree.bulk.willRemove")
+                      : protectionText(entry().reason) || t("worktree.bulk.willKeep")}</Txt>} />}
+                </VirtualRows>
+              </SettingRows>
             </View>
           </If>
         </>}>
           {(results) => (
             <View class={`overflow-hidden border border-line-1 ${corner.box}`}>
-              <VirtualRows each={results()} keyExtractor={entry => entry.path} estimatedItemSize={66}>
-                {(entry) => <SettingRow title={entry().path}
-                  description={entry().detail || protectionText(entry().reason) || outcomes[entry().outcome]()} />}
-              </VirtualRows>
+              <SettingRows>
+                <VirtualRows each={results()} keyExtractor={entry => entry.path} estimatedItemSize={66}>
+                  {(entry) => <SettingRow title={entry().path}
+                    description={entry().detail || protectionText(entry().reason) || outcomes[entry().outcome]()} />}
+                </VirtualRows>
+              </SettingRows>
             </View>
           )}
         </If>

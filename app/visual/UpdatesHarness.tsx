@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { Window } from "nsh/desktop";
 import { webOpened, webReceived, webClosed } from "../src/store/web";
 import { ConfirmHost } from "../src/shared/confirm";
-import { UpdatePlan } from "../src/features/updates/dialog";
 import { SidebarUpdate } from "../src/features/updates/SidebarUpdate";
 import { UpdatedStrip } from "../src/features/updates/Updated";
 import { watchUpdateResults } from "../src/features/updates/results";
@@ -15,7 +14,6 @@ import { readStored } from "../src/lib/persisted";
 import { LOCAL } from "../src/store/session";
 import type { AgentMaintenanceView, UpdateMachineView } from "../src/store/types";
 import { Button } from "../src/ui/Button";
-import { Dialog } from "../src/ui/Dialog";
 import { SettingGroup } from "../src/ui/Setting";
 
 restoreLocale();
@@ -33,11 +31,7 @@ const exampleAgents: AgentMaintenanceView[] = [
 ];
 
 const agentOnly: UpdateMachineView = {
-  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false,
-};
-
-const restart: UpdateMachineView = {
-  ...agentOnly, envId: LOCAL, label: "Fixture", agents: [], running: 2, current: "0.0.9", target: "0.2.0", action: "update", updateAvailable: true,
+  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false, leftOut: false,
 };
 
 function Place() {
@@ -46,20 +40,15 @@ function Place() {
 }
 
 function VisualFixture() {
-  const plan = signal(visualFixture() === "plan");
   return (
     <View class="mx-auto w-full max-w-[680px] p-4">
       <If when={visualFixture() === "progress"}>
         <SettingGroup label={t("updates.group")}>
           <Each of={exampleAgents} key={(agent) => agent.agentId}>
-            {(agent) => <AgentUpdateRow machine={agentOnly} agent={agent()} showMachine />}
+            {(agent) => <AgentUpdateRow machine={agentOnly} agent={agent()} everywhere />}
           </Each>
         </SettingGroup>
       </If>
-      <Dialog testID="updates-fixture-dialog" open={plan()} size="wide" title={t("updates.everything")} dismissLabel={t("common.cancel")}
-        onOpenChange={plan.set} actions={<Button label={t("updates.confirm")} variant="solid" />}>
-        <UpdatePlan rows={[restart, agentOnly]} />
-      </Dialog>
     </View>
   );
 }

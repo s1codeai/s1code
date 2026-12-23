@@ -52,7 +52,7 @@ export function StatusLine(props: {
           {(line) => (
             <>
               <If when={line().tone === "busy" && line().percent == null}><LineMark size="small"><Glyph kind="spin" /></LineMark></If>
-              <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink testID={line().testID}>
+              <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink tabular={line().percent != null} testID={line().testID}>
                 {line().text}
               </Txt>
               <If when={line().percent != null}>

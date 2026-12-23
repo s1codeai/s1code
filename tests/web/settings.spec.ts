@@ -458,6 +458,26 @@ test("compact settings keep the search focused and return to the originating res
   await expect(agents).toBeFocused();
 });
 
+test("a settings row takes focus only as a search target and gives it up on the next press", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-chat").click();
+  const row = id("settings-row-settings.start");
+  await row.click({ position: { x: 40, y: 20 } });
+  await expect(row).not.toBeFocused();
+  await expect(row).not.toHaveAttribute("tabindex");
+
+  await id("settings-search").getByRole("textbox").fill("continue chats");
+  await id("settings-result-settings.continueAfterRestart").click();
+  const target = id("settings-row-settings.continueAfterRestart");
+  await expect(target).toBeFocused();
+  await id("settings-page-chat").getByText("Chats", { exact: true }).last().click();
+  await expect(target).not.toBeFocused();
+  await target.click({ position: { x: 40, y: 20 } });
+  await expect(target).not.toBeFocused();
+});
+
 test("commit writing is reachable from the palette and preserves custom instructions across reconnect", async ({ page }) => {
   let socket: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
@@ -546,6 +566,38 @@ test("follow-up settings travel across clients and agent search focuses the matc
     resume.resolve();
     await other.close();
   }
+});
+
+test("an agent update keeps the focused launch arguments row and the text being typed", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  let updates = 0;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    route.connectToServer().onMessage((data) => {
+      if (JSON.parse(String(data)).event?.agents) updates += 1;
+      route.send(data);
+    });
+  });
+  const updateAgents = async () => {
+    const before = updates;
+    await call(baseURL ?? "", "agent.refresh", { setup: true });
+    await expect.poll(() => updates).toBeGreaterThan(before);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-search").getByRole("textbox").fill("launch arguments");
+  await id("settings-result-settings.agent.launchArgs-fake").click();
+  const row = id("settings-row-settings.agent.launchArgs-fake");
+  await expect(row).toBeFocused();
+  await updateAgents();
+  await expect(row).toBeFocused();
+  const field = row.getByRole("textbox");
+  await field.click();
+  await field.pressSequentially("--verb");
+  await updateAgents();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("--verb");
+  await field.fill("");
 });
 
 test("a newly added agent is checked again after a reconnect", async ({ page }) => {

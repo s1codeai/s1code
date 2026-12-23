@@ -16,6 +16,7 @@ import { Row, SegmentedRow, SelectRow, settingText, SwitchRow } from "../rows";
 import { SettingsScope } from "../SettingsScope";
 import { TextModelRow } from "../TextModelRow";
 import { GitHubAppSignIn, githubAppEntry } from "./GitHubAppSignIn";
+import { settingCell } from "../../../ui/styles";
 
 const rows = {
   style: settingText("settings.commit.style", {
@@ -187,7 +188,7 @@ function GitHubGroup(props: { envId: string }) {
       <If when={!online()}><SettingRow title={t("settings.sourceControl.offline")} /></If>
       <If when={online() && scan.loading() && !scan()}>
         <View testID="settings-source-control-loading" accessibilityLabel={t("settings.sourceControl.scanning")}
-          class="mx-3 min-h-11 flex-row items-center gap-3 py-2.5">
+          class={`min-h-11 flex-row items-center gap-3 py-2.5 ${settingCell}`}>
           <SkeletonIcon />
           <View class="flex-1 gap-1.5">
             <SkeletonBar class="h-2 w-20" />

@@ -12,7 +12,7 @@ import { Pressable } from "../../../ui/Pressable";
 import type { SegmentedOption } from "../../../ui/Segmented";
 import type { SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingsHeader } from "../../../ui/Setting";
-import { bubbleFrame } from "../../../ui/styles";
+import { bubbleFrame, settingCell } from "../../../ui/styles";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { Row, SegmentedRow, SelectRow, settingText } from "../rows";
@@ -138,7 +138,7 @@ const sampleHeader = 36;
 function Preview() {
   return (
     <SettingCard>
-      <View class="mx-3 items-center border-t border-line-1 py-4" testID="appearance-preview">
+      <View class={`items-center py-4 ${settingCell}`} testID="appearance-preview">
         <View class="w-full gap-3" style={{ maxWidth: Math.round(chatColumn() * 0.72) }}>
           <View class={`self-end ${bubbleFrame}`}><Txt>{t("settings.preview.question")}</Txt></View>
           <Txt>{t("settings.preview.answer")}</Txt>

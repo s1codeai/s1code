@@ -8,7 +8,9 @@ import { MicroButton } from "../../ui/IconButton";
 import { Pop } from "../../ui/motion";
 import { classes, floating } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { ReleaseNotes } from "./dialog";
+import { Markdown } from "../../ui/Markdown";
+import { openWebLink } from "../thread/open";
+import { releaseMarkdown } from "./releaseNotes";
 import { dismissUpdated, openWhatsNew, updatedNotice, whatsNew } from "./results";
 
 function Label(props: { text: string }) {
@@ -42,7 +44,9 @@ export function WhatsNewHost() {
         <Dialog open testID="whats-new-dialog" title={t("updates.whatsNew")} dismissLabel={t("common.done")}
           meta={<If when={entry().version}>{(version) => <Tag label={version()} testID="whats-new-version" />}</If>}
           onOpenChange={(open) => { if (!open) whatsNew.set(null); }}>
-          <ReleaseNotes notes={entry().notes} />
+          <View class="min-w-0" testID="updates-release-notes" accessibilityLabel={t("updates.releaseNotes")}>
+            <Markdown text={entry().notes} transformText={releaseMarkdown} size="small" onLinkPress={openWebLink} />
+          </View>
         </Dialog>
       )}
     </If>

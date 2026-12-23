@@ -2152,6 +2152,10 @@ settings.healthInterval:
   en: "Check interval"
   zh-CN: "检查间隔"
 
+settings.agents.checks:
+  en: "Automatic checks"
+  zh-CN: "自动检查"
+
 settings.agentUpdateChecks:
   en: "Check for agent updates"
   zh-CN: "检查智能体更新"
@@ -9175,10 +9179,6 @@ updates.updateAll:
   en: "Update all"
   zh-CN: "全部更新"
 
-updates.checkingShort:
-  en: "Checking…"
-  zh-CN: "检查中…"
-
 updates.updating:
   en: "Updating…"
   zh-CN: "更新中…"
@@ -9203,29 +9203,9 @@ updates.machines:
   en: "Machines"
   zh-CN: "机器"
 
-updates.software:
-  en: "App update"
-  zh-CN: "应用版本更新"
-
-updates.package:
-  en: "Interface update"
-  zh-CN: "界面热更新"
-
-updates.shell:
-  en: "Desktop runtime"
-  zh-CN: "桌面运行时更新"
-
-updates.noticeVersion:
-  en: "%{item} · %{version}"
-  zh-CN: "%{item} · %{version}"
-
 updates.build:
   en: "%{version} (build %{build})"
   zh-CN: "%{version}（构建 %{build}）"
-
-updates.appOffer:
-  en: "%{item} · %{versions}"
-  zh-CN: "%{item} · %{versions}"
 
 updates.running.one:
   en: "%{count} running thread"
@@ -9247,10 +9227,6 @@ updates.group:
   en: "Updates"
   zh-CN: "更新"
 
-updates.current:
-  en: "Nothing to update."
-  zh-CN: "暂无可执行的更新。"
-
 updates.versions:
   en: "%{current} → %{target}"
   zh-CN: "%{current} → %{target}"
@@ -9267,10 +9243,6 @@ updates.progress.ready:
   en: "Ready"
   zh-CN: "已就绪"
 
-updates.ready:
-  en: "Ready to restart"
-  zh-CN: "已就绪，等待你重启"
-
 updates.restartAndUpdate:
   en: "Restart and update"
   zh-CN: "重启并更新"
@@ -9283,17 +9255,9 @@ updates.restartAnyway:
   en: "Restart anyway"
   zh-CN: "仍然重启"
 
-updates.details:
-  en: "Update details"
-  zh-CN: "更新详情"
-
 updates.agentMachine:
   en: "%{name} · %{machine}"
   zh-CN: "%{name} · %{machine}"
-
-updates.skipped:
-  en: "%{count} skipped"
-  zh-CN: "已跳过 %{count} 台"
 
 updates.interrupted.one:
   en: "%{count} running thread will be interrupted."
@@ -9303,6 +9267,14 @@ updates.interrupted.other:
   en: "%{count} running threads will be interrupted."
   zh-CN: "将中断 %{count} 个运行中的对话。"
 
+updates.interrupts.one:
+  en: "Interrupts %{count} chat"
+  zh-CN: "会中断 %{count} 个对话"
+
+updates.interrupts.other:
+  en: "Interrupts %{count} chats"
+  zh-CN: "会中断 %{count} 个对话"
+
 updates.retry:
   en: "Retry"
   zh-CN: "重试"
@@ -9311,17 +9283,9 @@ updates.dismiss:
   en: "Dismiss"
   zh-CN: "关闭"
 
-updates.dismissNotice:
-  en: "Dismiss"
-  zh-CN: "忽略"
-
 updates.restart:
   en: "Restart"
   zh-CN: "重启"
-
-updates.desktopOnMachine:
-  en: "s1code on %{machine}"
-  zh-CN: "%{machine}上的 s1code"
 
 updates.restartBundled:
   en: "Restart the local daemon to use %{target}."
@@ -9351,21 +9315,25 @@ updates.resultDetail:
   en: "%{machine}: %{failure}"
   zh-CN: "%{machine}：%{failure}"
 
-updates.machineFailed:
-  en: "%{machine} failed"
-  zh-CN: "%{machine} 更新失败"
-
-updates.machinesFailed:
-  en: "%{count} failed"
+updates.machinesFailed.one:
+  en: "%{count} machine failed"
   zh-CN: "%{count} 台更新失败"
 
-updates.progressCount:
-  en: "%{done} of %{total} ready"
-  zh-CN: "%{total} 台中已有 %{done} 台就绪"
+updates.machinesFailed.other:
+  en: "%{count} machines failed"
+  zh-CN: "%{count} 台更新失败"
+
+updates.progressUpdated:
+  en: "%{done}/%{total} updated"
+  zh-CN: "%{done}/%{total} 已更新"
+
+updates.progressReady:
+  en: "%{done}/%{total} ready"
+  zh-CN: "%{done}/%{total} 已就绪"
 
 updates.slow:
-  en: "%{status} · %{time}. This is taking longer than usual."
-  zh-CN: "%{status} · %{time}。更新时间比平时长。"
+  en: "%{status} · %{time}, longer than usual"
+  zh-CN: "%{status} · %{time}，比平时久"
 
 updates.percent:
   en: "%{percent}%"
@@ -9391,10 +9359,6 @@ updates.progress.failed:
   en: "Update failed"
   zh-CN: "更新失败"
 
-updates.versionSkew:
-  en: "%{machine} runs %{server}. This app runs %{client}."
-  zh-CN: "%{machine} 运行 %{server}，此应用运行 %{client}。"
-
 updates.lastFailed:
   en: "Last update failed: %{reason}."
   zh-CN: "上次更新失败：%{reason}。"
@@ -9419,29 +9383,13 @@ updates.channelHint:
   en: "Switching channels never downgrades; it takes effect on the next newer release."
   zh-CN: "切换通道不会降级，将在目标通道出现更高版本时生效。"
 
-updates.moreTargets.one:
-  en: "%{count} more update"
-  zh-CN: "另有 %{count} 项更新"
-
-updates.moreTargets.other:
-  en: "%{count} more updates"
-  zh-CN: "另有 %{count} 项更新"
-
 updates.releaseNotes:
   en: "Release notes"
   zh-CN: "更新说明"
 
-updates.appManual:
-  en: "s1code %{version} is available, but this installation cannot update in place."
-  zh-CN: "发现 s1code %{version}，但当前安装位置无法原地更新。"
-
 updates.openDownload:
   en: "Download update"
   zh-CN: "下载更新"
-
-updates.appDownloading:
-  en: "Downloading s1code %{version}…"
-  zh-CN: "正在下载 s1code %{version}…"
 
 updates.appCheckFailed:
   en: "Could not check app updates. %{reason}"
@@ -9476,8 +9424,8 @@ updates.skip.manualUpdate:
   zh-CN: "需要手动更新"
 
 updates.skip.updateOnThatMachine:
-  en: "Open s1code on that machine. If it’s already open, update it there first."
-  zh-CN: "请在该机器上打开 s1code。若已打开，请先在那台机器上更新一次。"
+  en: "Update it on that machine"
+  zh-CN: "需在那台机器上更新"
 
 updates.skip.desktopUpdatesDisabled:
   en: "Desktop updates are unavailable on that machine"

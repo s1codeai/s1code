@@ -40,10 +40,10 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(spinner.y + spinner.height / 2).toBe(button.y + button.height / 2);
   await app.screenshot("app/shots/updates-after-icon-progress-web.png");
   await app.press("id:sidebar-updates");
-  await app.waitFor("id:update-progress-local");
+  await app.waitFor("id:update-machine-local");
   expect(app.texts().some((text) => text.includes("64%"))).toBe(true);
   await app.keyboard.press("escape");
-  await app.waitFor("id:updates-progress-popover", { state: "gone" });
+  await app.waitFor("id:updates-panel", { state: "gone" });
   await restartPreparedUpdate(app);
   expect(app.shows("id:updates-button-progress")).toBe(true);
   expect(app.layout("id:sidebar-updates")).toEqual(unknown);
@@ -71,7 +71,7 @@ test("Web shows a download, its failure and a dismissal on the machine beside th
   await app.press("id:web-fail-download");
   await app.waitFor("id:env-notice >> text:Update failed");
   await app.hover("id:env-notice");
-  await app.waitFor("id:place-update-card >> id:updates-retry");
+  await app.waitFor("id:place-update-card >> id:updates-action");
   await app.press("id:place-update-card >> id:updates-dismiss");
   await app.waitFor("id:env-notice", { state: "gone" });
 }, 60000);

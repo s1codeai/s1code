@@ -1,4 +1,4 @@
-import { effect, signal, type ViewRef } from "nsh";
+import { effect, signal, untracked, type ViewRef } from "nsh";
 import { revealAndFocus } from "../../lib/input";
 import { setSettingsTarget } from "../environments/target";
 import {
@@ -12,6 +12,18 @@ export const targetRow = signal<string | null>(null);
 export const returnFocus = signal<string | null>(null);
 let origin: { id: string; query: string } | null = null;
 
+const left = signal(false);
+export const litRow = () => left() ? null : targetRow();
+
+export function lightRow(id: string) {
+  targetRow.set(id);
+  left.set(false);
+}
+
+export function leaveRow(id: string) {
+  if (untracked(litRow) === id) left.set(true);
+}
+
 export function updateSearch(value: string) {
   returnFocus.set(null);
   targetRow.set(null);
@@ -22,6 +34,7 @@ export function openSetting(page: SettingsPage, row?: string, from?: string, sub
   if (from) origin = { id: from, query: row ? query() : "" };
   returnFocus.set(null);
   narrowNav.set(false);
+  left.set(false);
   targetRow.set(row ?? null);
   query.set("");
   setSettingsPage(page, subpage);

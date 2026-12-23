@@ -146,6 +146,7 @@ pub struct MachinePlan {
     pub running: u32,
     pub mismatch: bool,
     pub update_available: bool,
+    pub left_out: bool,
     pub restarts_with_app: bool,
 }
 
@@ -305,6 +306,8 @@ pub fn plan(
                 label: machine.label.to_owned(),
                 current: version.map(str::to_owned),
                 skip,
+                left_out: matches!(skip, Some(Skip::NotConnected | Skip::ConnectionError))
+                    && update_available,
                 channel: machine
                     .update()
                     .and_then(|update| update.channel)

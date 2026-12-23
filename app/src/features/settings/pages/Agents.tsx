@@ -12,10 +12,10 @@ import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
-import { SettingCard, SettingRow, SettingsHeader, RowArrow } from "../../../ui/Setting";
+import { SettingCard, SettingGroup, SettingRow, SettingsHeader, RowArrow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { settingsTarget as env } from "../../environments/target";
-import { AgentMaintenanceRows, agentUpdate, AgentUpdateButton } from "../../updates/SettingsUpdates";
+import { AgentUpdates } from "../../updates/SettingsUpdates";
 import { TightestLimit } from "../../usage/LimitMeters";
 import { openSubpage } from "../navigation";
 import { AccountPage, accountRows } from "../providers/AccountPage";
@@ -61,9 +61,6 @@ function AccountRow(props: { agent: AgentView; nested: boolean; now: number }) {
       <If when={props.agent.enabled && !problem()}>
         <TightestLimit agent={props.agent} now={props.now} testID={`provider-limit-${id()}`} />
       </If>
-      <If when={props.agent.enabled && !props.nested ? agentUpdate(env(), id()) : undefined}>
-        {(update) => <AgentUpdateButton envId={env()} agent={update()} open={() => open(props.agent)} />}
-      </If>
       <If when={signedOut(props.agent) && supportsLogin(props.agent.kind)}>
         <Button variant="outline" label={t("settings.provider.signIn")} disabled={!writable()} testID={`provider-fix-${id()}`}
           onPress={() => openSubpage({ kind: "agent", id: id(), action: "signIn" })} />
@@ -86,19 +83,11 @@ function AccountRow(props: { agent: AgentView; nested: boolean; now: number }) {
 
 function AgentCard(props: { group: AgentGroup; now: number }) {
   const several = () => props.group.accounts.length > 1;
-  const update = () => props.group.accounts.flatMap((agent) => {
-    const waiting = agentUpdate(env(), agent.agentId);
-    return waiting ? [{ agent, waiting }] : [];
-  })[0];
   return (
     <SettingCard testID={`agent-${props.group.key}`}>
       <If when={several()}>
         <SettingRow title={props.group.name} description={tn("settings.agents.accounts", props.group.accounts.length)}
-          leading={<AgentLogo kind={props.group.kind} size={18} />}>
-          <If when={update()}>
-            {(first) => <AgentUpdateButton envId={env()} agent={first().waiting} open={() => open(first().agent)} />}
-          </If>
-        </SettingRow>
+          leading={<AgentLogo kind={props.group.kind} size={18} />} />
       </If>
       <Each of={props.group.accounts} key={(agent) => agent.agentId}>
         {(agent) => <AccountRow agent={agent()} nested={several()} now={props.now} />}
@@ -144,7 +133,8 @@ function AgentList() {
             onPress={() => openSubpage({ kind: "addAgent" })} />
         </SettingCard>
       </View>
-      <AgentMaintenanceRows envId={env()}>
+      <AgentUpdates />
+      <SettingGroup label={t("settings.agents.checks")}>
         <SwitchRow
           entry={rows.agentUpdateChecks}
           testID="setting-agent-update-checks"
@@ -160,7 +150,7 @@ function AgentList() {
           options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : tn("settings.agents.everyMinutes", n) }))}
           save={(value) => saveMaintenance({ healthCheckMinutes: Number(value) }, env())}
         />
-      </AgentMaintenanceRows>
+      </SettingGroup>
     </View>
   );
 }

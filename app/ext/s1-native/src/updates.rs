@@ -211,6 +211,7 @@ pub struct UpdateMachineView {
     pub running: u32,
     pub mismatch: bool,
     pub update_available: bool,
+    pub left_out: bool,
     pub progress: Option<UpdateProgress>,
     pub percent: Option<u32>,
     pub started_at: Option<f64>,
@@ -269,6 +270,7 @@ pub struct UpdateRunView {
     pub desktops_updated: u32,
     pub app_target: Option<String>,
     pub app_percent: Option<u32>,
+    pub app_ready: bool,
     pub app_error: Option<UpdateFailureView>,
 }
 
@@ -568,6 +570,7 @@ fn agent_views(
 ) -> Vec<AgentMaintenanceView> {
     live.into_iter()
         .flat_map(|live| live.store.env().agents())
+        .filter(|agent| agent.enabled)
         .filter_map(|agent| {
             let candidate = machine
                 .agents
@@ -636,6 +639,7 @@ fn machine_view(
         running: machine.running,
         mismatch: machine.mismatch,
         update_available: machine.update_available,
+        left_out: machine.left_out,
         progress: progress.map(Into::into),
         percent: update_percent(observed, desktop),
         started_at: row.map(|row| row.started_at as f64),
@@ -704,6 +708,7 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run, plan: &Plan) -> UpdateRunVi
         desktops_updated: updated_machines(run, true),
         app_target: fleet.run_app_target.clone(),
         app_percent: run.app_percent.map(u32::from),
+        app_ready: run.app_ready,
         app_error: run.app_failure.clone().map(Into::into),
         done: run
             .machines
