@@ -623,6 +623,110 @@ async fn settings_round_trip_and_shape_new_threads() {
     assert_eq!(bad.code, ErrorCode::AgentNotFound);
 }
 
+struct Gated(
+    s1_provider::ProviderStatus,
+    Option<Arc<tokio::sync::Notify>>,
+);
+
+impl s1_provider::Provider for Gated {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities {
+        s1_protocol::model::Capabilities::native()
+    }
+
+    fn start(
+        &self,
+        _config: s1_provider::SessionConfig,
+    ) -> s1_provider::BoxFuture<Result<s1_provider::DriverHandle, s1_provider::StartError>> {
+        Box::pin(async { Err(s1_provider::StartError::Failed("gated".into())) })
+    }
+
+    fn probe(
+        &self,
+        _command: s1_provider::LaunchCommand,
+    ) -> s1_provider::BoxFuture<s1_provider::ProviderStatus> {
+        let (status, gate) = (self.0.clone(), self.1.clone());
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                gate.notified().await;
+            }
+            status
+        })
+    }
+}
+
+#[tokio::test]
+async fn each_agent_shows_its_check_without_waiting_for_slower_ones() {
+    use s1_daemon::agent::launcher::Launcher;
+    use s1_protocol::model::AgentKind;
+    use s1_provider::{AgentRegistry, Env, ProviderStatus};
+
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let launcher = Launcher::new(AgentRegistry::builtin(), Env::new())
+        .with_provider(
+            AgentKind::Claude,
+            Arc::new(Gated(ProviderStatus::installed(None), Some(gate.clone()))),
+        )
+        .with_provider(
+            AgentKind::Codex,
+            Arc::new(Gated(ProviderStatus::installed(None), None)),
+        );
+    let mut h = harness_with_launcher(Arc::new(launcher)).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let engine = h.engine.clone();
+    let checking = tokio::spawn(async move { engine.refresh_agents().await });
+    let seen = |claude_busy: bool| {
+        move |event: &EnvEvent| {
+            let EnvEvent::AgentsChanged { agents } = event else {
+                return false;
+            };
+            let find = |id: &str| agents.iter().find(|agent| agent.agent_id == id).unwrap();
+            let (claude, codex) = (find("claude"), find("codex"));
+            claude.probe_pending == claude_busy
+                && !codex.probe_pending
+                && codex.health.as_ref().is_some_and(|health| health.installed)
+        }
+    };
+    env_event(&mut h.events, seen(true)).await;
+    gate.notify_one();
+    env_event(&mut h.events, seen(false)).await;
+    checking.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_setup_check_is_quiet_and_leaves_fresh_answers_alone() {
+    use s1_daemon::agent::launcher::Launcher;
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::ops::AgentRefreshParams;
+    use s1_provider::{AgentRegistry, Env, ProviderStatus};
+
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let launcher = Launcher::new(AgentRegistry::builtin(), Env::new()).with_provider(
+        AgentKind::Dsh,
+        Arc::new(Gated(ProviderStatus::installed(None), Some(gate.clone()))),
+    );
+    let mut h = harness_with_launcher(Arc::new(launcher)).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let setup = AgentRefreshParams {
+        limits_only: true,
+        setup: true,
+        ..AgentRefreshParams::default()
+    };
+    gate.notify_one();
+    h.client.request::<AgentRefresh>(&setup).await.unwrap();
+    let event = env_event(&mut h.events, |event| {
+        matches!(event, EnvEvent::AgentsChanged { .. })
+    });
+    let EnvEvent::AgentsChanged { agents } = event.await else {
+        unreachable!();
+    };
+    let dsh = agents.iter().find(|agent| agent.agent_id == "dsh").unwrap();
+    assert!(!dsh.probe_pending && dsh.health.as_ref().unwrap().installed);
+
+    let seq = h.engine.hub().env_seq();
+    h.client.request::<AgentRefresh>(&setup).await.unwrap();
+    assert_eq!(h.engine.hub().env_seq(), seq);
+}
+
 #[tokio::test(start_paused = true)]
 async fn off_suspends_periodic_health_checks_until_reenabled() {
     use s1_protocol::settings::Maintenance;
@@ -821,6 +925,7 @@ async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
         .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
         .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
         .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
+        .with_provider(AgentKind::Grok, Arc::new(s1_acp::AcpProvider::grok()))
         .with_provider(AgentKind::Pi, Arc::new(s1_pi::PiProvider::new()))
         .with_provider(
             AgentKind::Opencode,
@@ -833,6 +938,7 @@ async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
         AgentKind::Codex,
         AgentKind::Agy,
         AgentKind::Dsh,
+        AgentKind::Grok,
         AgentKind::Pi,
         AgentKind::Opencode,
         AgentKind::Acp,

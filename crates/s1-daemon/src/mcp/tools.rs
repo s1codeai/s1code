@@ -442,6 +442,7 @@ s1_protocol::string_enum! {
         Codex => "codex",
         Dsh => "dsh",
         Fake => "fake",
+        Grok => "grok",
         Opencode => "opencode",
         Pi => "pi",
     }
@@ -456,6 +457,7 @@ impl DriverKind {
             | Self::Agy
             | Self::Acp
             | Self::Dsh
+            | Self::Grok
             | Self::Pi
             | Self::Opencode => "effort",
         }
@@ -470,6 +472,7 @@ pub fn driver_kind(agent: &AgentInfo) -> DriverKind {
         s1_protocol::AgentKind::Codex => DriverKind::Codex,
         s1_protocol::AgentKind::Dsh => DriverKind::Dsh,
         s1_protocol::AgentKind::Fake => DriverKind::Fake,
+        s1_protocol::AgentKind::Grok => DriverKind::Grok,
         s1_protocol::AgentKind::Opencode => DriverKind::Opencode,
         s1_protocol::AgentKind::Pi => DriverKind::Pi,
     }

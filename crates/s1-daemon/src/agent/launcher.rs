@@ -16,7 +16,7 @@ use s1_provider::{
 use s1_protocol::shell::split_words;
 
 use crate::agent::maintenance::{Maintenance, Request, Target, Work, resolve_provider};
-use crate::agent::path::{agent_home, prepend_path};
+use crate::agent::path::{agent_home, install_directories, prepend_path};
 use crate::settings::SettingsStore;
 use crate::sync::LockExt;
 
@@ -26,6 +26,7 @@ mod models;
 mod probe;
 
 use models::{merge_models, union_efforts};
+pub(crate) use probe::{Check, Checks};
 use probe::{StatusCache, merge_limits, provider_health};
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
@@ -194,6 +195,20 @@ impl Launcher {
         })
     }
 
+    pub(crate) fn installed(&self, agent_id: &str) -> Option<bool> {
+        let statuses = self.statuses.locked();
+        Some(statuses.results.get(agent_id)?.status.installed)
+    }
+
+    pub(crate) fn signed_in(&self, agent_id: &str) -> Option<bool> {
+        self.statuses
+            .locked()
+            .results
+            .get(agent_id)?
+            .status
+            .authenticated
+    }
+
     pub fn is_enabled(&self, agent_id: &str) -> bool {
         self.settings.get().agent_or_default(agent_id).enabled
     }
@@ -210,19 +225,21 @@ impl Launcher {
         for (key, value) in &settings.env {
             env.insert(key.clone(), value.clone());
         }
-        if matches!(
-            spec.kind,
-            AgentKind::Claude | AgentKind::Agy | AgentKind::Codex
-        ) && let Some(home) = s1_provider::shell_env::home_from_env(&env)
-            && let Some(path) = s1_provider::shell_env::merge_path_entries(
-                env.get("PATH").map(String::as_str),
-                Some(&Path::new(home).join(".local/bin").to_string_lossy()),
-            )
-        {
-            env.insert("PATH".into(), path);
+        for directory in install_directories(spec.kind) {
+            if let Some(home) = s1_provider::shell_env::home_from_env(&env)
+                && let Some(path) = s1_provider::shell_env::merge_path_entries(
+                    env.get("PATH").map(String::as_str),
+                    Some(&Path::new(home).join(directory).to_string_lossy()),
+                )
+            {
+                env.insert("PATH".into(), path);
+            }
         }
         if spec.kind == AgentKind::Agy {
             env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
+        }
+        if spec.kind == AgentKind::Grok {
+            env.insert("GROK_DISABLE_AUTOUPDATER".into(), "1".into());
         }
         let program = settings
             .binary()
@@ -298,7 +315,7 @@ impl Launcher {
             .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id))?;
         let args: &[&str] = match spec.kind {
             AgentKind::Claude => &["auth", "login"],
-            AgentKind::Codex => &["login"],
+            AgentKind::Codex | AgentKind::Grok => &["login"],
             AgentKind::Agy => s1_acp::agy_setup::login_args(
                 self.statuses
                     .locked()
@@ -544,7 +561,8 @@ impl Launcher {
                     version_advisory: advisory,
                     update: self.maintenance.state(&spec.id),
                     models: merge_models(catalog, &agent, spec.kind),
-                    probe_pending: agent.enabled && pending.contains_key(&spec.id),
+                    probe_pending: agent.enabled
+                        && pending.get(&spec.id).is_some_and(|running| running.shown),
                     status,
                     enabled: agent.enabled,
                     kind: spec.kind,
@@ -740,11 +758,12 @@ mod tests {
             .with_provider(AgentKind::Codex, status("1", true, &calls))
             .with_provider(AgentKind::Opencode, status("2", true, &calls))
             .with_provider(AgentKind::Pi, status("1", true, &calls));
-        let first = launcher.refresh_limits(false);
-        launcher.refresh_limits(true).await;
-        first.await;
-        launcher.refresh_limits(false).await;
-        launcher.refresh_limits(true).await;
+        let limits = |fresh| launcher.check(None, Check::Limits { fresh });
+        let first = limits(false);
+        limits(true).all().await;
+        first.all().await;
+        limits(false).all().await;
+        limits(true).all().await;
         let mut programs: Vec<_> = calls.locked().iter().map(|call| call.0.clone()).collect();
         programs.sort();
         assert_eq!(programs, ["codex", "codex", "opencode", "opencode"]);
@@ -788,6 +807,24 @@ mod tests {
                 .status,
             AgentStatus::Checking
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn agents_are_found_where_their_own_installers_put_them() {
+        let launcher = Launcher::new(AgentRegistry::builtin(), env());
+        for (id, path) in [
+            ("claude", "/nowhere:/Users/me/.local/bin"),
+            ("codex", "/nowhere:/Users/me/.local/bin"),
+            ("agy", "/nowhere:/Users/me/.local/bin"),
+            ("grok", "/nowhere:/Users/me/.local/bin:/Users/me/.grok/bin"),
+            ("opencode", "/nowhere:/Users/me/.opencode/bin"),
+            ("pi", "/nowhere:/Users/me/.pi/agent/bin"),
+            ("dsh", "/nowhere"),
+        ] {
+            let command = launcher.effective(&launcher.spec(id).unwrap(), &AgentSettings::new(id));
+            assert_eq!(command.env["PATH"], path, "{id}");
+        }
     }
 
     #[tokio::test]

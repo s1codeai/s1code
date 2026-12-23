@@ -1,10 +1,11 @@
+use std::convert::Infallible;
 use std::io;
 use std::path::Path;
 use std::process::Stdio;
 
 use s1_protocol::onboarding::{AuthPhase, AuthState, Interaction};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use tokio::process::{ChildStderr, ChildStdout, Command};
 use tokio::sync::{mpsc, watch};
 
 use crate::LaunchCommand;
@@ -94,10 +95,7 @@ pub fn command(launch: &LaunchCommand, cwd: &Path) -> Command {
     cmd
 }
 
-pub async fn sign_in_url(
-    reader: impl AsyncBufRead + Unpin,
-    valid: fn(&str) -> bool,
-) -> Option<String> {
+async fn sign_in_url(reader: impl AsyncBufRead + Unpin, valid: fn(&str) -> bool) -> Option<String> {
     let mut lines = reader.take(1024 * 1024).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         let url = line.trim();
@@ -108,6 +106,70 @@ pub async fn sign_in_url(
     None
 }
 
+struct Printed {
+    stdout: BufReader<ChildStdout>,
+    stderr: BufReader<ChildStderr>,
+}
+
+impl Printed {
+    fn of(child: &mut SetupChild) -> Option<Self> {
+        Some(Self {
+            stdout: BufReader::new(child.0.stdout.take()?),
+            stderr: BufReader::new(child.0.stderr.take()?),
+        })
+    }
+
+    async fn url(&mut self, valid: fn(&str) -> bool) -> Option<String> {
+        tokio::select! {
+            Some(url) = sign_in_url(&mut self.stdout, valid) => Some(url),
+            Some(url) = sign_in_url(&mut self.stderr, valid) => Some(url),
+            else => None,
+        }
+    }
+
+    async fn discard(&mut self) -> Infallible {
+        let (mut stdout, mut stderr) = (tokio::io::sink(), tokio::io::sink());
+        let _ = tokio::join!(
+            tokio::io::copy(&mut self.stdout, &mut stdout),
+            tokio::io::copy(&mut self.stderr, &mut stderr),
+        );
+        std::future::pending().await
+    }
+}
+
+fn piped(cmd: &mut Command) -> &mut Command {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped())
+}
+
+pub async fn browser_login(
+    cmd: &mut Command,
+    cx: &AuthContext,
+    valid: fn(&str) -> bool,
+    interaction: fn(&str) -> Interaction,
+) -> Option<()> {
+    let mut child = SetupChild::spawn(piped(cmd)).ok()?;
+    let mut printed = Printed::of(&mut child)?;
+    let mut exited = None;
+    tokio::select! {
+        url = printed.url(valid) => if let Some(url) = url {
+            cx.waiting(interaction(&url), Some(url));
+        },
+        status = child.0.wait() => exited = Some(status),
+    }
+    let status = match exited {
+        Some(status) => status,
+        None => tokio::select! {
+            status = child.0.wait() => status,
+            never = printed.discard() => match never {},
+        },
+    };
+    if !status.ok()?.success() {
+        return None;
+    }
+    cx.verifying();
+    Some(())
+}
+
 pub async fn code_login(
     cmd: &mut Command,
     cx: &mut AuthContext,
@@ -115,17 +177,25 @@ pub async fn code_login(
     credentials: bool,
     captured: Option<UrlCapture>,
 ) -> Option<()> {
-    let mut child = SetupChild::spawn(cmd.stdin(Stdio::piped()).stdout(Stdio::piped())).ok()?;
-    let mut stdout = BufReader::new(child.0.stdout.take()?);
+    let mut child = SetupChild::spawn(piped(cmd).stdin(Stdio::piped())).ok()?;
+    let mut printed = Printed::of(&mut child)?;
     let mut stdin = child.0.stdin.take()?;
     let same_machine = captured.is_some();
     let url = if let Some(pipe) = captured {
         tokio::select! {
-            result = captured_url(pipe, valid) => result?,
-            _ = child.0.wait() => return None,
+            url = captured_url(pipe, valid) => url,
+            _ = child.0.wait() => None,
+            never = printed.discard() => match never {},
         }
     } else {
-        sign_in_url(&mut stdout, valid).await?
+        tokio::select! {
+            url = printed.url(valid) => url,
+            _ = child.0.wait() => None,
+        }
+    };
+    let Some(url) = url else {
+        let finished = child.0.wait().await.ok()?.success();
+        return finished.then(|| cx.verifying());
     };
     let interaction = if credentials {
         Interaction::Credentials {
@@ -149,9 +219,10 @@ pub async fn code_login(
         }
         Some(child.0.wait().await.ok()?.success())
     };
-    let drain = async { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await };
-    let (success, _) = tokio::join!(complete, drain);
-    let success = success?;
+    let success = tokio::select! {
+        success = complete => success?,
+        never = printed.discard() => match never {},
+    };
     cx.verifying();
     success.then_some(())
 }

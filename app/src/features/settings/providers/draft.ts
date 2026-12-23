@@ -8,6 +8,7 @@ export type Draft = { name: string; separate: boolean; runtime: RuntimeValues; e
 export const separateLabel: Partial<Record<AgentKind, () => string>> = {
   claude: () => t("settings.provider.anotherClaude"),
   codex: () => t("settings.provider.anotherCodex"),
+  grok: () => t("settings.provider.anotherGrok"),
   dsh: () => t("settings.provider.anotherDeepSeek"),
   pi: () => t("settings.provider.anotherPi"),
   opencode: () => t("settings.provider.anotherOpenCode"),
@@ -16,6 +17,7 @@ export const separateLabel: Partial<Record<AgentKind, () => string>> = {
 export const separateHint: Partial<Record<AgentKind, () => string>> = {
   claude: () => t("settings.agents.ownFolder"),
   codex: () => t("settings.provider.anotherCodexHint"),
+  grok: () => t("settings.agents.ownFolder"),
   dsh: () => t("settings.agents.ownFolder"),
   pi: () => t("settings.agents.ownFolder"),
   opencode: () => t("settings.agents.ownFolder"),

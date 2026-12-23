@@ -69,6 +69,8 @@ pub struct AgentRefreshParams {
     pub limits_only: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setup: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

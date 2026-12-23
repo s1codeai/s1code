@@ -2,6 +2,8 @@ mod agy;
 pub use agy::setup as agy_setup;
 mod client_policy;
 mod elicitation;
+mod grok;
+pub use grok::setup as grok_setup;
 pub mod mcp;
 mod media;
 pub mod normalize;
@@ -12,12 +14,17 @@ pub mod protocol;
 pub mod session;
 mod updates;
 
-use s1_protocol::model::Capabilities;
+use std::path::PathBuf;
+
+use s1_protocol::model::{Capabilities, ProviderCatalog};
 use s1_provider::{
     BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
 };
 
-pub use profile::{AcpProfile, ClientPolicy, ProbeHistory, ProbeStrategy, VersionSource};
+pub use profile::{
+    AcpProfile, ClientPolicy, Launch, ModeLaunch, ProbeHistory, ProbeStrategy, Vendor,
+    VersionSource,
+};
 
 #[derive(Clone, Debug)]
 pub struct AcpProvider {
@@ -40,6 +47,10 @@ impl AcpProvider {
     pub fn dsh() -> Self {
         Self::new(AcpProfile::dsh())
     }
+
+    pub fn grok() -> Self {
+        Self::new(AcpProfile::grok())
+    }
 }
 
 impl Provider for AcpProvider {
@@ -55,5 +66,19 @@ impl Provider for AcpProvider {
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         let profile = self.profile.clone();
         Box::pin(async move { probe::probe(&profile, command).await })
+    }
+
+    fn workspace_catalog(
+        &self,
+        command: LaunchCommand,
+        cwd: PathBuf,
+    ) -> BoxFuture<Option<ProviderCatalog>> {
+        let profile = self.profile.clone();
+        Box::pin(async move {
+            match profile.vendor {
+                Some(Vendor::Grok) => grok::catalog::read(&profile, &command, &cwd).await,
+                None => Some(ProviderCatalog::default()),
+            }
+        })
     }
 }

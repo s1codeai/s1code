@@ -614,7 +614,7 @@ flowchart LR
 
 **DeepSeek Harness 的身份。** 经检索确认为 DeepSeek 官方开源的 agent harness：仓库 `deepseek-ai/deepseek-harness`，npm 包 `@deepseek-ai/dsh`，命令 `dsh`，MIT 许可，2026 年 8 月发布，标注为开发者预览。T3 没有为它写专用驱动，而是作为「本机 ACP 命令」经通用 ACP 路径接入。其 ACP 命令行形态取自 T3 源码与文档，接入前须用真实安装的 `dsh` 录制一次核实。
 
-**关于「比 T3 做得更好、兼容更多」。** T3 目前有十个内置驱动加 ACP 注册表。12 周内在数量上超过它不现实。窗口内的目标是：六个内置 Agent 加开放的 ACP 命令入口，并在三件事上做得比 T3 严格——能力声明诚实到每个控件、探测完全被动、每个 Agent 都有 Fake 画像与真实录制回放。数量上的追平（ACP 注册表浏览、Cursor、Kiro、Grok Build、Muse）放在窗口之后，届时只需新增注册数据或驱动 crate，不动上层。
+**关于「比 T3 做得更好、兼容更多」。** T3 目前有十个内置驱动加 ACP 注册表。12 周内在数量上超过它不现实。窗口内的目标是：六个内置 Agent 加开放的 ACP 命令入口，并在三件事上做得比 T3 严格——能力声明诚实到每个控件、探测完全被动、每个 Agent 都有 Fake 画像与真实录制回放。数量上的追平（ACP 注册表浏览、Cursor、Kiro、Muse）放在窗口之后，届时只需新增注册数据或驱动 crate，不动上层。
 
 **厂商差异放在哪里。** 通用 ACP 层不按厂商名分支（`ARCHITECTURE.md` §9.1 的既有红线不变）。每个内置 ACP Agent 只有一份声明式注册数据：命令、参数、环境、模式映射、能力覆盖。T3 为 agy 写的子 Agent 解析已照搬：驱动读 agy 落盘的子会话，与 ACP 转发的同一调用合并（`crates/s1-acp/src/agy/`，见 `ARCHITECTURE.md` §9）；计划清单等其余专用解析仍不移植，对应能力在声明里关闭，并附最小报文向上游提 issue。
 
@@ -624,7 +624,7 @@ flowchart LR
 
 **风险。** 两个原生驱动在 T3 里各约五千行适配代码，是本轨道最大的不确定性：顺序固定为 ACP 与 agy、DeepSeek Harness、pi、opencode，时间不够时 opencode 整体顺延到窗口之后，期间用户可经自定义 ACP 命令使用它（官方文档列有 `opencode acp`，接入前实测）。pi 的 MCP 桥接需要随 Daemon 分发一份 TypeScript 扩展文件，属于 pi 的官方扩展接口，但要跟随 pi 版本维护。DeepSeek Harness 处于预览期，录制可能很快过期。
 
-**砍掉。** ACP 注册表浏览与自动安装、Cursor、Kiro、Grok Build、Muse 的专用驱动、产品内安装、OpenCode 1.x、连接外部 opencode 服务、ACP 客户端侧终端与文件系统方法。
+**砍掉。** ACP 注册表浏览与自动安装、Cursor、Kiro、Muse 的专用驱动、产品内安装、OpenCode 1.x、连接外部 opencode 服务、ACP 客户端侧终端与文件系统方法。
 
 ### M13：用量监控
 
@@ -796,7 +796,7 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
 | ⬜ 未开始 | `LATER.1` | **Connect 移动推送与 Live Activity**：Connect 的移动推送与 Live Activity。前置：M4a、移动端客户端（开发者 2026-12-06 确认 Mac 优先，维持窗口之后） | M |  |
-| ⬜ 未开始 | `LATER.2` | **Provider 追平与超过 T3**：Provider 追平与超过 T3：Cursor、Kiro、Grok Build、Muse、多实例与多账号、OpenCode 1.x。前置：M8 | L |  |
+| ⬜ 未开始 | `LATER.2` | **Provider 追平与超过 T3**：Provider 追平与超过 T3：Cursor、Kiro、Muse、多实例与多账号、OpenCode 1.x。前置：M8 | L |  |
 | ⬜ 未开始 | `LATER.3` | **Webhook 触发与顺延的定时任务**：M10 定时任务（若窗口内未做）与用户自定义的 Webhook 触发；中继侧转发已随 M15.2 交付。前置：M7、M15 | M |  |
 | ⬜ 未开始 | `LATER.5` | **用量历史与成本视图**：用量历史与成本视图（若日后需要）。前置：M13 | M |  |
 | ⬜ 未开始 | `LATER.6` | **工作台分屏、行内评审与其余界面**：工作台自由分屏、行内评审评论、snooze 与 settle 界面、可编辑快捷键。前置：M12 | L |  |
@@ -817,6 +817,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | 调整范围 | `M12` | 右侧工作台纳入浏览器预览、标注与操作，设备面板仍独立排除。 |
 | 新增 | `M12.13` | 开发者于 2026-12-19 确认，用户的浏览与标注需要在本地即时响应。Agent 可在无头主机上独立操作并返回内容。 |
+| 调整范围 | `LATER.2` | 开发者于 2026-12-23 要求接入 Grok Build，按官方推荐走 `grok agent stdio` 的 ACP 接口，提前到窗口内完成。 |
 
 #### r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」（2026-12-12，已采纳，自 r13 分叉）
 

@@ -26,6 +26,7 @@ use crate::usage::pricing::{Estimate, Table, Tier, usd_nanos};
 
 mod claude;
 mod codex;
+mod grok;
 mod scan;
 
 pub(crate) use scan::Scanner;
@@ -35,6 +36,7 @@ pub(crate) enum Source {
     Claude,
     Codex,
     Agy,
+    Grok,
 }
 
 impl Source {
@@ -43,6 +45,7 @@ impl Source {
             AgentKind::Claude => Some(Self::Claude),
             AgentKind::Codex => Some(Self::Codex),
             AgentKind::Agy => Some(Self::Agy),
+            AgentKind::Grok => Some(Self::Grok),
             AgentKind::Acp
             | AgentKind::Dsh
             | AgentKind::Fake
@@ -52,7 +55,7 @@ impl Source {
     }
 
     fn for_agent_id(id: &str) -> Option<Self> {
-        [Self::Claude, Self::Codex, Self::Agy]
+        [Self::Claude, Self::Codex, Self::Agy, Self::Grok]
             .into_iter()
             .find(|source| source.agent() == id)
     }
@@ -62,6 +65,15 @@ impl Source {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Agy => "agy",
+            Self::Grok => "grok",
+        }
+    }
+
+    fn keeps(self, path: &Path) -> bool {
+        match self {
+            Self::Claude | Self::Codex => path.extension().is_some_and(|ext| ext == "jsonl"),
+            Self::Agy => path.extension().is_some_and(|ext| ext == "db"),
+            Self::Grok => path.file_name().is_some_and(|name| name == grok::LOG),
         }
     }
 
@@ -89,6 +101,10 @@ impl Source {
             Self::Codex => configured(AgentKind::Codex)
                 .into_iter()
                 .flat_map(|root| [root.join("sessions"), root.join("archived_sessions")])
+                .collect(),
+            Self::Grok => configured(AgentKind::Grok)
+                .into_iter()
+                .flat_map(|root| [root.join("sessions"), root.join("agent-host/sessions")])
                 .collect(),
             Self::Agy => match env
                 .get("ANTIGRAVITY_DATA_DIR")
@@ -807,6 +823,94 @@ mod tests {
         assert_eq!(after[0].cost_nanos, Some(10_000_000));
         fs::write(path, "").unwrap();
         assert_eq!(scan(&mut scanner, &roots)[0].output_tokens, 1);
+    }
+
+    #[test]
+    fn grok_turns_count_once_across_forks_and_the_subagents_they_include() {
+        let temp = tempfile::tempdir().unwrap();
+        let env = s1_provider::Env::from([(
+            "GROK_HOME".into(),
+            temp.path().to_string_lossy().into_owned(),
+        )]);
+        let roots: Vec<_> = Source::Grok
+            .roots(&env)
+            .into_iter()
+            .map(|path| (Source::Grok, path))
+            .collect();
+        let save = |folder: &str, name: &str, value: &Value| {
+            let folder = temp.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(name), value.to_string()).unwrap();
+        };
+        let first = serde_json::json!({
+            "turnNumber": 1, "endedAt": "2026-01-01T00:00:00.828137+00:00",
+            "inputTokens": 3600, "outputTokens": 102, "cachedReadTokens": 3000,
+            "cacheCreationTokens": 0, "reasoningTokens": 30, "costUsdTicks": 250_000_000,
+            "modelUsage": {"grok-4.6": {
+                "inputTokens": 3600, "outputTokens": 102, "cachedReadTokens": 3000,
+                "cacheCreationTokens": 0, "reasoningTokens": 30
+            }}
+        });
+        let second = serde_json::json!({
+            "turnNumber": 1, "endedAt": "2026-01-01T00:00:05.091620+00:00", "turnId": "turn-2",
+            "inputTokens": 1300, "outputTokens": 44, "cachedReadTokens": 1000,
+            "modelUsage": {
+                "grok-4.6": {"inputTokens": 1200, "outputTokens": 34, "cachedReadTokens": 1000},
+                "grok-4.5": {"inputTokens": 100, "outputTokens": 10, "cachedReadTokens": 0}
+            }
+        });
+        let report =
+            |id: &str, turns: &[&Value]| serde_json::json!({"sessionId": id, "turns": turns});
+        save("sessions/work/one", "usage.json", &report("one", &[&first]));
+        save(
+            "sessions/work/fork",
+            "usage.json",
+            &report("fork", &[&first]),
+        );
+        save(
+            "sessions/work/child",
+            "usage.json",
+            &report("child", &[&second]),
+        );
+        save(
+            "sessions/work/child",
+            "summary.json",
+            &serde_json::json!({"session_kind": "subagent_fork"}),
+        );
+        save(
+            "agent-host/sessions/two",
+            "usage.json",
+            &report("two", &[&second]),
+        );
+
+        let mut scanner = Scanner::default();
+        let buckets = scan(&mut scanner, &roots);
+        let seen: Vec<_> = buckets
+            .iter()
+            .map(|it| {
+                (
+                    it.model_id.as_deref().unwrap(),
+                    it.turns,
+                    it.input_tokens,
+                    it.cache_read_tokens,
+                    it.cost_nanos,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("grok-4.5", 1, 100, 0, None),
+                ("grok-4.6", 2, 4800, 4000, Some(25_000_000)),
+            ]
+        );
+
+        save(
+            "sessions/work/one",
+            "usage.json",
+            &report("one", &[&first, &second]),
+        );
+        assert_eq!(scan(&mut scanner, &roots), buckets);
     }
 
     #[test]

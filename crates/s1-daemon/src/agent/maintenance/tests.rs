@@ -50,7 +50,7 @@ fn env(root: &Path) -> Env {
 
 #[tokio::test]
 async fn maintenance_install_methods_follow_real_executable_ownership() {
-    use AgentKind::{Acp, Agy, Claude, Codex, Dsh, Opencode, Pi};
+    use AgentKind::{Acp, Agy, Claude, Codex, Dsh, Grok, Opencode, Pi};
     use InstallMethod::{Bun, Homebrew, MacPorts, Mise, Native, Npm, Pnpm, Unknown, Volta, Yarn};
 
     let cases = [
@@ -62,6 +62,25 @@ async fn maintenance_install_methods_follow_real_executable_ownership() {
             true,
         ),
         (Agy, ".local/bin/agy", Native, true),
+        (
+            Grok,
+            ".grok/downloads/agent-host-2.0.25-macos-aarch64",
+            Native,
+            true,
+        ),
+        (
+            Grok,
+            ".grok/downloads/grok-1.0.116-macos-aarch64",
+            Native,
+            true,
+        ),
+        (
+            Grok,
+            "local/lib/node_modules/@xai-official/grok/bin/grok",
+            Npm,
+            true,
+        ),
+        (Grok, "elsewhere/grok", Unknown, true),
         (Opencode, ".opencode/bin/opencode", Native, true),
         (Pi, "standalone/pi", Native, false),
         (
@@ -245,6 +264,43 @@ async fn maintenance_unproven_paths_and_package_generation_stay_manual() {
             .iter()
             .any(|arg| arg == "@opencode/cli@latest")
     );
+}
+
+#[tokio::test]
+async fn grok_updates_its_own_home_and_reports_its_own_channel() {
+    let root = tempfile::tempdir().unwrap();
+    let root = canonicalize(root.path()).unwrap();
+    let real = root.join("custom/downloads/agent-host-2.0.25-macos-aarch64");
+    file(&real, "ELF");
+    let command = root.join(".local/bin/grok");
+    link(&command, &real);
+    let mut env = env(&root);
+    env.insert("GROK_DISABLE_AUTOUPDATER".into(), "1".into());
+    let launch = LaunchCommand {
+        program: command.display().to_string(),
+        env,
+        ..LaunchCommand::default()
+    };
+    let mut installation = Installation::resolve(AgentKind::Grok, &launch, None, false).await;
+    let action = installation.action.as_mut().unwrap();
+    assert_eq!(action.args, ["update"]);
+    assert_eq!(
+        action.env.get("GROK_HOME").map(String::as_str),
+        root.join("custom").to_str()
+    );
+    assert!(!action.env.contains_key("GROK_DISABLE_AUTOUPDATER"));
+
+    let report = root.join("bin/grok-report");
+    script(
+        &report,
+        r#"[ "$*" = "update --check --json" ] || exit 1
+printf '%s\n' '{"currentVersion":"2.0.25","latestVersion":"2.1.0","updateAvailable":true}'"#,
+    );
+    action.executable = report;
+    let latest = Endpoints::fixture(None, "http://127.0.0.1:9")
+        .latest(&installation)
+        .await;
+    assert_eq!(latest, version("2.1.0"));
 }
 
 #[tokio::test(start_paused = true)]

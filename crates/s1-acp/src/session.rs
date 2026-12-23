@@ -1,9 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
 use s1_protocol::event::{StopReason, Usage};
+use s1_protocol::item::{ItemStatus, Question, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::{BackgroundKind, InteractionMode};
@@ -14,8 +15,8 @@ use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
     AcpInstructionState, ChildLines, DriverCommand, DriverEvent, DriverHandle, EventSink,
-    JsonLines, Prompt, SessionConfig, StartError, ToolExposure, acp_prompt_with_instructions,
-    spawn_piped, start_error,
+    JsonLines, Prompt, SessionConfig, StartError, acp_prompt_with_instructions, spawn_piped,
+    start_error,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
@@ -25,11 +26,14 @@ use crate::agy::mirror::{CHILD_POLL, Subagents, ToolCalls};
 use crate::agy::transcript::Profile as ChildProfile;
 use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_tool};
 use crate::elicitation::{self, Form};
+use crate::grok::extension::{self, Extension, Signal};
+use crate::grok::question::{self, Asks};
+use crate::grok::rewind;
 use crate::mcp::{AcpBridge, session_server};
 use crate::media::Media;
 use crate::normalize::{Meter, compaction_row};
 use crate::peer::{Framing, Incoming, Peer};
-use crate::profile::{AcpProfile, ClientPolicy};
+use crate::profile::{AcpProfile, ClientPolicy, Launch, Vendor};
 use crate::protocol::{
     SessionMeta, auto_outcome, error_message, initialize, is_v2, outcome, parse_session_meta,
     session_capability,
@@ -50,13 +54,14 @@ fn launch(
     profile: &AcpProfile,
     config: &SessionConfig,
 ) -> Result<(ChildLines, Option<AgentChild>), StartError> {
+    let launch = profile.launch(config.mode);
     let mut command = agent_command(&config.program, &config.env);
     command
-        .args(&profile.subcommand)
+        .args(&launch.args)
         .args(&config.args)
         .env_clear()
         .envs(&config.env);
-    if let Some((variable, value)) = profile.mode_env(config.mode) {
+    if let Some((variable, value)) = launch.env {
         command.env(variable, value);
     }
     command.current_dir(&config.cwd);
@@ -131,12 +136,9 @@ where
 {
     let (io, child) = launched?;
     let mut peer = Peer::new(io, child, Framing::Strict);
-    let opened = tokio::time::timeout(
-        HANDSHAKE_TIMEOUT,
-        open(&mut peer, config, profile.mcp_exposure, events),
-    )
-    .await
-    .map_err(|_| StartError::Failed("ACP handshake timed out".into()))??;
+    let opened = tokio::time::timeout(HANDSHAKE_TIMEOUT, open(&mut peer, config, profile, events))
+        .await
+        .map_err(|_| StartError::Failed("ACP handshake timed out".into()))??;
     events.ready(opened.session_id.clone());
     Ok((peer, opened))
 }
@@ -177,19 +179,25 @@ impl Opened {
 async fn open<W, R>(
     peer: &mut Peer<W, R>,
     config: &SessionConfig,
-    exposure: Option<ToolExposure>,
+    profile: &AcpProfile,
     events: &EventSink,
-) -> io::Result<Opened>
+) -> Result<Opened, StartError>
 where
     W: AsyncWrite + Unpin + Send,
     R: AsyncBufRead + Unpin + Send,
 {
-    let hello = peer
-        .call(
-            "initialize",
-            initialize(&config.client_name, &config.client_version),
-        )
-        .await?;
+    let exposure = profile.mcp_exposure;
+    let mut greeting = initialize(&config.client_name, &config.client_version);
+    if profile.vendor == Some(Vendor::Grok) {
+        greeting["_meta"] = extension::initialize_meta();
+    }
+    let hello = peer.call("initialize", greeting).await?;
+    if profile.vendor == Some(Vendor::Grok) {
+        let method = extension::auth_method(&hello)
+            .ok_or_else(|| StartError::AuthRequired(profile.harness.into()))?;
+        peer.call("authenticate", extension::authenticate(method))
+            .await?;
+    }
     let v2 = is_v2(&hello);
     let can_resume = session_capability(&hello, "resume");
     let can_load = hello["agentCapabilities"]["loadSession"] == true
@@ -223,16 +231,8 @@ where
     if let (Some(session), Some(method)) = (&config.resume, resume_method) {
         let mut load = params.clone();
         load["sessionId"] = json!(session);
-        match peer.call(method, load).await {
+        match resume(peer, profile, method, load, config.resume_at.as_deref()).await {
             Ok(result) => {
-                if method == "session/load" {
-                    peer.notifications.retain(|frame| {
-                        matches!(
-                            frame["params"]["update"]["sessionUpdate"].as_str(),
-                            Some("config_option_update" | "usage_update")
-                        )
-                    });
-                }
                 return Ok(Opened {
                     session_id: session.clone(),
                     meta: parse_session_meta(&result),
@@ -261,10 +261,37 @@ where
     })
 }
 
+async fn resume<W, R>(
+    peer: &mut Peer<W, R>,
+    profile: &AcpProfile,
+    method: &str,
+    params: Value,
+    kept: Option<&str>,
+) -> io::Result<Value>
+where
+    W: AsyncWrite + Unpin + Send,
+    R: AsyncBufRead + Unpin + Send,
+{
+    let session = params["sessionId"].clone();
+    let result = peer.call(method, params).await?;
+    if let (Some(Vendor::Grok), Some(kept)) = (profile.vendor, kept) {
+        rewind::drop_after(peer, &session, kept).await?;
+    }
+    if method == "session/load" {
+        peer.notifications.retain(|frame| {
+            matches!(
+                frame["params"]["update"]["sessionUpdate"].as_str(),
+                Some("config_option_update" | "usage_update")
+            )
+        });
+    }
+    Ok(result)
+}
+
 async fn configure_turn<W, R>(
     peer: &mut Peer<W, R>,
     opened: &Opened,
-    mode_id: Option<&str>,
+    mode: Option<(&'static str, Value)>,
     model: Option<&str>,
     effort: Option<&str>,
 ) -> io::Result<()>
@@ -274,7 +301,7 @@ where
 {
     let session = &opened.session_id;
     let meta = &opened.meta;
-    if let Some((method, params)) = mode_id.and_then(|id| opened.mode_request(id)) {
+    if let Some((method, params)) = mode {
         peer.call(method, params).await?;
     }
 
@@ -334,13 +361,35 @@ struct PendingApproval {
 
 struct PendingQuestion {
     id: Value,
-    form: Form,
+    asked: Asked,
+}
+
+enum Asked {
+    Form(Form),
+    Grok(Asks),
+}
+
+impl Asked {
+    fn response(&self, answers: &BTreeMap<String, Vec<String>>) -> Value {
+        match self {
+            Self::Form(form) => elicitation::response(form, answers),
+            Self::Grok(asks) => asks.response(answers),
+        }
+    }
+
+    fn cancelled(&self) -> Value {
+        match self {
+            Self::Form(_) => json!({"action": "cancel"}),
+            Self::Grok(_) => question::cancelled(),
+        }
+    }
 }
 
 struct Turn {
-    request: u64,
+    request: Option<u64>,
     model: Option<String>,
     compacting: bool,
+    stopping: bool,
     instructions: Option<AcpInstructionState>,
     acknowledged: bool,
     completion: Option<Value>,
@@ -365,8 +414,9 @@ struct Session<'a, W, R> {
     profile: AcpProfile,
     opened: Opened,
     config: SessionConfig,
-    launch_env: Option<(&'static str, &'static str)>,
+    launch: Launch,
     relaunch: bool,
+    starting: bool,
     mode: PermissionMode,
     model: Option<String>,
     effort: Option<String>,
@@ -379,6 +429,9 @@ struct Session<'a, W, R> {
     tools: ToolCalls,
     detached: Vec<BackgroundTask>,
     subagents: Subagents,
+    extension: Option<Extension>,
+    steers: HashMap<u64, Prompt>,
+    compactions: u64,
     meter: Meter,
 }
 
@@ -399,9 +452,13 @@ where
         } else {
             Subagents::disabled()
         };
+        let extension = profile
+            .vendor
+            .map(|Vendor::Grok| Extension::new(&opened.session_id));
         Self {
-            launch_env: profile.mode_env(config.mode),
+            launch: profile.launch(config.mode),
             relaunch: false,
+            starting: false,
             mode: config.mode,
             model: config.model.take(),
             effort: config.effort.take(),
@@ -414,6 +471,9 @@ where
             tools: HashMap::new(),
             detached: Vec::new(),
             subagents,
+            extension,
+            steers: HashMap::new(),
+            compactions: 0,
             meter: Meter::default(),
             peer,
             events,
@@ -450,12 +510,18 @@ where
                 }
                 Input::Peer(Incoming::BridgeReply(None)) => ControlFlow::Continue(()),
                 Input::Command(command) => self.on_command(command).await?,
-                Input::Peer(Incoming::Frame(frame)) => self.on_frame(&frame).await?,
+                Input::Peer(Incoming::Frame(frame)) => {
+                    self.on_frame(frame).await?;
+                    ControlFlow::Continue(())
+                }
             };
             if flow.is_break() {
                 return Ok(Exit::Closed);
             }
             if self.relaunch && self.turn.is_none() {
+                for (_, prompt) in self.steers.drain() {
+                    self.events.steer_rejected(prompt);
+                }
                 self.close().await;
                 return Ok(Exit::Relaunch(Box::new(self.next_launch())));
             }
@@ -470,6 +536,7 @@ where
             model: self.model.clone(),
             effort: self.effort.clone(),
             resume: self.opened.has_history.then(|| session.clone()),
+            resume_at: None,
             ..self.config.clone()
         }
     }
@@ -481,7 +548,7 @@ where
                 return Ok(ControlFlow::Break(()));
             }
             Some(DriverCommand::Prompt(prompt)) if self.turn.is_some() => {
-                self.events.steer_rejected(prompt)
+                self.steer(prompt).await?
             }
             Some(DriverCommand::Prompt(prompt)) => self.begin_turn(prompt).await?,
             Some(DriverCommand::StopSubagent { .. }) => {}
@@ -493,7 +560,7 @@ where
             }
             Some(DriverCommand::Interrupt) => {
                 self.cancel_turn().await?;
-                if self.turn.is_none() && (!self.detached.is_empty() || self.subagents.active()) {
+                if self.turn.is_none() && self.has_background() {
                     self.close().await;
                     self.end_background().await;
                     self.events.exited("ACP session stopped");
@@ -510,7 +577,7 @@ where
             }) => {
                 self.subagents.requests.remove(&request_key);
                 if let Some(question) = self.questions.remove(&request_key) {
-                    let response = elicitation::response(&question.form, &answers);
+                    let response = question.asked.response(&answers);
                     self.peer
                         .send(json!({"id": question.id, "result": response}))
                         .await?;
@@ -520,7 +587,18 @@ where
         Ok(ControlFlow::Continue(()))
     }
 
+    fn has_background(&self) -> bool {
+        !self.detached.is_empty()
+            || self.subagents.active()
+            || self.extension.as_ref().is_some_and(Extension::active)
+    }
+
     async fn end_background(&mut self) {
+        if let Some(extension) = &mut self.extension {
+            for event in extension.cancel_children() {
+                self.events.emit(event);
+            }
+        }
         if self.subagents.active() {
             self.subagents
                 .finish(StopReason::Cancelled, &self.tools, self.events);
@@ -541,23 +619,44 @@ where
         }
     }
 
+    fn turn_mode(&self) -> Option<(&'static str, Value)> {
+        if self.extension.is_some() {
+            let session = &self.opened.session_id;
+            return Some(extension::mode_request(session, self.interaction_mode));
+        }
+        let id = self.profile.mode_id(self.mode)?;
+        self.opened.mode_request(id)
+    }
+
+    fn names_command(&self, text: &str) -> bool {
+        text.trim_start()
+            .strip_prefix('/')
+            .and_then(|rest| rest.split_whitespace().next())
+            .is_some_and(|name| self.opened.meta.commands.contains(name))
+    }
+
+    fn compacts(&self, text: &str) -> bool {
+        self.opened.meta.commands.contains("compact")
+            && match &self.extension {
+                Some(_) => self.opened.has_history && extension::compacts(text),
+                None => is_compact_command(text),
+            }
+    }
+
     async fn begin_turn(&mut self, prompt: Prompt) -> io::Result<()> {
         let configured = configure_turn(
             self.peer,
             &self.opened,
-            self.profile.mode_id(self.mode),
+            self.turn_mode(),
             self.model.as_deref(),
             self.effort.as_deref(),
         )
         .await;
+        self.starting = true;
         for notification in std::mem::take(&mut self.peer.notifications) {
-            let params = &notification["params"];
-            if params["sessionId"] == self.opened.session_id
-                && notification["method"] == "session/update"
-            {
-                self.on_update(&params["update"]);
-            }
+            self.on_frame(notification).await?;
         }
+        self.starting = false;
         if let Err(error) = configured {
             self.events.turn_ended(
                 StopReason::Failed,
@@ -566,14 +665,11 @@ where
             );
             return Ok(());
         }
-        let compacting =
-            is_compact_command(&prompt.text) && self.opened.meta.commands.contains("compact");
+        let compacting = self.compacts(&prompt.text);
+        let command = prompt.text.trim_start().starts_with('/');
         let attached = self.opened.media.blocks(&prompt.attachments);
         let text = prompt_text(&prompt.text, &prompt.attachments);
-        let model = self
-            .model
-            .clone()
-            .or_else(|| self.opened.meta.current_model.clone());
+        let model = self.current_model().cloned();
         let state = AcpInstructionState {
             interaction_mode: self.interaction_mode,
             has_mcp: self.config.mcp.is_some(),
@@ -590,9 +686,7 @@ where
         };
         let mut prompt = vec![json!({"type": "text", "text": content})];
         prompt.extend(attached);
-        if compacting {
-            self.runtime = None;
-        } else {
+        if !command {
             let runtime = s1_provider::RuntimeInfo {
                 harness: self.profile.harness,
                 model: model.as_deref(),
@@ -615,23 +709,71 @@ where
             )
             .await?;
         self.opened.has_history = true;
+        if compacting {
+            self.on_compaction(ItemStatus::Running);
+        }
+        self.open_turn(Some(request), model, compacting, instructions);
+        self.mark_kept();
+        Ok(())
+    }
+
+    fn open_turn(
+        &mut self,
+        request: Option<u64>,
+        model: Option<String>,
+        compacting: bool,
+        instructions: Option<AcpInstructionState>,
+    ) {
         self.meter.begin_turn();
         self.turn = Some(Turn {
             request,
             model,
             compacting,
+            stopping: false,
             instructions,
             acknowledged: false,
             completion: None,
             mode_requests: HashSet::new(),
             mode_failure: None,
         });
+    }
+
+    fn mark_kept(&self) {
+        if self.extension.is_some() {
+            self.events.emit(DriverEvent::TurnCursor {
+                native_id: rewind::cursor(),
+            });
+        }
+    }
+
+    fn current_model(&self) -> Option<&String> {
+        self.model
+            .as_ref()
+            .or(self.opened.meta.current_model.as_ref())
+    }
+
+    async fn steer(&mut self, prompt: Prompt) -> io::Result<()> {
+        let closed = self
+            .turn
+            .as_ref()
+            .is_none_or(|turn| turn.compacting || turn.stopping);
+        if self.extension.is_none() || self.relaunch || closed || self.names_command(&prompt.text) {
+            self.events.steer_rejected(prompt);
+            return Ok(());
+        }
+        let (method, params) = extension::interject(
+            &self.opened.session_id,
+            &prompt_text(&prompt.text, &prompt.attachments),
+            self.opened.media.blocks(&prompt.attachments),
+        );
+        let request = self.peer.request(method, params).await?;
+        self.steers.insert(request, prompt);
         Ok(())
     }
 
     async fn set_mode(&mut self, next: PermissionMode) -> io::Result<()> {
         self.mode = next;
-        self.relaunch = self.profile.mode_env(next) != self.launch_env;
+        self.relaunch = self.profile.launch(next) != self.launch;
         let Some(turn) = &mut self.turn else {
             return Ok(());
         };
@@ -647,11 +789,15 @@ where
     }
 
     async fn cancel_turn(&mut self) -> io::Result<()> {
+        if let Some(turn) = &mut self.turn {
+            turn.stopping = true;
+        }
+        let mut params = json!({"sessionId": self.opened.session_id});
+        if self.extension.is_some() {
+            params["_meta"] = extension::cancel_meta();
+        }
         self.peer
-            .send(json!({
-                "method": "session/cancel",
-                "params": {"sessionId": self.opened.session_id}
-            }))
+            .send(json!({"method": "session/cancel", "params": params}))
             .await?;
         for (key, approval) in std::mem::take(&mut self.approvals) {
             self.peer
@@ -665,7 +811,7 @@ where
         }
         for (key, question) in std::mem::take(&mut self.questions) {
             self.peer
-                .send(json!({"id": question.id, "result": {"action": "cancel"}}))
+                .send(json!({"id": question.id, "result": question.asked.cancelled()}))
                 .await?;
             let withdrawn = DriverEvent::QuestionWithdrawn {
                 request_key: key.clone(),
@@ -682,16 +828,110 @@ where
         let Some(approval) = self.approvals.remove(request_key) else {
             return Ok(());
         };
-        let selected = outcome(&approval.options, decision);
+        let selected = if self.extension.is_some() {
+            extension::outcome(&approval.options, decision)
+        } else {
+            outcome(&approval.options, decision)
+        };
         self.peer
             .send(json!({"id": approval.id, "result": {"outcome": selected}}))
             .await
     }
 
-    async fn on_frame(&mut self, frame: &Value) -> io::Result<ControlFlow<()>> {
-        if self.peer.dispatch_mcp(frame) {
-            return Ok(ControlFlow::Continue(()));
+    async fn on_frame(&mut self, frame: Value) -> io::Result<()> {
+        if self.peer.dispatch_mcp(&frame) {
+            return Ok(());
         }
+        let window = self
+            .current_model()
+            .and_then(|model| self.opened.meta.windows.get(model))
+            .copied();
+        let in_turn = self.turn.is_some() || self.starting;
+        let Some(extension) = &mut self.extension else {
+            return self.on_standard_frame(&frame).await;
+        };
+        for signal in extension.read(frame, in_turn, window) {
+            self.on_signal(signal).await?;
+        }
+        Ok(())
+    }
+
+    async fn on_signal(&mut self, signal: Signal) -> io::Result<()> {
+        match signal {
+            Signal::Frame(frame) => self.on_standard_frame(&frame).await?,
+            Signal::Update(update) => {
+                self.on_update(&update);
+            }
+            Signal::Event(event) => self.events.emit(event),
+            Signal::Reply(reply) => self.peer.send(reply).await?,
+            Signal::Permission { frame, owner } if owner.is_some() || self.turn.is_some() => {
+                self.on_permission_request(&frame, owner).await?;
+            }
+            Signal::Permission { frame, .. } => self.peer.unsupported(&frame).await?,
+            Signal::Question {
+                id,
+                tool,
+                owner,
+                asks,
+                questions,
+            } => {
+                let question = PendingQuestion {
+                    id,
+                    asked: Asked::Grok(asks),
+                };
+                if owner.is_some() || self.turn.is_some() {
+                    self.ask(question, tool.as_deref(), owner, questions);
+                } else {
+                    self.peer
+                        .send(json!({"id": question.id, "result": question.asked.cancelled()}))
+                        .await?;
+                }
+            }
+            Signal::Woken => {
+                let model = self.current_model().cloned();
+                self.open_turn(None, model, false, None);
+                self.events.emit(DriverEvent::WakeStarted);
+            }
+            Signal::Settled(result) => {
+                if self
+                    .turn
+                    .as_ref()
+                    .is_some_and(|turn| turn.request.is_none())
+                {
+                    self.finish_turn(&result);
+                }
+            }
+            Signal::Compaction(status) => self.on_compaction(status),
+        }
+        Ok(())
+    }
+
+    fn on_compaction(&mut self, status: ItemStatus) {
+        let running = status == ItemStatus::Running;
+        if running && self.turn.as_ref().is_some_and(|turn| turn.compacting) {
+            return;
+        }
+        self.events.emit(compaction_row(
+            &self.opened.session_id,
+            self.compactions,
+            status,
+        ));
+        if running {
+            return;
+        }
+        self.compactions += 1;
+        let completed = status == ItemStatus::Completed;
+        if completed {
+            self.delivered = None;
+            self.runtime = None;
+        }
+        if let Some(turn) = &mut self.turn {
+            turn.compacting = false;
+            turn.instructions = turn.instructions.filter(|_| !completed);
+        }
+    }
+
+    async fn on_standard_frame(&mut self, frame: &Value) -> io::Result<()> {
         let params = &frame["params"];
         let ours = params["sessionId"] == self.opened.session_id;
         let turn_result = match frame["method"].as_str() {
@@ -703,7 +943,7 @@ where
                             .as_str()
                             .is_some_and(|id| self.subagents.owns_tool(id))) =>
             {
-                self.on_permission_request(frame).await?;
+                self.on_permission_request(frame, None).await?;
                 None
             }
             Some("elicitation/create") if ours => {
@@ -719,7 +959,7 @@ where
         if let Some(result) = turn_result {
             self.finish_turn(&result);
         }
-        Ok(ControlFlow::Continue(()))
+        Ok(())
     }
 
     fn on_update(&mut self, update: &Value) -> Option<Value> {
@@ -757,7 +997,11 @@ where
 
     fn pending_tool(&self, id: &str) -> Option<BackgroundTask> {
         let tool = self.tools.get(id)?;
-        if !pending_call(tool) {
+        let detachable = self
+            .extension
+            .as_ref()
+            .is_none_or(|extension| extension.backgrounded(id));
+        if !detachable || !pending_call(tool) {
             return None;
         }
         let command = crate::normalize::command(tool);
@@ -776,6 +1020,25 @@ where
         })
     }
 
+    fn cancel_foreground(&mut self) {
+        let Some(extension) = &self.extension else {
+            return;
+        };
+        let stopped: Vec<_> = self
+            .tools
+            .iter()
+            .filter(|(id, tool)| pending_call(tool) && extension.ends_with_turn(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stopped {
+            self.on_update(&json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": id,
+                "status": "cancelled",
+            }));
+        }
+    }
+
     fn publish(&mut self, tasks: Vec<BackgroundTask>) {
         if self.detached != tasks {
             self.detached.clone_from(&tasks);
@@ -783,7 +1046,11 @@ where
         }
     }
 
-    async fn on_permission_request(&mut self, frame: &Value) -> io::Result<()> {
+    async fn on_permission_request(
+        &mut self,
+        frame: &Value,
+        owner: Option<String>,
+    ) -> io::Result<()> {
         let params = &frame["params"];
         let tool = permission_tool(params, &frame["id"]);
         let key = frame["id"].to_string();
@@ -798,16 +1065,18 @@ where
                 ChangedPaths::of_tool_call(&Value::Object(known.clone()))
             })
             .merge(ChangedPaths::of_tool_call(&tool));
+        let allowed = || {
+            disposition(
+                self.mode,
+                &self.config.cwd,
+                &self.config.extra_roots,
+                kind,
+                &changed,
+            ) == Disposition::Allow
+        };
         let auto_approve = match self.profile.client_policy {
-            ClientPolicy::AllModes => {
-                disposition(
-                    self.mode,
-                    &self.config.cwd,
-                    &self.config.extra_roots,
-                    kind,
-                    &changed,
-                ) == Disposition::Allow
-            }
+            ClientPolicy::AllModes => allowed(),
+            ClientPolicy::AutoAsks => self.mode != PermissionMode::Auto && allowed(),
             ClientPolicy::FullAccessOnly => self.mode == PermissionMode::FullAccess,
         };
         if auto_approve {
@@ -825,11 +1094,20 @@ where
                 options: params["options"].clone(),
             },
         );
+        if let Some(owner) = owner {
+            self.subagents.requests.insert(key.clone(), owner);
+        }
+        let extended = self.extension.is_some();
         self.events.emit(permission_event(
             key,
             &tool,
             &self.tools,
             &mut self.subagents,
+            |request, tool| {
+                if extended {
+                    extension::describe_approval(request, tool, &params["options"]);
+                }
+            },
         ));
         Ok(())
     }
@@ -857,31 +1135,46 @@ where
                 .send(json!({"id": frame["id"], "result": {"action": "decline"}}))
                 .await;
         };
-        let key = frame["id"].to_string();
-        if let Some(owner) = tool.and_then(|id| self.subagents.owner(id)) {
+        let owner = tool.and_then(|id| self.subagents.owner(id));
+        let question = PendingQuestion {
+            id: frame["id"].clone(),
+            asked: Asked::Form(form),
+        };
+        self.ask(question, tool, owner, questions);
+        Ok(())
+    }
+
+    fn ask(
+        &mut self,
+        question: PendingQuestion,
+        tool: Option<&str>,
+        owner: Option<String>,
+        questions: Vec<Question>,
+    ) {
+        let key = question.id.to_string();
+        if let Some(owner) = owner {
             self.subagents.requests.insert(key.clone(), owner);
         }
-        self.questions.insert(
-            key.clone(),
-            PendingQuestion {
-                id: frame["id"].clone(),
-                form,
-            },
-        );
+        self.questions.insert(key.clone(), question);
         let event = DriverEvent::Question {
             request_key: key.clone(),
             tool_key: tool.map(|id| self.subagents.tool_key(id)),
             questions,
         };
         self.events.emit(self.subagents.request_event(&key, event));
-        Ok(())
     }
 
     async fn on_response(&mut self, frame: &Value) -> io::Result<Option<Value>> {
+        let id = frame["id"].as_u64();
+        if let Some(prompt) = id.and_then(|id| self.steers.remove(&id)) {
+            if !extension::interjected(frame) {
+                self.events.steer_rejected(prompt);
+            }
+            return Ok(None);
+        }
         let Some(turn) = &mut self.turn else {
             return Ok(None);
         };
-        let id = frame["id"].as_u64();
         if id.is_some_and(|id| turn.mode_requests.remove(&id)) {
             if let Some(error) = frame.get("error") {
                 let detail = error_message(error).unwrap_or("ACP mode change failed");
@@ -890,7 +1183,7 @@ where
             }
             return Ok(None);
         }
-        if id != Some(turn.request) {
+        if id.is_none() || id != turn.request {
             return Ok(None);
         }
         Ok(if let Some(error) = frame.get("error") {
@@ -911,11 +1204,16 @@ where
             .get("error")
             .filter(|error| !error.is_null())
             .map(|error| {
-                error_message(error)
-                    .unwrap_or("ACP request failed")
-                    .to_owned()
+                if self.extension.is_some() {
+                    return extension::failure(error);
+                }
+                let detail = error_message(error).unwrap_or("ACP request failed");
+                (SystemCode::AgentError, detail.to_owned())
             });
-        let failure = turn.mode_failure.or(failure);
+        let failure = turn
+            .mode_failure
+            .map(|detail| (SystemCode::AgentError, detail))
+            .or(failure);
         let stop = if failure.is_some() {
             StopReason::Failed
         } else {
@@ -939,18 +1237,18 @@ where
         if let Some(report) = self.meter.report() {
             self.events.emit(DriverEvent::Context(report));
         }
-        if turn.compacting && stop == StopReason::EndTurn {
-            self.delivered = None;
-            self.events
-                .emit(compaction_row(&self.opened.session_id, turn.request));
-        } else {
-            match stop {
-                StopReason::EndTurn | StopReason::MaxTokens | StopReason::MaxTurnRequests => {
-                    self.delivered = turn.instructions.or(self.delivered);
-                }
-                StopReason::Refusal | StopReason::Cancelled | StopReason::Failed => {}
+        match stop {
+            StopReason::EndTurn if turn.compacting => self.on_compaction(ItemStatus::Completed),
+            StopReason::EndTurn | StopReason::MaxTokens | StopReason::MaxTurnRequests => {
+                self.delivered = turn.instructions.or(self.delivered);
             }
+            StopReason::Cancelled if turn.compacting => self.on_compaction(ItemStatus::Cancelled),
+            StopReason::Failed | StopReason::Refusal if turn.compacting => {
+                self.on_compaction(ItemStatus::Failed);
+            }
+            StopReason::Refusal | StopReason::Cancelled | StopReason::Failed => {}
         }
+        self.cancel_foreground();
         let mut tasks: Vec<_> = self
             .tools
             .keys()
@@ -959,7 +1257,12 @@ where
         tasks.sort_by(|a, b| a.task_id.cmp(&b.task_id));
         self.tools.retain(|_, tool| pending_call(tool));
         self.publish(tasks);
-        self.events.turn_ended(stop, failure, usage);
+        self.mark_kept();
+        self.events.emit(DriverEvent::TurnEnded {
+            stop,
+            failure,
+            usage,
+        });
         self.approvals
             .retain(|key, _| self.subagents.requests.contains_key(key));
         self.questions

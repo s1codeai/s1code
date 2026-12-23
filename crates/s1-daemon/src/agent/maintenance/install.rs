@@ -91,6 +91,7 @@ pub(super) enum Source {
     Claude(&'static str),
     Codex,
     Agy,
+    Grok,
     None,
 }
 
@@ -126,6 +127,7 @@ fn package(kind: AgentKind, version: Option<&semver::Version>) -> Option<&'stati
         AgentKind::Opencode => Some("opencode-ai"),
         AgentKind::Pi => Some("@earendil-works/pi-coding-agent"),
         AgentKind::Dsh => Some("@deepseek-ai/dsh"),
+        AgentKind::Grok => Some("@xai-official/grok"),
         AgentKind::Acp | AgentKind::Agy | AgentKind::Fake => None,
     }
 }
@@ -583,11 +585,25 @@ fn native(kind: AgentKind, binary: &Binary, env: &Env, custom: bool) -> Option<(
             env.retain(|key, _| !key.eq_ignore_ascii_case("AGY_CLI_DISABLE_AUTO_UPDATE"));
             (&["update"], Source::Agy, real.clone())
         }
+        AgentKind::Grok if !is_wrapper(real) => {
+            let home = prefix_before(real, "/downloads/")?;
+            let build = real.file_name()?.to_str()?;
+            if !["agent-host-", "grok-"]
+                .iter()
+                .any(|prefix| build.starts_with(prefix))
+            {
+                return None;
+            }
+            env.insert("GROK_HOME".into(), home.to_string_lossy().into_owned());
+            env.retain(|key, _| !key.eq_ignore_ascii_case("GROK_DISABLE_AUTOUPDATER"));
+            (&["update"], Source::Grok, home)
+        }
         AgentKind::Acp
         | AgentKind::Agy
         | AgentKind::Claude
         | AgentKind::Dsh
         | AgentKind::Fake
+        | AgentKind::Grok
         | AgentKind::Opencode
         | AgentKind::Pi => return None,
     };
@@ -709,6 +725,7 @@ impl Installation {
                 AgentKind::Claude
                 | AgentKind::Codex
                 | AgentKind::Dsh
+                | AgentKind::Grok
                 | AgentKind::Pi
                 | AgentKind::Opencode => Source::Registry,
             },
@@ -716,7 +733,7 @@ impl Installation {
             env: command.env.clone(),
         };
         let can_upgrade = match kind {
-            AgentKind::Claude | AgentKind::Codex | AgentKind::Pi => true,
+            AgentKind::Claude | AgentKind::Codex | AgentKind::Grok | AgentKind::Pi => true,
             AgentKind::Opencode => version.is_some_and(|version| version.major >= 2),
             AgentKind::Agy | AgentKind::Dsh => false,
             AgentKind::Acp | AgentKind::Fake => return installation,

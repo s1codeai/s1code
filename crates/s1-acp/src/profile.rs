@@ -11,6 +11,7 @@ pub enum ProbeStrategy {
         history: ProbeHistory,
         version: VersionSource,
     },
+    GrokInitialize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +29,7 @@ pub enum ProbeHistory {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClientPolicy {
     AllModes,
+    AutoAsks,
     FullAccessOnly,
 }
 
@@ -40,14 +42,29 @@ pub struct AcpProfile {
     pub probe: ProbeStrategy,
     pub subagent_mirror: bool,
     pub client_policy: ClientPolicy,
-    pub mode_env: Option<ModeEnv>,
+    pub mode_launch: Option<ModeLaunch>,
     pub mcp_exposure: Option<ToolExposure>,
+    pub vendor: Option<Vendor>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModeEnv {
-    pub variable: &'static str,
-    pub values: Vec<(PermissionMode, &'static str)>,
+pub enum ModeLaunch {
+    Env {
+        variable: &'static str,
+        values: Vec<(PermissionMode, &'static str)>,
+    },
+    Args(Vec<(PermissionMode, Vec<&'static str>)>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Launch {
+    pub args: Vec<String>,
+    pub env: Option<(&'static str, &'static str)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vendor {
+    Grok,
 }
 
 impl AcpProfile {
@@ -63,8 +80,9 @@ impl AcpProfile {
             },
             subagent_mirror: false,
             client_policy: ClientPolicy::AllModes,
-            mode_env: None,
+            mode_launch: None,
             mcp_exposure: Some(ToolExposure::DeferredProxy),
+            vendor: None,
         }
     }
 
@@ -84,8 +102,9 @@ impl AcpProfile {
             },
             subagent_mirror: true,
             client_policy: ClientPolicy::FullAccessOnly,
-            mode_env: None,
+            mode_launch: None,
             mcp_exposure: Some(ToolExposure::DeferredProxy),
+            vendor: None,
         }
     }
 
@@ -101,7 +120,7 @@ impl AcpProfile {
             },
             subagent_mirror: false,
             client_policy: ClientPolicy::AllModes,
-            mode_env: Some(ModeEnv {
+            mode_launch: Some(ModeLaunch::Env {
                 variable: "DSH_PERMISSION_MODE",
                 values: vec![
                     (PermissionMode::ApprovalRequired, "read-only"),
@@ -111,21 +130,69 @@ impl AcpProfile {
                 ],
             }),
             mcp_exposure: Some(ToolExposure::DeferredProxy),
+            vendor: None,
         }
     }
 
-    pub fn mode_env(&self, mode: PermissionMode) -> Option<(&'static str, &'static str)> {
-        let env = self.mode_env.as_ref()?;
-        env.values
-            .iter()
-            .find(|(candidate, _)| *candidate == mode)
-            .map(|(_, value)| (env.variable, *value))
+    pub fn grok() -> Self {
+        Self {
+            harness: "Grok Build",
+            subcommand: vec!["agent".into(), "stdio".into()],
+            capabilities: Capabilities::of(AgentKind::Grok),
+            mode_map: Vec::new(),
+            probe: ProbeStrategy::GrokInitialize,
+            subagent_mirror: false,
+            client_policy: ClientPolicy::AutoAsks,
+            mode_launch: Some(ModeLaunch::Args(vec![
+                (
+                    PermissionMode::ApprovalRequired,
+                    vec!["--permission-mode", "default", "agent", "stdio"],
+                ),
+                (
+                    PermissionMode::AutoAcceptEdits,
+                    vec!["--permission-mode", "default", "agent", "stdio"],
+                ),
+                (
+                    PermissionMode::Auto,
+                    vec!["--permission-mode", "auto", "agent", "stdio"],
+                ),
+                (
+                    PermissionMode::FullAccess,
+                    vec!["agent", "--always-approve", "stdio"],
+                ),
+            ])),
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
+            vendor: Some(Vendor::Grok),
+        }
+    }
+
+    pub fn launch(&self, mode: PermissionMode) -> Launch {
+        let mut launch = Launch {
+            args: self.subcommand.clone(),
+            env: None,
+        };
+        match &self.mode_launch {
+            Some(ModeLaunch::Env { variable, values }) => {
+                launch.env = pick(values, mode).map(|value| (*variable, *value));
+            }
+            Some(ModeLaunch::Args(values)) => {
+                if let Some(args) = pick(values, mode) {
+                    launch.args = args.iter().map(|arg| (*arg).to_owned()).collect();
+                }
+            }
+            None => {}
+        }
+        launch
     }
 
     pub fn mode_id(&self, mode: PermissionMode) -> Option<&str> {
-        self.mode_map
-            .iter()
-            .find(|(candidate, _)| *candidate == mode)
-            .map(|(_, id)| id.as_str())
+        pick(&self.mode_map, mode).map(String::as_str)
     }
+}
+
+fn pick<T>(values: &[(PermissionMode, T)], mode: PermissionMode) -> Option<&T> {
+    values
+        .iter()
+        .find(|(candidate, _)| *candidate == mode)
+        .map(|(_, value)| value)
 }

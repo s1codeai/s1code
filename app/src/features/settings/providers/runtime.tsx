@@ -5,7 +5,7 @@ import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { settingText, Target, type SettingEntry } from "../rows";
 
-export const drivers = ["claude", "codex", "agy", "dsh", "pi", "opencode"] as const;
+export const drivers = ["claude", "codex", "agy", "grok", "dsh", "pi", "opencode"] as const;
 export type BuiltIn = typeof drivers[number];
 
 export function driverName(kind: AgentKind): string {
@@ -13,6 +13,7 @@ export function driverName(kind: AgentKind): string {
     case "claude": return "Claude Code";
     case "codex": return "Codex";
     case "agy": return "Gemini";
+    case "grok": return "Grok Build";
     case "dsh": return "DeepSeek Harness";
     case "pi": return "pi";
     case "opencode": return "OpenCode";
@@ -25,6 +26,7 @@ const brands: Record<AgentKind, string> = {
   claude: "Claude",
   codex: "Codex",
   agy: "Gemini",
+  grok: "Grok",
   dsh: "DeepSeek",
   pi: "pi",
   opencode: "OpenCode",
@@ -38,6 +40,7 @@ export const agentBrand = (agent: { kind: AgentKind; name: string }): string =>
 export const configHomes: Partial<Record<AgentKind, [string, string]>> = {
   claude: ["CLAUDE_CONFIG_DIR", "~/.claude"],
   codex: ["CODEX_HOME", "~/.codex"],
+  grok: ["GROK_HOME", "~/.grok"],
   dsh: ["DSH_HOME", "~/.dsh"],
   pi: ["PI_CODING_AGENT_DIR", "~/.pi/agent"],
   opencode: ["XDG_DATA_HOME", "~/.local/share"],

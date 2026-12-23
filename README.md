@@ -57,6 +57,7 @@ Install and sign in to an agent with its own CLI first. s1code finds it and show
 | Claude Code | `claude` | stream-json |
 | Codex | `codex app-server` | JSON-RPC |
 | Gemini | `agy acp` | ACP |
+| Grok Build | `grok agent stdio` | ACP |
 | DeepSeek Harness | `dsh --profile acp` | ACP |
 | pi | `pi --mode rpc` | JSONL RPC |
 | OpenCode | `opencode serve` | HTTP + SSE |

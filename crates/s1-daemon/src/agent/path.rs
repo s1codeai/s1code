@@ -63,11 +63,22 @@ pub(crate) fn home_location(kind: AgentKind) -> Option<(&'static str, &'static s
         AgentKind::Claude => "~/.claude",
         AgentKind::Codex => "~/.codex",
         AgentKind::Dsh => "~/.dsh",
+        AgentKind::Grok => "~/.grok",
         AgentKind::Pi => "~/.pi/agent",
         AgentKind::Opencode => "~/.local/share",
         AgentKind::Acp | AgentKind::Agy | AgentKind::Fake => return None,
     };
     Some((kind.home_variable()?, fallback))
+}
+
+pub(super) fn install_directories(kind: AgentKind) -> &'static [&'static str] {
+    match kind {
+        AgentKind::Claude | AgentKind::Agy | AgentKind::Codex => &[".local/bin"],
+        AgentKind::Grok => &[".local/bin", ".grok/bin"],
+        AgentKind::Opencode => &[".opencode/bin"],
+        AgentKind::Pi => &[".pi/agent/bin"],
+        AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake => &[],
+    }
 }
 
 pub(crate) fn agent_home(kind: AgentKind, env: &Env) -> Option<String> {

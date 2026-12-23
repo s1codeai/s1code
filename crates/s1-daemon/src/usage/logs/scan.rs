@@ -63,6 +63,7 @@ impl FileCache {
         let opened = FileIdentity { size, id, created };
         match source {
             Source::Agy => self.records = crate::usage::agy::read(path, modified)?,
+            Source::Grok => self.records = grok::read(path)?,
             Source::Claude => self.append_lines(path, source, opened, |cache, line| {
                 if let Ok(row) = serde_json::from_slice::<ClaudeRow>(line) {
                     cache.records.extend(claude(row));
@@ -158,7 +159,7 @@ fn relevant(source: Source, line: &[u8]) -> bool {
     match source {
         Source::Claude => CLAUDE.find(line).is_some(),
         Source::Codex => CODEX.iter().any(|marker| marker.find(line).is_some()),
-        Source::Agy => false,
+        Source::Agy | Source::Grok => false,
     }
 }
 
@@ -337,15 +338,7 @@ impl Scanner {
                 let path = entry.path();
                 if kind.is_dir() {
                     stack.push((index, path));
-                } else if kind.is_file()
-                    && path.extension().is_some_and(|ext| {
-                        ext == if root.source == Source::Agy {
-                            "db"
-                        } else {
-                            "jsonl"
-                        }
-                    })
-                {
+                } else if kind.is_file() && root.source.keeps(&path) {
                     let Ok(metadata) = entry.metadata() else {
                         root.errored = true;
                         continue;

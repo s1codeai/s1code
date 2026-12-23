@@ -3,7 +3,7 @@ use std::os::unix::fs::symlink;
 use s1_provider::testing::install_script;
 
 use super::*;
-use AgentKind::{Acp, Agy, Claude, Codex, Dsh, Opencode, Pi};
+use AgentKind::{Acp, Agy, Claude, Codex, Dsh, Grok, Opencode, Pi};
 
 fn fixture(root: &Path) -> Launcher {
     let shims = root.join(".local/share/mise/shims");
@@ -45,6 +45,7 @@ exit 1
         .with_provider(Claude, Arc::new(s1_claude::ClaudeProvider::new()))
         .with_provider(Agy, Arc::new(s1_acp::AcpProvider::agy()))
         .with_provider(Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
+        .with_provider(Grok, Arc::new(s1_acp::AcpProvider::grok()))
         .with_provider(Pi, Arc::new(s1_pi::PiProvider::new()))
         .with_provider(Opencode, Arc::new(s1_opencode::OpencodeProvider::new()))
         .with_provider(Acp, Arc::new(s1_acp::AcpProvider::generic()))
@@ -93,7 +94,7 @@ async fn probes_and_login_can_reach_the_cli_behind_an_inactive_shim() {
             bin.join(&agent.agent_id).to_str()
         );
         assert!(health.installed, "{}", agent.agent_id);
-        if matches!(agent.kind, Claude | Codex | Agy | Opencode | Pi) {
+        if matches!(agent.kind, Claude | Codex | Agy | Grok | Opencode | Pi) {
             let login = launcher.login(&agent.agent_id).await.unwrap();
             assert_eq!(
                 s1_provider::cli_version(&login).await.as_deref(),

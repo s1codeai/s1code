@@ -25,6 +25,7 @@ import { SettingCard } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { recheckAgents } from "../settings/providers/recheck";
 import { FIRST_CLASS } from "../settings/providers/Setup";
 import { AgentSetupRow } from "./AgentSetup";
 import { MainTitleBar } from "../shell/Chrome";
@@ -132,6 +133,7 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
 }
 
 export function WelcomePage() {
+  recheckAgents(() => LOCAL);
   const selection = signal<Set<string>>(new Set());
   const scan = signal<SessionScanView | null>(null);
   const failure = signal<string | null>(null);

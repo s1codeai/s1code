@@ -62,6 +62,7 @@ impl AgentRegistry {
                 AgentKind::Claude,
                 AgentKind::Codex,
                 AgentKind::Agy,
+                AgentKind::Grok,
                 AgentKind::Dsh,
                 AgentKind::Pi,
                 AgentKind::Opencode,

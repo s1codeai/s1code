@@ -4,7 +4,7 @@ import { openSeededThread } from "./checkout";
 type Request = { op: string; params: Record<string, unknown> };
 type Reply = (result: unknown) => void;
 
-async function intercept(page: Page, handle: (request: Request, reply: Reply, forward: () => void) => void, agents?: object[], dirtyFiles?: number) {
+async function intercept(page: Page, handle: (request: Request, reply: Reply, forward: (params?: object) => void) => void, agents?: object[], dirtyFiles?: number) {
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     if (agents || dirtyFiles !== undefined) server.onMessage((data) => {
@@ -21,7 +21,7 @@ async function intercept(page: Page, handle: (request: Request, reply: Reply, fo
     route.onMessage((data) => {
       const request = JSON.parse(String(data));
       const reply = (result: unknown) => route.send(JSON.stringify({ id: request.id, ok: true, result }));
-      handle(request, reply, () => server.send(data));
+      handle(request, reply, (params) => server.send(params ? JSON.stringify({ ...request, params }) : data));
     });
   });
 }
@@ -337,7 +337,7 @@ test("Welcome only mounts nearby projects and keeps selections as their rows are
 
 test("welcome offers local setup guidance for drivers without an installer", async ({ page }) => {
   const requests: string[] = [];
-  const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy"];
+  const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy", "grok"];
   await intercept(page, ({ op }, _reply, forward) => {
     if (op === "provider.setup.terminal" || op === "provider.install.start") requests.push(op);
     else forward();
@@ -348,7 +348,7 @@ test("welcome offers local setup guidance for drivers without an installer", asy
   await id("settings-nav-about").click();
   await id("about-open-welcome").click();
   for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install guide");
-  for (const kind of ["claude", "codex", "agy"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
+  for (const kind of ["claude", "codex", "agy", "grok"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
   await id("welcome-install-acp").click();
   await expect(id("agent-command-acp")).toBeVisible();
   await expect(id("settings-row-settings.provider.command-acp")).toBeFocused();
@@ -427,4 +427,62 @@ test("a sign-in terminal on the agent page opens before the daemon answers and c
   expect(await released.promise).toBe("term_signin");
   await expect(terminal).toBeHidden();
   await expect(id("provider-sign-in")).toBeVisible();
+});
+
+test("an open agent page follows installs and sign-ins that happen elsewhere", async ({ page }) => {
+  const grok = (installed: boolean, auth: string) => ({
+    agent_id: "grok", name: "Grok Build", kind: "grok", enabled: true, available: auth === "authenticated",
+    status: installed ? (auth === "authenticated" ? "ready" : "unauthenticated") : "not_installed",
+    health: { installed, state: installed ? "ready" : "error", auth: { status: auth, type: "", label: "", email: "" } },
+  });
+  const agents = [grok(false, "unknown")];
+  const auth = { instance_id: "grok", flow_id: "flow", methods: ["grok"], authorization_url: null, interaction: null, expires_at: null };
+  let next = { ...auth, phase: "failed", failure: "signInFailed", revision: 1 } as object;
+  let checks = 0;
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "agent.refresh" && params.setup) {
+      expect(params).toEqual({ limits_only: true, setup: true });
+      checks += 1;
+      forward({});
+    } else if (op === "provider.auth.start") reply(next);
+    else if (op === "provider.auth.state") {
+      if (params.after_revision == null) reply(next);
+    } else forward();
+  }, agents);
+  const id = (key: string) => page.getByTestId(key);
+  const comeBackWith = async (agent: object) => {
+    await page.evaluate(() => {
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event("blur"));
+    });
+    agents[0] = agent as typeof agents[number];
+    const before = checks;
+    await page.evaluate(() => {
+      document.hasFocus = () => true;
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect.poll(() => checks).toBe(before + 1);
+  };
+  await openSeededThread(page);
+  await id("nav-settings").click();
+  await id("settings-nav-agents").click();
+  await expect(id("provider-row-grok")).toContainText("Not found");
+  await expect.poll(() => checks).toBe(1);
+  await comeBackWith(grok(true, "unauthenticated"));
+  await id("provider-fix-grok").click();
+  await expect(id("provider-account")).toContainText("Sign-in didn't finish");
+  await comeBackWith(grok(true, "authenticated"));
+  await expect(id("provider-account")).toContainText("Signed in");
+
+  next = {
+    ...auth, phase: "waiting", failure: null, revision: 3,
+    interaction: { type: "deviceCode", id: "deviceCode", url: "https://accounts.x.ai/oauth2/device", userCode: "G2RN-ZHSQ" },
+  };
+  await id("provider-sign-in").click();
+  await expect(id("provider-auth-code-grok")).toHaveText("G2RN-ZHSQ");
+  await id("settings-nav-general").click();
+  await expect(id("provider-auth-code-grok")).toHaveCount(0);
+  await id("settings-nav-agents").click();
+  await id("provider-row-grok").click();
+  await expect(id("provider-auth-code-grok")).toHaveText("G2RN-ZHSQ");
 });
