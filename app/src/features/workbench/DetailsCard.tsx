@@ -11,7 +11,7 @@ import { isOnline, localOnline } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { isNarrow, panelWidths } from "../../ui/layout";
+import { isNarrow } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
@@ -62,13 +62,12 @@ function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: nu
 function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { count: number }; maxHeight: number; onSize: (height: number) => void; onFocusWithin: (within: boolean) => void }) {
   const edges = scrollEdges();
   const head = () => props.kind !== "links" || !detailsRowVisible("pr") || props.thread.pullRequests.length === 0;
-  const width = () => props.kind === "links" || props.kind === "changes" ? panelWidths.large : PANEL_WIDTH;
   cleanup(() => props.onFocusWithin(false));
   return (
     <View testID="details-panel" class="min-h-0 overflow-hidden"
       onFocusIn={() => props.onFocusWithin(true)} onFocusOut={() => props.onFocusWithin(false)}
       classList={{ [`shadow-lg ${corner.card} ${floating}`]: !isNarrow() }}
-      style={{ width: isNarrow() ? undefined : width(), maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
+      style={{ width: isNarrow() ? undefined : PANEL_WIDTH, maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
       <If when={head()} else={<View class={cardInset.top} />}>
         <View class={cardInset.head}>
           <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>

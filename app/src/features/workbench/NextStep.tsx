@@ -1,5 +1,6 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { noteInput } from "../../lib/input";
 import { reportAsync } from "../../shared/feedback";
 import { detailsRowVisible } from "../../shared/layout";
 import { isOnline } from "../../store/session";
@@ -7,7 +8,7 @@ import { resolveApproval } from "../../store/threads";
 import type { ApprovalView, Decision, PullRequestView, ThreadView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { MenuItem } from "../../ui/Menu";
-import { SplitRow } from "../../ui/SplitRow";
+import { SplitRow, type SplitCancel } from "../../ui/SplitRow";
 import { writeLabel } from "../forge/PullRequestActions";
 import { membersOf, openMember, titleOf } from "./AgentCrew";
 import { featuredMember } from "./crew";
@@ -16,7 +17,7 @@ import { quickActions } from "./gitFlow";
 import { linkAttention } from "./LinkedSummary";
 import { pullStep, type PullAction, type PullStep } from "./pullStep";
 
-type Step = { id: string; icon: IconName; label: string; tip?: string; disabled?: boolean; busy?: boolean; run: () => void };
+type Step = { id: string; icon: IconName; label: string; tip?: string; disabled?: boolean; busy?: boolean; steady?: boolean; cancel?: SplitCancel; run: () => void };
 type Source = "crew" | "pull" | "git";
 
 const pullIcons: Record<PullAction, IconName> = {
@@ -67,11 +68,13 @@ function pullSteps(step: PullStep | null): Step[] {
   const running = step.decisions.action.busyKind();
   const label = () => {
     if (running) return writeLabel[running]();
-    return step.armed() ? step.decisions.confirmText() : pullLabels[action](step.number());
+    return armed ? step.decisions.confirmText() : pullLabels[action](step.number());
   };
+  const armed = step.armed();
   return [{
+    steady: armed, cancel: armed ? { label: t("common.cancel"), testID: "tools-next-cancel", onPress: step.decisions.confirm.clear } : undefined,
     id: `pr-${action}`, icon: pullIcons[action], tip: step.tip(), busy: running !== undefined, label: label(),
-    disabled: step.disabled(action) || running !== undefined, run: () => step.press(action),
+    disabled: step.disabled(action) || running !== undefined || (armed && !step.settled()), run: () => step.press(action),
   }];
 }
 
@@ -98,11 +101,14 @@ function NextRow(props: { thread: ThreadView; controls: GitControls; pull: PullS
   const plan = computed(() => {
     const pull = pullSteps(props.pull);
     const action = props.pull?.kind();
-    const first = action && early.has(action) ? pull : [];
+    const asking = props.pull?.armed() || props.pull?.decisions.action.busyKind() !== undefined;
+    const first = action && (asking || early.has(action)) ? pull : [];
     const later = first.length ? [] : pull;
     const crew = crewSteps(props.thread);
     const git = gitSteps(props.controls, crew.length === 0 && pull.length === 0);
-    const order: [Source, Step[]][] = [["crew", crew], ["pull", first], ["git", git], ["pull", later]];
+    const order: [Source, Step[]][] = asking
+      ? [["pull", first], ["crew", crew], ["git", git]]
+      : [["crew", crew], ["pull", first], ["git", git], ["pull", later]];
     const filled = order.filter(([, steps]) => steps.length > 0);
     const [lead, ...after] = filled;
     const main = lead?.[1][0];
@@ -113,11 +119,15 @@ function NextRow(props: { thread: ThreadView; controls: GitControls; pull: PullS
   return (
     <If when={plan()}>
       {(next) => (
-        <View class="shrink-0 pb-1" testID="tools-next">
+        <View class="shrink-0 pb-1" testID="tools-next" onTouchStart={(event) => {
+          if (!next().main.cancel) return;
+          noteInput();
+          event.stopPropagation();
+        }}>
           <If when={next().source === "git"} else={
             <SplitRow layout="next" icon={next().main.icon} label={next().main.label} tooltip={next().main.tip}
-              disabled={next().main.disabled} busy={next().main.busy} testID={`tools-next-${next().main.id}`}
-              menuLabel={t("tools.nextOptions")} menuHidden={next().rest.length === 0} triggerTestID="tools-next-menu"
+              disabled={next().main.disabled} busy={next().main.busy} steady={next().main.steady} cancel={next().main.cancel} testID={`tools-next-${next().main.id}`}
+              menuLabel={t("tools.nextOptions")} menuHidden={next().rest.length === 0 || next().main.cancel !== undefined} triggerTestID="tools-next-menu"
               onPress={next().main.run}>
               <StepItems steps={next().rest} />
             </SplitRow>

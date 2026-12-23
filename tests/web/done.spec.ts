@@ -112,6 +112,26 @@ test("done moves on before the daemon answers and comes back when refused", asyn
   await expect(page.getByTestId("done-toggle-count")).toHaveText("3");
 });
 
+test("marking a chat done leaves a folded workspace folded", async ({ page }) => {
+  const daemon = await onlyThreeChats(page);
+  await page.goto("/");
+  const sidebar = page.getByTestId("sidebar");
+  const row = (id: string) => sidebar.getByTestId(`thread-${id}`).filter({ visible: true });
+  const title = page.getByTestId("thread-title");
+  await row("thr_done_c").click();
+  await expect(title).toHaveAccessibleName("Newest open chat");
+  const workspace = sidebar.getByRole("button", { name: "repo", exact: true });
+  await workspace.click();
+  await expect(workspace).toHaveAttribute("aria-expanded", "false");
+  await title.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Mark as done" }).click();
+  daemon.accept(await daemon.next());
+  await expect(title).toHaveAccessibleName("Middle open chat");
+  await expect(workspace).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("done-toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect(row("thr_done_b")).toBeHidden();
+});
+
 test("undo puts every chat just marked done back and returns to the one that was open", async ({ page }) => {
   const daemon = await onlyThreeChats(page);
   await page.goto("/");
