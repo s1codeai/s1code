@@ -45,6 +45,7 @@ export const configHomes: Partial<Record<AgentKind, [string, string]>> = {
   pi: ["PI_CODING_AGENT_DIR", "~/.pi/agent"],
   opencode: ["XDG_DATA_HOME", "~/.local/share"],
 };
+const shadowHome = "~/.codex-s1/work";
 
 export type RuntimeEntries = Partial<Record<keyof RuntimeValues, SettingEntry>>;
 
@@ -104,7 +105,7 @@ export function RuntimeFields(props: RuntimeProps) {
         {(home) => <RuntimeField {...props} field="homeDir" label={t("settings.provider.home", { variable: home()[0] })} placeholder={home()[1]} />}
       </If>
       <If when={props.kind === "codex"}>
-        <RuntimeField {...props} field="shadowHomePath" label={t("settings.provider.shadowHome")} placeholder="~/.codex-s1/work"
+        <RuntimeField {...props} field="shadowHomePath" label={t("settings.provider.shadowHome")} placeholder={shadowHome}
           hint={t("settings.provider.shadowHomeHint")} />
       </If>
       <RuntimeField {...props} field="launchArgs" label={t("settings.agent.launchArgs")}
