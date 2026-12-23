@@ -40,7 +40,7 @@ async fn receive<T: serde::de::DeserializeOwned>(
     Ok(body)
 }
 
-async fn response<T: serde::de::DeserializeOwned>(
+pub(super) async fn response<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,
 ) -> Result<(T, Option<i64>), Failure> {
     let mut response = crate::http::send(request)
@@ -64,7 +64,7 @@ async fn response<T: serde::de::DeserializeOwned>(
         return Err(
             match (status, body.as_ref().and_then(|v| v["code"].as_str())) {
                 (401, Some("invalid_credential")) => Failure::Refused,
-                (400, Some("invalid_scope")) => Failure::Incompatible,
+                (400, Some("invalid_scope")) => Failure::NoPermission,
                 _other => Failure::Unreachable,
             },
         );
@@ -79,7 +79,7 @@ async fn response<T: serde::de::DeserializeOwned>(
 }
 
 impl Peers {
-    fn client(&self, url: &str) -> &reqwest::Client {
+    pub(super) fn client(&self, url: &str) -> &reqwest::Client {
         match network(url) {
             RouteNetwork::Lan
             | RouteNetwork::Loopback
@@ -116,7 +116,7 @@ impl Peers {
         Ok(desc)
     }
 
-    async fn first(&self, link: &Summary) -> Result<(Descriptor, String), Failure> {
+    pub(super) async fn first(&self, link: &Summary) -> Result<(Descriptor, String), Failure> {
         let mut probes = stream::iter(link.urls.iter().cloned())
             .map(|url| async move {
                 let descriptor = self.probe(&url, Some(&link.environment_id)).await?;
@@ -353,7 +353,7 @@ impl Peers {
         Ok(result)
     }
 
-    async fn remember(
+    pub(super) async fn remember(
         &self,
         engine: &Engine,
         mut stored: Stored,

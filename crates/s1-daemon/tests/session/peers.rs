@@ -457,3 +457,27 @@ async fn linked_history_requires_a_link_session_and_forbids_browser_origins() {
         assert_eq!(request.send().await.unwrap().status(), 401);
     }
 }
+
+#[tokio::test]
+async fn a_pairing_with_insufficient_grants_can_be_retried_at_lower_access() {
+    use s1_protocol::{
+        ops::PairIssue,
+        remote::{PairOptions, Scope},
+    };
+    let a = Machine::start().await;
+    let b = Machine::start().await;
+    let invitation = b
+        .rpc
+        .request::<PairIssue>(&PairOptions {
+            scopes: vec![Scope::Read],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let result = a
+        .link(&b, invitation.code.clone(), Access::ApprovalRequired)
+        .await;
+    assert_eq!(result.unwrap_err().as_str(), "no_permission");
+    let link = a.link(&b, invitation.code, Access::ReadOnly).await.unwrap();
+    assert_eq!(link.access, Access::ReadOnly);
+}

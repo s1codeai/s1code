@@ -6811,6 +6811,18 @@ peer.expired:
   en: "Access expired"
   zh-CN: "授权已失效"
 
+peer.expiresToday:
+  en: "Expires within a day. Relink to renew."
+  zh-CN: "将在一天内到期，请重新关联以续期。"
+
+peer.expiresSoon:
+  en: "Expires in %{days} days. Relink to renew."
+  zh-CN: "将在 %{days} 天内到期，请重新关联以续期。"
+
+peer.renewHint:
+  en: "Renew access from %{source} to %{target} with the permission you choose. The previous link is replaced only if this succeeds."
+  zh-CN: "使用所选权限重新关联 %{source} → %{target}。成功后才会替换原关联。"
+
 peer.renew:
   en: "Relink"
   zh-CN: "重新关联"

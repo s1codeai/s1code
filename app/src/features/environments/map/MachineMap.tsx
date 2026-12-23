@@ -249,7 +249,7 @@ export function MachineMap(props: {
                 const link = direction.link;
                 const radius = y === start ? Math.sign(end - start) * 8 : Math.sign(start - end) * 8;
                 cx.lineWidth = peerWidth[link.access] + Number(active) * 0.5;
-                cx.strokeStyle = link.status === "reachable" ? token(active ? "fg-1" : "fg-3") : token("warning");
+                cx.strokeStyle = props.directory.warning(link) ? token("warning") : token(active ? "fg-1" : "fg-3");
                 cx.setLineDash(peerDash[link.status]);
                 cx.beginPath();
                 cx.moveTo(x, y);

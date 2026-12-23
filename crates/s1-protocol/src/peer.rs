@@ -50,6 +50,7 @@ crate::string_enum! {
         Unreachable => "unreachable",
         WrongEnvironment => "wrong_environment",
         SelfLink => "self_link",
+        NoPermission => "no_permission",
         AlreadyLinked => "already_linked",
         Incompatible => "incompatible",
         Refused => "refused",

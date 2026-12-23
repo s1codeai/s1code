@@ -625,8 +625,9 @@ impl Client {
         source: String,
         targets: Vec<String>,
         access: PeerAccess,
+        renew: bool,
     ) -> PeerPreviewView {
-        peers::preview(&source, targets, access).await
+        peers::preview(&source, targets, access, renew).await
     }
     pub async fn link_peer(
         source: String,
@@ -634,8 +635,9 @@ impl Client {
         access: PeerAccess,
         back: bool,
         via: Option<String>,
+        renew: bool,
     ) -> PeerOutcome {
-        peers::link(&source, &target, access, back, via).await
+        peers::link(&source, &target, access, back, via, renew).await
     }
     pub async fn link_peer_with_code(
         source: String,
@@ -643,8 +645,9 @@ impl Client {
         code: String,
         access: PeerAccess,
         expected: Option<String>,
+        renew: bool,
     ) -> PeerOutcome {
-        peers::manual(&source, &address, &code, access, expected).await
+        peers::manual(&source, &address, &code, access, expected, renew).await
     }
     pub async fn unlink_peer(source: String, target: String) -> PeerRemoval {
         peers::remove(&source, target).await

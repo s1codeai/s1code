@@ -1,13 +1,12 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { joinDots } from "../../../i18n/format";
 import { environmentName } from "../../../shared/names";
 import { hasPermission } from "../../../store/session";
 import type { EnvironmentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
-import { accessLabels, addLinkedMachine, BatchDialog, LinkDialog, removeLink, statuses } from "../LinkedMachines";
+import { addLinkedMachine, BatchDialog, LinkDialog, peerDescription, removeLink } from "../LinkedMachines";
 import type { PeerDirection, PeerLine, PeerLists } from "./peerLines";
 
 type Open = { source: EnvironmentView; target?: string; batch?: boolean };
@@ -87,7 +86,7 @@ export function PeerDirections(props: {
               <Pressable shape="chip" label={label(line())} selected={props.picked === line().id}
                 testID={`env-map-path-${line().id}`} onPress={() => choose(line().id)}>
                 <View class="min-w-0 shrink px-2 py-1">
-                  <Txt size="small" lines={1} shrink tone={direction(line()).some((item) => item.link.status !== "reachable") ? "warning" : "2"}>
+                  <Txt size="small" lines={1} shrink tone={direction(line()).some((item) => props.directory.warning(item.link)) ? "warning" : "2"}>
                     {label(line())}
                   </Txt>
                 </View>
@@ -105,13 +104,17 @@ export function PeerDirections(props: {
                       <Txt size="small" weight="medium">{t("peer.canAccess", {
                         source: environmentName(machine(item().source)), target: title(item()),
                       })}</Txt>
-                      <Txt size="small" tone="3">{joinDots([statuses[item().link.status](), accessLabels[item().link.access]()])}</Txt>
+                      <Txt size="small" tone={props.directory.warning(item().link) ? "warning" : "3"}>{peerDescription(item().link, props.directory.now())}</Txt>
                     </View>
                     <If when={canWrite(item().source)}>
                       <If when={item().link.canPair && !machine(item().target)}>
                         <Button label={t("peer.addHere")} testID="env-map-pair"
                           onPress={() => addLinkedMachine(item().source, item().link.envId)} />
                       </If>
+                      <Button label={t("peer.renew")} testID={`env-map-renew-${item().source}`} onPress={() => {
+                        const source = machine(item().source);
+                        if (source) open.set({ source, target: item().target });
+                      }} />
                       <Button label={t("peer.remove")} testID={`env-map-unlink-${item().source}`} onPress={() => remove(item())} />
                     </If>
                   </View>

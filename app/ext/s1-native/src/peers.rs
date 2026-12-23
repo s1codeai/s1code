@@ -50,6 +50,7 @@ impl From<Failure> for PeerProblem {
             Failure::WrongEnvironment => Self::WrongEnvironment,
             Failure::ThreadMissing => Self::ThreadMissing,
             Failure::SelfLink => Self::SameMachine,
+            Failure::NoPermission => Self::NoPermission,
             Failure::AlreadyLinked => Self::AlreadyLinked,
             Failure::Incompatible => Self::Incompatible,
             Failure::Refused => Self::Refused,
@@ -88,6 +89,7 @@ impl From<Summary> for PeerLinkView {
             local: local == Ok(true),
             can_pair: link.access == s1_protocol::peer::Access::FullAccess
                 && link.status == s1_protocol::peer::Status::Reachable
+                && link.last_error.is_none()
                 && !crate::state::known(&link.environment_id)
                 && local == Ok(false),
             env_id: link.environment_id,
@@ -183,7 +185,12 @@ pub async fn list(env: &str) -> PeerListView {
     }
 }
 
-pub async fn preview(source: &str, targets: Vec<String>, access: PeerAccess) -> PeerPreviewView {
+pub async fn preview(
+    source: &str,
+    targets: Vec<String>,
+    access: PeerAccess,
+    renew: bool,
+) -> PeerPreviewView {
     let check = async {
         let from = machine(source)?;
         let others = targets
@@ -194,7 +201,7 @@ pub async fn preview(source: &str, targets: Vec<String>, access: PeerAccess) -> 
                 (key, host)
             })
             .collect();
-        from.inspect(others, access.into()).await
+        from.inspect(others, access.into(), renew).await
     }
     .await;
     match check {
@@ -225,19 +232,20 @@ pub async fn link(
     access: PeerAccess,
     back: bool,
     via: Option<String>,
+    renew: bool,
 ) -> PeerOutcome {
     let connect = async {
         let from = machine(source)?;
         if let Some(key) = via {
             let middle = machine(&key)?;
             return from
-                .via(&middle, target, access.into())
+                .via(&middle, target, access.into(), renew)
                 .await
                 .map(|()| (target.to_owned(), None))
                 .map_err(PeerProblem::from);
         }
         let to = machine(target)?;
-        from.link(&to, access.into(), back)
+        from.link(&to, access.into(), back, renew)
             .await
             .map_err(PeerProblem::from)
     }
@@ -262,6 +270,7 @@ pub async fn manual(
     code: &str,
     access: PeerAccess,
     expected: Option<String>,
+    renew: bool,
 ) -> PeerOutcome {
     let connect = async {
         let from = machine(source)?;
@@ -275,7 +284,7 @@ pub async fn manual(
         } else {
             expected
         };
-        peers::manual(&from.session, url, code, access.into(), expected)
+        peers::manual(&from.session, url, code, access.into(), expected, renew)
             .await
             .map_err(PeerProblem::from)
     }

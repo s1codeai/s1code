@@ -106,9 +106,11 @@ impl Machine {
         source: &Destination,
         target: &Destination,
         access: Access,
+        renew: bool,
     ) -> Option<Blocked> {
-        if let Some(reason) = eligibility(source, target, access) {
-            return Some(reason);
+        let reason = eligibility(source, target, access);
+        if reason.is_some() || renew {
+            return reason;
         }
         match self.already_has(&target.id).await {
             Ok(true) => Some(Blocked::AlreadyLinked),
@@ -123,8 +125,9 @@ impl Machine {
         other: &Self,
         target: &Destination,
         access: Access,
+        renew: bool,
     ) -> Result<(), LinkError> {
-        if let Some(block) = self.block(source, target, access).await {
+        if let Some(block) = self.block(source, target, access, renew).await {
             return Err(LinkError::Blocked(block));
         }
         let grant = other
@@ -141,7 +144,7 @@ impl Machine {
                 urls: target.urls.clone(),
                 pairing_code: grant.code,
                 access,
-                keep_existing: true,
+                keep_existing: !renew,
                 expected_environment_id: Some(target.id.clone()),
             })
             .await
@@ -169,12 +172,13 @@ impl Machine {
         target: &Self,
         access: Access,
         back: bool,
+        renew: bool,
     ) -> Result<(String, Option<LinkError>), LinkError> {
         let (a, b) = tokio::try_join!(self.destination(), target.destination())
             .map_err(LinkError::Blocked)?;
-        self.connect(&a, target, &b, access).await?;
+        self.connect(&a, target, &b, access, renew).await?;
         let reverse = if back {
-            target.connect(&b, self, &a, access).await.err()
+            target.connect(&b, self, &a, access, false).await.err()
         } else {
             None
         };
@@ -204,6 +208,7 @@ pub async fn manual(
     code: &str,
     access: Access,
     expected: Option<String>,
+    renew: bool,
 ) -> Result<Summary, LinkError> {
     let (address, pairing_code) = if code.trim().is_empty() {
         super::remote::parse(address).map_err(|_| LinkError::Blocked(Blocked::NoAddress))?
@@ -216,7 +221,7 @@ pub async fn manual(
             urls: vec![url],
             pairing_code,
             access,
-            keep_existing: expected.is_some(),
+            keep_existing: expected.is_some() && !renew,
             expected_environment_id: expected,
         })
         .await
@@ -268,18 +273,25 @@ pub async fn invitation(
 }
 
 impl Machine {
-    pub async fn via(&self, middle: &Self, id: &str, access: Access) -> Result<(), LinkError> {
+    pub async fn via(
+        &self,
+        middle: &Self,
+        id: &str,
+        access: Access,
+        renew: bool,
+    ) -> Result<(), LinkError> {
         let source = self.destination().await.map_err(LinkError::Blocked)?;
         if source.id == id {
             return Err(LinkError::Blocked(Blocked::SameMachine));
         }
-        if self.already_has(id).await.map_err(LinkError::Blocked)? {
+        let links = self.links().await.map_err(LinkError::Blocked)?;
+        if !renew && linked(&links, id) {
             return Err(LinkError::Blocked(Blocked::AlreadyLinked));
         }
         let pairing = request_pairing(&middle.session, id, source.label, Some(access)).await?;
         let mut urls = Vec::new();
-        for url in pairing.urls {
-            push(&mut urls, &url);
+        for url in link_addresses(&links, id, &pairing.urls) {
+            push(&mut urls, url);
         }
         if urls.is_empty() {
             return Err(LinkError::Blocked(Blocked::NoAddress));
@@ -290,7 +302,7 @@ impl Machine {
                 pairing_code: pairing.code,
                 access,
                 expected_environment_id: Some(id.into()),
-                keep_existing: true,
+                keep_existing: !renew,
             })
             .await
             .map_err(LinkError::Rpc)?
@@ -313,6 +325,7 @@ impl Machine {
         &self,
         others: Vec<(String, Result<Self, Blocked>)>,
         access: Access,
+        renew: bool,
     ) -> Result<Vec<Choice>, Blocked> {
         use futures::stream::{self, StreamExt};
         let (source, links) = tokio::try_join!(self.destination(), self.links())?;
@@ -338,7 +351,11 @@ impl Machine {
                     continue;
                 }
             };
-            let forward = block(&source, &host, Ok(&links), access);
+            let forward = if renew {
+                eligibility(&source, &host, access)
+            } else {
+                block(&source, &host, Ok(&links), access)
+            };
             let back = block(&host, &source, outgoing.as_ref().map_err(|e| *e), access);
             if eligible_issuer(&host, access)
                 && let Ok(candidates) = outgoing
@@ -347,11 +364,12 @@ impl Machine {
                     if link.access == Access::FullAccess
                         && link.status == Status::Reachable
                         && link.environment_id != source.id
-                        && !linked(&links, &link.environment_id)
+                        && link.last_error.is_none()
+                        && (renew || !linked(&links, &link.environment_id))
                     {
                         let mut urls = Vec::new();
-                        for url in link.urls {
-                            push(&mut urls, &url);
+                        for url in link_addresses(&links, &link.environment_id, &link.urls) {
+                            push(&mut urls, url);
                         }
                         if !urls.is_empty() {
                             indirect.push(Choice {
@@ -391,6 +409,13 @@ impl Machine {
         }
         Ok(choices)
     }
+}
+
+fn link_addresses<'a>(links: &'a [Summary], id: &str, offered: &'a [String]) -> &'a [String] {
+    links
+        .iter()
+        .find(|link| link.environment_id == id)
+        .map_or(offered, |link| &link.urls)
 }
 
 fn linked(links: &[Summary], id: &str) -> bool {

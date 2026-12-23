@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { local, remote } from "../../../../EnvironmentFixtures";
 import type { EnvironmentView, PeerLinkView, PeerListView } from "../../../store/types";
-import { linesFor } from "./peerLines";
+import { linesFor, peerHealth } from "./peerLines";
 import { linkNetwork, linkState } from "./machineLink";
 
 const named = (envId: string) => remote.find((env) => env.envId === envId) as EnvironmentView;
@@ -33,6 +33,19 @@ const link = (envId: string): PeerLinkView => ({
   urls: [], expiresAt: 30_000, lastReachedAt: null, lastError: null,
 });
 const listed = (...links: PeerLinkView[]): PeerListView => ({ supported: true, error: null, links });
+
+test("peer expiry is immediate and failure takes priority over a five-day renewal notice", () => {
+  const day = 86_400_000;
+  const item = { ...link("mac"), expiresAt: day * 7 };
+  expect(peerHealth(item, 2 * day - 1)).toEqual({ kind: "reachable", days: null });
+  expect(peerHealth(item, 2 * day)).toEqual({ kind: "reachable", days: 5 });
+  expect(peerHealth(item, 7 * day - 1)).toEqual({ kind: "reachable", days: 1 });
+  expect(peerHealth({ ...item, lastError: "noPermission" }, 6 * day)).toEqual({ kind: "failing", detail: "noPermission" });
+  const offline = { ...item, status: "unreachable" as const, lastError: "offline" as const };
+  expect(peerHealth(offline, 6 * day)).toEqual({ kind: "unreachable", detail: "offline" });
+  expect(peerHealth(offline, 7 * day)).toEqual({ kind: "expired" });
+  expect(peerHealth({ ...item, status: "expired" }, 1)).toEqual({ kind: "expired" });
+});
 
 test("agent links collapse opposite directions without merging their grants", () => {
   const saved = new Set(["local", "laptop"]);

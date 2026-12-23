@@ -2,7 +2,7 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatClock, joinDots } from "../../i18n/format";
 import { task, watch } from "../../lib/reactive";
-import { forMachines, peerKey, type PeerLists } from "./map/peerLines";
+import { forMachines, peerHealth, peerKey, type PeerLists } from "./map/peerLines";
 import { confirmAndRun } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
@@ -18,7 +18,7 @@ import { AddRow, SettingGroup, SettingRow } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { pairRequest, defaultDeviceName } from "./actions";
+import { pairRequest, defaultDeviceName, includesPairingCode } from "./actions";
 import { Target, settingText } from "../settings/rows";
 
 export const peerRow = settingText("peer.title", { aliases: ["peer.add"], keywords: ["link", "peer", "agent", "双向", "回连"] });
@@ -59,6 +59,22 @@ export const problems: Record<PeerProblem, () => string> = {
   unknown: () => t("peer.unknown"),
 };
 
+export function peerDescription(link: PeerLinkView, now: number, withDate = false) {
+  const health = peerHealth(link, now);
+  const status = () => {
+    switch (health.kind) {
+      case "expired": return statuses.expired();
+      case "failing": return problems[health.detail]();
+      case "unreachable": return health.detail && health.detail !== "offline" ? problems[health.detail]() : statuses.unreachable();
+      case "reachable":
+        if (health.days === null) return statuses.reachable();
+        return health.days === 1 ? t("peer.expiresToday") : t("peer.expiresSoon", { days: health.days });
+    }
+  };
+  const date = withDate && health.kind !== "expired" ? t("peer.expires", { date: formatClock(link.expiresAt, "24h", now) }) : "";
+  return joinDots([status(), accessLabels[link.access](), date].filter(Boolean));
+}
+
 const MANUAL = "manual";
 const levels: PeerAccess[] = ["readOnly", "approvalRequired", "autoAcceptEdits", "auto", "fullAccess"];
 
@@ -71,10 +87,10 @@ type LinkDialogProps = {
   linked: (notice: string | null, id: string) => void;
 };
 
-function useCandidates(source: () => string, others: () => EnvironmentView[], access: () => PeerAccess) {
+function useCandidates(source: () => string, others: () => EnvironmentView[], access: () => PeerAccess, renew: boolean) {
   const hosts = computed(() => others().map((item) => item.envId + "/" + item.connection).join(","));
   return resource(() => ({ source: source(), hosts: hosts(), access: access() }),
-    (request) => previewPeer(request.source, others().map((item) => item.envId), request.access));
+    (request) => previewPeer(request.source, others().map((item) => item.envId), request.access, renew));
 }
 
 export function LinkDialog(props: LinkDialogProps) {
@@ -90,27 +106,35 @@ export function LinkDialog(props: LinkDialogProps) {
     return saved().length || props.links.length ? "" : MANUAL;
   };
   const selected = signal(first());
-  const existing = () => props.request && props.links.find((link) => link.status !== "expired" && peerKey(link) === selected());
+  const prior = () => props.links.find((link) => peerKey(link) === selected());
+  const existing = () => props.request && prior()?.status !== "expired" ? prior() : undefined;
+  const renewing = () => !props.request && !!prior();
   const manual = () => selected() === MANUAL;
   const access = signal<PeerAccess>(initial()?.access ?? props.request?.access ?? "approvalRequired");
   const back = signal(false);
-  const address = signal(props.request?.address ?? "");
+  const address = signal(props.request?.address ?? initial()?.urls[0] ?? "");
   const code = signal("");
   const paste = signal(false);
-  const fullLink = () => address().includes("#") || address().trim().startsWith("s1code://");
+  const fullLink = () => includesPairingCode(address());
   const error = signal<PeerProblem | null>(null);
-  const preview = useCandidates(source, saved, access);
+  const preview = useCandidates(source, saved, access, !props.request);
   const candidates = () => preview()?.choices ?? [];
   const checked = () => !manual() && !preview.loading() ? candidates().find((choice) => choice.envId === selected()) : undefined;
   const target = () => saved().find((item) => item.envId === selected());
-  const forward = () => existing() || manual() || !selected() || preview.loading() ? null :
-    preview()?.error ?? (checked() ? checked()?.forward : "offline");
+  const forward = (): PeerProblem | null => {
+    if (existing() || manual() || !selected() || preview.loading()) return null;
+    const issue = preview()?.error;
+    if (issue) return issue;
+    const route = checked();
+    if (route) return route.forward ?? null;
+    return prior() ? "noAddress" : "offline";
+  };
   const canPaste = () => !existing() && !!selected() && !manual() && !preview.loading() && !preview()?.error && forward() !== "alreadyLinked";
   const pasting = () => manual() || (canPaste() && (paste() || !!forward()));
   const canReturn = () => !props.request && !!checked() && !pasting() && !forward() && !checked()?.back && !checked()?.via;
   const names = () => ({
     source: environmentName(props.env),
-    target: target() ? environmentName(target()) : checked()?.label || initial()?.label || t("env.remote"),
+    target: target() ? environmentName(target()) : checked()?.label || prior()?.label || t("env.remote"),
   });
   const canLink = () => pasting()
     ? !!address().trim() && (fullLink() || !!code().trim())
@@ -118,7 +142,8 @@ export function LinkDialog(props: LinkDialogProps) {
   const reset = (next: string) => {
     selected.set(next);
     paste.set(false);
-    address.set("");
+    access.set(prior()?.access ?? props.request?.access ?? "approvalRequired");
+    address.set(prior()?.urls[0] ?? "");
     code.set("");
     error.set(null);
   };
@@ -132,8 +157,8 @@ export function LinkDialog(props: LinkDialogProps) {
     const current = existing();
     if (current) return props.linked(null, current.envId);
     const result = await (pasting()
-      ? linkPeerWithCode(source(), address().trim(), fullLink() ? "" : code(), access(), manual() ? null : selected())
-      : linkPeer(source(), selected(), access(), back() && canReturn(), checked()?.via)).catch(() => null);
+      ? linkPeerWithCode(source(), address().trim(), fullLink() ? "" : code(), access(), manual() ? null : selected(), renewing())
+      : linkPeer(source(), selected(), access(), back() && canReturn(), checked()?.via, renewing())).catch(() => null);
     if (!result?.environmentId || result.error) return error.set(result?.error ?? "unknown");
     code.set("");
     address.set("");
@@ -149,17 +174,11 @@ export function LinkDialog(props: LinkDialogProps) {
     const extra = candidates().filter((route) => route.via && !direct.some((item) => item.value === route.envId))
       .map((route) => ({ value: route.envId, label: route.label }));
     const known = [...direct, ...extra];
-    if (props.request) {
-      for (const link of props.links) {
-        if (!known.some((item) => item.value === peerKey(link))) known.push({ value: peerKey(link), label: link.label });
-      }
-      if (props.initial && !known.some((item) => item.value === props.initial)) {
-        known.push({ value: props.initial, label: props.request.hint || props.initial });
-      }
+    for (const link of props.links) {
+      if (!known.some((item) => item.value === peerKey(link))) known.push({ value: peerKey(link), label: link.label });
     }
-    const current = initial();
-    if (current && !known.some((item) => item.value === peerKey(current))) {
-      known.push({ value: peerKey(current), label: current.label });
+    if (props.request && props.initial && !known.some((item) => item.value === props.initial)) {
+      known.push({ value: props.initial, label: props.request.hint || props.initial });
     }
     return [
       ...(!selected() ? [{ value: "", label: t("peer.choose"), disabled: true }] : []),
@@ -175,6 +194,7 @@ export function LinkDialog(props: LinkDialogProps) {
   };
   const confirmLabel = () => {
     if (existing()) return t("peer.useExisting");
+    if (renewing() && !back()) return t("peer.renew");
     return back() && canReturn() ? t("peer.both") : t("peer.link");
   };
   return (
@@ -192,6 +212,7 @@ export function LinkDialog(props: LinkDialogProps) {
           {(link) => <SettingRow dense title={t("composer.permission")} description={accessLabels[link().access]()} />}
         </If>
       </SettingGroup>
+      <If when={renewing()}><Txt size="small" tone="2">{t("peer.renewHint", names())}</Txt></If>
       <If when={pasting()} else={
         <If when={selected() && !manual() && !existing() && !forward()}>
           <View class="gap-1">
@@ -203,7 +224,7 @@ export function LinkDialog(props: LinkDialogProps) {
           </View>
         </If>
       }>
-        <If when={forward()}>{(reason) => <Txt size="small" tone="3">{problems[reason()]()}</Txt>}</If>
+        <If when={forward() !== "noAddress" ? forward() : null}>{(reason) => <Txt size="small" tone="3">{problems[reason()]()}</Txt>}</If>
         <TextField testID="peer-address" width="full" label={t("remote.pair.link")} placeholder={t("remote.pair.linkPlaceholder")}
           autoFocus masked={fullLink()} value={address()} disabled={submit.busy()}
           onEdit={(next) => { if (address().trim() !== next.trim()) code.set(""); address.set(next); error.set(null); }} />
@@ -223,7 +244,7 @@ export function LinkDialog(props: LinkDialogProps) {
       </If>
       <If when={canPaste() && !forward()}>
         <Button label={paste() ? t("peer.automatic") : t("peer.paste")} testID="peer-paste" disabled={submit.busy()}
-          onPress={() => { paste.set(!paste()); code.set(""); address.set(""); error.set(null); }} />
+          onPress={() => { paste.set(!paste()); code.set(""); address.set(prior()?.urls[0] ?? ""); error.set(null); }} />
       </If>
       <StatusLine status={status()} hint={pasting() ? t("peer.manualHint") : accessHint[existing()?.access ?? access()]()} multiline />
     </Dialog>
@@ -257,7 +278,7 @@ export function BatchDialog(props: { env: EnvironmentView; close: () => void; re
   const access = signal<PeerAccess>("approvalRequired");
   const back = signal(false);
   const results = signal(new Map<string, PeerOutcome>());
-  const preview = useCandidates(source, others, access);
+  const preview = useCandidates(source, others, access, false);
   const choices = () => (preview()?.choices ?? []).filter((entry) => !entry.via);
   const completed = (id: string) => results().has(id) && !results().get(id)?.error;
   const chosen = () => choices().filter((item) => !item.forward && !completed(item.envId) && selected().has(item.envId));
@@ -373,19 +394,16 @@ export function LinkedMachines(props: { env: EnvironmentView; directory: PeerLis
         }>
           <SettingRow title={t("peer.description", { name: environmentName(props.env) })} dense
             status={feedback()} />
-          <Each of={links()} key={(link) => link.envId}>
+          <Each of={props.directory.ordered(links())} key={(link) => link.envId}>
             {(link) => (
-              <SettingRow testID={`peer-row-${link().envId}`} title={link().label} leading={<Icon name="laptop" size={16} tone="3" />}
-                description={joinDots([statuses[link().status](), accessLabels[link().access](), link().status === "expired" ? "" :
-                  t("peer.expires", { date: formatClock(link().expiresAt, "24h") })].filter(Boolean))}>
+              <SettingRow testID={`peer-row-${link().envId}`} title={link().label} leading={<Icon name="laptop" size={16} tone={props.directory.warning(link()) ? "warning" : "3"} />}
+                description={peerDescription(link(), props.directory.now(), true)}>
                 <If when={permitted()}>
                   <If when={link().canPair && !environments().some((item) => item.envId === link().envId)}>
                     <Button label={t("peer.addHere")} testID={`peer-pair-${link().envId}`}
                       onPress={() => addLinkedMachine(source(), link().envId)} />
                   </If>
-                  <If when={link().status === "expired"}>
-                    <Button label={t("peer.renew")} onPress={() => editing.set(peerKey(link()))} />
-                  </If>
+                  <Button label={t("peer.renew")} testID={`peer-renew-${link().envId}`} onPress={() => editing.set(peerKey(link()))} />
                   <Button label={t("peer.remove")} onPress={() => void removeLink(props.env, link(), linked)} testID={`peer-remove-${link().envId}`} />
                 </If>
               </SettingRow>

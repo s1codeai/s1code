@@ -1,9 +1,10 @@
 import { computed, resource, signal } from "nsh";
 import { watch } from "../../../lib/reactive";
+import { pending } from "../../../lib/timers";
 import { windowFocused } from "../../../lib/windowFocus";
 import { peerLinks } from "../../../store/environments";
 import { hasPermission, LOCAL } from "../../../store/session";
-import type { EnvironmentView, PeerAccess, PeerLinkView, PeerListView, PeerStatus } from "../../../store/types";
+import type { EnvironmentView, PeerAccess, PeerLinkView, PeerListView, PeerProblem, PeerStatus } from "../../../store/types";
 
 export type PeerDirection = { source: string; target: string; link: PeerLinkView };
 export type PeerLine = { id: string; first: PeerDirection; reverse?: PeerDirection };
@@ -16,6 +17,30 @@ export const peerWidth: Record<PeerAccess, number> = {
 export const peerDash: Record<PeerStatus, number[]> = {
   reachable: [], unreachable: [5, 4], expired: [1, 5],
 };
+
+type Health =
+  | { kind: "expired" }
+  | { kind: "unreachable"; detail: PeerProblem | null }
+  | { kind: "failing"; detail: PeerProblem }
+  | { kind: "reachable"; days: number | null };
+
+export function peerHealth(link: PeerLinkView, now: number): Health {
+  if (link.status === "expired" || link.expiresAt <= now) return { kind: "expired" };
+  if (link.status === "unreachable") return { kind: "unreachable", detail: link.lastError ?? null };
+  if (link.lastError) return { kind: "failing", detail: link.lastError };
+  const days = Math.ceil((link.expiresAt - now) / 86_400_000);
+  return { kind: "reachable", days: days <= 5 ? days : null };
+}
+
+function priority(link: PeerLinkView, now: number) {
+  const health = peerHealth(link, now);
+  switch (health.kind) {
+    case "expired": return 0;
+    case "failing": return 1;
+    case "unreachable": return 2;
+    case "reachable": return health.days === null ? 4 : 3;
+  }
+}
 
 export const peerKey = (link: PeerLinkView) => link.local ? LOCAL : link.envId;
 
@@ -49,6 +74,15 @@ export async function forMachines<T>(items: T[], run: (item: T) => Promise<void>
 
 export function usePeerLists(machines: () => EnvironmentView[], revision: () => number) {
   const shown = signal(0);
+  const now = signal(Date.now());
+  const tick = pending();
+  watch(windowFocused, (focused) => {
+    if (!focused) return;
+    now.set(Date.now());
+    tick.every(60_000, () => now.set(Date.now()));
+    return tick.cancel;
+  });
+  const warning = (link: PeerLinkView) => priority(link, now()) < 4;
   const connected = computed(() => machines().filter((env) => env.connection === "online" && hasPermission(env.envId, "accessRead"))
     .map((env) => env.envId).join("\n"));
   const data = resource(() => ({ hosts: connected(), revision: revision(), shown: shown() }), async ({ hosts }) => {
@@ -71,7 +105,8 @@ export function usePeerLists(machines: () => EnvironmentView[], revision: () => 
     }
     return linesFor(saved, lists);
   });
-  return { read, graph, loading: data.loading };
+  const ordered = (links: PeerLinkView[]) => [...links].sort((a, b) => priority(a, now()) - priority(b, now()));
+  return { read, graph, loading: data.loading, now, warning, ordered };
 }
 
 export type PeerLists = ReturnType<typeof usePeerLists>;
