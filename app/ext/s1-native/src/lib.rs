@@ -18,6 +18,7 @@ mod host;
 mod issues;
 mod live;
 mod onboarding;
+mod peers;
 #[cfg(target_os = "macos")]
 mod popup;
 mod pr_panel;

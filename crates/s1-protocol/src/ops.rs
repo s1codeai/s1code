@@ -842,6 +842,15 @@ op_table! {
     ConnectProof = "connect.proof": crate::connect::LinkChallenge => String;
     ConnectInstall = "connect.install": crate::connect::Link => Empty;
     ConnectHost = "connect.host": crate::connect::HostAction => crate::connect::HostStatus;
+    PeerRead = "peer.thread": crate::peer::ThreadRead => Result<crate::peer::ThreadPage, crate::peer::Failure>;
+    PeerClose = "peer.close": crate::peer::CloseRead => Empty;
+    PeerAnswer = "peer.answer": crate::peer::Answer => Empty;
+    PeerPair = "peer.client_pairing": crate::peer::PairClient => Result<crate::peer::Pairing, crate::peer::Failure>;
+    PeerIssue = "peer.issue": crate::peer::Issue => crate::remote::PairingGrant;
+    PeerNames = "peer.names": Empty => Vec<crate::peer::MachineName>;
+    PeerList = "peer.list": Empty => Vec<crate::peer::Summary>;
+    PeerCreate = "peer.create": crate::peer::Create => Result<crate::peer::Summary, crate::peer::Failure>;
+    PeerRemove = "peer.remove": crate::peer::Remove => crate::peer::Removed;
     PairIssue = "remote.pair": crate::remote::PairOptions => crate::remote::PairingGrant;
     NetworkAccessConfigure = "remote.network_access.configure": crate::remote::NetworkAccessOptions => Empty;
     ServeConfigure = "remote.serve.configure": crate::remote::ServeOptions => Empty;

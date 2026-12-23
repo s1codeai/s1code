@@ -37,6 +37,8 @@ import { catalogReady, environments, localOnline, source } from "../../store/ses
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
+import { LinkedThreadHost } from "../environments/LinkedConversation";
+import { SshVerificationHost } from "../environments/SshVerification";
 import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
@@ -208,6 +210,8 @@ export function Shell() {
       <PullRequestDialogHost />
       <IssueDialogHost />
       <PairDialogHost />
+      <SshVerificationHost />
+      <LinkedThreadHost />
       <SignInDialog />
       <AccountDialog />
       <ConnectSetupDialog />

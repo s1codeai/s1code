@@ -2257,3 +2257,7 @@ async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -
         .await;
     sent(client).unwrap()
 }
+
+#[cfg(unix)]
+#[path = "session/peers.rs"]
+mod peers;

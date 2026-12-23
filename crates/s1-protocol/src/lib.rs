@@ -21,6 +21,7 @@ pub mod model;
 pub mod model_selection;
 pub mod onboarding;
 pub mod ops;
+pub mod peer;
 pub mod permission;
 pub mod platform;
 pub mod project_clone;

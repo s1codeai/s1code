@@ -27,6 +27,8 @@ pub fn follow_up(
     let parent_run = engine.store().runs(parent)?.pop().map(|run| run.turn_id);
     let at = now_ms();
     let task = DelegatedTask {
+        remote_child: None,
+        remote_stop: None,
         task_id: TaskId::from_raw(format!(
             "{}{}",
             TaskId::PREFIX,
@@ -64,6 +66,16 @@ pub fn stop_task(
     task: &DelegatedTask,
     outcome: DelegationStatus,
 ) -> StoreResult<()> {
+    if task.remote_child.is_some() {
+        engine
+            .store()
+            .request_remote_stop(&task.task_id, outcome, now_ms())?;
+        if let Some(origin) = engine.remote.get() {
+            origin.peers.changes.send_replace(());
+        }
+        engine.notices().status_changed();
+        return Ok(());
+    }
     let busy = if let Some(child) = &task.child_thread_id {
         engine.mutate_queue(child, crate::store::QueueMutation::Clear)?;
         engine.interrupt(child);

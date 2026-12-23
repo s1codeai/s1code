@@ -23,6 +23,9 @@ impl Store {
             let turn = open_turn.clone().unwrap_or_default();
             for mut item in self.unfinished_items(thread, &turn)? {
                 item.status = ItemStatus::Cancelled;
+                if let ItemBody::LinkRequest { request } = &mut item.body {
+                    request.outcome = s1_protocol::peer::Outcome::Cancelled;
+                }
                 item.updated_at = at;
                 self.append(thread, &ThreadEvent::for_item(item), at)?;
             }
@@ -72,7 +75,7 @@ impl Store {
         report.failed_delegations = self.conn.locked().execute(
             "UPDATE delegated_tasks SET status = 'interrupted', completion_delivery = 'pending',
                  completed_at = ?1, updated_at = ?1
-             WHERE status IN ('queued', 'starting', 'running', 'waiting')",
+             WHERE remote_child IS NULL AND status IN ('queued', 'starting', 'running', 'waiting')",
             [at],
         )?;
         Ok(report)

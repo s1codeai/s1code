@@ -23,6 +23,7 @@ export type Row =
   | { kind: "explored"; key: string; groupKey: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
   | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
+  | { kind: "link"; key: string; gap: Gap; itemId: string }
   | { kind: "render"; key: string; gap: Gap; itemId: string }
   | { kind: "renderGap"; key: string; gap: Gap }
   | { kind: "media"; key: string; gap: Gap; itemId: string; itemIds: string[] }
@@ -64,6 +65,7 @@ const isStep: Record<ItemKind, boolean> = {
   generic: true,
   system: true,
   secretRequest: true,
+  linkRequest: false,
   htmlRender: false,
   sentMessage: false,
 };
@@ -87,6 +89,7 @@ const isTrace: Record<ItemKind, boolean> = {
   generic: true,
   system: false,
   secretRequest: false,
+  linkRequest: false,
   htmlRender: false,
   sentMessage: false,
 };
@@ -155,7 +158,7 @@ function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap 
   if (previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking" || kind === "compacting";
   if (row.kind === "text" && row.footer) return 16;
-  if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
+  if (kind === "plan" || kind === "link" || kind === "render" || previous.kind === "render") return 16;
   if (previous.kind === "working" || previous.kind === "worked") return activity ? 4 : 8;
   if (kind === "text") return previous.kind === "step" || previous.kind === "explored" || previous.kind === "text" ? 8 : 16;
   if (previous.kind === "plan") return 12;
@@ -257,6 +260,7 @@ function processRows(
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
     } else if (current.kind === "agentMsg" || current.kind === "sentMessage") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.add({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "linkRequest") builder.add({ kind: "link", key: `link:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "htmlRender") builder.add({ kind: "render", key: renderKey(current.itemId), itemId: current.itemId });
     else if (current.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     index += 1;
@@ -319,6 +323,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
     case "queued":
     case "worked":
     case "plan":
+    case "link":
     case "render":
     case "renderGap":
     case "media":
@@ -351,14 +356,14 @@ function settled(
   builder: Builder, input: RowInput, turn: TurnView, key: string, items: ItemLayout[],
   active: (item: ItemLayout) => boolean, started: number, ended: number, finalSegment: boolean,
 ) {
-  const last = items.findLast(i => i.kind !== "plan" && i.kind !== "proposedPlan" && i.kind !== "htmlRender" && i.kind !== "sentMessage");
+  const last = items.findLast(i => i.kind !== "plan" && i.kind !== "proposedPlan" && i.kind !== "htmlRender" && i.kind !== "linkRequest" && i.kind !== "sentMessage");
   const outcome = items.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined);
   const answer = items.findLast(i => i.kind === "agentMsg");
   const shown = new Set<ItemLayout>();
   if (answer && (answer === last || !finalSegment || turn.stopReason === "cancelled")) shown.add(answer);
   if (outcome) shown.add(outcome);
   for (const [index, item] of items.entries()) {
-    if (item.kind === "htmlRender" || item.kind === "sentMessage" || item.kind === "proposedPlan" || compaction(item)) shown.add(item);
+    if (item.kind === "htmlRender" || item.kind === "linkRequest" || item.kind === "sentMessage" || item.kind === "proposedPlan" || compaction(item)) shown.add(item);
     if (item.kind === "htmlRender") {
       const before = items[index - 1], after = items[index + 1];
       if (before?.kind === "agentMsg") shown.add(before);

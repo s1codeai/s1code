@@ -385,6 +385,8 @@ pub struct ResultRun {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_question_request_ids: Option<Vec<RequestId>>,
     thread_id: ThreadId,
     run_id: Option<TurnId>,
     status: Status,
@@ -580,7 +582,12 @@ pub async fn wait(cx: &Context<'_>, args: WaitArgs) -> ToolResult<WaitResult> {
                 .map_or(args.run_id.as_ref(), Option::as_ref);
             let observed = observe(cx.engine, &target.thread_id, run, &args)?;
             selected.get_or_insert_with(|| observed.run_id.clone());
-            Ok::<_, ToolError>(observed.settled.then_some(observed))
+            let questions_changed = if let Some(known) = &cx.known_questions {
+                live_question_ids(cx.store(), &target.thread_id)?.as_slice() != known
+            } else {
+                false
+            };
+            Ok::<_, ToolError>((observed.settled || questions_changed).then_some(observed))
         })
         .await?;
     let observed = match settled {
@@ -596,7 +603,13 @@ pub async fn wait(cx: &Context<'_>, args: WaitArgs) -> ToolResult<WaitResult> {
     let next =
         (timed_out && observed.status != Status::Waiting && wakes_caller(cx, &target.thread_id)?)
             .then_some(RUNNING_TASK_NEXT);
+    let pending_question_request_ids = cx
+        .known_questions
+        .as_ref()
+        .map(|_| live_question_ids(cx.store(), &target.thread_id))
+        .transpose()?;
     Ok(WaitResult {
+        pending_question_request_ids,
         thread_id: target.thread_id,
         run_id: observed.run_id,
         status: observed.status,

@@ -44,6 +44,8 @@ pub struct Project {
     id: ProjectId,
     title: String,
     workspace_root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repository_identity: Option<Repository>,
     kind: ProjectKind,
     default_model_selection: Option<ModelSelection>,
     default_thread_env_mode: Option<ThreadEnvMode>,
@@ -56,6 +58,12 @@ pub struct Project {
     commit_error: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    canonical_key: String,
+}
+
 impl Project {
     fn new(project: ProjectSummary, settings: &Settings) -> Self {
         Self {
@@ -66,6 +74,9 @@ impl Project {
             auto_pull: settings.git.auto_pull(&project.project_id),
             id: project.project_id,
             title: project.name,
+            repository_identity: project.repository_identity.map(|repo| Repository {
+                canonical_key: repo.canonical_key,
+            }),
             workspace_root: project.workspace_root,
             kind: project.kind,
             default_model_selection: project

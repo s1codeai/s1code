@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { local, remote } from "../../../../EnvironmentFixtures";
-import type { EnvironmentView } from "../../../store/types";
+import type { EnvironmentView, PeerLinkView, PeerListView } from "../../../store/types";
+import { linesFor } from "./peerLines";
 import { linkNetwork, linkState } from "./machineLink";
 
 const named = (envId: string) => remote.find((env) => env.envId === envId) as EnvironmentView;
@@ -25,4 +26,42 @@ test("the link names the route in use before any other", () => {
   expect(linkNetwork(named("studio"))).toBe("Tailscale");
   expect(linkNetwork(named("unlinked"))).toBe("S1 Connect");
   expect(linkNetwork({ ...named("lab"), routes: [] })).toBeUndefined();
+});
+
+const link = (envId: string): PeerLinkView => ({
+  envId, label: envId, access: "readOnly", local: false, status: "reachable", canPair: false,
+  urls: [], expiresAt: 30_000, lastReachedAt: null, lastError: null,
+});
+const listed = (...links: PeerLinkView[]): PeerListView => ({ supported: true, error: null, links });
+
+test("agent links collapse opposite directions without merging their grants", () => {
+  const saved = new Set(["local", "laptop"]);
+  const outgoing = new Map([
+    ["local", listed(link("laptop"))],
+    ["laptop", listed({ ...link("canonical-id"), local: true, access: "fullAccess", status: "expired" })],
+  ]);
+  const graph = linesFor(saved, outgoing);
+  expect(graph.unsaved).toEqual([]);
+  expect(graph.lines.map((line) => line.id)).toEqual(["laptop:local"]);
+  expect(graph.lines[0]?.first.link.access).toBe("readOnly");
+  expect(graph.lines[0]?.reverse?.link.access).toBe("fullAccess");
+  expect(graph.lines[0]?.reverse?.link.status).toBe("expired");
+  outgoing.delete("local");
+  const [remaining] = linesFor(saved, outgoing).lines;
+  expect(remaining?.id).toBe(graph.lines[0]?.id);
+  expect(remaining?.first.target).toBe("local");
+  expect(remaining?.reverse).toBeUndefined();
+});
+
+test("unknown machines appear once, with an authorized path, until this app adds them", () => {
+  const saved = new Set(["local", "laptop"]);
+  const outgoing = new Map([
+    ["local", listed(link("runner"))],
+    ["laptop", listed({ ...link("runner"), canPair: true, access: "fullAccess" })],
+    ["removed", listed(link("unrelated"))],
+  ]);
+  const graph = linesFor(saved, outgoing);
+  expect(graph.unsaved.map((item) => [item.source, item.target])).toEqual([["laptop", "runner"]]);
+  saved.add("runner");
+  expect(linesFor(saved, outgoing).unsaved).toEqual([]);
 });

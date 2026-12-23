@@ -18,7 +18,9 @@ fn access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
         Hello::NAME | EnvironmentDescribe::NAME | RemoteEcho::NAME => Access::Session,
-        AccessGet::NAME | DevicesList::NAME => Access::Scope(AccessRead),
+        AccessGet::NAME | DevicesList::NAME | PeerList::NAME => Access::Scope(AccessRead),
+        PeerNames::NAME | PeerRead::NAME | PeerClose::NAME => Access::Scope(Read),
+        name if super::peer::handles_rpc(name) => Access::Scope(AccessWrite),
         PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             Access::Scope(AccessWrite)
         }

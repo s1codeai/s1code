@@ -124,6 +124,7 @@ impl Store {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
+            | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. } => CheckpointRollbackResult::default(),
         })

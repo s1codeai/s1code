@@ -10,7 +10,7 @@
 
 1. **工具照搬，零偏差。** 工具描述与 schema 以 T3 为基线，产品名使用 s1code，工具前缀使用 `s1_`。
 2. **传输照搬。** Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话发一枚 Bearer token（T3 `McpSessionRegistry`）；附件上传走同一监听下的上传地址。Claude 与 Codex 都以 HTTP 方式接入，Codex 另有一个 direct 注册。
-3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（T3 peer link，延后到 M3）；所有工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
+3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（`T3 peer link`）。可转发的工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
 4. **规则照搬。** 权限四档（含 `auto`）、`async` 与 `wait`、逐个唤醒同批合并、16 KB 内联结果、权限不越级、子线程照常挂工具、不设并发与深度上限、默认对所有线程挂载且不提供关闭开关（T3 #41893）。
 5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 自己的规则）。唯一事实来源在 `crates/s1-daemon/src/mcp/instructions.rs`，ACP 专用的交互模式块与 `deferred-proxy` 句子在 `crates/s1-provider/src/instructions.rs`；精确字节预算由 `crates/s1-daemon/src/mcp/budget.rs` 强制校验。
 6. **状态照搬。** T3 的任务状态、`workState`、交付状态、唤醒批次、线程整理状态与谱系全部进 Daemon 和界面。
@@ -31,7 +31,7 @@
 
 ## 2. 延后范围
 
-- **M3**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、转发、远程子任务、`s1_thread_handoff` / `thread_import`、`@机器`）、4 个关联环境工具（由 `catalog.rs` 隐藏）与云端穿透。
+- 多环境工具中，`s1_thread_handoff` 与对应的 `thread_import` 在目标端具备接收能力后才可使用。
 - **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、浏览器 / 设备 / HTML 预检 / 主题）。
 
 ---
@@ -362,18 +362,21 @@ sequenceDiagram
 
 ## 9. 多环境（照 T3 peer link）
 
-依据 T3 `apps/server/src/peer/*` 与 `docs/internals/05_remote.md`：
+对照 `pingdotgg/t3code@22d0e1d6` 的 `apps/server/src/peer/`、`packages/client-runtime/src/linkBatch.ts` 和 `apps/web/src/components/settings/EnvironmentsMap.tsx`。
 
 | 能力 | 做法 |
 | :--- | :--- |
-| 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；s1code 在 M3 落地前隐藏环境工具，`environmentId` 参数仍在 |
+| 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；启用远程入口的 `s1code` 主机为有编排能力的会话提供机器列表、请求关联和解除关联工具 |
 | 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在设置的 Machines 页把它当作一个普通会话列出和吊销，并负责到期与续期 |
+| 用户确认 | `s1_environment_link` 返回已有链接或持久化的请求卡片。请求编号按线程和提供方会话隔离，重试复用原卡片。只有用户能选择机器、确认权限或拒绝。处理结果和唤醒原线程的通知在同一事务内落盘，配对码不进工具结果和对话历史 |
 | 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 `https`；明文 `http` 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
 | 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
 | 远程子任务 | `delegate_task` 带 `target.environmentId` 时，对方开一个普通线程（带 `delegatedFrom`），本机保留任务行与 `remoteChild` 并跟随到结束，再照常唤醒父线程；`clientRequestId` 保证重试幂等（`RemoteDelegation.ts`） |
 | 移交 | `s1_thread_handoff` 弹出确认卡片，用户确认后把线程连同代码与改动移过去：git bundle 走附件，历史走对方的 `thread_import`（`linkedCallersOnly`），`continuationPrompt` 作为对方的第一条消息 |
-| 读写对方线程 | 各线程工具带 `environmentId`；本机可只读地观看对方运行的子任务 |
-| 云端穿透 | T3 用 T3 Connect 隧道让外部访问环境的 `/mcp`；s1code 需要对应的隧道（见 §12 第 4 条） |
+| 读写对方线程 | 各线程工具带 `environmentId`。应用没有单独配对目标时，通过原有关联只读查看快照、增量和更早的历史。关闭时主动取消挂起的读取，撤权时中止服务端等待 |
+| 恢复与释放 | 远端子任务按机器、线程与运行编号记录。重启后继续等待原运行。取消与问题送达均指向该次运行，重复发送的回执按消息编号去重，临时失联时退避，明确撤权后结束本地跟踪 |
+| 引用 | `@机器` 只向智能体传递名称与环境身份。建议来自本应用已知的机器和未失效的关联，打开建议时不探测每台机器。引用已关联机器的对话时，保留所属环境和线程编号 |
+| 云端穿透 | `S1 Connect` 隧道支持机器关联的鉴权与受限 `/mcp`，服务端复核会话权限。提供方使用的本地工具服务仍只监听本机 |
 
 ---
 

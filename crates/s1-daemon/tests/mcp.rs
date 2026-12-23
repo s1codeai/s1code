@@ -291,10 +291,18 @@ async fn until_run_ended(h: &Harness, thread: &s1_protocol::ids::ThreadId) {
 
 async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
+    harness_in(store, tempfile::tempdir().unwrap(), pace, mode).await
+}
+
+async fn harness_in(
+    store: Arc<Store>,
+    dir: tempfile::TempDir,
+    pace: Duration,
+    mode: PermissionMode,
+) -> Harness {
     let engine = Engine::new(store.clone(), common::fake_launcher(pace), "test");
     engine.refresh_agents().await;
     let endpoint = engine.start_mcp().await.unwrap();
-    let dir = tempfile::tempdir().unwrap();
     let project = store
         .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
         .unwrap();
@@ -3823,3 +3831,6 @@ async fn a_sign_in_wait_needs_the_user_after_the_turn_until_the_run_stops() {
     })
     .await;
 }
+
+#[path = "mcp/links.rs"]
+mod links;

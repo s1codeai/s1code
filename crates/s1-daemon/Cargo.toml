@@ -14,11 +14,11 @@ path = "src/main.rs"
 
 [features]
 fake-agent = ["s1-provider/fake-agent"]
-dev-ws = ["dep:futures"]
+dev-ws = []
 
 [dependencies]
 anyhow.workspace = true
-futures = { workspace = true, optional = true }
+futures.workspace = true
 tokio-tungstenite.workspace = true
 clap.workspace = true
 rusqlite.workspace = true

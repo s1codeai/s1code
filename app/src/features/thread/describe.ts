@@ -69,7 +69,7 @@ function systemText(code: SystemCode | null | undefined): string {
 }
 
 export function childFor(item: ItemLayout): ThreadView | undefined {
-  return item.childThreadId ? threadOf(item.childThreadId) : undefined;
+  return item.childThreadId ? threadOf(item.childThreadId, item.childEnvironmentId ?? undefined) : undefined;
 }
 
 export type SubagentStatus = DelegationStatus | "dispatched";

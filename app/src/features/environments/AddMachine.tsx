@@ -8,7 +8,7 @@ import { SettingGroup, SettingRow, RowArrow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { awaitMachine, HostRequests } from "./Account";
 import { accountName, signedIn, signIn } from "./accountState";
-import { openPairDialog } from "./actions";
+import { openPairDialog, openSshDialog, sshAvailable } from "./actions";
 import { refreshCloudEnvironments } from "./CloudRows";
 
 const command = () => {
@@ -35,6 +35,11 @@ export function AddMachine() {
         <SettingRow title={t("machines.addLink")} description={t("machines.addLinkHint")} leading={<Icon name="web" size={16} tone="3" />} onPress={openPairDialog} testID="add-machine-link">
           <RowArrow />
         </SettingRow>
+        <If when={sshAvailable()}>
+          <SettingRow title={t("machines.addSsh")} description={t("machines.addSshHint")} leading={<Icon name="terminal" size={16} tone="3" />} onPress={openSshDialog} testID="add-machine-ssh">
+            <RowArrow />
+          </SettingRow>
+        </If>
         <If when={connectConfigured()}>
           <SettingRow title={t("machines.addServer")} description={signedIn() ? undefined : t("machines.addServerSignIn")} leading={<Icon name="terminal" size={16} tone="3" />}
             detail={signedIn() ? <Txt size="code" tone="3" lines={1}>{command()}</Txt> : undefined} testID="add-machine-server">

@@ -8,6 +8,8 @@ import { targetRow } from "../settings/navigation";
 import { AddMachine } from "./AddMachine";
 import { CloudRow } from "./CloudRow";
 import { MachineDetail, machineEntry } from "./MachineDetail";
+import { accessRevision, refreshAccess } from "./Access";
+import { usePeerLists } from "./map/peerLines";
 import { MachineMap } from "./map/MachineMap";
 import type { RelayAvailability } from "./map/relayAvailability";
 
@@ -28,6 +30,7 @@ export function MachinesSection(props: {
     const rank = (env: EnvironmentView) => env.kind === "local" ? 0 : Number(!env.pinned) + 1;
     return [...props.machines].sort((a, b) => rank(a) - rank(b));
   });
+  const directory = usePeerLists(ordered, accessRevision);
   const current = computed(() => {
     const env = ordered().find((entry) => entry.envId === props.selected) ?? ordered()[0];
     return env ? [env] : [];
@@ -49,6 +52,8 @@ export function MachinesSection(props: {
     <View onLayout={({ bounds }) => width.set(bounds.size.width)} class="pt-5">
       <MachineMap
         machines={ordered()}
+        directory={directory}
+        refresh={refreshAccess}
         width={width()}
         selected={current()[0]?.envId ?? null}
         adding={adding() || !ordered().length}
@@ -71,7 +76,7 @@ export function MachinesSection(props: {
       </If>
       <View ref={(view) => { below = view; }}>
         <If when={adding() || !ordered().length} else={
-          <Each of={current()} key={(env) => env.envId}>{(env) => <MachineDetail env={env()} />}</Each>
+          <Each of={current()} key={(env) => env.envId}>{(env) => <MachineDetail env={env()} directory={directory} />}</Each>
         }>
           <AddMachine />
         </If>

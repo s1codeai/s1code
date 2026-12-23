@@ -757,6 +757,14 @@ impl Runtime {
     }
 
     fn cancel(&mut self) {
+        if let Err(error) = crate::remote::peer::cards::cancel(
+            self.store(),
+            &self.shared.hub,
+            &self.thread_id,
+            now_ms(),
+        ) {
+            tracing::error!(thread=%self.thread_id,%error,"link request cancellation failed");
+        }
         if self.mirroring {
             self.stop_mirrored();
             return;

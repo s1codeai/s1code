@@ -7,6 +7,11 @@ import { relativePath, safeDecode } from "./paths";
 
 export type FileLinkTarget = { path: string; line?: number };
 
+export function contextThread(id: string, sourceEnv: string): ThreadRef {
+  const match = /^([0-9a-f-]{36})_(thr_[A-Za-z0-9_-]+)$/i.exec(id);
+  return match?.[1] && match[2] ? { envId: match[1], threadId: match[2] } : { envId: sourceEnv, threadId: id };
+}
+
 export function threadTarget(url: string, sourceEnv: string): ThreadRef | null {
   const [scheme, rest] = url.split("://", 2);
   if (rest === undefined) return null;
@@ -17,7 +22,7 @@ export function threadTarget(url: string, sourceEnv: string): ThreadRef | null {
     return null;
   }
   if (scheme === "s1-context" && parts[0] === "v1" && parts[1] === "thread" && parts.length === 3 && parts[2]) {
-    return { envId: sourceEnv, threadId: parts[2] };
+    return contextThread(parts[2], sourceEnv);
   }
   return null;
 }

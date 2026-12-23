@@ -15,6 +15,7 @@ const DEFAULT_LIVENESS: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Capability {
     Orchestration,
+    PeerLinks,
     Worktree,
     BackgroundWait,
     PullRequests,

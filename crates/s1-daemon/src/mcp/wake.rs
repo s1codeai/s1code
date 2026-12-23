@@ -75,6 +75,9 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
 
 pub(super) fn publish_result(engine: &Engine, task: &DelegatedTask) -> StoreResult<()> {
     engine.publish_background(&task.parent_thread_id);
+    if task.remote_child.is_some() {
+        engine.refresh_remote_item(&task.parent_thread_id, &task.task_id)?;
+    }
     if let Some(child) = &task.child_thread_id {
         engine.hub().thread_upserted(&engine.store().thread(child)?);
     }
@@ -154,6 +157,51 @@ async fn on_question(
     Ok(())
 }
 
+pub(crate) fn remote_question_key(
+    task: &s1_protocol::ids::TaskId,
+    request: &RequestId,
+) -> ClientMsgId {
+    ClientMsgId::from_raw(format!(
+        "{WAKE_CLIENT_PREFIX}remote-question:{task}:{request}"
+    ))
+}
+
+pub(crate) fn remote_question_text(
+    task: &s1_protocol::ids::TaskId,
+    child: &crate::store::RemoteChild,
+    request: &RequestId,
+) -> String {
+    format!(
+        "Remote task {task} needs an answer. Use s1_pending_request with environmentId {}, threadId {} and requestId {request}. Read the question first. Answer only when the user's instructions or task establish the answer. Otherwise ask the user.",
+        child.environment_id, child.thread_id
+    )
+}
+
+pub(crate) fn sync_remote_questions(
+    engine: &Engine,
+    task: &DelegatedTask,
+    child: &crate::store::RemoteChild,
+) -> StoreResult<()> {
+    let Some(old) = &task.remote_child else {
+        return Ok(());
+    };
+    if old.questions == child.questions {
+        return Ok(());
+    }
+    for request in old
+        .questions
+        .iter()
+        .filter(|id| !child.questions.contains(id))
+    {
+        let id = remote_question_key(&task.task_id, request);
+        withdraw_wake(engine, &task.parent_thread_id, id.as_str())?;
+    }
+    if task.remote_stop.is_none() && child.questions.iter().any(|id| !old.questions.contains(id)) {
+        engine.wake(&task.parent_thread_id);
+    }
+    Ok(())
+}
+
 fn question_wake(request_id: &RequestId) -> String {
     format!("{WAKE_CLIENT_PREFIX}question:{request_id}")
 }
@@ -167,9 +215,12 @@ fn withdraw_question(
     let Some(task) = engine.store().task_for_child(thread)? else {
         return Ok(());
     };
-    let wake = question_wake(request_id);
+    withdraw_wake(engine, &task.parent_thread_id, &question_wake(request_id))
+}
+
+fn withdraw_wake(engine: &Engine, parent: &ThreadId, wake: &str) -> StoreResult<()> {
     let mut withdrawn = false;
-    for entry in engine.store().queued(&task.parent_thread_id)? {
+    for entry in engine.store().queued(parent)? {
         if entry
             .client_msg_id
             .as_ref()
@@ -196,6 +247,14 @@ pub fn wake_text(tasks: &[DelegatedTask]) -> String {
                 .child_thread_id
                 .as_ref()
                 .map(|child| format!(" in child thread {child}"))
+                .or_else(|| {
+                    task.remote_child.as_ref().map(|child| {
+                        format!(
+                            " in thread {} on environment {}",
+                            child.thread_id, child.environment_id
+                        )
+                    })
+                })
                 .unwrap_or_default();
             let label = format!(
                 "Delegated task {} ({}){thread} [{}]",
@@ -272,6 +331,8 @@ mod tests {
 
     fn task(id: &str, status: DelegationStatus, summary: Option<&str>) -> DelegatedTask {
         DelegatedTask {
+            remote_child: None,
+            remote_stop: None,
             task_id: TaskId::from_raw(id),
             parent_thread_id: ThreadId::from_raw("thr_p"),
             parent_run_id: None,

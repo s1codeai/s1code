@@ -13,7 +13,7 @@ type MentionThread = { threadId: string; title: string; envId: string };
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
-  | { kind: "thread" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string; run?: () => void };
+  | { kind: "thread" | "machine" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string; run?: () => void };
 
 export const sideCommands = ["/side", "/btw", "/sidechat"] as const;
 
@@ -74,19 +74,43 @@ function contextLabel(title: string): string {
     .trim();
 }
 
+type Host = { envId: string; label: string };
+
+export function machineSuggestions(machines: Host[], linked: ReadonlyMap<string, string>, query: string, describe: (linked: boolean) => string): Suggestion[] {
+  const all = new Map(machines.map((host) => [host.envId, host.label]));
+  for (const [id, name] of linked) if (!all.has(id)) all.set(id, name);
+  const needle = query.trim().toLowerCase();
+  const matches: Suggestion[] = [];
+  for (const [id, name] of all) {
+    if (needle && !name.toLowerCase().includes(needle)) continue;
+    const label = contextLabel(name).slice(0, 512);
+    matches.push({
+      kind: "machine", key: `machine:${id}`, label, detail: describe(linked.has(id)),
+      token: `[${label}](s1-context://v1/environment/${id})`,
+    });
+    if (matches.length >= THREAD_LIMIT) break;
+  }
+  return matches;
+}
+
 export function threadSuggestions<T extends MentionThread>(
   threads: T[], envId: string, query: string, workspace: (thread: T) => string | undefined, current?: string,
+  linked?: ReadonlyMap<string, string>, localId?: string | null,
 ): Suggestion[] {
   const needle = query.trim().toLowerCase();
   const out: Suggestion[] = [];
   for (const thread of threads) {
-    if (thread.envId !== envId || thread.threadId === current || (needle && !thread.title.toLowerCase().includes(needle))) continue;
+    const here = thread.envId === envId;
+    const remote = thread.envId === "local" ? localId : thread.envId;
+    if (!here && (!remote || !linked?.has(remote))) continue;
+    if ((here && thread.threadId === current) || (needle && !thread.title.toLowerCase().includes(needle))) continue;
+    const key = here ? thread.threadId : `${remote}_${thread.threadId}`;
     out.push({
       kind: "thread",
-      key: `thread:${thread.threadId}`,
+      key: `thread:${key}`,
       label: thread.title,
-      detail: workspace(thread) ?? "",
-      token: threadToken(contextLabel(thread.title), thread.threadId),
+      detail: [!here && remote && linked?.get(remote), workspace(thread)].filter(Boolean).join(" · "),
+      token: threadToken(contextLabel(thread.title), key),
     });
     if (out.length >= THREAD_LIMIT) break;
   }

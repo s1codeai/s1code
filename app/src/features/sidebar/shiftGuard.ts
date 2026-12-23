@@ -46,6 +46,8 @@ async function measure() {
   if (mine !== pass || !anchor) return;
   const now = Date.now();
   const own = places.size === 0 || recentInput();
+  let previousBottom = 0;
+  for (const place of places.values()) previousBottom = Math.max(previousBottom, place.top + place.height);
   const next = new Map<string, Place>();
   entries.forEach(([key], index) => {
     const spot = found[index];
@@ -54,7 +56,7 @@ async function measure() {
     next.set(key, place);
     const before = places.get(key);
     if (before && Math.abs(place.top - before.top) * 2 < place.height) return;
-    if (own) movedAt.delete(key);
+    if (own || (!before && place.top >= previousBottom)) movedAt.delete(key);
     else movedAt.set(key, now);
   });
   places = next;

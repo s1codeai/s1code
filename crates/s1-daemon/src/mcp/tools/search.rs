@@ -505,6 +505,7 @@ fn message_hits<'a>(
                 | ItemBody::Generic { .. }
                 | ItemBody::ContextReset { .. }
                 | ItemBody::System { .. }
+                | ItemBody::LinkRequest { .. }
                 | ItemBody::SecretRequest { .. }
                 | ItemBody::HtmlRender { .. } => continue,
             };

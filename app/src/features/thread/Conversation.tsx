@@ -23,6 +23,7 @@ import { Bubble, QueuedBubble } from "./Bubble";
 import { MessageSlot } from "./MessageStatus";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { PlanCard } from "./PlanCard";
+import { LinkCard } from "./LinkCard";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
@@ -86,6 +87,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
       return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} bound={bound} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
+    case "link":
+      return <LinkCard itemId={as<"link">().itemId} />;
     case "render":
       return <HtmlRenderBlock itemId={as<"render">().itemId} />;
     case "renderGap":

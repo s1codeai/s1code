@@ -207,7 +207,12 @@ enum Upgrade {
 }
 
 async fn better_route(client: &Http, entry: &mut Saved, route: &Route, base: &Base) -> Upgrade {
-    let Some(preferred) = entry.routes.first().filter(|p| p.id != route.id).cloned() else {
+    let Some(preferred) = entry
+        .routes
+        .first()
+        .filter(|p| p.id != route.id && p.network != RouteNetwork::Ssh)
+        .cloned()
+    else {
         return Upgrade::Unneeded;
     };
     let checked = bounded(descriptor(client, &preferred.origin), BETTER_ROUTE_TIMEOUT).await;
@@ -232,7 +237,7 @@ async fn better_route(client: &Http, entry: &mut Saved, route: &Route, base: &Ba
 }
 
 pub(super) async fn describe_route(route: Route) -> Result<Descriptor, Failure> {
-    bounded(descriptor(&http()?, &route.origin), ROUTE_CHECK_TIMEOUT).await
+    bounded(descriptor(&http()?, route.address()), ROUTE_CHECK_TIMEOUT).await
 }
 
 pub(super) struct Monitor<'a> {

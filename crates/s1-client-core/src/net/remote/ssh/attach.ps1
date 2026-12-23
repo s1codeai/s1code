@@ -1,0 +1,104 @@
+$versions = Join-Path $state 'versions'
+$asset = 's1-daemon-windows-x64.zip'
+function First-Runnable($candidates) {
+  $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+}
+
+function Install-Daemon($source, $name) {
+  Say 'step' 'install'
+  New-Item -ItemType Directory -Force -Path $versions | Out-Null
+  $work = Join-Path $versions ".new.$([Guid]::NewGuid().ToString('N'))"
+  New-Item -ItemType Directory -Path $work | Out-Null
+  try {
+    try {
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 "$source/SHA256SUMS" -OutFile "$work\sums"
+    } catch {
+      return $null
+    }
+    try {
+      Invoke-WebRequest -UseBasicParsing "$source/$asset" -OutFile "$work\archive.zip"
+    } catch {
+      Fail 'download'
+    }
+    $line = Get-Content "$work\sums" | Where-Object { ($_ -split '\s+')[1] -in $asset, "*$asset" } | Select-Object -First 1
+    if (-not $line -or (Get-FileHash "$work\archive.zip" -Algorithm SHA256).Hash -ne ($line -split '\s+')[0]) {
+      Fail 'checksum'
+    }
+    $installed = Join-Path $versions $name
+    Expand-Archive "$work\archive.zip" "$work\files"
+    if (-not (Test-Path "$installed\s1-daemon.exe")) {
+      if (Test-Path $installed) { Remove-Item -Recurse -Force $installed }
+      Move-Item "$work\files" $installed
+    }
+    return "$installed\s1-daemon.exe"
+  } finally {
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+  }
+}
+
+function Answer {
+  $ErrorActionPreference = 'Continue'
+  if ($purpose -ne 'pair') {
+    & $daemon --home $root devices list *> $null
+    return ($LASTEXITCODE -eq 0)
+  }
+  $lines = & $daemon --home $root pair 2>$null
+  if ($LASTEXITCODE -eq 0) { , @($lines) } else { $null }
+}
+
+function Start-Daemon {
+  Say 'step' 'start'
+  Remove-Item "$state\legacy-listener" -ErrorAction SilentlyContinue
+  $command = '"{0}" --home "{1}" serve' -f $daemon, $root
+  $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+  $started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+    CommandLine = $command; CurrentDirectory = $env:USERPROFILE; ProcessStartupInformation = $startup
+  }
+  if ($started.ReturnValue -ne 0) { Fail 'start' }
+  $child = Get-Process -Id $started.ProcessId -ErrorAction Stop
+  $child.StartTime.ToUniversalTime().Ticks | Set-Content "$state\born"
+  $started.ProcessId | Set-Content "$state\pid"
+  $launcher | Set-Content "$state\launcher"
+  foreach ($attempt in 1..300) {
+    $answer = Answer
+    if ($answer) {
+      return $answer
+    }
+    if (-not (Get-Process -Id $started.ProcessId -ErrorAction SilentlyContinue)) { Fail 'start' }
+    Start-Sleep -Milliseconds 200
+  }
+  Fail 'start'
+}
+
+try {
+  $onPath = (Get-Command s1-daemon.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  $daemon = First-Runnable @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\s1code\s1-daemon.exe'), $onPath, "$versions\$version\s1-daemon.exe"
+  )
+  if (-not $daemon) {
+    if (-not [Environment]::Is64BitOperatingSystem) { Fail 'platform' }
+    $daemon = Install-Daemon "$releases/download/v$version" $version
+    if (-not $daemon) { $daemon = First-Runnable (Get-ChildItem "$versions\*\s1-daemon.exe").FullName }
+    if (-not $daemon) { $daemon = Install-Daemon "$releases/latest/download" 'latest' }
+    if (-not $daemon) { Fail 'download' }
+  }
+  $grant = Answer
+  if (-not $grant) { $grant = Start-Daemon }
+  $address = Get-Content "$root\remote-listener" -ErrorAction SilentlyContinue
+  if (!$address) {
+    if ($purpose -eq 'pair') {
+      $address = $grant | Where-Object { $_ -like 'Origin: http://*' } | Select-Object -First 1
+      $address = ([string]$address -replace '^Origin: http://','').TrimEnd('/')
+      $address | Set-Content "$state\legacy-listener"
+    } else { $address = Get-Content "$state\legacy-listener" -ErrorAction SilentlyContinue }
+  }
+  if ($address) { Say 'listener' $address.Trim() }
+  else { Say 'port' (Get-Content "$root\remote-port") }
+  Say 'environment' (Get-Content "$root\environment-id")
+  if ($purpose -eq 'pair') {
+    Say 'code' (($grant | Where-Object { $_ -like 'Token: *' } | Select-Object -First 1) -replace '^Token: ', '')
+  }
+} catch {
+  Say 'error' 'start'
+} finally { $lock.Dispose() }
+exit 0

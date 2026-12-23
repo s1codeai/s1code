@@ -191,6 +191,8 @@ pub enum ItemBody {
         task_id: TaskId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         child_thread_id: Option<ThreadId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        child_environment_id: Option<String>,
         agent_id: String,
         task: String,
         task_status: DelegationStatus,
@@ -216,6 +218,9 @@ pub enum ItemBody {
         code: SystemCode,
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         params: Map<String, Value>,
+    },
+    LinkRequest {
+        request: Box<crate::peer::LinkRequest>,
     },
     SecretRequest {
         label: String,
@@ -342,6 +347,7 @@ impl ItemBody {
             Self::Generic { .. } => "generic",
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",
+            Self::LinkRequest { .. } => "link_request",
             Self::SecretRequest { .. } => "secret_request",
             Self::HtmlRender { .. } => "html_render",
             Self::SentMessage { .. } => "sent_message",

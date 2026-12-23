@@ -6571,6 +6571,10 @@ route.public:
   en: "Internet"
   zh-CN: "公网"
 
+route.ssh:
+  en: "SSH"
+  zh-CN: "SSH"
+
 route.via:
   en: "Connected via %{network}"
   zh-CN: "已通过%{network}连接"
@@ -6722,6 +6726,202 @@ remote.pair.linkPlaceholder:
 remote.pair.linkHint:
   en: "Paste a link from Settings › Machines › Add device on the other machine, or enter its address and code. Links expire in 5 minutes."
   zh-CN: "粘贴对方机器「设置 › 机器 › 添加设备」生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
+
+sharing.revokeShort:
+  en: "Revoke others"
+  zh-CN: "撤销其他设备"
+
+peer.expires:
+  en: "Expires %{date}"
+  zh-CN: "%{date} 到期"
+
+peer.bothHint:
+  en: "Agents on %{source} and %{target} will have the same permission on each other’s machine."
+  zh-CN: "%{source} 和 %{target} 上的 Agent 将按相同权限互相访问。"
+
+peer.title:
+  en: "Agent links"
+  zh-CN: "Agent 互联"
+
+peer.description:
+  en: "Machines that agents on %{name} can access"
+  zh-CN: "%{name} 上的 Agent 可以访问以下机器"
+
+peer.addHere:
+  en: "Add to this app"
+  zh-CN: "添加到此应用"
+
+peer.add:
+  en: "Link another machine"
+  zh-CN: "关联其他机器"
+
+peer.dialog:
+  en: "Link from %{name}"
+  zh-CN: "从 %{name} 发起关联"
+
+peer.destination:
+  en: "Destination"
+  zh-CN: "目标机器"
+
+peer.direction:
+  en: "Agents on %{source} can access %{target} with the permission you choose."
+  zh-CN: "%{source} 上的 Agent 将按所选权限访问 %{target}。"
+
+peer.link:
+  en: "Link machine"
+  zh-CN: "关联机器"
+
+peer.both:
+  en: "Link both ways"
+  zh-CN: "双向关联"
+
+peer.return:
+  en: "Also let agents on %{target} access %{source}"
+  zh-CN: "也允许 %{target} 上的 Agent 访问 %{source}"
+
+peer.returnBlocked:
+  en: "%{target} cannot link back to %{source}. %{reason}"
+  zh-CN: "%{target} 无法回连 %{source}。%{reason}"
+
+peer.partial:
+  en: "%{source} can access %{target}. The return link failed. %{reason}"
+  zh-CN: "%{source} 已能访问 %{target}。回连失败。%{reason}"
+
+peer.manualHint:
+  en: "Use a pairing link from the other machine. An address and code also work. This creates a one-way link."
+  zh-CN: "使用对方的配对链接，或填写地址和配对码。这样只会建立单向关联。"
+
+peer.readHint:
+  en: "Agents can read projects and conversations. They cannot send messages or make changes."
+  zh-CN: "Agent 可以读取项目和对话，不能发消息或做更改。"
+
+peer.fullHint:
+  en: "Allows agents to run tasks and change project settings. A lower permission on the calling agent still applies."
+  zh-CN: "允许 Agent 执行任务和修改项目设置。发起方 Agent 自身的权限限制仍然有效。"
+
+peer.reachable:
+  en: "Reachable"
+  zh-CN: "可访问"
+
+peer.unreachable:
+  en: "Unreachable"
+  zh-CN: "无法连接"
+
+peer.expired:
+  en: "Access expired"
+  zh-CN: "授权已失效"
+
+peer.renew:
+  en: "Relink"
+  zh-CN: "重新关联"
+
+peer.remove:
+  en: "Unlink"
+  zh-CN: "解除关联"
+
+peer.removeTitle:
+  en: "Unlink %{name}?"
+  zh-CN: "解除与 %{name} 的关联？"
+
+peer.removeHint:
+  en: "Agents on %{source} will lose access to %{target}. Any link in the other direction stays in place."
+  zh-CN: "%{source} 上的 Agent 将失去对 %{target} 的访问权限。反方向的关联会保留。"
+
+peer.onlyHere:
+  en: "Link removed here. To end the session on %{name}, revoke it there under Authorized devices."
+  zh-CN: "本地关联已移除。请到 %{name} 的授权设备中撤销对应会话。"
+
+peer.checking:
+  en: "Checking addresses and permissions…"
+  zh-CN: "正在检查地址和权限…"
+
+peer.noAddress:
+  en: "Use an HTTPS or Tailscale address the other machine can reach."
+  zh-CN: "请提供对方可以访问的 HTTPS 或 Tailscale 地址。"
+
+peer.offline:
+  en: "The machine is unreachable. Check the connection and try again."
+  zh-CN: "无法访问这台机器，请检查连接后重试。"
+
+peer.incompatible:
+  en: "Update s1code on both machines to use agent links."
+  zh-CN: "请将两台机器上的 s1code 更新到支持 Agent 互联的版本。"
+
+peer.noPermission:
+  en: "Your session cannot grant this level of access."
+  zh-CN: "当前会话不能授予这一级权限。"
+
+peer.exists:
+  en: "This direction is already linked."
+  zh-CN: "这个方向已经关联。"
+
+peer.self:
+  en: "Choose a different machine."
+  zh-CN: "请选择另一台机器。"
+
+peer.wrong:
+  en: "A different machine answered. Check its address before trying again."
+  zh-CN: "应答的是另一台机器，请先核对地址。"
+
+peer.refused:
+  en: "The other machine refused the code. Check its permissions or use a new code."
+  zh-CN: "对方拒绝了配对码，请核对权限或使用新码。"
+
+peer.storage:
+  en: "Could not save the link. Check the machine’s storage."
+  zh-CN: "无法保存关联，请检查机器的存储空间。"
+
+peer.unknown:
+  en: "Could not verify the link. Refresh the machine list and try again."
+  zh-CN: "无法核实关联状态，请刷新机器列表后重试。"
+
+remote.pair.method:
+  en: "Connection method"
+  zh-CN: "连接方式"
+
+remote.ssh.user:
+  en: "Username (optional)"
+  zh-CN: "用户名（可选）"
+
+remote.ssh.port:
+  en: "Port (optional)"
+  zh-CN: "端口（可选）"
+
+remote.ssh.portError:
+  en: "Enter a port between 1 and 65535."
+  zh-CN: "请输入 1 到 65535 之间的端口号。"
+
+remote.ssh.verify:
+  en: "SSH verification required"
+  zh-CN: "需要 SSH 验证"
+
+remote.ssh.verifyHost:
+  en: "Enter the password or verification code for %{host}."
+  zh-CN: "请输入 %{host} 的密码或验证码。"
+
+remote.ssh.password:
+  en: "Password or verification code"
+  zh-CN: "密码或验证码"
+
+remote.ssh.rejected:
+  en: "SSH rejected the previous response. Try again."
+  zh-CN: "上次验证未通过，请重试。"
+
+remote.ssh.private:
+  en: "Your local SSH client can reuse this response for this host. It stays in memory and is never saved to disk."
+  zh-CN: "本机 SSH 客户端可在连接这台主机时复用本次输入。内容仅保留在内存中，不写入磁盘。"
+
+remote.pair.sshHost:
+  en: "SSH host"
+  zh-CN: "SSH 主机"
+
+remote.pair.sshHint:
+  en: "Enter a host or an SSH alias. Leave the fields below blank to use your SSH settings. If needed, s1code installs in your home folder on that host."
+  zh-CN: "填写主机名或 SSH 别名。用户名和端口留空时沿用 SSH 配置。若对方尚未安装 s1code，将安装到你的用户目录。"
+
+remote.pair.sshChecking:
+  en: "Connecting over SSH. The first time can take a minute."
+  zh-CN: "正在通过 SSH 连接，第一次可能需要一分钟。"
 
 remote.pair.deviceName:
   en: "Device name"
@@ -7158,6 +7358,34 @@ remote.failure.tunnelNotEnabled:
 remote.failure.tunnelLimit:
   en: "This S1 Connect account has no tunnels left"
   zh-CN: "这个 S1 Connect 账户的隧道已用完"
+
+remote.failure.sshTarget:
+  en: "Enter a host like me@server"
+  zh-CN: "请输入主机，例如 me@server"
+
+remote.failure.sshMissing:
+  en: "OpenSSH isn’t installed on this computer"
+  zh-CN: "这台电脑没有安装 OpenSSH"
+
+remote.failure.sshAuthentication:
+  en: "SSH sign-in failed. Check your username, key or password, or sign in from a terminal first."
+  zh-CN: "SSH 登录失败，请检查用户名、密钥或密码，也可以先在终端登录。"
+
+remote.failure.sshHostUnknown:
+  en: "This host is new to SSH. Connect to it once in a terminal to confirm its identity."
+  zh-CN: "第一次连接这台主机，请先在终端里用 ssh 连接一次，确认它的身份。"
+
+remote.failure.sshHostChanged:
+  en: "The host’s SSH identity changed. Check that it’s the right machine."
+  zh-CN: "这台主机的 SSH 身份变了，请确认是不是原来那台机器。"
+
+remote.failure.sshPlatform:
+  en: "s1code doesn’t run on this host’s system"
+  zh-CN: "s1code 不支持这台主机的系统"
+
+remote.failure.sshSetup:
+  en: "s1code couldn’t be installed or started on this host"
+  zh-CN: "没能在这台主机上安装或启动 s1code"
 
 connect.title:
   en: "S1 Connect"
@@ -11435,6 +11663,14 @@ machines.addLinkHint:
   en: "From “Add device” on the other machine"
   zh-CN: "在另一台机器上点「添加设备」获取"
 
+machines.addSsh:
+  en: "SSH host"
+  zh-CN: "SSH 主机"
+
+machines.addSshHint:
+  en: "Use your SSH settings to connect and set up s1code"
+  zh-CN: "沿用本机 SSH 配置登录并安装 s1code"
+
 machines.addServer:
   en: "A server you only reach from its own terminal"
   zh-CN: "只能通过终端登录的服务器"
@@ -12278,3 +12514,127 @@ issue.eventRenamed:
 issue.eventReferenced:
   en: "%{actor} mentioned this in “%{detail}”"
   zh-CN: "%{actor} 在「%{detail}」中提及"
+
+peer.choose:
+  en: "Choose a machine"
+  zh-CN: "选择机器"
+
+peer.via:
+  en: "Get a pairing code through %{name}"
+  zh-CN: "通过 %{name} 获取配对码"
+
+peer.paste:
+  en: "Enter a pairing code manually"
+  zh-CN: "手动填写配对码"
+
+peer.automatic:
+  en: "Get a code automatically"
+  zh-CN: "自动获取配对码"
+
+peer.batch:
+  en: "Link several machines"
+  zh-CN: "批量关联机器"
+
+peer.batchTitle:
+  en: "Link machines from %{name}"
+  zh-CN: "从 %{name} 批量关联机器"
+
+peer.batchHint:
+  en: "Agents on this machine can access the machines you select. You can revoke each link on the receiving machine."
+  zh-CN: "这台机器上的 Agent 将能访问选中的机器。你可以在每台接收方机器上单独撤销授权。"
+
+peer.batchBack:
+  en: "Also link back where possible (%{count})"
+  zh-CN: "也让符合条件的 %{count} 台机器回连"
+
+peer.batchConfirm:
+  en: "Link selected (%{count})"
+  zh-CN: "关联已选项（%{count}）"
+
+peer.batchLinked:
+  en: "Linked"
+  zh-CN: "已关联"
+
+peer.batchPartial:
+  en: "Linked. Return link failed. %{reason}"
+  zh-CN: "已关联。回连失败。%{reason}"
+
+peer.noReturn:
+  en: "One way only. %{reason}"
+  zh-CN: "仅可单向关联。%{reason}"
+
+peer.hasReturn:
+  en: "Already linked back"
+  zh-CN: "已建立反向关联"
+
+peer.batchSummary:
+  en: "Linked %{linked} of %{total}. Failed machines stay selected for retry."
+  zh-CN: "已关联 %{linked} / %{total} 台。失败的机器仍被选中，可直接重试。"
+
+peer.canAccess:
+  en: "%{source} → %{target}"
+  zh-CN: "%{source} → %{target}"
+
+peer.reverse:
+  en: "Link back from %{name}"
+  zh-CN: "从 %{name} 建立回连"
+
+peer.onlyAgent:
+  en: "Agent link only"
+  zh-CN: "仅 Agent 可访问"
+
+peer.requested:
+  en: "Link a machine for agents on %{name}"
+  zh-CN: "为 %{name} 上的 Agent 关联机器"
+
+peer.useExisting:
+  en: "Use existing link"
+  zh-CN: "使用现有关联"
+
+peer.linked:
+  en: "Linked %{name} to %{target}"
+  zh-CN: "已从 %{name} 关联到 %{target}"
+
+peer.declined:
+  en: "Machine link declined"
+  zh-CN: "已拒绝关联机器"
+
+peer.cancelled:
+  en: "Machine link request cancelled"
+  zh-CN: "机器关联请求已取消"
+
+peer.threadMissing:
+  en: "This conversation is no longer available on the linked machine."
+  zh-CN: "关联机器上找不到这段对话。"
+
+peer.idle:
+  en: "Idle"
+  zh-CN: "空闲"
+
+peer.user:
+  en: "User"
+  zh-CN: "用户"
+
+peer.agent:
+  en: "Agent"
+  zh-CN: "智能体"
+
+peer.readThrough:
+  en: "Viewing through %{source}"
+  zh-CN: "通过 %{source} 查看"
+
+peer.conversation:
+  en: "Linked conversation"
+  zh-CN: "关联机器上的对话"
+
+peer.loadingThread:
+  en: "Loading the linked conversation…"
+  zh-CN: "正在加载关联机器上的对话…"
+
+composer.mentionMachines:
+  en: "Machines"
+  zh-CN: "机器"
+
+peer.askToLink:
+  en: "Ask to link"
+  zh-CN: "需确认关联"

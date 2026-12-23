@@ -115,7 +115,7 @@ impl Uplink {
         let capable = offered.is_some_and(|offered| offered.attachment_transfer);
         let origin = status
             .filter(|_| capable)
-            .and_then(|status| status.active_route.as_deref())
+            .and_then(|status| status.active_address.as_deref())
             .map(Arc::from);
         self.enter(Road {
             online: true,

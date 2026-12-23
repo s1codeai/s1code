@@ -2,7 +2,9 @@ import { computed, effect, resource, Scroll, signal, untracked, View, type JSX, 
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { nextFrame, pending, wait } from "../../lib/timers";
-import { agentsIn, projectOf, threads, agentOf } from "../../store/session";
+import { environmentName } from "../../shared/names";
+import { machineNames } from "../../store/environments";
+import { agentsIn, projectOf, threads, agentOf, environments, LOCAL } from "../../store/session";
 import { launchOf } from "../../store/launches";
 import { composerDrafts, MAX_MEMORY_BYTES, type AttachTarget, type Chosen } from "../../store/threads";
 import type { AttachOutcome, FollowUp, ProjectView } from "../../store/types";
@@ -33,7 +35,7 @@ import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { createPickerPanel, MainPickerPanel, type PickerPanel } from "./ModelPicker";
 import { mainScope, ThreadScopeContext } from "../thread/scope";
-import { modelSuggestions, pathSuggestion, sideCommands, sideQuestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
+import { machineSuggestions, modelSuggestions, pathSuggestion, sideCommands, sideQuestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
@@ -292,6 +294,16 @@ export function ComposerBar(props: {
     const done = pathSearch();
     return done && done.request === pathRequest() ? done.paths : undefined;
   };
+  const names = resource(() => trigger() === "mention" && !delegating() && props.envId, machineNames);
+  const linked = computed(() => new Map(names.loading() ? [] : names()?.links.map((item) => [item.envId, item.label])));
+  const machines = () => {
+    const catalog = names();
+    if (names.loading() || !catalog?.supported) return [];
+    return environments().flatMap((item) => {
+      const envId = item.envId === LOCAL ? catalog.localId : item.envId;
+      return envId && item.envId !== props.envId ? [{ envId, label: environmentName(item) }] : [];
+    });
+  };
   const suggestions = computed((): Suggestion[] => {
     const active = editor.mention();
     if (!active?.open) return [];
@@ -323,7 +335,8 @@ export function ComposerBar(props: {
       });
     }
     return [
-      ...threadSuggestions(threads(), props.envId, active.query, (thread) => projectOf(thread)?.name, props.threadId ?? undefined),
+      ...threadSuggestions(threads(), props.envId, active.query, (thread) => projectOf(thread)?.name, props.threadId ?? undefined, linked(), names()?.localId),
+      ...machineSuggestions(machines(), linked(), active.query, (known) => known ? t("peer.batchLinked") : t("peer.askToLink")),
       ...modelSuggestions(agentsIn(props.envId), active.query),
       ...(searchedPaths() ?? []),
     ];
@@ -345,7 +358,7 @@ export function ComposerBar(props: {
     else if (!props.disabled) pressing(refusedSend, () => props.onSend(editor.text(), mode(swap)));
   };
   watch(searchedPaths, (found) => {
-    if (found && !suggestions().length) editor.closeList();
+    if (found && !names.loading() && !suggestions().length) editor.closeList();
   });
   effect(() => {
     if (trigger() === "slash" && !source().loading() && !suggestions().length) editor.closeList();

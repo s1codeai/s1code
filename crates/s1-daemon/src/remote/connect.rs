@@ -555,7 +555,7 @@ impl Host {
                             label: Some("S1 Connect".into()),
                             ..PairOptions::default()
                         },
-                        Some((&key, wait)),
+                        super::GrantKind::Connect(&key, wait),
                     )?;
                     (grant.code, grant.expires_at)
                 }

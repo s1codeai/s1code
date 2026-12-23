@@ -39,6 +39,9 @@ pub(crate) mod journal;
 mod liveness;
 pub(crate) mod maintenance;
 mod proof;
+pub(super) use proof::nonce;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ssh;
 pub(super) mod uplink;
 pub use catalog::{Catalog, CatalogCleanup, CatalogRow, load, load_report, pin_local, remove};
 #[cfg(not(target_arch = "wasm32"))]
@@ -105,7 +108,29 @@ pub enum Failure {
     TunnelNotEnabled,
     #[error("tunnel_limit")]
     TunnelLimit,
+    #[error("ssh_target")]
+    SshTarget,
+    #[error("ssh_missing")]
+    SshMissing,
+    #[error("ssh_authentication")]
+    SshAuthentication,
+    #[error("ssh_host_unknown")]
+    SshHostUnknown,
+    #[error("ssh_host_changed")]
+    SshHostChanged,
+    #[error("ssh_platform")]
+    SshPlatform,
+    #[error("ssh_setup")]
+    SshSetup,
 }
+
+const SSH: &str = "ssh";
+const SSH_AFTER_OTHERS: Duration = Duration::from_millis(2500);
+
+#[cfg(not(target_arch = "wasm32"))]
+type Link = std::sync::Arc<ssh::Tunnel>;
+#[cfg(target_arch = "wasm32")]
+type Link = std::convert::Infallible;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,12 +140,16 @@ pub enum RouteNetwork {
     Tailnet,
     Vpn,
     Public,
+    Ssh,
 }
 
 pub fn network(origin: &str) -> RouteNetwork {
     let Ok(url) = Url::parse(origin) else {
         return RouteNetwork::Public;
     };
+    if url.scheme() == SSH {
+        return RouteNetwork::Ssh;
+    }
     let host = url
         .host_str()
         .unwrap_or_default()
@@ -144,9 +173,16 @@ pub fn network(origin: &str) -> RouteNetwork {
         if ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]) {
             return RouteNetwork::Vpn;
         }
-        if ip.is_private() {
+        if ip.is_private() || ip.is_link_local() {
             return RouteNetwork::Lan;
         }
+    }
+    if host
+        .parse::<std::net::Ipv6Addr>()
+        .is_ok_and(|ip| ip.is_unique_local() || ip.is_unicast_link_local())
+        || host.ends_with(".local")
+    {
+        return RouteNetwork::Lan;
     }
     RouteNetwork::Public
 }
@@ -159,6 +195,8 @@ pub struct Route {
     pub learned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credential_origin: Option<String>,
+    #[serde(skip)]
+    link: Option<Link>,
     pub id: String,
     pub origin: String,
     pub network: RouteNetwork,
@@ -240,6 +278,7 @@ pub struct Status {
     pub attempt: u32,
     pub retry_at: Option<i64>,
     pub active_route: Option<String>,
+    active_address: Option<String>,
     pub failure: Option<Failure>,
     pub routes: Vec<Route>,
 }
@@ -257,6 +296,7 @@ impl Status {
         self.attempt = self.attempt.saturating_add(1);
         self.phase = Phase::Connecting;
         self.active_route = None;
+        self.active_address = None;
         self.retry_at = None;
         self.failure = None;
         self.failed_hop = None;
@@ -272,6 +312,7 @@ impl Status {
             Phase::Backoff
         };
         self.active_route = None;
+        self.active_address = None;
         self.failure = Some(failure);
         self.retry_at = (!blocked).then(|| now() + wait.as_millis() as i64);
     }
@@ -350,6 +391,39 @@ impl Route {
             .as_deref()
             .unwrap_or(&entry.paired_origin)
     }
+
+    fn address(&self) -> &str {
+        address(&self.origin, self.link.as_ref())
+    }
+
+    async fn linked(&self, preferred: bool, expected: &str) -> Result<Self, Failure> {
+        if self.network != RouteNetwork::Ssh {
+            return Ok(self.clone());
+        }
+        if !preferred {
+            delay(SSH_AFTER_OTHERS).await;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = expected;
+            return Err(Failure::Unsupported);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Ok(Self {
+            link: Some(ssh::open(&self.origin, expected).await?),
+            ..self.clone()
+        })
+    }
+}
+
+fn address<'a>(origin: &'a str, link: Option<&'a Link>) -> &'a str {
+    match link {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(link) => &link.origin,
+        #[cfg(target_arch = "wasm32")]
+        Some(never) => match *never {},
+        None => origin,
+    }
 }
 
 impl Saved {
@@ -389,6 +463,16 @@ impl Saved {
                 }),
         );
         Ok(())
+    }
+    fn remember_link(&mut self, id: &str, link: Option<&Link>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(link) = link
+            && let Some(route) = self.routes.iter_mut().find(|route| route.id == id)
+        {
+            route.link = Some(link.clone());
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (id, link);
     }
     fn credential_at(&self, origin: &str) -> Option<&Credential> {
         if origin == self.paired_origin {
@@ -441,8 +525,7 @@ impl Saved {
         }
         let mut known = std::collections::HashSet::new();
         for route in &self.routes {
-            let url = Url::parse(&route.origin).map_err(|_| Failure::Storage)?;
-            if base(&url).ok().as_deref() != Some(&route.origin)
+            if canonical(&route.origin).as_deref() != Some(&route.origin)
                 || route.id != route.origin
                 || !known.insert(&route.id)
             {
@@ -473,8 +556,17 @@ impl Saved {
             attempt: 0,
             retry_at: None,
             active_route: None,
+            active_address: None,
             failure: None,
-            routes: self.routes.clone(),
+            routes: self
+                .routes
+                .iter()
+                .cloned()
+                .map(|mut route| {
+                    route.link = None;
+                    route
+                })
+                .collect(),
         }
     }
 }
@@ -484,6 +576,7 @@ pub struct Invitation {
     pub descriptor: Descriptor,
     origin: String,
     code: String,
+    link: Option<Link>,
 }
 
 impl Invitation {
@@ -501,6 +594,31 @@ fn base(url: &Url) -> Result<String, Failure> {
         return Err(Failure::InvalidLink);
     }
     Ok(url.origin().ascii_serialization())
+}
+
+pub fn peer_origin(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    let origin = base(&url).ok()?;
+    if url.path() != "/" || url.fragment().is_some() || url.query().is_some() {
+        return None;
+    }
+    if url.scheme() == "https" {
+        return Some(origin);
+    }
+    let private = match network(&origin) {
+        RouteNetwork::Loopback | RouteNetwork::Vpn => true,
+        RouteNetwork::Tailnet => matches!(url.host(), Some(url::Host::Ipv6(_))),
+        RouteNetwork::Public | RouteNetwork::Lan | RouteNetwork::Ssh => false,
+    };
+    private.then_some(origin)
+}
+
+fn canonical(origin: &str) -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if network(origin) == RouteNetwork::Ssh {
+        return ssh::origin(origin).ok();
+    }
+    base(&Url::parse(origin).ok()?).ok()
 }
 
 pub fn pairing_links(origin: &str, code: &str) -> Result<(Url, Url), Failure> {
@@ -533,7 +651,7 @@ pub fn incoming_pairing(raw: &str) -> Option<(String, Option<String>)> {
     Some((url.into(), Some(format!("{origin}/"))))
 }
 
-fn parse(raw: &str) -> Result<(String, String), Failure> {
+pub(super) fn parse(raw: &str) -> Result<(String, String), Failure> {
     let mut url = Url::parse(raw.trim()).map_err(|_| Failure::InvalidLink)?;
     if url.scheme() == "s1code" && url.host_str() == Some("pair") {
         let link = url
@@ -557,7 +675,47 @@ fn parse(raw: &str) -> Result<(String, String), Failure> {
 const HTTP_LIMIT: Duration = Duration::from_secs(10);
 
 #[cfg(not(target_arch = "wasm32"))]
-type Http = reqwest::Client;
+#[derive(Clone)]
+struct Http {
+    direct: reqwest::Client,
+    public: reqwest::Client,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Http {
+    fn through(public: reqwest::ClientBuilder) -> Result<Self, Failure> {
+        let build = |builder: reqwest::ClientBuilder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_idle_timeout(Duration::from_secs(30))
+                .build()
+                .map_err(|_| Failure::EndpointUnavailable)
+        };
+        Ok(Self {
+            direct: build(reqwest::Client::builder().no_proxy())?,
+            public: build(public)?,
+        })
+    }
+
+    fn request(&self, method: reqwest::Method, url: &str) -> reqwest::RequestBuilder {
+        let client = if direct(url) {
+            &self.direct
+        } else {
+            &self.public
+        };
+        client.request(method, url)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn direct(url: &str) -> bool {
+    match network(url) {
+        RouteNetwork::Loopback | RouteNetwork::Lan | RouteNetwork::Tailnet | RouteNetwork::Vpn => {
+            true
+        }
+        RouteNetwork::Public | RouteNetwork::Ssh => false,
+    }
+}
 #[cfg(target_arch = "wasm32")]
 type Http = std::rc::Rc<dyn web::Host>;
 
@@ -570,11 +728,7 @@ fn http() -> Result<Http, Failure> {
     if let Some(client) = pool.as_ref() {
         return Ok(client.clone());
     }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .pool_idle_timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|_| Failure::EndpointUnavailable)?;
+    let client = Http::through(reqwest::Client::builder())?;
     *pool = Some(client.clone());
     Ok(client)
 }
@@ -623,7 +777,7 @@ async fn fetch(
         #[cfg(not(target_arch = "wasm32"))]
         let (status, bytes) = {
             let mut request =
-                client.request(method.parse().map_err(|_| Failure::InvalidLink)?, url);
+                client.request(method.parse().map_err(|_| Failure::InvalidLink)?, &url);
             for (name, value) in headers {
                 request = request.header(name, value)
             }
@@ -675,7 +829,7 @@ async fn response<T: serde::de::DeserializeOwned>(
         401 if code.as_deref() == Some("invalid_dpop_proof") => Err(Failure::InvalidResponse),
         401 => Err(Failure::Authentication),
         403 if code.as_deref() == Some("approval_pending") => Err(Failure::ApprovalPending),
-        403 => Err(Failure::Permission),
+        403 if code.is_some() => Err(Failure::Permission),
         400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
         426 if authenticated_ticket && code.as_deref() == Some("protocol_mismatch") => {
             #[derive(Deserialize)]
@@ -747,11 +901,29 @@ pub async fn preview(raw: &str) -> Result<Invitation, Failure> {
         descriptor,
         origin,
         code,
+        link: None,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn preview_ssh(target: &str) -> Result<Invitation, Failure> {
+    let (origin, link, code) = ssh::pair(target).await?;
+    let descriptor = descriptor(&http()?, &link.origin).await?;
+    if descriptor.environment_id != link.environment {
+        return Err(Failure::IdentityMismatch);
+    }
+    check_pairing_major(PROTOCOL_VERSION.major, descriptor.protocol_version.major)?;
+    Ok(Invitation {
+        descriptor,
+        origin,
+        code,
+        link: Some(link),
     })
 }
 
 pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Failure> {
-    let current = descriptor(&http()?, &invitation.origin).await?;
+    let dialed = address(&invitation.origin, invitation.link.as_ref());
+    let current = descriptor(&http()?, dialed).await?;
     if current.environment_id != invitation.descriptor.environment_id {
         return Err(Failure::IdentityMismatch);
     }
@@ -771,10 +943,12 @@ async fn redeem(
         descriptor: desc,
         origin,
         code,
+        link,
     } = invitation;
     check_pairing_major(PROTOCOL_VERSION.major, desc.protocol_version.major)?;
     let renewable = desc.capabilities.access_token_renewal;
-    let issued = exchange(&origin, code, label, transport, renewable).await?;
+    let dialed = address(&origin, link.as_ref());
+    let issued = exchange(dialed, code, label, transport, renewable).await?;
     let mut entry = Saved {
         connection_revision: None,
         revision: 0,
@@ -792,6 +966,7 @@ async fn redeem(
         alternates: BTreeMap::new(),
     };
     entry.routes = routes(&entry, &desc.direct_endpoints, &entry.paired_origin);
+    entry.remember_link(&entry.paired_origin.clone(), link.as_ref());
     Ok(entry)
 }
 
@@ -1016,7 +1191,7 @@ pub async fn preview_code(host: &str, code: &str) -> Result<Invitation, Failure>
 
 fn reported_network(origin: &str, reported: &[DirectEndpoint]) -> RouteNetwork {
     let inferred = network(origin);
-    if inferred == RouteNetwork::Loopback {
+    if matches!(inferred, RouteNetwork::Loopback | RouteNetwork::Ssh) {
         return inferred;
     }
     reported
@@ -1045,6 +1220,7 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
                 network: reported_network(&entry.paired_origin, reported),
                 learned: false,
                 credential_origin: None,
+                link: None,
             },
         );
     }
@@ -1066,6 +1242,7 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
             origin,
             learned: true,
             credential_origin: Some(issuer.into()),
+            link: None,
         };
         if entry.credential_for(&route).is_some() {
             list.push(route)
@@ -1085,6 +1262,7 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
                 RouteNetwork::Lan => 1,
                 RouteNetwork::Tailnet | RouteNetwork::Vpn => 2,
                 RouteNetwork::Public => 3,
+                RouteNetwork::Ssh => 4,
             },
         )
     });
@@ -1111,7 +1289,7 @@ fn refused(status: u16, headers: &reqwest::header::HeaderMap) -> Option<Failure>
 async fn native_socket(client: &Http, url: Url) -> Result<Connection, Failure> {
     use s1_transport::websocket::{Error, Upgrade, connect};
     let offer = Upgrade::offer();
-    let mut request = client.get(url.clone());
+    let mut request = client.request(reqwest::Method::GET, url.as_str());
     for (name, value) in offer.headers() {
         request = request.header(name, value);
     }
@@ -1150,7 +1328,7 @@ async fn ticket(
 ) -> Result<Ticket, Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
     let bound = credential.proof_expires_at.is_some();
-    let target = format!("{}{}", route.origin, remote::RPC_TICKET);
+    let target = format!("{}{}", route.address(), remote::RPC_TICKET);
     let scheme = if bound { "DPoP" } else { "Bearer" };
     let mut headers = vec![
         (
@@ -1183,7 +1361,7 @@ async fn socket(
     maintenance: bool,
 ) -> Result<Connection, Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
-    let mut url = Url::parse(&route.origin).map_err(|_| Failure::InvalidLink)?;
+    let mut url = Url::parse(route.address()).map_err(|_| Failure::InvalidLink)?;
     url.set_path(remote::SOCKET);
     let dpop = if credential.proof_expires_at.is_some() {
         Some(proof::sign("GET", url.as_str(), Some(&ticket.ticket)).await?)
@@ -1501,7 +1679,7 @@ async fn renew_direct(
     route: &Route,
     credential: &Credential,
 ) -> Result<Credential, Failure> {
-    let target = format!("{}{}", route.origin, remote::TOKEN);
+    let target = format!("{}{}", route.address(), remote::TOKEN);
     let signed = proof::sign("POST", &target, None).await?;
     let body = Exchange {
         grant_type: remote::EXCHANGE.into(),
@@ -1554,12 +1732,13 @@ struct Admitted {
 async fn admit(
     client: &Http,
     mut entry: Saved,
-    route: &Route,
+    route: Route,
     eager: bool,
 ) -> Result<Option<Admitted>, Failure> {
+    let route = &route;
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
     let guarded = credential.proof_expires_at.is_some() || route.origin.starts_with("https:");
-    if !guarded || credential.expiring() && !eager {
+    if route.network == RouteNetwork::Ssh || !guarded || credential.expiring() && !eager {
         return Ok(None);
     }
     let renewed = renewed(client, &entry, route).await?;
@@ -1571,11 +1750,13 @@ async fn admit(
 }
 
 struct Reached<A: Future> {
+    route: Route,
     descriptor: Descriptor,
     admission: std::pin::Pin<Box<MaybeDone<A>>>,
 }
 
 async fn reach<A: Future>(
+    route: Route,
     probe: impl Future<Output = Result<Descriptor, Failure>>,
     admission: A,
 ) -> Result<Reached<A>, Failure> {
@@ -1586,9 +1767,28 @@ async fn reach<A: Future>(
         Either::Right(((), probe)) => probe.await?,
     };
     Ok(Reached {
+        route,
         descriptor,
         admission,
     })
+}
+
+async fn reach_route(
+    client: &Http,
+    saved: &Saved,
+    route: &Route,
+    preferred: bool,
+    eager: bool,
+) -> Result<Reached<impl Future<Output = Result<Option<Admitted>, Failure>>>, Failure> {
+    let cloud = saved
+        .credential_for(route)
+        .and_then(|c| c.connect.as_ref())
+        .filter(|_| route.connect);
+    let route = route.linked(preferred, &saved.id).await?;
+    let dialed = route.clone();
+    let probe = connect::probe(client, dialed.address(), cloud, &saved.id);
+    let admission = admit(client, saved.clone(), route.clone(), eager);
+    reach(route, probe, admission).await
 }
 
 async fn open(
@@ -1607,14 +1807,11 @@ async fn open(
         .filter(|(_, route)| saved.credential_for(route).is_some())
     {
         let (client, saved) = (&client, &saved);
-        let cloud = saved
-            .credential_for(route)
-            .and_then(|c| c.connect.as_ref())
-            .filter(|_| route.connect);
         probes.push(async move {
-            let probe = connect::probe(client, &route.origin, cloud, &saved.id);
-            let admission = admit(client, saved.clone(), route, approach.eager);
-            (i, reach(probe, admission).await)
+            (
+                i,
+                reach_route(client, saved, route, i == 0, approach.eager).await,
+            )
         });
     }
     let mut ready = BTreeMap::<usize, Reached<_>>::new();
@@ -1629,17 +1826,17 @@ async fn open(
             let Some((i, reached)) = ready.pop_first() else {
                 continue;
             };
-            let route = &candidates[i];
+            let route = &reached.route.clone();
             let mut hop = Hop::Discovery;
             let server_version = reached.descriptor.server_version.clone();
-            match open_route(&client, entry, route, &mut hop, reached, &approach.catchup).await {
+            match open_route(&client, entry, &mut hop, reached, &approach.catchup).await {
                 Ok(lease) => {
                     status.route_outcome(route, Hop::Live, None);
                     return Ok(lease);
                 }
                 Err(error) => {
                     if error == Failure::DaemonUpdateRequired {
-                        older.insert(i, (hop, server_version));
+                        older.insert(i, (hop, server_version, route.clone()));
                     } else if error == Failure::ClientUpdateRequired {
                         newer = Some((hop, server_version));
                     }
@@ -1677,7 +1874,7 @@ async fn open(
         status.server_version = version;
         return Err(Failure::ClientUpdateRequired);
     }
-    if let Some((_, (hop, version))) = older.first_key_value() {
+    if let Some((_, (hop, version, _))) = older.first_key_value() {
         status.failed_hop = Some(*hop);
         status.server_version.clone_from(version);
         let failure = if approach.recovering {
@@ -1686,7 +1883,7 @@ async fn open(
             maintenance::diagnose(
                 &client,
                 entry,
-                older.keys().map(|&i| &candidates[i]),
+                older.values().map(|(_, _, route)| route),
                 status,
                 recovery,
             )
@@ -1700,15 +1897,16 @@ async fn open(
 async fn open_route<A: Future<Output = Result<Option<Admitted>, Failure>>>(
     client: &Http,
     entry: &mut Saved,
-    route: &Route,
     hop: &mut Hop,
     reached: Reached<A>,
     catchup: &Catchup<'_>,
 ) -> Result<Lease, Failure> {
     let Reached {
+        route,
         descriptor,
         mut admission,
     } = reached;
+    let route = &route;
     if let Some(error) = major_mismatch(PROTOCOL_VERSION.major, descriptor.protocol_version.major) {
         return Err(error);
     }
@@ -1790,6 +1988,7 @@ async fn restart_requested(wake: &mut watch::Receiver<Wake>) -> bool {
 
 fn learn(entry: &mut Saved, desc: &Descriptor, route: &Route) {
     entry.routes = routes(entry, &desc.direct_endpoints, route.issuer(entry));
+    entry.remember_link(&route.id, route.link.as_ref());
     entry.label = desc.label.clone();
     entry.ssh_targets = desc.ssh_targets.clone();
     if desc.server_version.is_some() {
@@ -1810,6 +2009,7 @@ fn connected(status: &mut Status, entry: &Saved, route: &Route) {
     status.retry_at = None;
     status.maintenance = None;
     status.active_route = Some(route.id.clone());
+    status.active_address = Some(route.address().to_owned());
     status.failure = None;
     status.failed_hop = None;
 }
@@ -1829,6 +2029,12 @@ fn retry_delay(
             | Failure::DaemonUpdateRequired
             | Failure::IdentityMismatch
             | Failure::InvalidLink
+            | Failure::SshTarget
+            | Failure::SshMissing
+            | Failure::SshAuthentication
+            | Failure::SshHostUnknown
+            | Failure::SshHostChanged
+            | Failure::SshPlatform
     );
     let wait = if quick {
         Duration::ZERO
@@ -1853,6 +2059,7 @@ async fn wait_for_network(
         status.phase = Phase::Offline;
         status.maintenance = None;
         status.active_route = None;
+        status.active_address = None;
         status.retry_at = None;
         status.failure = Some(Failure::EndpointUnavailable);
         if updates.send(Update::Remote(status.clone())).await.is_err() {
@@ -2442,6 +2649,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn admission_runs_beside_the_probe_and_never_holds_a_route_back() {
+        let route = saved("https://host.invalid").routes[0].clone();
         let started = tokio::time::Instant::now();
         let after = async |seconds| {
             delay(Duration::from_secs(seconds)).await;
@@ -2451,7 +2659,7 @@ mod tests {
             delay(Duration::from_secs(2)).await;
             Ok(described())
         };
-        let mut reached = reach(probe, after(3)).await.unwrap();
+        let mut reached = reach(route.clone(), probe, after(3)).await.unwrap();
         assert_eq!(started.elapsed(), Duration::from_secs(2));
         reached.admission.as_mut().await;
         assert_eq!(reached.admission.as_mut().take_output(), Some(3));
@@ -2461,7 +2669,10 @@ mod tests {
             delay(Duration::from_secs(2)).await;
             Err(Failure::Timeout)
         };
-        assert_eq!(reach(probe, after(60)).await.err(), Some(Failure::Timeout));
+        assert_eq!(
+            reach(route, probe, after(60)).await.err(),
+            Some(Failure::Timeout)
+        );
         assert_eq!(started.elapsed(), Duration::from_secs(5));
     }
 
@@ -2469,12 +2680,12 @@ mod tests {
     async fn a_plain_token_waits_until_the_host_has_shown_its_identity() {
         let client = http().unwrap();
         let entry = saved("http://192.168.1.8");
-        let admitted = admit(&client, entry.clone(), &entry.routes[0], true).await;
+        let admitted = admit(&client, entry.clone(), entry.routes[0].clone(), true).await;
         assert!(matches!(admitted, Ok(None)));
 
         let mut expired = saved("https://host.invalid");
         expired.credential.proof_expires_at = Some(0);
-        let admitted = admit(&client, expired.clone(), &expired.routes[0], false).await;
+        let admitted = admit(&client, expired.clone(), expired.routes[0].clone(), false).await;
         assert!(matches!(admitted, Ok(None)));
     }
 
@@ -2502,9 +2713,65 @@ mod tests {
         Url::parse(&origin).unwrap()
     }
 
+    async fn replying(status: &'static str, body: &'static str) -> Url {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut asked = Vec::new();
+                while !asked.ends_with(b"\r\n\r\n") {
+                    asked.push(stream.read_u8().await.unwrap());
+                }
+                let length = body.len();
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        Url::parse(&origin).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_proxy_serves_public_addresses_only_and_its_refusal_is_not_a_permission() {
+        let proxy = replying("403 Forbidden", "").await;
+        let host = replying("200 OK", "1").await;
+        let client = Http::through(
+            reqwest::Client::builder().proxy(reqwest::Proxy::all(proxy.as_str()).unwrap()),
+        )
+        .unwrap();
+        let ask = async |origin: &str| {
+            response::<u8>(&client, "GET", format!("{origin}path"), vec![], vec![]).await
+        };
+        assert_eq!(ask(host.as_str()).await, Ok(1));
+        assert_eq!(
+            ask("http://public.invalid/").await,
+            Err(Failure::EndpointUnavailable)
+        );
+        for private in [
+            "http://192.168.1.4:4100",
+            "http://10.112.0.2:18791",
+            "http://100.65.5.2",
+            "https://host.tail.ts.net",
+            "http://[fd7a:115c:a1e0::1]:4100",
+            "http://127.0.0.1:4100",
+        ] {
+            assert!(direct(private), "{private}");
+        }
+        for public in ["https://relay.example.com", "http://203.0.113.7:4100"] {
+            assert!(!direct(public), "{public}");
+        }
+
+        let host = replying("403 Forbidden", r#"{"code":"insufficient_scope"}"#).await;
+        assert_eq!(ask(host.as_str()).await, Err(Failure::Permission));
+    }
+
     #[tokio::test]
     async fn a_refused_upgrade_names_its_reason_and_a_broken_one_is_tried_directly() {
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = Http::through(reqwest::Client::builder()).unwrap();
         for (answers, failure) in [
             (
                 &["426 Upgrade Required\r\nx-s1-protocol-major: 65535"][..],
@@ -2697,6 +2964,39 @@ mod tests {
     }
 
     #[test]
+    fn an_ssh_route_keeps_its_target_and_shares_its_credential_with_secure_routes_only() {
+        let mut entry = saved("ssh://me@box:2200");
+        entry.validate().unwrap();
+        entry.routes[0].network = network(&entry.paired_origin);
+        assert_eq!(entry.routes[0].network, RouteNetwork::Ssh);
+
+        let kept: Saved = serde_json::from_value(serde_json::to_value(&entry).unwrap()).unwrap();
+        assert_eq!(kept.routes, entry.routes);
+        for origin in ["ssh://me@box:2200/", "ssh://-oProxyCommand=x", "ftp://box"] {
+            assert_eq!(saved(origin).validate(), Err(Failure::Storage), "{origin}");
+        }
+        let endpoint = |url: &str, kind| DirectEndpoint {
+            http_base_url: url.into(),
+            kind,
+        };
+        let reported = [
+            endpoint("http://192.168.1.4:4100", Network::Lan),
+            endpoint("https://box.tail.ts.net", Network::Tailnet),
+        ];
+        let origins: Vec<_> = routes(&entry, &reported, "ssh://me@box:2200")
+            .into_iter()
+            .map(|route| route.origin)
+            .collect();
+        assert_eq!(
+            origins,
+            [
+                "https://box.tail.ts.net".to_owned(),
+                "ssh://me@box:2200".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn legacy_catalog_obeys_issuing_transport_before_dial() {
         let saved: Saved = serde_json::from_value(serde_json::json!({
             "id":"fae55131-29bc-4927-b737-fff6dd256c77", "label":"Host",
@@ -2711,6 +3011,15 @@ mod tests {
         assert_eq!(network("http://[::ffff:127.0.0.1]"), RouteNetwork::Loopback);
         assert_eq!(network("http://[fd7a:115c:a1e0::5]"), RouteNetwork::Tailnet);
         assert_eq!(network("http://100.70.0.1"), RouteNetwork::Vpn);
+        for nearby in [
+            "http://studio.local:4100",
+            "http://169.254.3.4:4100",
+            "http://[fe80::1]:4100",
+            "http://[fd00::5]:4100",
+        ] {
+            assert_eq!(network(nearby), RouteNetwork::Lan, "{nearby}");
+        }
+        assert_eq!(network("http://studio.example"), RouteNetwork::Public);
         assert!(saved.credential_for(&saved.routes[1]).is_none());
         let mut unclassified = saved;
         unclassified.routes[0].network = RouteNetwork::Lan;

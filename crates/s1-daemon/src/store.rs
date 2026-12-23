@@ -25,6 +25,7 @@ mod checkpoints;
 mod connect;
 mod events;
 mod history;
+mod link_cards;
 mod permissions;
 mod projects;
 mod queue;
@@ -48,9 +49,9 @@ pub(crate) use events::TimelinePage;
 pub use queue::{Dispatch, Enqueued, NewMessage, Placement, QueuedMessage, QueuedTransition};
 pub(crate) use queue::{QueueMutation, RemovedMessage};
 pub(crate) use readers::TimelineReader;
-pub use tasks::{DelegatedTask, TaskUpdate};
+pub use tasks::{DelegatedTask, RemoteChild, TaskUpdate};
 pub use threads::UpdatedAt;
-pub(crate) use threads::{BranchName, Launch, ThreadInitialization};
+pub(crate) use threads::{BranchName, Launch, PEER_SESSION, ThreadInitialization};
 pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]

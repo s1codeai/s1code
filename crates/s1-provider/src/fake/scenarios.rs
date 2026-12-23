@@ -252,6 +252,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Orchestration(Flow::Inbox)],
     ),
     scenario(
+        "link-machine",
+        "Ask the user to link another machine",
+        &[Orchestration(Flow::MachineLink)],
+    ),
+    scenario(
         "secret",
         "Show a message mid-turn and ask for a staging login",
         &[Orchestration(Flow::Secret)],
@@ -895,6 +900,7 @@ impl Turn<'_> {
             Delegate => ItemBody::Delegation {
                 task_id: TaskId::from_raw(self.key("task")),
                 child_thread_id: None,
+                child_environment_id: None,
                 agent_id: "fake".into(),
                 task: "Review parser cases".into(),
                 task_status: DelegationStatus::Running,
@@ -908,12 +914,14 @@ impl Turn<'_> {
             ItemBody::Delegation {
                 task_id,
                 child_thread_id,
+                child_environment_id,
                 agent_id,
                 task,
                 ..
             } => ItemBody::Delegation {
                 task_id,
                 child_thread_id,
+                child_environment_id,
                 agent_id,
                 task,
                 task_status: DelegationStatus::Completed,

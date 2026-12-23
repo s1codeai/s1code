@@ -232,6 +232,7 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
+            | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. } => None,
         })

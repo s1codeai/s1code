@@ -37,6 +37,7 @@ use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::{ActionResult, Bridge};
 use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
+use crate::codes::PeerAccess;
 use crate::codes::UpdateChannel;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
@@ -50,7 +51,11 @@ use crate::forge_list::{
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
-use crate::live::remote::{IncomingPairing, PairingPreview};
+use crate::live::remote::{IncomingPairing, PairingPreview, SshPromptView};
+use crate::peers::reading::LinkedThreadView;
+use crate::peers::{
+    self, MachineNamesView, PeerListView, PeerOutcome, PeerPreviewView, PeerRemoval,
+};
 use crate::pr_panel::{
     self, MergePlanView, PullRequestActionOutcome, PullRequestPanelKey, PullRequestPanelLoad,
     PullRequestStackLoad, StackPinView, StackRebaseResult,
@@ -375,6 +380,11 @@ impl Client {
         live::set_local_enabled(enabled).await
     }
 
+    pub async fn close_ssh_tunnels() {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = live::remote::offload(s1_client_core::net::remote::ssh::close_all()).await;
+    }
+
     pub async fn stop_local_for_quit() -> ActionResult {
         #[cfg(not(target_arch = "wasm32"))]
         return live::stop_local_for_quit().await;
@@ -409,6 +419,34 @@ impl Client {
     ) -> PairingPreview {
         live::configure(sys);
         live::remote::preview(address_or_link, code, expected_env_id).await
+    }
+    pub fn on_ssh_prompts(#[args(prompts)] listener: Callback<Vec<SshPromptView>>) -> Stop {
+        live::remote::listen_ssh(listener)
+    }
+
+    pub fn answer_ssh_prompt(id: String, answer: Option<String>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        s1_client_core::net::remote::ssh::answer(&id, answer);
+        #[cfg(target_arch = "wasm32")]
+        let _ = (id, answer);
+    }
+
+    pub fn cancel_ssh_preview() {
+        live::remote::cancel_ssh_preview();
+    }
+
+    pub async fn preview_ssh_pairing(
+        target: String,
+        user: String,
+        port: String,
+        expected_env_id: Option<String>,
+        sys: System,
+    ) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview_ssh(target, user, port, expected_env_id).await
+    }
+    pub async fn ssh_hosts() -> Vec<String> {
+        live::remote::ssh_hosts().await
     }
     pub async fn rename_environment(env_id: String, name: String) -> ActionResult {
         let session = match rpc::session(&env_id) {
@@ -539,6 +577,79 @@ impl Client {
             }
         }
     }
+    pub fn on_linked_thread(
+        source: String,
+        environment: String,
+        thread: String,
+        #[args(page)] listener: Callback<LinkedThreadView>,
+    ) -> Stop {
+        peers::reading::watch(&source, environment, thread, listener)
+    }
+
+    pub fn earlier_linked_thread(key: String) -> bool {
+        peers::reading::earlier(&key)
+    }
+
+    pub async fn answer_link_request(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        target: Option<String>,
+    ) -> ActionResult {
+        use s1_protocol::peer::{Answer, Decision};
+        let params = Answer {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: s1_protocol::ids::ItemId::from_raw(item_id),
+            decision: target.map_or(Decision::Decline, |environment_id| Decision::UseExisting {
+                environment_id,
+            }),
+        };
+        actions::perform::<s1_protocol::ops::PeerAnswer>(&env_id, &params).await
+    }
+
+    pub async fn pair_through_peer(
+        source: String,
+        target: String,
+        label: String,
+    ) -> PairingPreview {
+        peers::pair(source, target, label).await
+    }
+    pub async fn machine_names(source: String) -> MachineNamesView {
+        peers::names(&source).await
+    }
+
+    pub async fn peer_links(source: String) -> PeerListView {
+        peers::list(&source).await
+    }
+    pub async fn preview_peer(
+        source: String,
+        targets: Vec<String>,
+        access: PeerAccess,
+    ) -> PeerPreviewView {
+        peers::preview(&source, targets, access).await
+    }
+    pub async fn link_peer(
+        source: String,
+        target: String,
+        access: PeerAccess,
+        back: bool,
+        via: Option<String>,
+    ) -> PeerOutcome {
+        peers::link(&source, &target, access, back, via).await
+    }
+    pub async fn link_peer_with_code(
+        source: String,
+        address: String,
+        code: String,
+        access: PeerAccess,
+        expected: Option<String>,
+    ) -> PeerOutcome {
+        peers::manual(&source, &address, &code, access, expected).await
+    }
+    pub async fn unlink_peer(source: String, target: String) -> PeerRemoval {
+        peers::remove(&source, target).await
+    }
+
     pub async fn host_access(env_id: String) -> HostAccessView {
         access::snapshot(&env_id).await
     }

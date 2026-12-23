@@ -48,6 +48,43 @@ for (const [locale, reason] of [
   });
 }
 
+for (const [locale, reason] of [
+  ["en", "Enter a host like me@server"],
+  ["zh-CN", "请输入主机，例如 me@server"],
+] as const) {
+  test(`adding an SSH host validates optional overrides and switches back to a pairing link in ${locale}`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
+    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-machines");
+    await app.waitFor("id:env-map");
+    await app.press("id:env-map-node-add");
+    await app.waitFor("id:add-machine-ssh");
+    await app.press("id:add-machine-ssh");
+    await app.waitFor("id:pair-dialog");
+    expect(missingKeys(app.texts())).toEqual([]);
+    expect(app.enabled("id:pair-continue")).toBe(false);
+    await app.waitFor("id:pair-ssh-user");
+    await app.type("id:pair-link", "me@server");
+    await app.type("id:pair-ssh-port", "65536");
+    await app.waitFor("id:pair-error");
+    expect(app.enabled("id:pair-continue")).toBe(false);
+    await app.press("id:pair-method-link");
+    await app.waitFor("id:pair-ssh-user", { state: "gone" });
+    await app.type("id:pair-link", "example.test");
+    await app.waitFor("id:pair-code");
+    await app.press("id:pair-method-ssh");
+    await app.waitFor("id:pair-ssh-port");
+    expect(app.enabled("id:pair-continue")).toBe(false);
+    await app.type("id:pair-link", "me@-server");
+    expect(app.shows("id:pair-code")).toBe(false);
+    await app.press("id:pair-continue");
+    await app.waitFor(`id:pair-dialog >> text:${reason}`);
+    await app.press("id:pair-cancel");
+    await app.waitFor("id:pair-dialog", { state: "gone" });
+  });
+}
+
 test("without this computer the map lists only remote machines and the empty state offers a way back", async () => {
   const app = await open("./RemoteOnlyHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitFor("id:env-map-node-studio");

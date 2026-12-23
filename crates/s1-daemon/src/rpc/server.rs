@@ -1,6 +1,6 @@
 mod desktop;
 mod preview;
-mod timeline;
+pub(crate) mod timeline;
 
 use timeline::{ThreadFollow, ThreadOutput, forward_thread, open_thread};
 
@@ -90,6 +90,15 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::ConnectProof::NAME,
     s1_protocol::ops::ConnectInstall::NAME,
     s1_protocol::ops::ConnectHost::NAME,
+    s1_protocol::ops::PeerCreate::NAME,
+    s1_protocol::ops::PeerList::NAME,
+    s1_protocol::ops::PeerAnswer::NAME,
+    s1_protocol::ops::PeerRead::NAME,
+    s1_protocol::ops::PeerNames::NAME,
+    s1_protocol::ops::PeerClose::NAME,
+    s1_protocol::ops::PeerPair::NAME,
+    s1_protocol::ops::PeerIssue::NAME,
+    s1_protocol::ops::PeerRemove::NAME,
     s1_protocol::ops::PairIssue::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::ServeConfigure::NAME,
@@ -377,8 +386,15 @@ fn page_error(thread: &ThreadId, error: crate::store::StoreError) -> RpcError {
 
 fn history_page(store: &Store, request: &Request) -> Result<serde_json::Value, RpcError> {
     let params = request.params::<Timeline<ThreadHistory>>()?;
+    serde_json::to_value(history_for(store, params)?).map_err(RpcError::internal)
+}
+
+pub(crate) fn history_for(
+    store: &Store,
+    params: s1_protocol::ops::TimelineParams<s1_protocol::ops::ThreadHistoryParams>,
+) -> Result<HistoryPage, RpcError> {
     let p = params.read;
-    let page = store
+    store
         .read_timeline(|reader| {
             let (items, has_more) = reader.history_page(
                 &p.thread_id,
@@ -393,8 +409,7 @@ fn history_page(store: &Store, request: &Request) -> Result<serde_json::Value, R
                 has_more,
             })
         })
-        .map_err(|error| page_error(&p.thread_id, error))?;
-    serde_json::to_value(page).map_err(RpcError::internal)
+        .map_err(|error| page_error(&p.thread_id, error))
 }
 
 impl Client {
@@ -507,7 +522,11 @@ impl Client {
             }
         };
         match request.op.as_str() {
-            s1_protocol::ops::ConnectWait::NAME => self.wait_connect(request).await,
+            name if name == s1_protocol::ops::ConnectWait::NAME
+                || crate::remote::peer::handles_rpc(name) =>
+            {
+                self.wait_remote(request).await
+            }
             s1_protocol::ops::ConnectProof::NAME
             | s1_protocol::ops::ConnectInstall::NAME
             | s1_protocol::ops::ConnectHost::NAME
@@ -520,17 +539,7 @@ impl Client {
             | s1_protocol::ops::OtherSessionsRevoke::NAME
             | s1_protocol::ops::DevicesList::NAME
             | s1_protocol::ops::DeviceRevoke::NAME => {
-                let result = match &self.principal {
-                    Principal::LocalOwner => {
-                        crate::remote::admin(&self.engine, &request, None).await
-                    }
-                    Principal::PairedClient { session, grants } => {
-                        let session = session.current();
-                        crate::remote::admin(&self.engine, &request, Some((&session, grants))).await
-                    }
-                    Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
-                };
-                self.reply(&request.id, result).await;
+                self.administer(&request).await;
             }
             s1_protocol::ops::EnvironmentDescribe::NAME => {
                 let result = self.describe(&request);
@@ -652,12 +661,28 @@ impl Client {
         }
     }
 
-    async fn wait_connect(&self, request: Request) {
-        if self.principal == Principal::DebugWeb {
-            self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()))
-                .await;
-            return;
-        }
+    async fn administer(&self, request: &Request) {
+        let result = match &self.principal {
+            Principal::LocalOwner => crate::remote::admin(&self.engine, request, None).await,
+            Principal::PairedClient { session, grants } => {
+                let session = session.current();
+                crate::remote::admin(&self.engine, request, Some((&session, grants))).await
+            }
+            Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
+        };
+        self.reply(&request.id, result).await;
+    }
+
+    async fn wait_remote(&self, request: Request) {
+        let grants = match &self.principal {
+            Principal::DebugWeb => {
+                self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()))
+                    .await;
+                return;
+            }
+            Principal::PairedClient { grants, .. } => Some(grants.clone()),
+            Principal::LocalOwner => None,
+        };
         let out = self.control.clone();
         let engine = self.engine.clone();
         let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
@@ -667,8 +692,12 @@ impl Client {
         tokio::spawn(async move {
             let _permits = permits;
             let wait = async {
-                let previous = request.params::<s1_protocol::ops::ConnectWait>()?;
                 let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                if crate::remote::peer::handles_rpc(&request.op) {
+                    return crate::remote::peer::admin(&engine, origin, &request, grants.as_ref())
+                        .await;
+                }
+                let previous = request.params::<s1_protocol::ops::ConnectWait>()?;
                 origin.wait_connect(&engine, &previous).await?;
                 Ok(serde_json::json!({}))
             };

@@ -11,6 +11,7 @@ pub(super) enum Flow {
     Worktree,
     Inbox,
     SidebarReview,
+    MachineLink,
     Secret,
 }
 
@@ -174,6 +175,26 @@ impl<'session> Turn<'session> {
             return self
                 .message("Answered the delegated task's question.")
                 .await;
+        }
+        if self.prompt.contains("The user linked a machine")
+            || self.prompt.contains("The user declined to link a machine.")
+        {
+            let mut response = "Received the machine link decision.".to_owned();
+            if let Some((_, id)) = self.prompt.split_once("Use environmentId ")
+                && let Some(id) = id.split_whitespace().next()
+                && let Some(server) = self.mcp
+                && let Ok(threads) = call(
+                    server,
+                    "s1_thread_list",
+                    json!({"environmentId":id,"limit":1}),
+                )
+                .await
+                && let Some(link) = threads["threads"][0]["link"].as_str()
+            {
+                response.push_str("\n\n");
+                response.push_str(link);
+            }
+            return self.message(&response).await;
         }
         self.message("Received the delegated task update.").await
     }
@@ -343,6 +364,9 @@ impl<'session> Turn<'session> {
             Flow::Delegate => self.delegate_reviews().await,
             Flow::Worktree => self.delegate_worktrees().await,
             Flow::Inbox => self.launch_inbox().await,
+            Flow::MachineLink => self.mcp_call("s1_environment_link",json!({
+                "hint":"Build host","reason":"Run the tests on another machine.","requestedAccess":"read-only"
+            })).await,
             Flow::Secret => self.secret_request().await,
         }
     }

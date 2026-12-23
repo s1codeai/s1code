@@ -21,6 +21,7 @@ import { isUnlinked } from "./presentation";
 export type PairRequest = {
   route?: { envId: string; name: string };
   incoming?: Promise<PairingPreview>;
+  ssh?: boolean;
 };
 
 export const pairRequest = signal<PairRequest | null>(null);
@@ -29,6 +30,12 @@ export const defaultDeviceName = () => (platform.os === "web" ? t("remote.pair.w
 
 export function openPairDialog() {
   pairRequest.set({});
+}
+
+export const sshAvailable = () => platform.os !== "web";
+
+export function openSshDialog() {
+  pairRequest.set({ ssh: true });
 }
 
 export function openAddRoute(env: EnvironmentView) {

@@ -21,6 +21,7 @@ import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../sett
 import { openSetting } from "../settings/navigation";
 import { LinkRow, settingText, SwitchRow, Target } from "../settings/rows";
 import { UpdateSubtitle } from "../updates/SettingsUpdates";
+import type { PeerLists } from "./map/peerLines";
 import { MachineAccess } from "./Access";
 import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, toggleEnabled, togglePinned } from "./actions";
 import { LocalConnectionIssue, LocalEnvironmentRow } from "./LocalEnvironment";
@@ -249,7 +250,7 @@ function OnThisMachine(props: { env: EnvironmentView }) {
   );
 }
 
-export function MachineDetail(props: { env: EnvironmentView }) {
+export function MachineDetail(props: { env: EnvironmentView; directory: PeerLists }) {
   const remote = () => props.env.envId !== LOCAL;
   const stopped = () => remote() ? undefined : currentDaemonInfo()?.restartUnavailable;
   return (
@@ -272,7 +273,7 @@ export function MachineDetail(props: { env: EnvironmentView }) {
       </If>
       <If when={stopped()}>{(reason) => <View class="px-3 pt-2"><Txt size="small" tone="4">{failureText(reason())}</Txt></View>}</If>
       <If when={remote()}><Routes env={props.env} /></If>
-      <MachineAccess env={props.env} />
+      <MachineAccess env={props.env} directory={props.directory} />
       <OnThisMachine env={props.env} />
     </View>
   );

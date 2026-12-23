@@ -102,7 +102,7 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         let scope = self
-            .github_scope(self.preview_scope(scope_of(&context)?))
+            .github_scope(self.preview_scope(self.peer_scope(scope_of(&context)?)))
             .await;
         let mut cx = Context::new(&self.engine, &scope);
         cx.exposure = exposure_of(&context)?;
@@ -139,7 +139,7 @@ impl Handler {
         exposure: Option<ToolExposure>,
         context: &RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let scope = scope_of(context)?;
+        let scope = self.peer_scope(scope_of(context)?);
         let scope = match tools::ToolName::parse(name) {
             Some(tool) if tool.pull_request() || tool.issue() || tool == ToolName::ToolSearch => {
                 self.github_scope(self.preview_scope(scope)).await
@@ -157,6 +157,8 @@ impl Handler {
         };
         self.engine.mcp().registry.touch(&scope.thread_id);
         let cx = Context {
+            linked: None,
+            known_questions: None,
             engine: &self.engine,
             scope: &scope,
             exposure,
@@ -213,6 +215,13 @@ impl Handler {
             }
         };
         Ok(result.into())
+    }
+
+    fn peer_scope(&self, mut scope: Scope) -> Scope {
+        if self.engine.remote.get().is_some() && scope.has(Capability::Orchestration) {
+            scope.capabilities.insert(Capability::PeerLinks);
+        }
+        scope
     }
 
     fn preview_scope(&self, mut scope: Scope) -> Scope {

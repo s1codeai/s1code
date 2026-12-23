@@ -287,3 +287,61 @@ test("the sidebar prepares all environments and About activates the same update 
     await peer.stop();
   }
 });
+
+test("agent links use a separate grant and can be removed without disconnecting this app", async ({ page }) => {
+  const source = await startPeer();
+  const target = await startPeer();
+  const id = (name: string) => page.getByTestId(name);
+  try {
+    await target.run("environment", "name", "Peer destination");
+    await page.goto("/");
+    await openMachines(page);
+    await id("env-map-node-add").click();
+    await expect(id("add-machine-link")).toBeVisible();
+    await expect(id("add-machine-ssh")).toHaveCount(0);
+    await id("env-map-node-local").click();
+    await pairFromMachines(page, source.invitation().href);
+    await id("peer-add").click();
+    await id("peer-target").click();
+    await id("peer-target-manual").click();
+    await expect(id("peer-return")).toHaveCount(0);
+    await id("peer-access").click();
+    await id("peer-access-readOnly").click();
+    const address = id("peer-address").locator("input");
+    await address.fill("https://first.invalid");
+    await id("peer-code").locator("input").fill("ONLY-FOR-FIRST");
+    await address.fill("https://second.invalid");
+    await expect(id("peer-code").locator("input")).toHaveValue("");
+    await expect(id("peer-confirm")).toBeDisabled();
+    await address.fill(target.invitation("orchestration:read").href);
+    await expect(id("peer-code")).toHaveCount(0);
+    await id("peer-confirm").click();
+    await expect(id("peer-dialog")).toBeHidden();
+    const row = page.getByTestId(/^peer-row-/);
+    await expect(row).toContainText("Peer destination");
+    await expect(row).toContainText("Reachable");
+    await expect(row).toContainText("Read only");
+    await expect(row).not.toContainText("Each link works once");
+    const indirect = page.getByTestId(/^env-map-via-/);
+    await expect(indirect).toContainText("Peer destination");
+    await indirect.click();
+    await expect(id("env-map-link-details")).toContainText("Read only");
+    await expect(id("env-map-pair")).toHaveCount(0);
+    await expect(page.getByTestId(/^env-map-path-/)).toContainText("→ Peer destination");
+    await expect(page.getByTestId(/^peer-pair-/)).toHaveCount(0);
+    const devices = target.command("devices", "list");
+    const device = devices.split("\n").find(line => line.includes("\tpaired\ts1code"))!.split("\t")[0];
+    await target.run("devices", "revoke", device);
+    await id("peer-refresh").click();
+    await expect(row).toContainText("Access expired");
+    await expect(id("env-map-link-details")).toContainText("Access expired");
+    await page.getByTestId(/^peer-remove-/).click();
+    await id("confirm-accept").click();
+    await expect(row).toHaveCount(0);
+    await expect(indirect).toHaveCount(0);
+    await expect(id("env-map-link-details")).toHaveCount(0);
+    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+  } finally {
+    await Promise.all([source.stop(), target.stop()]);
+  }
+});

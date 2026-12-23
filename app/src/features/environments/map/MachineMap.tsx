@@ -9,6 +9,8 @@ import { motionEnabled, travelPhase } from "../../../ui/motion";
 import { Pressable } from "../../../ui/Pressable";
 import { softCard } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
+import { PeerDirections } from "./PeerDirections";
+import { peerDash, peerWidth, type PeerDirection, type PeerLists } from "./peerLines";
 import { linkNetwork, linkState, linkStyles, machineIcon, machineNote, machineWork, type LinkState } from "./machineLink";
 
 const appWidth = 112;
@@ -21,6 +23,7 @@ type FoldGroup = "offline" | "off";
 type Item =
   | { kind: "machine"; id: string; env: EnvironmentView }
   | { kind: "group"; id: string; group: FoldGroup; count: number; expanded: boolean }
+  | { kind: "through"; id: string; peer: PeerDirection }
   | { kind: "add"; id: string };
 
 type Point = { x: number; y: number };
@@ -50,6 +53,7 @@ function folded(machines: EnvironmentView[], opened: ReadonlySet<string>, select
 }
 
 const machineOf = (item: Item) => item.kind === "machine" ? item.env : undefined;
+const viaItem = (item: Item) => item.kind === "through" ? item.peer : undefined;
 const groupItem = (item: Item) => item.kind === "group" ? item : undefined;
 
 const curve = (wire: Wire, bend: number) => {
@@ -118,6 +122,8 @@ function PlainCard(props: { label: string; icon: "plus" | "chevron-down" | "chev
 
 export function MachineMap(props: {
   machines: EnvironmentView[];
+  directory: PeerLists;
+  refresh: () => void;
   width: number;
   selected: string | null;
   adding: boolean;
@@ -125,10 +131,18 @@ export function MachineMap(props: {
   onAdd: () => void;
 }) {
   const opened = signal(new Set<string>());
-  const items = computed((): Item[] => [...folded(props.machines, opened(), props.selected), { kind: "add", id: "add" }]);
+  const picked = signal<string | null>(null);
+  const graph = () => props.directory.graph();
+  const items = computed((): Item[] => [
+    ...folded(props.machines, opened(), props.selected),
+    ...graph().unsaved.map((peer): Item => ({ kind: "through", id: peer.target, peer })),
+    { kind: "add", id: "add" },
+  ]);
   const drawn = () => props.width >= 560;
   const inner = () => props.width - 32;
-  const edge = () => inner() - clamp(Math.round(inner() * 0.46), 236, 330);
+  const margin = () => graph().lines.length === 0 || props.width < 400 ? 0 : Math.min(72, 30 + graph().lines.length * 8);
+  const right = () => inner() - margin();
+  const edge = () => Math.max(appWidth + badgeRoom + 28, right() - clamp(Math.round(inner() * 0.43), 210, 320));
   const bend = () => edge() - badgeRoom;
   const linked = computed(() => items().flatMap((item, index) => item.kind === "machine" ? [{ env: item.env, y: index * pitch + cardHeight / 2 }] : []));
   const appHeight = () => Math.max(cardHeight, (linked().length - 1) * 10 + 28);
@@ -147,6 +161,35 @@ export function MachineMap(props: {
       };
     });
   });
+  const paths = computed(() => {
+    const positions = new Map(items().map((item, i) => [item.id, i * pitch + cardHeight / 2]));
+    const spans = graph().lines.flatMap((line) => {
+      const start = positions.get(line.first.source);
+      const end = positions.get(line.first.target);
+      return start === undefined || end === undefined ? [] : [{ line, start, end }];
+    });
+    const ports = new Map<number, number[]>();
+    for (const span of spans) {
+      for (const [here, there] of [[span.start, span.end], [span.end, span.start]] as const) {
+        const destinations = ports.get(here) ?? [];
+        destinations.push(there);
+        ports.set(here, destinations);
+      }
+    }
+    for (const [here, list] of ports) {
+      list.sort((a, b) => Math.sign(a - here) - Math.sign(b - here) || b - a);
+    }
+    const offset = (here: number, there: number) => {
+      const list = ports.get(here) ?? [];
+      return here + (list.indexOf(there) - (list.length - 1) / 2) * Math.min(12, 25 / Math.max(1, list.length - 1));
+    };
+    return spans.sort((a, b) => Math.abs(a.start - a.end) - Math.abs(b.start - b.end))
+      .map(({ line, start, end }) => ({ line, start: offset(start, end), end: offset(end, start) }));
+  });
+  const chooseThrough = (id: string) => {
+    const line = graph().lines.find((item) => item.first.target === id);
+    if (line) picked.set(line.id);
+  };
   const runners = () => motionEnabled() ? wires().filter((wire) => wire.running) : [];
   return (
     <View testID="env-map" class={`p-4 ${softCard}`}>
@@ -187,10 +230,45 @@ export function MachineMap(props: {
             )}
           </Each>
         </If>
-        <View class="gap-2" style={{ paddingLeft: drawn() ? edge() : 0 }}>
+        <If when={margin() > 0}>
+          <Canvas class="pointer-events-none absolute inset-0" draw={(cx) => {
+            const x = right() + 1;
+            const arrow = (y: number) => {
+              cx.setLineDash([]);
+              cx.beginPath();
+              cx.moveTo(x + 5, y - 4);
+              cx.lineTo(x, y);
+              cx.lineTo(x + 5, y + 4);
+              cx.stroke();
+            };
+            const all = paths();
+            const indexed = all.map((entry, index) => ({ ...entry, index, active: picked() === entry.line.id }));
+            for (const { line, start, end, index, active } of indexed.sort((a, b) => Number(a.active) - Number(b.active))) {
+              const outer = x + 18 + index * (margin() - 23) / Math.max(1, all.length - 1);
+              const half = (y: number, direction: PeerDirection, to: boolean) => {
+                const link = direction.link;
+                const radius = y === start ? Math.sign(end - start) * 8 : Math.sign(start - end) * 8;
+                cx.lineWidth = peerWidth[link.access] + Number(active) * 0.5;
+                cx.strokeStyle = link.status === "reachable" ? token(active ? "fg-1" : "fg-3") : token("warning");
+                cx.setLineDash(peerDash[link.status]);
+                cx.beginPath();
+                cx.moveTo(x, y);
+                cx.lineTo(outer - 8, y);
+                cx.bezierCurveTo(outer, y, outer, y, outer, y + radius);
+                cx.lineTo(outer, (start + end) / 2);
+                cx.stroke();
+                if (to) arrow(y);
+              };
+              half(start, line.reverse ?? line.first, !!line.reverse);
+              half(end, line.first, true);
+            }
+          }} />
+        </If>
+        <View class="gap-2" style={{ paddingLeft: drawn() ? edge() : 0, paddingRight: margin() }}>
           <Each of={items()} key={(item) => item.id}>
             {(item) => (
               <If when={machineOf(item())} else={
+                <If when={viaItem(item())} else={
                 <If when={groupItem(item())} else={
                   <PlainCard icon="plus" label={t("machines.add")} selected={props.adding} testID="env-map-node-add" onPress={props.onAdd} />
                 }>
@@ -199,15 +277,31 @@ export function MachineMap(props: {
                       testID={`env-map-node-${fold().id}`} onPress={() => opened.update((current) => toggled(current, fold().group, !fold().expanded))} />
                   )}
                 </If>
+                }>
+                  {(peer) => (
+                    <View class={`h-10 border border-dashed border-line-2 ${corner.box}`}>
+                      <Pressable shape="fill" label={peer().link.label} testID={`env-map-via-${peer().target}`}
+                        onPress={() => chooseThrough(peer().target)}>
+                        <View class="min-w-0 flex-1 flex-row items-center gap-2 px-3">
+                          <Icon name="laptop" size={16} tone="3" />
+                          <Txt lines={1} shrink weight="medium">{peer().link.label}</Txt>
+                          <View class="min-w-0 flex-1 items-end"><Txt size="small" lines={1} tone="3">{t("peer.onlyAgent")}</Txt></View>
+                        </View>
+                      </Pressable>
+                    </View>
+                  )}
+                </If>
               }>
                 {(env) => (
-                  <MachineCard env={env()} port={drawn()} selected={!props.adding && props.selected === env().envId} onPress={() => props.onSelect(env().envId)} />
+                  <MachineCard env={env()} port={drawn()} selected={!props.adding && props.selected === env().envId} onPress={() => { picked.set(null); props.onSelect(env().envId); }} />
                 )}
               </If>
             )}
           </Each>
         </View>
       </View>
+      <PeerDirections machines={props.machines} directory={props.directory} selected={props.adding ? null : props.selected}
+        picked={picked()} pick={picked.set} refresh={props.refresh} />
     </View>
   );
 }

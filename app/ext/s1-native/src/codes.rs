@@ -11,7 +11,7 @@ use crate::bridge::Bridge;
 
 use s1_client_core::onboarding as first_run;
 use s1_client_core::updates;
-use s1_protocol::{onboarding, remote, update};
+use s1_protocol::{onboarding, peer, remote, update};
 
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
@@ -60,6 +60,22 @@ mirror!(
         Model,
         Text,
         File
+    }
+);
+mirror!(
+    PeerAccess = peer::Access {
+        ReadOnly,
+        ApprovalRequired,
+        AutoAcceptEdits,
+        Auto,
+        FullAccess
+    }
+);
+mirror!(
+    PeerStatus = peer::Status {
+        Reachable,
+        Unreachable,
+        Expired
     }
 );
 mirror!(AssetPurpose = asset::AssetPurpose { View, Download });
@@ -424,6 +440,13 @@ mirror!(
         RemoteInvalidResponse,
         RemoteEndpointUnavailable,
         RelayError, ApprovalPending, TunnelDown, OriginUnreachable, NotLinked, TunnelPending,TunnelNotEnabled,
+        SshTarget,
+        SshMissing,
+        SshAuthentication,
+        SshHostUnknown,
+        SshHostChanged,
+        SshPlatform,
+        SshSetup,
         EnvironmentMismatch,
         EnvironmentStorage,
         UnknownEnvironment,
@@ -951,6 +974,7 @@ pub enum ItemKind {
     ContextReset,
     System,
     SecretRequest,
+    LinkRequest,
     HtmlRender,
     SentMessage,
 }
@@ -973,6 +997,7 @@ impl From<&item::ItemBody> for ItemKind {
             ContextReset { .. } => Self::ContextReset,
             System { .. } => Self::System,
             SecretRequest { .. } => Self::SecretRequest,
+            LinkRequest { .. } => Self::LinkRequest,
             HtmlRender { .. } => Self::HtmlRender,
             SentMessage { .. } => Self::SentMessage,
         }

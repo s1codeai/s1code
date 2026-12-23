@@ -5,6 +5,7 @@ mod endpoints;
 mod identity;
 mod management;
 pub(crate) mod network_access;
+pub(crate) mod peer;
 pub use connect::{enrollment, unlink_offline};
 pub(crate) use management::admin;
 pub(crate) mod permissions;
@@ -42,6 +43,9 @@ use tokio_tungstenite::{
 };
 
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
+    peer_links: true,
+    link_pairing_for_link: true,
+    linked_thread_read: true,
     result_context: true,
     environment_name: true,
     access_token_renewal: true,
@@ -115,6 +119,7 @@ pub struct Origin {
     invalidation: watch::Sender<()>,
     sockets: std::sync::Mutex<std::collections::HashMap<String, usize>>,
     uploads: upload::Transfers,
+    pub(crate) peers: peer::Peers,
 }
 
 pub struct Prepared {
@@ -145,6 +150,15 @@ pub async fn prepare(
         &home.join("connect-port"),
     )
     .await?;
+    let forwarded = if address.ip().is_unspecified() {
+        endpoints::loopback(address)
+    } else {
+        address
+    };
+    crate::atomic_file::write_atomic(&home.join("remote-listener"), |file| {
+        writeln!(file, "{forwarded}")?;
+        file.sync_all()
+    })?;
     let origin = Origin {
         connect: connect::Host::load(home, tunnel.local_addr()?)?,
         site: site::Site::locate(home),
@@ -165,6 +179,7 @@ pub async fn prepare(
         invalidation: watch::Sender::new(()),
         sockets: Default::default(),
         uploads: Default::default(),
+        peers: peer::Peers::new(home)?,
     };
     engine
         .remote
@@ -224,6 +239,7 @@ async fn bind_retained(mut bind: SocketAddr, port_file: &Path) -> io::Result<Tcp
 
 impl Prepared {
     pub fn activate(self, engine: Arc<Engine>) -> SocketAddr {
+        crate::mcp::tools::tasks::remote::resume(&engine);
         let host = engine.clone();
         tokio::spawn(async move {
             let mut closed = host.closing();
@@ -301,6 +317,13 @@ async fn accept_connections(engine: Arc<Engine>, listener: TcpListener, tunnel: 
     }
 }
 
+enum GrantKind<'a> {
+    Client,
+    Connect(&'a str, bool),
+    Peer(s1_protocol::peer::Access),
+    Via(&'a str, Option<s1_protocol::peer::Access>),
+}
+
 impl Origin {
     pub fn descriptor(&self, engine: &Engine) -> io::Result<Descriptor> {
         let mut direct_endpoints =
@@ -321,10 +344,16 @@ impl Origin {
         engine: &Engine,
         grants: &Grants,
         options: &PairOptions,
-        connect_key: Option<(&str, bool)>,
+        kind: GrantKind<'_>,
     ) -> Result<PairingGrant, AuthError> {
+        use crate::store::remote::GrantSource;
         let nonce = uuid::Uuid::new_v4().to_string();
-        let code = if connect_key.is_some() {
+        let source = match kind {
+            GrantKind::Connect(key, wait) => Some(GrantSource::Connect(&nonce, key, wait)),
+            GrantKind::Via(session, _) => Some(GrantSource::Peer(session)),
+            GrantKind::Client | GrantKind::Peer(_) => None,
+        };
+        let code = if matches!(kind, GrantKind::Connect(_, _)) {
             self.signer.pairing_code(&nonce)
         } else {
             use s1_protocol::connect::PAIRING_ALPHABET as ALPHABET;
@@ -340,15 +369,18 @@ impl Origin {
             + options
                 .ttl_seconds
                 .map_or(GRANT_MS, |n| i64::from(n) * 1000);
-        let id = engine.store().grant(
-            &dpop::digest(&code),
-            options,
-            grants,
-            now,
-            expires_at,
-            connect_key.map(|(key, required)| (nonce.as_str(), key, required)),
-        )?;
+        let digest = match kind {
+            GrantKind::Peer(access) | GrantKind::Via(_, Some(access)) => {
+                peer::pairing_digest(access, &code)
+            }
+            GrantKind::Client | GrantKind::Connect(_, _) | GrantKind::Via(_, None) => {
+                dpop::digest(&code)
+            }
+        };
         let (origin, endpoints) = self.share_endpoints(engine)?;
+        let id = engine
+            .store()
+            .grant(&digest, options, grants, now, expires_at, source)?;
         Ok(PairingGrant {
             https_pending: false,
             code,
@@ -762,13 +794,17 @@ async fn route(
                 .callback(&engine, origin, request.into_body(), mint)
                 .await;
         }
-        if path != SOCKET && !CALLS.contains(&path) {
+        if path != SOCKET && !CALLS.contains(&path) && !peer::handles(path) {
             return Ok(empty(StatusCode::NOT_FOUND));
         }
         Some(origin.connect.endpoint().ok_or(AuthError::Invalid)?)
     } else {
         None
     };
+    if *method == Method::POST && peer::handles(path) {
+        let external = proof_url(&request, origin, peer, tunnel_base)?;
+        return peer::serve(&engine, origin, request, external).await;
+    }
     if let Some(reply) = public(&engine, origin, method, path)? {
         return Ok(reply);
     }

@@ -1,3 +1,4 @@
+import { previewLinkedThread } from "../environments/linkedView";
 import { loopbackLink, openExternal } from "../workbench/browser/forward";
 import { nativeBrowser, personalBrowser } from "../../store/browser";
 import type { Modifiers } from "nsh";
@@ -31,8 +32,10 @@ export function openLink(url: string, modifiers?: Modifiers, source?: ThreadView
     openWebLink(external, modifiers, source ?? currentThread());
     return;
   }
-  const target = threadTarget(url, source?.envId ?? currentThread()?.envId ?? LOCAL);
+  const from = source?.envId ?? currentThread()?.envId ?? LOCAL;
+  const target = threadTarget(url, from);
   if (target) {
+    if (previewLinkedThread(from, target.envId, target.threadId)) return;
     openThread(target.threadId, target.envId);
     return;
   }

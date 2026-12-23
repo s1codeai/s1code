@@ -12,8 +12,21 @@ use super::{Store, StoreResult};
 
 use crate::sync::LockExt;
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteChild {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<s1_protocol::ids::RequestId>,
+    pub environment_id: String,
+    pub thread_id: ThreadId,
+    pub run_id: TurnId,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct DelegatedTask {
+    pub remote_child: Option<RemoteChild>,
+    pub remote_stop: Option<DelegationStatus>,
     pub task_id: TaskId,
     pub parent_thread_id: ThreadId,
     pub parent_run_id: Option<TurnId>,
@@ -73,7 +86,7 @@ impl TaskUpdate {
 const COLUMNS: &str = "task_id, parent_thread_id, parent_run_id, child_thread_id, title, task,
     role, isolation, mode, provider_instance_id, model, options_json, runtime_mode,
     interaction_mode, status, completion_wake, completion_delivery, summary, client_request_id,
-    created_at, updated_at, completed_at";
+    created_at, updated_at, completed_at, remote_child, remote_stop";
 
 fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
     Ok(DelegatedTask {
@@ -99,15 +112,79 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
         created_at: row.get(19)?,
         updated_at: row.get(20)?,
         completed_at: row.get(21)?,
+        remote_child: row.json_opt(22)?,
+        remote_stop: row.parsed_opt(23, DelegationStatus::parse)?,
     })
 }
 
 impl Store {
+    pub(crate) fn open_remote_tasks(&self) -> StoreResult<Vec<TaskId>> {
+        super::row::ids(
+            &self.conn.locked(),
+            "SELECT task_id FROM delegated_tasks WHERE remote_child IS NOT NULL AND completed_at IS NULL",
+            [],
+        )
+    }
+
+    pub(crate) fn request_remote_stop(
+        &self,
+        task: &TaskId,
+        outcome: DelegationStatus,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE delegated_tasks SET remote_stop=COALESCE(remote_stop,?2),completion_delivery='disposed',updated_at=?3
+             WHERE task_id=?1 AND remote_child IS NOT NULL AND completed_at IS NULL",
+            params![task.as_str(),outcome.as_str(),at])?;
+        Ok(())
+    }
+
+    pub(crate) fn remote_progress(
+        &self,
+        task: &DelegatedTask,
+        remote: &RemoteChild,
+        status: DelegationStatus,
+        summary: Option<&str>,
+        at: Timestamp,
+    ) -> StoreResult<bool> {
+        let terminal = status.is_terminal();
+        let mut db = self.conn.locked();
+        let tx = db.transaction()?;
+        let recorded=tx.execute(
+            "UPDATE delegated_tasks SET status=?3,summary=?4,updated_at=?5,remote_child=?7,
+                completed_at=CASE WHEN ?6 THEN ?5 ELSE NULL END,
+                completion_delivery=CASE WHEN ?6 THEN COALESCE(completion_delivery,'pending') ELSE completion_delivery END
+             WHERE task_id=?1 AND remote_child IS NOT NULL AND completed_at IS NULL AND remote_stop IS ?2",
+            params![task.task_id.as_str(),task.remote_stop.map(DelegationStatus::as_str),status.as_str(),summary,at,terminal,serde_json::to_string(remote)?])?==1;
+        if recorded
+            && task.remote_stop.is_none()
+            && let Some(old) = &task.remote_child
+        {
+            for question in remote
+                .questions
+                .iter()
+                .filter(|q| !old.questions.contains(q))
+            {
+                let id = crate::mcp::wake::remote_question_key(&task.task_id, question);
+                let text = crate::mcp::wake::remote_question_text(&task.task_id, remote, question);
+                Self::enqueue_in(
+                    &tx,
+                    &task.parent_thread_id,
+                    &id,
+                    super::NewMessage::text(text),
+                    at,
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(recorded)
+    }
+
     pub fn insert_task(&self, task: &DelegatedTask) -> StoreResult<()> {
         self.conn.locked().execute(
             &format!(
                 "INSERT INTO delegated_tasks ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)"
+                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)"
             ),
             params![
                 task.task_id.as_str(),
@@ -132,6 +209,11 @@ impl Store {
                 task.created_at,
                 task.updated_at,
                 task.completed_at,
+                task.remote_child
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?,
+                task.remote_stop.map(DelegationStatus::as_str),
             ],
         )?;
         Ok(())
@@ -197,6 +279,19 @@ impl Store {
             .pop())
     }
 
+    pub(crate) fn finished_remote_task(
+        &self,
+        parent: &ThreadId,
+        env: &str,
+        thread: &str,
+    ) -> StoreResult<Option<DelegatedTask>> {
+        Ok(self.conn.locked().query_row(
+            &format!("SELECT {COLUMNS} FROM delegated_tasks WHERE parent_thread_id=?1 AND completed_at IS NOT NULL
+                AND json_extract(remote_child,'$.environmentId')=?2 AND json_extract(remote_child,'$.threadId')=?3
+                ORDER BY created_at DESC,rowid DESC LIMIT 1"),
+            params![parent.as_str(),env,thread],read_task).optional()?)
+    }
+
     pub fn task_for_request(
         &self,
         parent: &ThreadId,
@@ -250,6 +345,76 @@ impl Store {
     }
 }
 
+impl Store {
+    pub(crate) fn remote_task_item(
+        &self,
+        parent: &ThreadId,
+        id: &TaskId,
+    ) -> StoreResult<Option<(u64, s1_protocol::event::ThreadEvent)>> {
+        use s1_protocol::{
+            event::ThreadEvent,
+            item::{Item, ItemBody},
+        };
+        let mut db = self.conn.locked();
+        let tx = db.transaction()?;
+        let task = tx
+            .query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM delegated_tasks
+            WHERE parent_thread_id=?1 AND task_id=?2 AND remote_child IS NOT NULL"
+                ),
+                params![parent.as_str(), id.as_str()],
+                read_task,
+            )
+            .optional()?;
+        let Some(task) = task else { return Ok(None) };
+        let Some(remote) = task.remote_child else {
+            return Ok(None);
+        };
+        let previous: Option<Item> = tx
+            .query_row(
+                "SELECT payload_json FROM thread_items WHERE thread_id=?1 AND kind='delegation'
+             AND json_extract(payload_json,'$.task_id')=?2 ORDER BY first_seq DESC LIMIT 1",
+                params![parent.as_str(), id.as_str()],
+                |r| r.json(0),
+            )
+            .optional()?;
+        let Some(mut item) = previous else {
+            return Ok(None);
+        };
+        let ItemBody::Delegation {
+            task_status,
+            conclusion,
+            child_thread_id,
+            child_environment_id,
+            ..
+        } = &mut item.body
+        else {
+            return Ok(None);
+        };
+        if *task_status == task.status
+            && *conclusion == task.summary
+            && child_thread_id.as_ref() == Some(&remote.thread_id)
+            && child_environment_id.as_ref() == Some(&remote.environment_id)
+        {
+            return Ok(None);
+        }
+        *child_thread_id = Some(remote.thread_id);
+        *child_environment_id = Some(remote.environment_id);
+        *task_status = task.status;
+        *conclusion = task.summary;
+        let at = item.updated_at.max(task.updated_at);
+        item.updated_at = at;
+        let mut event = ThreadEvent::for_item(item);
+        let (seq, ordinal) = super::append_positioned(&tx, parent, &event, event.item(), at)?;
+        if let Some(item) = event.item_mut() {
+            item.ordinal = ordinal;
+        }
+        tx.commit()?;
+        Ok(Some((seq, event)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use s1_protocol::model::now_ms;
@@ -275,6 +440,8 @@ mod tests {
 
     fn task(parent: &ThreadId) -> DelegatedTask {
         DelegatedTask {
+            remote_child: None,
+            remote_stop: None,
             task_id: TaskId::new(),
             parent_thread_id: parent.clone(),
             parent_run_id: None,

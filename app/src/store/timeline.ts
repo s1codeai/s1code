@@ -10,6 +10,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "plan":
     case "proposedPlan":
     case "question":
+    case "linkRequest":
     case "secretRequest":
     case "htmlRender":
     case "sentMessage":
@@ -28,7 +29,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "contextReset":
       return previous.resetReason !== next.resetReason || previous.createdAt !== next.createdAt;
     case "delegation":
-      return previous.taskStatus !== next.taskStatus || previous.childThreadId !== next.childThreadId;
+      return previous.taskStatus !== next.taskStatus || previous.childEnvironmentId !== next.childEnvironmentId || previous.childThreadId !== next.childThreadId;
     case "generic":
       return previous.action !== next.action || previous.target !== next.target || previous.tool !== next.tool || previous.webSearch !== next.webSearch ||
         previous.viewedImage !== next.viewedImage || previous.images.length !== next.images.length;

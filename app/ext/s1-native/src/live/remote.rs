@@ -38,6 +38,13 @@ pub struct PairingPreview {
     pub code: Option<FailureCode>,
 }
 
+#[derive(Clone, JsObject)]
+pub struct SshPromptView {
+    pub id: String,
+    pub destination: String,
+    pub attempt: u32,
+}
+
 #[derive(Clone)]
 enum Attempt {
     Preview(Invitation),
@@ -46,6 +53,8 @@ enum Attempt {
 }
 
 thread_local! {
+    #[cfg(not(target_arch = "wasm32"))]
+    static PREPARING: RefCell<Option<tokio::sync::oneshot::Sender<()>>> = const { RefCell::new(None) };
     static INVITES:RefCell<HashMap<String,Attempt>>=RefCell::new(HashMap::new());
     static EDIT:Rc<futures::lock::Mutex<()>>=Rc::new(futures::lock::Mutex::new(()));
     static ONLINE:Cell<bool>=const{Cell::new(true)};
@@ -78,6 +87,13 @@ pub fn code(failure: Failure) -> FailureCode {
         Failure::TunnelPending => FailureCode::TunnelPending,
         Failure::TunnelNotEnabled => FailureCode::TunnelNotEnabled,
         Failure::TunnelLimit => FailureCode::TunnelLimit,
+        Failure::SshTarget => FailureCode::SshTarget,
+        Failure::SshMissing => FailureCode::SshMissing,
+        Failure::SshAuthentication => FailureCode::SshAuthentication,
+        Failure::SshHostUnknown => FailureCode::SshHostUnknown,
+        Failure::SshHostChanged => FailureCode::SshHostChanged,
+        Failure::SshPlatform => FailureCode::SshPlatform,
+        Failure::SshSetup => FailureCode::SshSetup,
         Failure::Unknown => FailureCode::Disconnected,
     }
 }
@@ -292,6 +308,99 @@ pub async fn preview(
         }
     })
     .await;
+    previewed(preview, expected)
+}
+
+pub fn listen_ssh(listener: Callback<Vec<SshPromptView>>) -> Stop {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = listener;
+        Stop::new(|| {})
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut prompts = remote::ssh::prompts();
+        let task = crate::background::run(async move {
+            loop {
+                let views = prompts
+                    .borrow_and_update()
+                    .iter()
+                    .map(|prompt| SshPromptView {
+                        id: prompt.id.clone(),
+                        destination: prompt.destination.clone(),
+                        attempt: u32::from(prompt.attempt),
+                    })
+                    .collect();
+                listener.post(views);
+                if prompts.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+        Stop::new(move || task.cancel())
+    }
+}
+
+pub fn cancel_ssh_preview() {
+    #[cfg(not(target_arch = "wasm32"))]
+    PREPARING.take();
+}
+
+pub async fn preview_ssh(
+    target: String,
+    user: String,
+    port: String,
+    expected: Option<String>,
+) -> PairingPreview {
+    #[cfg(target_arch = "wasm32")]
+    let preview = {
+        let _ = (target, user, port);
+        Err(Failure::Unsupported)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let preview = {
+        let (cancel, stop) = tokio::sync::oneshot::channel();
+        PREPARING.replace(Some(cancel));
+        let request = offload_abortable(async move {
+            let target = remote::ssh::Target::parse_fields(&target, &user, &port)?;
+            remote::preview_ssh(&target.to_string()).await
+        });
+        tokio::select! {
+            biased;
+            _ = stop => Err(Failure::SshAuthentication),
+            reply = request => {
+                PREPARING.take();
+                reply.unwrap_or(Err(Failure::EndpointUnavailable))
+            }
+        }
+    };
+    previewed(preview, expected)
+}
+
+pub async fn ssh_hosts() -> Vec<String> {
+    #[cfg(target_arch = "wasm32")]
+    return Vec::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    offload(async {
+        tokio::task::spawn_blocking(|| {
+            std::env::home_dir().map_or_else(Vec::new, |home| {
+                remote::ssh::discover(&home)
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect()
+            })
+        })
+        .await
+        .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+pub(crate) fn previewed(
+    preview: Result<Invitation, Failure>,
+    expected: Option<String>,
+) -> PairingPreview {
     match preview {
         Ok(invite)
             if expected
@@ -478,8 +587,17 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
         topics::post_environments();
         return ActionResult::ok();
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let retiring = retiring_ssh(&saved.id, Some(&saved));
     match start(saved) {
-        Ok(_) => ActionResult::ok(),
+        Ok(_) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                drop(_guard);
+                finish_ssh(retiring).await;
+            }
+            ActionResult::ok()
+        }
         Err(e) => ActionResult::failed(code(e)),
     }
 }
@@ -532,9 +650,35 @@ pub async fn forget(id: String) -> ActionResult {
     if let Err(error) = perform(async move { remote::remove(&key).await }).await {
         return ActionResult::failed(code(error));
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let retiring = retiring_ssh(&id, None);
     uninstall(&id);
     crate::thread_cache::forget_environment(&id);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        drop(_guard);
+        finish_ssh(retiring).await;
+    }
     ActionResult::ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn retiring_ssh(id: &str, next: Option<&Saved>) -> (String, Vec<String>) {
+    let origins = super::with_live(id, |live| {
+        live.remote
+            .as_ref()
+            .map(|entry| remote::ssh::retiring(&entry.status, next))
+    })
+    .flatten()
+    .unwrap_or_default();
+    (id.to_owned(), origins)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn finish_ssh((id, origins): (String, Vec<String>)) {
+    if !origins.is_empty() {
+        let _ = offload(async move { remote::ssh::retire(&id, origins).await }).await;
+    }
 }
 
 fn uninstall(id: &str) {

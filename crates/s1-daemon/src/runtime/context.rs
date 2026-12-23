@@ -163,6 +163,25 @@ fn entry(kind: &str, context_id: &str, payload: Option<String>) -> String {
     }
 }
 
+fn machine_payload(id: &str) -> Option<String> {
+    let id = uuid::Uuid::parse_str(id).ok()?;
+    Some(format!(
+        "environmentId: {id}\nThe user mentioned this machine. Check s1_environment_links. If the requested work needs access and it is not linked, use s1_environment_link with this environmentId. The user chooses access in the card. Never ask for a pairing code in chat."
+    ))
+}
+
+fn linked_thread(id: &str, title: &str) -> Option<ThreadRecord> {
+    let (environment, thread) = id.split_once('_')?;
+    let id = uuid::Uuid::parse_str(environment).ok()?;
+    thread
+        .starts_with(s1_protocol::ids::ThreadId::PREFIX)
+        .then(|| ThreadRecord {
+            environment_id: id.to_string(),
+            thread_id: thread.into(),
+            title: title.into(),
+        })
+}
+
 pub fn project(
     text: &str,
     context: Option<&MessageContext>,
@@ -192,7 +211,9 @@ pub fn project(
         if seen.insert(reference.context_id) {
             let content = match records.get(reference.context_id) {
                 Some(Some(record)) => Some(payload(record)),
-                None if kind == "thread" => lookup_thread(reference.context_id)
+                None if kind == "environment" => machine_payload(reference.context_id),
+                None if kind == "thread" => linked_thread(reference.context_id, &reference.label)
+                    .or_else(|| lookup_thread(reference.context_id))
                     .as_ref()
                     .map(thread_payload),
                 _ => None,
@@ -282,6 +303,29 @@ mod tests {
             title: "Deploy the API".into(),
             environment_id: "local".into(),
         })
+    }
+
+    #[test]
+    fn a_machine_mention_exposes_identity_and_never_builds_an_address_from_its_label() {
+        let machine = "00000000-0000-4000-8000-000000000012";
+        let text = format!(
+            "Use [Build](s1-context://v1/environment/{machine}) and [Bug](s1-context://v1/thread/{machine}_thr_target)."
+        );
+        let prompt = project(&text, None, |_| None);
+        assert!(
+            prompt.contains(&format!("environmentId: {machine}")),
+            "{prompt}"
+        );
+        assert!(prompt.contains("s1_environment_link"));
+        assert!(prompt.contains("threadId: thr_target"));
+        assert!(!prompt.contains("unavailable"));
+        assert!(!prompt.contains("://"));
+        let invalid = project(
+            "Use [Host](s1-context://v1/environment/not-an-id)",
+            None,
+            |_| None,
+        );
+        assert!(invalid.contains("unavailable"));
     }
 
     #[test]

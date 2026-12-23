@@ -1,6 +1,23 @@
 use super::*;
 use s1_protocol::ids::ClientMsgId;
 
+tokio::task_local! { pub(crate) static PEER_SESSION: String; }
+
+impl Store {
+    pub(crate) fn peer_session_for_thread(&self, thread: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT peer_session FROM threads WHERE thread_id=?1",
+                [thread.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatedAt {
     Bump,
@@ -826,8 +843,9 @@ pub(super) fn insert_thread(
     tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch, pull_requests)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch, pull_requests, peer_session)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                  COALESCE(?22, (SELECT peer_session FROM threads WHERE thread_id=?3)))",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -852,6 +870,7 @@ pub(super) fn insert_thread(
                 (!thread.pull_requests.is_empty())
                     .then(|| serde_json::to_string(&thread.pull_requests))
                     .transpose()?,
+                PEER_SESSION.try_with(Clone::clone).ok(),
             ],
         )?;
     Ok(())

@@ -271,6 +271,8 @@ pub struct ItemView {
     pub agent_id: String,
     pub task_status: Option<DelegationStatus>,
     pub child_thread_id: Option<String>,
+    pub child_environment_id: Option<String>,
+    pub delegate_task_id: Option<String>,
     pub conclusion: Option<String>,
     pub delegated_by: Option<String>,
     pub wake: bool,
@@ -286,6 +288,7 @@ pub struct ItemView {
     pub handoff_from: Option<super::env::ModelSelectionView>,
     pub handoff_to: Option<super::env::ModelSelectionView>,
     pub secret: Option<SecretRequestView>,
+    pub link_request: Option<crate::peers::LinkRequestView>,
     pub html_render: Option<HtmlRenderView>,
     pub created_at: f64,
     pub updated_at: f64,
@@ -309,6 +312,8 @@ pub struct ItemLayout {
     pub web_search: bool,
     pub task_status: Option<DelegationStatus>,
     pub child_thread_id: Option<String>,
+    pub child_environment_id: Option<String>,
+    pub delegate_task_id: Option<String>,
     pub system_code: Option<SystemCode>,
     pub reset_reason: Option<ContextResetReason>,
     pub wake: bool,
@@ -336,6 +341,8 @@ pub fn layout(i: &Item) -> ItemLayout {
         web_search: view.web_search,
         task_status: view.task_status,
         child_thread_id: view.child_thread_id,
+        child_environment_id: view.child_environment_id,
+        delegate_task_id: view.delegate_task_id,
         system_code: view.system_code,
         reset_reason: view.reset_reason,
         wake: view.wake,
@@ -430,6 +437,7 @@ pub fn item(i: &Item) -> ItemView {
             }
         }
         ItemBody::System { params, .. } => view.system_detail = system_detail(params),
+        ItemBody::LinkRequest { request } => view.link_request = Some(request.as_ref().into()),
         ItemBody::SecretRequest { .. } => view.secret = secret_request(&i.body),
         ItemBody::HtmlRender {
             attachment_id,
@@ -507,6 +515,7 @@ fn shared_fields(i: &Item) -> ItemView {
         | ItemBody::Plan { .. }
         | ItemBody::HtmlRender { .. }
         | ItemBody::Question { .. }
+        | ItemBody::LinkRequest { .. }
         | ItemBody::SecretRequest { .. } => {}
         ItemBody::ExecCommand { exit_code, .. } => view.exit_code = *exit_code,
         ItemBody::ReadSearch { target, .. } => view.target.clone_from(target),
@@ -547,9 +556,13 @@ fn shared_fields(i: &Item) -> ItemView {
         ItemBody::System { code, params } => view.system_code = Some(system_code(*code, params)),
         ItemBody::Delegation {
             child_thread_id,
+            child_environment_id,
             task_status,
+            task_id,
             ..
         } => {
+            view.child_environment_id.clone_from(child_environment_id);
+            view.delegate_task_id = (!task_id.as_str().is_empty()).then(|| task_id.to_string());
             view.task_status = Some((*task_status).into());
             view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
         }

@@ -571,6 +571,16 @@ impl Runtime {
         {
             tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
         }
+        if let ItemBody::Delegation {
+            task_id,
+            child_environment_id: Some(_),
+            ..
+        } = &tool.body
+            && let Some(engine) = self.shared.engine.upgrade()
+            && let Err(error) = engine.refresh_remote_item(&self.thread_id, task_id)
+        {
+            tracing::error!(thread=%self.thread_id,%task_id,%error,"remote task update failed");
+        }
         self.settle_tool(key, status);
     }
 

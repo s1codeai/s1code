@@ -402,6 +402,12 @@ const MIGRATIONS: &[(i64, Step)] = &[
         FOREIGN KEY(thread_id, item_id) REFERENCES thread_items(thread_id, item_id) ON DELETE CASCADE);")),
     (47, Step::Sql("ALTER TABLE projects ADD COLUMN tracked_folders TEXT NOT NULL DEFAULT '[]';")),
     (48, Step::Sql("ALTER TABLE turns ADD COLUMN stream_tokens INTEGER;")),
+    (49, Step::Sql("ALTER TABLE threads ADD COLUMN peer_session TEXT;")),
+    (50, Step::Sql("ALTER TABLE pairing_links ADD COLUMN issuer_session TEXT REFERENCES auth_sessions(id) ON DELETE CASCADE;")),
+    (51, Step::Sql("ALTER TABLE delegated_tasks ADD COLUMN remote_child TEXT;
+        ALTER TABLE delegated_tasks ADD COLUMN remote_stop TEXT;
+        CREATE INDEX delegated_remote_open ON delegated_tasks(task_id)
+            WHERE remote_child IS NOT NULL AND completed_at IS NULL;")),
 ];
 
 fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {
@@ -669,6 +675,7 @@ mod tests {
                  CREATE TABLE thread_queue (thread_id TEXT, client_msg_id TEXT, created_at INTEGER, payload_json TEXT);
                  CREATE TABLE turns (thread_id TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
+                 {SCHEMA_V3}
                  PRAGMA user_version = 25;"
             ))
             .unwrap();

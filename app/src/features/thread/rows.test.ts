@@ -630,3 +630,17 @@ test("a folded turn keeps each image after the message that preceded it", () => 
   expect(rows.map(label))
     .toEqual(["bubble", "worked", "text:first", "media:look", "text:second", "media:again", "text:answer"]);
 });
+
+test("a pending machine request remains actionable after the asking turn folds", () => {
+  const items: ItemView[] = [
+    { itemId: "intro", kind: "agentMsg", turnId: "a", status: "completed", text: "Which machine?" } as ItemView,
+    { itemId: "request", kind: "linkRequest", turnId: "a", status: "pending" } as ItemView,
+  ];
+  const rows = (endedAt: number | null) => buildRows({
+    ids: items.map(item => item.itemId), item: id => items.find(item => item.itemId === id),
+    turns: [{ turnId: "a", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
+  });
+  const keys = (end: number | null) => rows(end).filter(row => row.kind === "link" || row.kind === "text").map(row => row.key);
+  expect(keys(null)).toEqual(["text:intro", "link:request"]);
+  expect(keys(75)).toEqual(keys(null));
+});

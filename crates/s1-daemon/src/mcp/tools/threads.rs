@@ -389,6 +389,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Delegation { .. } => "subagent",
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
+        ItemBody::LinkRequest { .. } => "link_request",
         ItemBody::SecretRequest { .. } => "secret_request",
         ItemBody::HtmlRender { .. } => "dynamic_tool",
     }
@@ -435,6 +436,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
             Some(target) => format!("{tool} {target}"),
             None => tool.clone(),
         }),
+        ItemBody::LinkRequest { request } => request.reason.clone(),
         ItemBody::SecretRequest {
             label,
             secret_status,
@@ -489,6 +491,7 @@ fn timeline_item(
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
+        | ItemBody::LinkRequest { .. }
         | ItemBody::SecretRequest { .. }
         | ItemBody::HtmlRender { .. }
         | ItemBody::SentMessage { .. } => (None, None),

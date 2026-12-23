@@ -158,6 +158,7 @@ pub enum RouteNetwork {
     Public,
     Lan,
     Tailnet,
+    Ssh,
 }
 impl From<s1_client_core::net::remote::RouteNetwork> for RouteNetwork {
     fn from(network: s1_client_core::net::remote::RouteNetwork) -> Self {
@@ -168,6 +169,7 @@ impl From<s1_client_core::net::remote::RouteNetwork> for RouteNetwork {
             Network::Public => Self::Public,
             Network::Lan => Self::Lan,
             Network::Tailnet => Self::Tailnet,
+            Network::Ssh => Self::Ssh,
         }
     }
 }
@@ -206,6 +208,13 @@ pub enum RemoteFailure {
     TunnelPending,
     TunnelNotEnabled,
     TunnelLimit,
+    SshTarget,
+    SshMissing,
+    SshAuthentication,
+    SshHostUnknown,
+    SshHostChanged,
+    SshPlatform,
+    SshSetup,
 }
 
 fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<RecoveryStep> {
@@ -232,7 +241,14 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
             | Failure::TunnelPending
             | Failure::NotLinked
             | Failure::Unknown
-            | Failure::InvalidResponse,
+            | Failure::InvalidResponse
+            | Failure::SshTarget
+            | Failure::SshMissing
+            | Failure::SshAuthentication
+            | Failure::SshHostUnknown
+            | Failure::SshHostChanged
+            | Failure::SshPlatform
+            | Failure::SshSetup,
         ) => vec![
             RecoveryStep::CheckHost,
             RecoveryStep::CheckNetwork,
@@ -1127,6 +1143,13 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::TunnelPending => RemoteFailure::TunnelPending,
         Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
         Failure::TunnelLimit => RemoteFailure::TunnelLimit,
+        Failure::SshTarget => RemoteFailure::SshTarget,
+        Failure::SshMissing => RemoteFailure::SshMissing,
+        Failure::SshAuthentication => RemoteFailure::SshAuthentication,
+        Failure::SshHostUnknown => RemoteFailure::SshHostUnknown,
+        Failure::SshHostChanged => RemoteFailure::SshHostChanged,
+        Failure::SshPlatform => RemoteFailure::SshPlatform,
+        Failure::SshSetup => RemoteFailure::SshSetup,
     }
 }
 

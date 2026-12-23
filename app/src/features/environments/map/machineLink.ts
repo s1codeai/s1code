@@ -44,6 +44,7 @@ const networks: Record<RouteNetwork, () => string> = {
   tailnet: () => t("route.tailnet"),
   vpn: () => t("route.vpn"),
   public: () => t("route.public"),
+  ssh: () => t("route.ssh"),
 };
 
 export function linkNetwork(env: EnvironmentView): string | undefined {

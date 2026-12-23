@@ -363,6 +363,7 @@ impl Account {
             descriptor,
             origin,
             code,
+            link: None,
         };
         redeem(invitation, label, Some(self.transport())).await
     }

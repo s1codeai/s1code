@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import type { ActionResult, CreatePairingOptions, HostAccessView, IssuedPairingLink, PairingPreview } from "./types";
+import type { ActionResult, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, PairingPreview, PeerAccess, SshPromptView } from "./types";
 
 const blankToNull = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -8,6 +8,12 @@ const blankToNull = (value: string | null | undefined) => {
 
 export const previewPairing = (addressOrLink: string, code?: string, expectedEnvId?: string): Promise<PairingPreview> =>
   Client.previewPairing(addressOrLink.trim(), blankToNull(code), expectedEnvId ?? null);
+export const previewSshPairing = (host: string, user: string, port: string, expectedEnvId?: string): Promise<PairingPreview> =>
+  Client.previewSshPairing(host.trim(), user.trim(), port.trim(), expectedEnvId ?? null);
+export const cancelSshPreview = () => Client.cancelSshPreview();
+export const onSshPrompts = (receive: (prompts: SshPromptView[]) => void) => Client.onSshPrompts(receive);
+export const answerSshPrompt = (id: string, answer: string | null) => Client.answerSshPrompt(id, answer);
+export const sshHosts = (): Promise<string[]> => Client.sshHosts();
 export const openPairingUrl = (raw: string) => Client.openPairingUrl(raw);
 export const confirmPairing = (attemptId: string, deviceName: string): Promise<ActionResult> =>
   Client.confirmPairing(attemptId, deviceName.trim());
@@ -30,4 +36,20 @@ export const setTailscaleServe = (envId: string, enabled: boolean, port?: number
 export const setNetworkAccess = (envId: string, enabled: boolean): Promise<ActionResult> => Client.setNetworkAccess(envId, enabled);
 export const localEnvironmentEnabled = (): boolean => Client.localEnvironmentEnabled();
 export const setLocalEnvironmentEnabled = (enabled: boolean): Promise<ActionResult> => Client.setLocalEnvironmentEnabled(enabled);
+export const closeSshTunnels = (): Promise<void> => Client.closeSshTunnels();
 export const stopLocalForQuit = (): Promise<ActionResult> => Client.stopLocalForQuit();
+
+export const machineNames = (source: string) => Client.machineNames(source);
+export const peerLinks = (source: string) => Client.peerLinks(source);
+export const previewPeer = (source: string, targets: string[], access: PeerAccess) => Client.previewPeer(source, targets, access);
+export const linkPeer = (source: string, target: string, access: PeerAccess, back: boolean, via?: string | null) => Client.linkPeer(source, target, access, back, via ?? null);
+export const linkPeerWithCode = (source: string, url: string, code: string, access: PeerAccess, expected?: string | null) => Client.linkPeerWithCode(source, url, code, access, expected ?? null);
+export const unlinkPeer = (source: string, target: string) => Client.unlinkPeer(source, target);
+export const pairThroughPeer = (source: string, target: string, label: string) => Client.pairThroughPeer(source, target, label);
+
+export const answerLinkRequest = (envId: string, threadId: string, itemId: string, target: string | null): Promise<ActionResult> =>
+  Client.answerLinkRequest(envId, threadId, itemId, target);
+
+export const onLinkedThread = (source: string, target: string, id: string, receive: (page: LinkedThreadView) => void) =>
+  Client.onLinkedThread(source, target, id, receive);
+export const earlierLinkedThread = (key: string) => Client.earlierLinkedThread(key);

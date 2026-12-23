@@ -1,6 +1,18 @@
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 
 use crate::version::ProtocolVersion;
+
+pub fn private_address(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            ip.is_loopback()
+                || ip.is_private()
+                || (ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]))
+        }
+        IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
+}
 
 pub fn proof_target(url: &str) -> Option<String> {
     let mut url = url::Url::parse(url).ok()?;
@@ -186,6 +198,12 @@ impl Grants {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    #[serde(default)]
+    pub peer_links: bool,
+    #[serde(default)]
+    pub link_pairing_for_link: bool,
+    #[serde(default)]
+    pub linked_thread_read: bool,
     #[serde(default)]
     pub preview_forward: bool,
     #[serde(default)]

@@ -73,7 +73,7 @@ async fn issue(
         None
     };
     let mut grant = origin
-        .grant(engine, &grants, options, None)
+        .grant(engine, &grants, options, GrantKind::Client)
         .map_err(rpc_error)?;
     if let Some((url, ready)) = served {
         grant.endpoints.retain(|e| e.origin != url);

@@ -43,6 +43,7 @@ import {
 } from "../../store/connect";
 import { task, watch } from "../../lib/reactive";
 import { Button } from "../../ui/Button";
+import { isNarrow } from "../../ui/layout";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog } from "../../ui/Dialog";
 import { Glyph } from "../../ui/Glyph";
@@ -56,6 +57,8 @@ import { Txt } from "../../ui/Txt";
 import { busyStatus, errorStatus, StatusLine, warningStatus } from "../../ui/Status";
 import { Row, settingText, Target } from "../settings/rows";
 import { accessNames } from "./Permissions";
+import type { PeerLists } from "./map/peerLines";
+import { LinkedMachines, peerRow } from "./LinkedMachines";
 import { openAccount } from "./Account";
 import { signedIn, signIn, signInError } from "./accountState";
 import { refreshCloudEnvironments } from "./CloudRows";
@@ -72,7 +75,7 @@ const rows = {
   approval: settingText("connect.requireApproval"),
 };
 
-export const accessRows = () => Object.values(rows);
+export const accessRows = () => [...Object.values(rows), peerRow];
 
 type Access = "standard" | "readOnly";
 
@@ -83,6 +86,7 @@ const endpointStates: Record<EndpointState, () => string> = {
 };
 
 const revision = signal(0);
+export { revision as accessRevision, refresh as refreshAccess };
 
 const refresh = () => revision.update((value) => value + 1);
 
@@ -523,7 +527,7 @@ function ConnectDeviceRow(props: { envId: string; device: ConnectDeviceView; hos
   );
 }
 
-export function MachineAccess(props: { env: EnvironmentView }) {
+export function MachineAccess(props: { env: EnvironmentView; directory: PeerLists }) {
   const envId = () => props.env.envId;
   const access = resource(() => hasPermission(envId(), "accessRead") && ({
     envId: envId(), revision: revision(), manage: props.env.permissions?.accessWrite,
@@ -573,7 +577,7 @@ export function MachineAccess(props: { env: EnvironmentView }) {
               <If when={current()?.canManageDevices || (access.loading() && canInvite())}>
                 <If when={others().length > 0}>
                   <Target entry={rows.revokeOthers}>
-                    <Button label={rows.revokeOthers.label()} onPress={() => after(revokeOtherClients(envId()))} testID="sharing-revoke-others" />
+                    <Button label={isNarrow() ? t("sharing.revokeShort") : rows.revokeOthers.label()} accessibilityLabel={rows.revokeOthers.label()} onPress={() => after(revokeOtherClients(envId()))} testID="sharing-revoke-others" />
                   </Target>
                 </If>
                 <Target entry={rows.create}>
@@ -602,6 +606,7 @@ export function MachineAccess(props: { env: EnvironmentView }) {
         </Target>
         <RevokeDeviceDialog request={connectDevices.revoking()} host={host} onClose={() => connectDevices.revoking.set(null)} />
       </If>
+      <LinkedMachines env={props.env} directory={props.directory} refresh={refresh} />
       <If when={creating() === envId() && canInvite() ? creating() : null}>
         {(target) => <CreateLinkDialog envId={target()} onClose={() => creating.set(null)} />}
       </If>

@@ -65,6 +65,7 @@ const ALLOWED: &[(&str, &[(&str, Kind)])] = &[
         "s1-client-core",
         &[
             ("s1-protocol", Normal),
+            ("s1-provider", Kind::Dev),
             ("s1-transport", Normal),
             ("s1-transport", Kind::Dev),
         ],

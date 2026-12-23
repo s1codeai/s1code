@@ -137,7 +137,15 @@ fn link_label(label: &str) -> String {
 }
 
 pub fn thread_link(thread_id: &ThreadId, title: Option<&str>) -> String {
-    let href = format!("s1-thread://v2/{LOCAL_ENVIRONMENT}/{thread_id}");
+    environment_thread_link(LOCAL_ENVIRONMENT, thread_id, title)
+}
+
+pub(crate) fn environment_thread_link(
+    env: &str,
+    thread_id: &ThreadId,
+    title: Option<&str>,
+) -> String {
+    let href = format!("s1-thread://v2/{env}/{thread_id}");
     let label = title.map(link_label).unwrap_or_default();
     if label.is_empty() {
         return format!("<{href}>");

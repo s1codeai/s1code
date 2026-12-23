@@ -8,6 +8,7 @@ export const networkNames: Record<RouteNetwork, () => string> = {
   tailnet: () => t("route.tailnet"),
   vpn: () => t("route.vpn"),
   public: () => t("route.public"),
+  ssh: () => t("route.ssh"),
 };
 
 export const activeRoute = (env: EnvironmentView): RouteView | undefined =>
@@ -59,6 +60,13 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   tunnelPending: () => t("remote.failure.tunnelPending"),
   tunnelNotEnabled: () => t("remote.failure.tunnelNotEnabled"),
   tunnelLimit: () => t("remote.failure.tunnelLimit"),
+  sshTarget: () => t("remote.failure.sshTarget"),
+  sshMissing: () => t("remote.failure.sshMissing"),
+  sshAuthentication: () => t("remote.failure.sshAuthentication"),
+  sshHostUnknown: () => t("remote.failure.sshHostUnknown"),
+  sshHostChanged: () => t("remote.failure.sshHostChanged"),
+  sshPlatform: () => t("remote.failure.sshPlatform"),
+  sshSetup: () => t("remote.failure.sshSetup"),
   unknown: () => t("connection.offline"),
 };
 

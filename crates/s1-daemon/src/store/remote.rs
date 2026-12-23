@@ -7,6 +7,11 @@ use s1_protocol::remote::{
 };
 use uuid::Uuid;
 
+pub(crate) enum GrantSource<'a> {
+    Connect(&'a str, &'a str, bool),
+    Peer(&'a str),
+}
+
 pub(crate) struct Session {
     pub id: String,
     pub device: String,
@@ -26,8 +31,15 @@ fn stored(raw: String, standard: bool) -> Result<Grants, AuthError> {
     let scoped = Grants::parse(&raw).ok_or(AuthError::Unavailable)?;
     Ok(if standard { Grants::standard() } else { scoped })
 }
+fn prune_links(tx: &Transaction<'_>, now: i64) -> Result<(), AuthError> {
+    tx.execute("DELETE FROM pairing_links WHERE expires_at<=?1 OR (issuer_session IS NOT NULL AND consumed_at IS NULL AND NOT EXISTS (
+            SELECT 1 FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id
+            WHERE s.id=issuer_session AND s.revoked_at IS NULL AND d.revoked_at IS NULL AND s.expires_at>?1))", [now])?;
+    Ok(())
+}
+
 fn prune(tx: &Transaction<'_>, now: i64) -> Result<(), AuthError> {
-    tx.execute("DELETE FROM pairing_links WHERE expires_at<=?1", [now])?;
+    prune_links(tx, now)?;
     tx.execute("DELETE FROM ws_tickets WHERE expires_at<=?1", [now])?;
     tx.execute("DELETE FROM dpop_proofs WHERE expires_at<=?1", [now])?;
     tx.execute(
@@ -60,7 +72,7 @@ impl Store {
         grants: &Grants,
         now: i64,
         expires: i64,
-        connect: Option<(&str, &str, bool)>,
+        source: Option<GrantSource<'_>>,
     ) -> Result<String, AuthError> {
         let label = options
             .label
@@ -69,13 +81,32 @@ impl Store {
             .filter(|s| !s.is_empty());
         let standard =
             options.scopes.is_empty() && !options.read_only && *grants == Grants::standard();
-        let id = connect.map_or_else(|| Uuid::new_v4().to_string(), |(id, _, _)| id.to_owned());
-        let connect_key = connect.map(|(_, key, _)| key);
-        let approval = connect.is_some_and(|(_, _, required)| required);
+        let (id, connect_key, approval, issuer) = match source {
+            None => (Uuid::new_v4().to_string(), None, false, None),
+            Some(GrantSource::Connect(id, key, approval)) => {
+                (id.to_owned(), Some(key), approval, None)
+            }
+            Some(GrantSource::Peer(session)) => {
+                (Uuid::new_v4().to_string(), None, false, Some(session))
+            }
+        };
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         prune(&tx, now)?;
-        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key,connect_approval,standard_access) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![id,digest,label,now,expires,grants.encode(),connect_key,approval,standard])?;
+        let mut label = label.map(str::to_owned);
+        if let Some(session) = issuer {
+            let via: String = tx.query_row("SELECT s.client_label FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id
+                WHERE s.id=?1 AND s.digest LIKE 'peer-session:%' AND s.revoked_at IS NULL
+                AND d.revoked_at IS NULL AND s.expires_at>?2", params![session,now], |r| r.get(0))
+                .optional()?.ok_or(AuthError::Invalid)?;
+            label = Some(format!(
+                "{} · via {}",
+                label.as_deref().unwrap_or("s1code"),
+                via.strip_prefix("s1code · ").unwrap_or(&via)
+            ));
+        }
+        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key,connect_approval,standard_access,issuer_session)
+            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", params![id,digest,label,now,expires,grants.encode(),connect_key,approval,standard,issuer])?;
         tx.commit()?;
         Ok(id)
     }
@@ -92,6 +123,7 @@ impl Store {
         } = issue;
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        prune_links(&tx, now)?;
         let (raw, connect_key, approval, standard): (String, Option<String>, bool, bool) = tx
             .query_row(
                 "SELECT scopes,connect_key,connect_approval,standard_access FROM pairing_links WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL",
@@ -171,6 +203,68 @@ impl Store {
         record(&tx, Some(proof), now)?;
         tx.commit()?;
         Ok(grants)
+    }
+
+    pub(crate) fn approve_peer(
+        &self,
+        pairing: &str,
+        ordinary: &str,
+        authorized: &str,
+        now: i64,
+        deadline: i64,
+        grants: &Grants,
+    ) -> Result<(), AuthError> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        prune_links(&tx, now)?;
+        let (id, raw, standard): (String, String, bool) = tx.query_row(
+            "SELECT id,scopes,standard_access FROM pairing_links WHERE digest IN (?1,?2)
+             AND expires_at>?3 AND consumed_at IS NULL AND revoked_at IS NULL AND connect_key IS NULL",
+            params![pairing, ordinary, now],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+        ).optional()?.ok_or(AuthError::Invalid)?;
+        let allowed = stored(raw, standard)?;
+        if grants
+            .scopes()
+            .iter()
+            .any(|scope| !allowed.contains(*scope))
+        {
+            return Err(AuthError::Scope);
+        }
+        tx.execute(
+            "UPDATE pairing_links SET digest=?2, expires_at=min(expires_at,?3),scopes=?4,standard_access=0 WHERE id=?1",
+            params![id,authorized,deadline,grants.encode()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn peer_session(&self, digest: &str, now: i64) -> Result<(String, i64), AuthError> {
+        let conn = self.conn.locked();
+        conn.query_row(
+            "UPDATE auth_sessions SET last_seen_at=?2 WHERE digest=?1 AND expires_at>?2
+             AND revoked_at IS NULL AND connect_key IS NULL AND device_id IN
+             (SELECT device_id FROM client_devices WHERE revoked_at IS NULL AND proof_key IS NULL)
+             RETURNING id,expires_at",
+            params![digest, now],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(AuthError::Invalid)
+    }
+
+    pub(crate) fn renew_peer(&self, id: &str, now: i64, until: i64) -> Result<i64, AuthError> {
+        let conn = self.conn.locked();
+        conn.query_row(
+            "UPDATE auth_sessions SET expires_at=MAX(expires_at,?3),last_seen_at=?2
+             WHERE id=?1 AND expires_at>?2 AND revoked_at IS NULL AND digest LIKE 'peer-session:%'
+             AND device_id IN (SELECT device_id FROM client_devices WHERE revoked_at IS NULL)
+             RETURNING expires_at",
+            params![id, now, until],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(AuthError::Invalid)
     }
 
     pub(crate) fn ticket(
@@ -513,7 +607,7 @@ mod tests {
                     grants,
                     now,
                     now + 300_000,
-                    Some((code, key, false)),
+                    Some(GrantSource::Connect(code, key, false)),
                 )
                 .unwrap();
             let proof = Proof {
