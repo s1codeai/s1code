@@ -1,12 +1,10 @@
-import { View } from "nsh";
 import { t } from "nsh/i18n";
+import { sustained } from "../../lib/reactive";
 import type { ActionResult, ThreadView, WorktreeRecovery, WorktreeSetup as SetupStage } from "../../store/types";
 import { cancelSetup, retrySetup, useLocalCheckout } from "../../store/worktrees";
 import { Button } from "../../ui/Button";
-import { Txt } from "../../ui/Txt";
-import { Shimmer } from "../../ui/motion";
-import type { Tone } from "../../ui/styles";
 import { reportAsync } from "../../shared/feedback";
+import { MessageStatus, StageText } from "./MessageStatus";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export const stageTexts: Record<SetupStage, () => string> = {
@@ -18,6 +16,19 @@ export const stageTexts: Record<SetupStage, () => string> = {
   cancelled: () => t("worktree.setup.cancelled"),
   failed: () => t("worktree.setup.failed"),
   sparsePatternsUnavailable: () => t("worktree.setup.sparsePatternsUnavailable"),
+};
+
+const PASSING_STAGE_MS = 2000;
+
+const stages: Record<SetupStage, { passing: boolean; stopped: boolean; warns: boolean }> = {
+  fetchingBase: { passing: true, stopped: false, warns: false },
+  creating: { passing: false, stopped: false, warns: false },
+  submodules: { passing: true, stopped: false, warns: false },
+  naming: { passing: true, stopped: false, warns: false },
+  cancelling: { passing: false, stopped: false, warns: false },
+  cancelled: { passing: false, stopped: true, warns: false },
+  failed: { passing: false, stopped: true, warns: true },
+  sparsePatternsUnavailable: { passing: false, stopped: true, warns: true },
 };
 
 export const worktreeMessages: Record<WorktreeRecovery, () => string> = {
@@ -32,20 +43,22 @@ export function WorktreeSetup() {
   const scope = ThreadScopeContext();
   const setup = () => scope.thread()?.worktreeSetup;
   const id = (name: string) => scopedTestId(scope, name);
-  const stopped = () => setup() === "cancelled" || setup() === "failed" || setup() === "sparsePatternsUnavailable";
+  const traits = () => {
+    const stage = setup();
+    return stage && stages[stage];
+  };
+  const stopped = () => traits()?.stopped === true;
+  const slow = sustained(() => traits()?.passing === true, PASSING_STAGE_MS);
+  const text = (stage: SetupStage) => stageTexts[stages[stage].passing && !slow() ? "creating" : stage]();
   const act = (action: (thread: ThreadView) => Promise<ActionResult>) => () => {
     const thread = scope.thread();
     if (thread) reportAsync(action(thread));
   };
-  const tone = (stage: SetupStage): Tone => (stage === "failed" || stage === "sparsePatternsUnavailable" ? "warning" : "3");
   return (
     <If when={setup()}>
       {(stage) => (
-        <View class="-mr-2 min-h-6 max-w-full flex-row flex-wrap items-center justify-end gap-1.5 self-end" testID={id("worktree-setup")}>
-          <Shimmer active={!stopped()} value={stage()} class="min-w-0 shrink"
-            glow={<Txt size="small" tone="1" lines={1} shrink>{stageTexts[stage()]()}</Txt>}>
-            <Txt size="small" tone={tone(stage())} lines={1} shrink testID={id("worktree-setup-stage")}>{stageTexts[stage()]()}</Txt>
-          </Shimmer>
+        <MessageStatus actions testID={id("worktree-setup")}>
+          <StageText live={!stopped()} text={text(stage())} tone={traits()?.warns ? "warning" : "3"} testID={id("worktree-setup-stage")} />
           <If
             when={stopped()}
             else={<Button size="small" testID={id("setup-cancel")} label={t("common.cancel")} disabled={stage() === "cancelling"} onPress={act(cancelSetup)} />}
@@ -53,7 +66,7 @@ export function WorktreeSetup() {
             <Button size="small" testID={id("setup-retry")} label={t("new.worktree.retry")} onPress={act(retrySetup)} />
             <Button size="small" testID={id("setup-local")} label={t("worktree.setup.local")} onPress={act(useLocalCheckout)} />
           </If>
-        </View>
+        </MessageStatus>
       )}
     </If>
   );

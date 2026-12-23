@@ -1,4 +1,3 @@
-import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { sustained } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
@@ -11,6 +10,7 @@ import { report } from "../../shared/feedback";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { armFresh } from "../composer/fresh";
+import { MessageStatus } from "./MessageStatus";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export const ROUTINE_DELAY_MS = 800;
@@ -70,11 +70,7 @@ export function DeliveryLine(props: { item: ItemView & { delivery: Delivery } })
   };
   return (
     <If when={online() ? state().stuck || routine() : state().stuck && state().restore}>
-      <View
-        class="min-h-6 max-w-full flex-row flex-wrap items-center justify-end gap-1.5"
-        classList={{ "-mr-2": retryable() || state().restore }}
-        testID={scopedTestId(scope, `delivery-${props.item.itemId}`)}
-      >
+      <MessageStatus actions={retryable() || state().restore} testID={scopedTestId(scope, `delivery-${props.item.itemId}`)}>
         <Txt size="small" shrink tabular tone={state().stuck ? "warning" : "3"}>{texts[props.item.delivery]()}</Txt>
         <If when={retryable()}>
           <Button size="small" variant="ghost" label={t("delivery.retry")} onPress={() => act(retryMessage)} />
@@ -82,7 +78,7 @@ export function DeliveryLine(props: { item: ItemView & { delivery: Delivery } })
         <If when={state().restore}>
           <Button size="small" variant="ghost" label={t("delivery.restore")} onPress={() => act(takeBack)} />
         </If>
-      </View>
+      </MessageStatus>
     </If>
   );
 }
