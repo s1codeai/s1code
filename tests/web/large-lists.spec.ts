@@ -680,7 +680,8 @@ async function longModelList(page: Page) {
     const server = route.connectToServer();
     server.onMessage(data => {
       const frame = JSON.parse(String(data));
-      const fake = frame.result?.agents?.find((agent: { agent_id: string }) => agent.agent_id === "fake");
+      const agents = frame.result?.agents ?? frame.event?.agents;
+      const fake = agents?.find((agent: { agent_id: string }) => agent.agent_id === "fake");
       if (fake) {
         const extra = Array.from({ length: 200 }, (_, index) => ({
           model_id: `catalog-${index}`, name: `Catalog choice ${index}`,
