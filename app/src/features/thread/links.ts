@@ -1,6 +1,7 @@
 import { partitionPoint } from "../../lib/collections";
 import { isHostPath, LOCAL } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
+import type { MessageReference } from "../../ui/MessageText";
 import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
 import { relativePath, safeDecode } from "./paths";
 
@@ -273,6 +274,19 @@ function tagLines(markdown: string, root: string | undefined, fence: string | nu
     })
     .join("\n");
   return { text, fence };
+}
+
+export function linkReference(url: string, text: string, root: string | undefined): MessageReference | undefined {
+  const kind = linkKind(url, root);
+  const label = text === url ? forgeLabel(url) ?? text : text;
+  return kind && label ? { kind, href: url, label } : undefined;
+}
+
+export function codeReference(code: string, root: string | undefined): MessageReference | undefined {
+  const address = localAddress(code);
+  if (address) return { kind: "web", href: address, label: address };
+  const path = inlineCodeFilePath(code);
+  return path && fileTarget(path, root) ? { kind: "file", href: path, label: path } : undefined;
 }
 
 export function createLinkTagger() {

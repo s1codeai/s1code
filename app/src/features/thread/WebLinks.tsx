@@ -1,4 +1,4 @@
-import { Scroll, View } from "nsh";
+import { Scroll, View, type JSX } from "nsh";
 import { copyText } from "../../shared/feedback";
 import { openBrowserPane, workbenchPanes } from "../../shared/panes";
 import { nativeBrowser } from "../../store/browser";
@@ -7,11 +7,13 @@ import type { MessageLinks } from "../../ui/MessageLinks";
 import { ThreadScopeContext } from "./scope";
 import { Button } from "../../ui/Button";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { inlineAddressWidth } from "../../ui/layout";
 import { focusRing, linkCursor, referenceHover } from "../../ui/styles";
 import { LOCAL, threadOf } from "../../store/session";
 import { browserBlocked, browserLabel, paneFor, openRecentBrowser } from "../workbench/browser/state";
 import { t } from "nsh/i18n";
 import { Icon } from "../../ui/Icon";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { webAddresses } from "./links";
 import { stripAnsi } from "./ToolDetail";
@@ -49,48 +51,64 @@ export function BrowserReference(props: { tabId: string; onOpen?: () => void }) 
   );
 }
 
-export function remoteLinks(thread?: ThreadRef | null): MessageLinks | undefined {
-  if (!thread || thread.envId === LOCAL) return;
+const bare = (address: string) => address.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+
+export function webLinks(thread?: ThreadRef | null, size: "body" | "small" = "body"): MessageLinks {
+  const forwarded = (href: string) => !!thread && thread.envId !== LOCAL && loopbackLink(href);
   return {
-    address: (url) => {
+    address: (url, label) => {
       const href = externalWebLink(url);
-      return href && loopbackLink(href) ? href : undefined;
+      return href && (bare(label) === bare(url) || forwarded(href)) ? href : undefined;
     },
-    render: (url, label) => <WebLink thread={thread} inline title={label} url={url} />,
+    render: (url, label) => <InlineWebLink thread={thread ?? undefined} label={label} url={url} size={size} />,
   };
 }
 
-export function WebLink(props: { thread: ThreadRef; url: string; title?: string; inline?: boolean; testID?: string }) {
-  const thread = () => threadOf(props.thread.threadId, props.thread.envId);
-  const size = () => {
-    if (props.inline) return "level";
-    return props.title ? "step" : "small";
-  };
+function WebLinkMenu(props: { thread?: ThreadRef; url: string; children: JSX.Element }) {
   return (
-    <ContextMenu trigger={
-      <View testID={props.testID} role={props.inline ? "link" : "button"} focusable copyText={props.inline ? props.title : undefined}
-        accessibilityLabel={props.title ?? t("browser.openUrl", { url: props.url })}
-        class={`min-w-0 ${linkCursor} flex-row items-center gap-1.5 ${referenceHover} ${focusRing}`}
-        classList={{ [`max-w-70 px-2 ${control[28].height} ${control[28].corner}`]: !props.title, [`max-w-full shrink ${corner.glyph}`]: !!props.title }}
-        onPress={(event) => {
-          const context = thread();
-          if (context) openWebLink(props.url, event?.modifiers, context);
-        }}>
-        <If when={!props.title}><Icon name="web" size={14} tone="3" /></If>
-        <Txt size={size()} tone="reference" lines={props.title ? undefined : 1} shrink>
-          {props.title ?? props.url.replace(/^https?:\/\//, "")}
-        </Txt>
-        <If when={props.title && !props.inline}><Icon name="external" size={14} tone="reference" /></If>
-      </View>
-    }>
-      <If when={nativeBrowser}>
-        <MenuItem icon="workbench" label={t("browser.openPanel")} disabled={!!browserBlocked(props.thread) || thread()?.archived}
-          onSelect={() => openRecentBrowser(props.thread, props.url)} />
+    <ContextMenu trigger={props.children}>
+      <If when={nativeBrowser ? props.thread : undefined}>
+        {(ref) => <MenuItem icon="workbench" label={t("browser.openPanel")} disabled={!!browserBlocked(ref()) || threadOf(ref().threadId, ref().envId)?.archived}
+          onSelect={() => openRecentBrowser(ref(), props.url)} />}
       </If>
-      <MenuItem icon="external" label={t("browser.externalOpen")} disabled={!externalAllowed(props.thread, props.url)}
+      <MenuItem icon="external" label={t("browser.externalOpen")} disabled={!!props.thread && !externalAllowed(props.thread, props.url)}
         onSelect={() => void openExternal(props.url, props.thread)} />
       <MenuItem icon="copy" label={t("browser.copy")} onSelect={() => copyText(props.url, "link")} />
     </ContextMenu>
+  );
+}
+
+function InlineWebLink(props: { thread?: ThreadRef; url: string; label: string; size: "body" | "small" }) {
+  return (
+    <WebLinkMenu thread={props.thread} url={props.url}>
+      <View testID="web-link" role="link" focusable copyText={props.label} accessibilityLabel={props.label}
+        class={`${inlineAddressWidth} min-w-0 flex-row items-center gap-0.5 px-px ${corner.glyph} ${linkCursor} ${referenceHover} ${focusRing}`}
+        tooltip={<Tip label={props.url} placement="top" />}
+        onPress={(event) => openWebLink(props.url, event?.modifiers, props.thread && threadOf(props.thread.threadId, props.thread.envId))}>
+        <Icon name="web" size={14} tone="reference" />
+        <Txt size={props.size === "small" ? "small" : "level"} tone="reference" lines={1} middle shrink inFlow>{props.label}</Txt>
+      </View>
+    </WebLinkMenu>
+  );
+}
+
+export function WebLink(props: { thread: ThreadRef; url: string; title?: string; testID?: string }) {
+  return (
+    <WebLinkMenu thread={props.thread} url={props.url}>
+      <View testID={props.testID} role="button" focusable accessibilityLabel={props.title ?? t("browser.openUrl", { url: props.url })}
+        class={`min-w-0 ${linkCursor} flex-row items-center gap-1.5 ${referenceHover} ${focusRing}`}
+        classList={{ [`max-w-70 px-2 ${control[28].height} ${control[28].corner}`]: !props.title, [`max-w-full shrink ${corner.glyph}`]: !!props.title }}
+        onPress={(event) => {
+          const context = threadOf(props.thread.threadId, props.thread.envId);
+          if (context) openWebLink(props.url, event?.modifiers, context);
+        }}>
+        <If when={!props.title}><Icon name="web" size={14} tone="3" /></If>
+        <Txt size={props.title ? "step" : "small"} tone="reference" lines={props.title ? undefined : 1} shrink>
+          {props.title ?? props.url.replace(/^https?:\/\//, "")}
+        </Txt>
+        <If when={props.title}><Icon name="external" size={14} tone="reference" /></If>
+      </View>
+    </WebLinkMenu>
   );
 }
 

@@ -23,6 +23,7 @@ export const composerOverhang = 13;
 export const composerLineHeight = 24;
 
 export const readingPane = "@container";
+export const inlineAddressWidth = "max-w-44 @[400px]:max-w-60 @[480px]:max-w-76 @[639px]:max-w-104";
 export const readingGutter = "px-[21px] @[359px]:px-[25px] @[639px]:px-8";
 export function readingMargin(width: number): number {
   const gutter = width >= 359 ? 25 : 21;

@@ -21,6 +21,7 @@ import { messageParts, rowAttachments } from "../thread/Bubble";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { MessageSlot, MessageStatus, StageText } from "../thread/MessageStatus";
 import { openLink } from "../thread/open";
+import { webLinks } from "../thread/WebLinks";
 import { advanceLaunch, isReturnable, launchStage, queueLaunch, reopenLaunch, typingElsewhere } from "./launch";
 import { LaunchFailure } from "./LaunchFailure";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -92,7 +93,7 @@ function LaunchBubble(props: { value: LaunchMessage; envId: string; prefix: stri
         </If>
         <If when={props.value.message.trim().length > 0}>
           <View class={`max-w-full bg-bubble px-3 py-2 ${corner.bubble}`} testID={`${props.prefix}-bubble`}>
-            <MessageText parts={parts()} onLinkPress={openLink} testID={`${props.prefix}-bubble-text`} />
+            <MessageText parts={parts()} hostLinks={webLinks()} onLinkPress={openLink} testID={`${props.prefix}-bubble-text`} />
           </View>
         </If>
       </View>

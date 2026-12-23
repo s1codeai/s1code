@@ -2,10 +2,11 @@ import { computed, View } from "nsh";
 import { LOCAL, rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention, type MentionKind } from "../../ui/Mention";
-import { createLinkTagger, fileTarget, LINK_TAG, threadTarget } from "./links";
+import type { MessageReferences } from "../../ui/MessageText";
+import { codeReference, createLinkTagger, fileTarget, LINK_TAG, linkReference, threadTarget } from "./links";
 import { Footer, turnHover } from "./Footer";
 import { threadImageResolver } from "./images";
-import { remoteLinks } from "./WebLinks";
+import { webLinks } from "./WebLinks";
 import { failureSlot, FailureMark } from "../../ui/failure";
 import { ResultContext } from "../../ui/Result";
 import { FileMenu } from "./openFile";
@@ -15,7 +16,7 @@ import { fileHint, forgeReference, threadHint } from "./references";
 import { QuotableText } from "./QuotableText";
 import { rowText } from "./reading";
 import type { TurnFooter } from "./rows";
-import { scopedTestId, ThreadScopeContext } from "./scope";
+import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
   const scope = ThreadScopeContext();
@@ -60,6 +61,15 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
   );
 }
 
+export function messageReferences(scope: ThreadScope): MessageReferences {
+  const root = () => rootOf(scope.thread());
+  return {
+    link: (url, text) => linkReference(url, text, root()),
+    code: (code) => codeReference(code, root()),
+    render: (node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />,
+  };
+}
+
 export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const host = ResultContext();
@@ -77,7 +87,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: (
             text={text()}
             transformText={(text) => tagInternalLinks(text, root(), streaming())}
             streaming={streaming()}
-            hostLinks={remoteLinks(scope.selection())}
+            hostLinks={webLinks(scope.selection())}
             onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)}
             tags={[LINK_TAG]}
             diagrams

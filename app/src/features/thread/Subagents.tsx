@@ -19,7 +19,7 @@ import { threadImageResolver } from "./images";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
 import { resultPreview } from "./preview";
 import { openLink } from "./open";
-import { remoteLinks } from "./WebLinks";
+import { webLinks } from "./WebLinks";
 import { ThreadScopeContext } from "./scope";
 import { ObjectRow } from "./ObjectRow";
 import { StepLine } from "./StepLine";
@@ -135,7 +135,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       onPress={threadId() || expandable() ? navigate : undefined}
     >
       <View class="w-full pb-1 pt-1">
-        <Markdown testID="subagent-result" size="small" text={result()} hostLinks={remoteLinks(child() ?? scope.selection())}
+        <Markdown testID="subagent-result" size="small" text={result()} hostLinks={webLinks(child() ?? scope.selection(), "small")}
           onLinkPress={(url, modifiers) => openLink(url, modifiers, child() ?? scope.thread(), host)} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
       </View>
     </ObjectRow>
