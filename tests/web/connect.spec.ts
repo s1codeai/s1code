@@ -150,3 +150,83 @@ test("S1 Connect shows the switch as linking while the relay registers the machi
     relay.close();
   }
 });
+
+test("a slow machine does not delay connecting to the other machines on the same account", async ({ page }) => {
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let paused: string | undefined;
+  let pendingChecks = 0;
+  const relay = await fakeRelay({
+    approveDevice: true,
+    reportStatus: async (status) => {
+      if (status.environmentId === paused) {
+        pendingChecks++;
+        held.resolve();
+        await release.promise;
+      }
+      return status;
+    },
+  });
+  const config = {
+    S1_CLOUDFLARED: connector,
+    S1CODE_RELAY_URL: relay.issuer,
+    S1CODE_CLERK_URL: relay.issuer,
+    S1CODE_CLERK_CLIENT_ID: "s1-cli",
+  };
+  const slow = await startPeer(config);
+  const fast = await startPeer(config);
+  const register = async (peer: typeof slow, name: string) => {
+    await peer.run("environment", "name", name);
+    await peer.run("connect", "login", "--headless");
+    const { environment_id: id } = JSON.parse(await peer.run("connect", "link")) as { environment_id: string };
+    await relay.untilReady(id);
+    return id;
+  };
+  try {
+    paused = await register(slow, "Offline lab");
+    const online = await register(fast, "Available lab");
+    const exchanges = new Map<string, number>();
+    page.on("request", (request) => {
+      if (request.url() === `${relay.issuer}/v1/client/dpop-token` && request.method() === "POST") {
+        const scope = new URLSearchParams(request.postData() ?? "").get("scope") ?? "missing";
+        exchanges.set(scope, (exchanges.get(scope) ?? 0) + 1);
+      }
+    });
+    await page.addInitScript((value) => {
+      localStorage.setItem("nsh:dev.s1code.app:connect-config", value);
+    }, JSON.stringify({ relay: relay.issuer, clerk: relay.issuer, clientId: "s1-web" }));
+    await page.goto("/");
+    const id = (name: string) => page.getByTestId(name);
+    await id("nav-settings").click();
+    await id("settings-nav-machines").click();
+    await id("connect-account-sign-in").click();
+    await held.promise;
+    await expect(id(`connect-setup-env-${paused}`)).toBeVisible();
+    await id("connect-setup-done").click();
+    await expect(id("connect-setup")).toBeHidden();
+    await expect(id(`env-map-node-${online}`)).toBeVisible();
+    await id(`env-map-node-${online}`).click();
+    await expect(id(`env-remote-status-${online}`)).toHaveText("Connected · S1 Connect");
+    expect(exchanges.get("environment:status")).toBe(1);
+    expect(exchanges.get("environment:connect")).toBe(1);
+    let attempts = 0;
+    await page.route(`${relay.issuer}/v1/environments/${paused}/connect`, async (route) => {
+      if (route.request().method() === "POST" && ++attempts === 1) {
+        await route.fulfill({ status: 401, json: { code: "auth_invalid", reason: "invalid_bearer" } });
+      } else await route.continue();
+    });
+    expect(pendingChecks).toBe(1);
+    await expect(id(`env-map-node-${paused}`)).toHaveCount(0);
+    release.resolve();
+    await expect(id(`env-map-node-${paused}`)).toBeVisible();
+    await id(`env-map-node-${paused}`).click();
+    await expect(id(`env-remote-status-${paused}`)).toHaveText("Connected · S1 Connect");
+    expect(exchanges.get("environment:status")).toBe(1);
+    expect(attempts).toBe(2);
+    expect(exchanges.get("environment:connect")).toBe(2);
+  } finally {
+    release.resolve();
+    await Promise.all([slow.stop(), fast.stop()]);
+    relay.close();
+  }
+});

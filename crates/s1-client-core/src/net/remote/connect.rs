@@ -1,7 +1,10 @@
+mod grants;
+
 use super::{
     account::{Account, Storage, secure_origin},
     *,
 };
+pub(super) use grants::forget;
 use s1_protocol::connect::{Endpoint, Link, ListedEnvironment};
 use s1_transport::ConnectTransport;
 use serde_json::{Value, json};
@@ -63,13 +66,17 @@ async fn request<T: serde::de::DeserializeOwned>(
     body: Vec<u8>,
 ) -> Result<T, Failure> {
     let (status, data) = fetch(&http()?, method, url, headers, body, HTTP_LIMIT).await?;
+    decode(status, &data)
+}
+
+fn decode<T: serde::de::DeserializeOwned>(status: u16, data: &[u8]) -> Result<T, Failure> {
     if !(200..300).contains(&status) {
         return Err(failure(
             status,
-            &serde_json::from_slice(&data).unwrap_or(Value::Null),
+            &serde_json::from_slice(data).unwrap_or(Value::Null),
         ));
     }
-    serde_json::from_slice(&data).map_err(|_| Failure::InvalidResponse)
+    serde_json::from_slice(data).map_err(|_| Failure::InvalidResponse)
 }
 
 fn json_body(value: Value) -> Result<Vec<u8>, Failure> {
@@ -138,45 +145,92 @@ impl Account {
     }
 }
 
+pub enum DiscoveryUpdate {
+    Added,
+    Online {
+        environment_id: String,
+        revision: u64,
+    },
+}
+
 impl Discovery {
     pub async fn adopt_compatible(&mut self, primary: Option<&str>) -> Result<(), Failure> {
+        self.adopt_when_ready(primary, |_| ()).await
+    }
+
+    pub async fn adopt_when_ready(
+        &mut self,
+        primary: Option<&str>,
+        mut changed: impl FnMut(DiscoveryUpdate),
+    ) -> Result<(), Failure> {
         let mut checks = FuturesUnordered::new();
         for env in &mut self.environments {
             if env.endpoint.provider_kind != "cloudflare_tunnel" {
                 continue;
             }
-            let saved = primary == Some(env.environment_id.as_str())
-                || self
-                    .catalog
-                    .entries
-                    .iter()
-                    .any(|e| e.id == env.environment_id);
+            let current = self
+                .catalog
+                .entries
+                .iter()
+                .find(|e| e.id == env.environment_id);
+            let local = primary == Some(env.environment_id.as_str());
             let removed = self.catalog.removed.contains_key(&env.environment_id);
             let account = &self.account;
             checks.push(async move {
                 let origin = secure_origin(&env.endpoint.http_base_url)?;
-                match account.status(&env.environment_id).await {
-                    Ok(Some(reported)) => env.label = reported.label,
-                    Ok(None) => (),
+                let online = match account
+                    .status(&env.environment_id, Some(&env.endpoint))
+                    .await
+                {
+                    Ok(status) => {
+                        if let Some(reported) = status {
+                            env.label = reported.label;
+                        }
+                        true
+                    }
                     Err(
                         Failure::IdentityMismatch
                         | Failure::Unsupported
                         | Failure::ClientUpdateRequired
                         | Failure::InvalidResponse,
-                    ) => return Ok(()),
+                    ) => return Ok(None),
                     Err(Failure::Storage) => return Err(Failure::Storage),
-                    Err(_unavailable) => (),
+                    Err(_unavailable) => false,
+                };
+                if local || removed {
+                    return Ok(None);
                 }
-                if !saved && !removed {
+                let Some(saved) = current else {
                     account.adopt(env, origin).await?;
-                }
-                Ok::<_, Failure>(())
+                    return Ok(Some(DiscoveryUpdate::Added));
+                };
+                Ok::<_, Failure>((online && saved.uses_relay(account, &origin)).then(|| {
+                    DiscoveryUpdate::Online {
+                        environment_id: saved.id.clone(),
+                        revision: saved.connection_revision(),
+                    }
+                }))
             });
         }
         while let Some(result) = checks.next().await {
-            result?;
+            if let Some(update) = result? {
+                self.account.require_current().await?;
+                changed(update);
+            }
         }
-        Ok(())
+        self.account.require_current().await
+    }
+}
+
+impl Saved {
+    fn uses_relay(&self, account: &Account, origin: &str) -> bool {
+        self.preferences.enabled
+            && self
+                .routes
+                .iter()
+                .filter(|route| route.connect && route.origin == origin)
+                .filter_map(|route| self.credential_for(route)?.connect.as_ref())
+                .any(|transport| transport.belongs_to(&account.config.relay, &account.generation))
     }
 }
 
@@ -251,81 +305,26 @@ impl Account {
         Ok(())
     }
 
-    async fn authorized<T: serde::de::DeserializeOwned>(
+    async fn status(
         &self,
         id: &str,
-        op: &str,
-    ) -> Result<T, Failure> {
-        let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
-        let relay = &self.config.relay;
-        let url = format!("{relay}/v1/client/dpop-token");
-        let client = if cfg!(target_arch = "wasm32") {
-            "s1-web"
-        } else {
-            "s1-native"
-        };
-        let scope = format!("environment:{op}");
-        let data = serde_urlencoded::to_string([
-            ("grant_type", remote::EXCHANGE),
-            ("subject_token", self.bearer()),
-            ("subject_token_type", remote::ACCESS_TOKEN),
-            ("requested_token_type", remote::ACCESS_TOKEN),
-            ("resource", relay),
-            ("scope", &scope),
-            ("client_id", client),
-        ])
-        .map_err(|_| Failure::InvalidResponse)?;
-        let proof = proof::sign("POST", &url, None).await?;
-        let token: SessionToken = request(
-            "POST",
-            url,
-            vec![
-                (
-                    "content-type".into(),
-                    "application/x-www-form-urlencoded".into(),
-                ),
-                ("dpop".into(), proof),
-            ],
-            data.into_bytes(),
-        )
-        .await?;
-        if token.token_type != remote::TokenType::Dpop
-            || token.issued_token_type != remote::ACCESS_TOKEN
-            || token.scope != scope
-            || token.expires_in <= 0
-        {
-            return Err(Failure::InvalidResponse);
+        expected: Option<&Endpoint>,
+    ) -> Result<Option<ReportedHost>, Failure> {
+        let status: Value = self.status_response(id).await?;
+        if let Some(registered) = expected {
+            let endpoint = &status["endpoint"];
+            if endpoint["httpBaseUrl"] != registered.http_base_url
+                || endpoint["wsBaseUrl"] != registered.ws_base_url
+                || endpoint["providerKind"] != registered.provider_kind
+            {
+                return Err(Failure::IdentityMismatch);
+            }
         }
-        let body = if op == "connect" {
-            json_body(serde_json::json!({ "clientKeyThumbprint": proof::thumbprint().await? }))?
-        } else {
-            b"{}".to_vec()
-        };
-        let url = format!("{relay}/v1/environments/{id}/{op}");
-        let proof = proof::sign("POST", &url, Some(&token.access_token)).await?;
-        request(
-            "POST",
-            url,
-            vec![
-                ("dpop".into(), proof),
-                (
-                    "authorization".into(),
-                    format!("DPoP {}", token.access_token),
-                ),
-                ("content-type".into(), "application/json".into()),
-            ],
-            body,
-        )
-        .await
-    }
-
-    async fn status(&self, id: &str) -> Result<Option<ReportedHost>, Failure> {
-        let status: Value = self.authorized(id, "status").await?;
         read_status(status, id, PROTOCOL_VERSION.major)
     }
 
     pub async fn check(&self, id: &str) -> Result<(), Failure> {
-        self.status(id).await.map(|_| ())
+        self.status(id, None).await.map(|_| ())
     }
 
     fn transport(&self) -> ConnectTransport {
@@ -343,7 +342,7 @@ impl Account {
             endpoint: Endpoint,
             credential: String,
         }
-        let mint: Mint = self.authorized(id, "connect").await?;
+        let mint: Mint = self.mint_response(id).await?;
         if mint.environment_id != id || mint.endpoint.provider_kind != "cloudflare_tunnel" {
             return Err(Failure::IdentityMismatch);
         }

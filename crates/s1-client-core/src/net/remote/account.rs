@@ -320,7 +320,10 @@ impl Storage {
             let raw = self.raw()?;
             #[cfg(target_arch = "wasm32")]
             let raw = super::web::host()?.account().await?;
-            let Some(raw) = raw else { return Ok(None) };
+            let Some(raw) = raw else {
+                super::connect::forget(self);
+                return Ok(None);
+            };
             let account: Account = serde_json::from_str(&raw).map_err(|_| Failure::Storage)?;
             if !relay_changed(&account.config.relay)? {
                 return Ok(Some(account));
@@ -425,6 +428,9 @@ impl Storage {
             {
                 break;
             }
+        }
+        if account_changed {
+            super::connect::forget(self);
         }
         Ok(())
     }

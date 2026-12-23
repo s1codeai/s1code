@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "macos", windows))]
 pub mod browser;
+mod discovery;
+pub(crate) use discovery::{focus as focus_discovery, refresh as refresh_discovery};
 pub mod host_requests;
 
 use crate::{
@@ -314,39 +316,7 @@ pub async fn sign_out() -> ActionResult {
 }
 
 pub async fn list() -> ConnectListView {
-    let primary = match crate::state::primary_id() {
-        Ok(primary) => primary,
-        Err(code) => return ConnectListView::failed(code.into()),
-    };
-    let pending_primary = crate::state::STATE
-        .with_borrow(|s| !s.discovery_ready || (s.primary_expected && primary.is_none()));
-    let result = perform(async move {
-        let account = Storage::local()?.active().await?;
-        Ok((account.listing().await?, primary))
-    })
-    .await;
-    match result {
-        Ok((mut listing, primary)) => {
-            let view = discovery_view(&listing, primary.as_deref());
-            spawn(async move {
-                if (!pending_primary || primary.is_some())
-                    && let Err(error) =
-                        perform(async move { listing.adopt_compatible(primary.as_deref()).await })
-                            .await
-                {
-                    if error != Failure::Authentication {
-                        eprintln!("Connect adoption failed: {error:?}");
-                    }
-                    return;
-                }
-                if let Some(error) = remote::reconcile(true).await.code {
-                    eprintln!("Connect reconcile failed: {error:?}");
-                }
-            });
-            view
-        }
-        Err(e) => ConnectListView::failed(code(e).into()),
-    }
+    discovery::list(false).await
 }
 
 fn discovery_view(listing: &Discovery, primary: Option<&str>) -> ConnectListView {
@@ -391,20 +361,6 @@ fn discovery_view(listing: &Discovery, primary: Option<&str>) -> ConnectListView
         tunnel_limit: MANAGED_TUNNEL_LIMIT,
         error: None,
     }
-}
-
-pub(crate) fn refresh_discovery() {
-    if !crate::state::STATE.with_borrow(|s| s.discovery_ready) {
-        return;
-    }
-    spawn(async {
-        let result = list().await;
-        if let Some(error) = result.error
-            && error != FailureCode::RemoteAuthentication
-        {
-            eprintln!("Connect discovery failed: {error:?}");
-        }
-    });
 }
 
 pub async fn unlink_discovered(id: String) -> ActionResult {

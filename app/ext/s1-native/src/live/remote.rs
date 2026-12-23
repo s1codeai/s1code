@@ -602,6 +602,26 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     }
 }
 
+pub(crate) fn network_available() -> bool {
+    ONLINE.get()
+}
+
+pub(crate) fn discovered_online(id: &str, revision: u64) {
+    if !network_available() {
+        return;
+    }
+    STATE.with_borrow(|s| {
+        if let Some(entry) = s.slots.get(id).and_then(|live| live.remote.as_ref())
+            && entry.status.revision == revision
+            && entry.status.phase == Phase::Backoff
+            && entry.status.preferences.enabled
+            && entry.status.routes.iter().any(|route| route.connect)
+        {
+            entry.wake.send_modify(remote::Wake::nudge);
+        }
+    });
+}
+
 pub fn wake_system(online: bool, restart: bool) {
     ONLINE.set(online);
     STATE.with_borrow(|s| {
@@ -901,6 +921,55 @@ mod tests {
             install(id, store);
             assert!(crate::drafts::snapshot().unwrap().contains("later"));
         }
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+    }
+
+    #[test]
+    fn a_fresh_online_check_wakes_only_the_same_enabled_relay_route_in_backoff() {
+        let id = "recent";
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "id":id,"label":"Office","paired_origin":"https://office.invalid","token":"test","revision":7,
+            "routes":[{"id":"https://office.invalid","origin":"https://office.invalid","network":"public","connect":true}]
+        })).unwrap();
+        let mut state = saved.status();
+        state.phase = Phase::Backoff;
+        let (wake, mut rx) = watch::channel(remote::Wake::default());
+        let (ready, _) = watch::channel(None);
+        install(id, ClientStore::default());
+        STATE.with_borrow_mut(|s| {
+            s.slots.get_mut(id).unwrap().remote = Some(Entry {
+                label: saved.label.clone(),
+                status: state,
+                pinned: false,
+                wake,
+                ready,
+            })
+        });
+        let set = |phase, enabled, relay| {
+            STATE.with_borrow_mut(|s| {
+                let entry = s.slots.get_mut(id).unwrap().remote.as_mut().unwrap();
+                entry.status.phase = phase;
+                entry.status.preferences.enabled = enabled;
+                entry.status.routes[0].connect = relay;
+            });
+        };
+        for (phase, enabled, relay, revision) in [
+            (Phase::Connected, true, true, 7),
+            (Phase::Blocked, true, true, 7),
+            (Phase::Connecting, true, true, 7),
+            (Phase::Backoff, false, true, 7),
+            (Phase::Backoff, true, false, 7),
+            (Phase::Backoff, true, true, 6),
+        ] {
+            set(phase, enabled, relay);
+            discovered_online(id, revision);
+            assert!(!rx.has_changed().unwrap());
+        }
+        set(Phase::Backoff, true, true);
+        discovered_online(id, 7);
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(rx.borrow_and_update().revision, 1);
+        assert_eq!(rx.borrow().restart, 0);
         STATE.with_borrow_mut(|s| s.slots.remove(id));
     }
 

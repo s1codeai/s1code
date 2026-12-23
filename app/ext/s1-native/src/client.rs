@@ -525,7 +525,7 @@ impl Client {
         }
     }
     pub fn refresh_connect_discovery(_cx: &mut ModuleCx) {
-        connect::refresh_discovery();
+        connect::focus_discovery();
     }
     pub fn set_network_available(online: bool, _cx: &mut ModuleCx) {
         live::remote::network(online);

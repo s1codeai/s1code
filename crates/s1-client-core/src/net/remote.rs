@@ -33,7 +33,7 @@ use liveness::Monitor;
 pub mod account;
 mod catalog;
 mod connect;
-pub use connect::Discovery;
+pub use connect::{Discovery, DiscoveryUpdate};
 pub mod host_requests;
 pub(crate) mod journal;
 mod liveness;
