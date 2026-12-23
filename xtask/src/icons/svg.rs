@@ -95,7 +95,7 @@ impl Rule {
                 "Icons are tinted at runtime, so `fill` and `stroke` may only be `black` or `none`"
             }
             Rule::Solid => {
-                "Draw in outline; solids are only one group of identical dots or squares, a single solid shape that is the whole icon, or the one filled region of a `-on` state, written as fill=\"black\" stroke=\"none\""
+                "Draw in outline; solids are only one group of identical dots, a single solid shape that is the whole icon, or the one filled region of a `-on` state, written as fill=\"black\" stroke=\"none\""
             }
             Rule::Dot => "Solid dots use a radius from 0.875 to 1.25",
             Rule::Bounds => {
@@ -145,7 +145,6 @@ fn solid_shape(node: roxmltree::Node) -> Solid {
     let tag = node.tag_name().name().to_owned();
     let keys: &[&str] = match tag.as_str() {
         "circle" => &["r"],
-        "rect" => &["width", "height", "rx", "ry"],
         _ => &[],
     };
     let shape = keys
@@ -238,15 +237,14 @@ pub fn validate(source: &str, grid: Grid, variant: Variant) -> Vec<Finding> {
     }
     if let Some(first) = solids.first() {
         let identical = solids.iter().all(|solid| solid == first);
-        let square = first.tag == "rect" && first.shape.first() == first.shape.get(1);
-        let marks = identical && (first.tag == "circle" || square);
+        let marks = identical && first.tag == "circle";
         let whole = solids.len() == 1 && elements == 1;
         let state = solids.len() == 1 && variant == Variant::On;
         if !marks && !whole && !state {
             found.push(finding(
                 Rule::Solid,
                 format!(
-                    "{} solid elements that are neither one group of identical dots or squares, the whole icon, nor one on-state region",
+                    "{} solid elements that are neither one group of identical dots, the whole icon, nor one on-state region",
                     solids.len()
                 ),
             ));
@@ -492,16 +490,11 @@ mod tests {
         );
         assert_eq!(rules(&accent, Grid::Standard), vec![Rule::Solid]);
         assert!(validate(&accent, Grid::Standard, Variant::On).is_empty());
-        let pixels = icon(
+        let squares = icon(
             Grid::Standard,
             "<rect x=\"2.5\" y=\"2.5\" width=\"3\" height=\"3\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/><rect x=\"10.5\" y=\"10.5\" width=\"3\" height=\"3\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/>",
         );
-        assert!(validate(&pixels, Grid::Standard, Variant::Plain).is_empty());
-        let bars = icon(
-            Grid::Standard,
-            "<rect x=\"2.5\" y=\"2.5\" width=\"3\" height=\"5\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/><rect x=\"10.5\" y=\"2.5\" width=\"3\" height=\"5\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/>",
-        );
-        assert_eq!(rules(&bars, Grid::Standard), vec![Rule::Solid]);
+        assert_eq!(rules(&squares, Grid::Standard), vec![Rule::Solid]);
         let paths = icon(
             Grid::Standard,
             "<path d=\"M3 3h2v2z\" fill=\"black\" stroke=\"none\"/><path d=\"M9 9h2v2z\" fill=\"black\" stroke=\"none\"/>",

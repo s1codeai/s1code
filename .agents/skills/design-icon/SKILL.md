@@ -23,7 +23,7 @@ Rules and the reasoning behind them live in `docs/ICONS.md`. The registry `app/a
 - Pick the keyline (wide 14×12, square 12×12, circle ⌀14, tall about 10×14). Let the long axis meet the keyline and keep the object's natural proportions. Icons that sit side by side share a keyline so their top and bottom edges line up.
 - Outer corner radius by role: containers 2 (centreline 1.375), speech bubble 2.5, small sheets 1.5; concave corners stay sharp and nested corners stay concentric.
 - Keep at least 1.5 clear between separate parts (at least the stroke where 1.5 cannot fit) and at least 1 across any enclosed counter. A badge is about 6 px at the bottom-right, with a clean cut of at least 1.5 around it.
-- Outline first. The only solids are one group of identical dots (r 0.875 to 1.25) or identical squares (the `agent` pixel mark), a single solid shape that is the whole icon (`stop`, `favorited`), or the one filled panel region of a `<base>-on` state, all written `fill="black" stroke="none"`.
+- Outline first. The only solids are one group of identical dots (r 0.875 to 1.25), a single solid shape that is the whole icon (`stop`, `favorited`), or the one filled panel region of a `<base>-on` state, all written `fill="black" stroke="none"`.
 - Reuse the shared parts: plus 11 wide, close about 0.87 of the plus, 90° chevrons about 9×5, the `arrow-up` head on every arrow, git nodes as circles of centreline radius 1.375.
 - Draw a micro master in `app/assets/icons/micro/` only for marks that trail text, with the same 1.25 stroke.
 - Keep drafts outside `app/assets/icons/` until step 5, for example in your scratchpad.

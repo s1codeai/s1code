@@ -17,13 +17,13 @@ function readKey(props: Target) {
   return JSON.stringify([pullRequestKey(props.thread, pr), pr.state, pr.isDraft, pr.watching, pr.watchedHeadSha, pr.checksState, pr.reviewDecision, pr.updatedAt, pr.commentCount]);
 }
 
-export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
+export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null, scope?: () => string) {
   const source = computed(() => {
     if (!isOnline(props.thread.envId)) return null;
     const key = readKey(props);
     return tab() === "description" && !cursor() ? key : JSON.stringify([key, tab(), cursor()]);
   });
-  return usePullRequestRead(source, (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key));
+  return usePullRequestRead(source, (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key), scope);
 }
 
 export const pullRequestReadKey = readKey;

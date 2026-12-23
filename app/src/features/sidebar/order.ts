@@ -13,19 +13,18 @@ const sidebarOrder = computed(() => {
   return [...pinned, ...middle, ...roots(scratchProjects().flatMap(allThreadsOf))];
 });
 
+function inFoldedFolder(thread: ThreadView): boolean {
+  if (sidebarView().grouping !== "workspace" || thread.pinned) return false;
+  const key = projectKey(thread);
+  const group = projectGroups().find((candidate) => candidate.members.some((project) => projectKey(project) === key));
+  return group !== undefined && collapsedFolders().has(group.key);
+}
+
 export function threadsAfter(thread: ThreadRef): ThreadRef[] {
   const order = sidebarOrder();
   const key = threadKey(thread);
   const index = order.findIndex((row) => threadKey(row) === key);
-  return [...order.slice(index + 1), ...order.slice(0, Math.max(index, 0))]
-    .filter((row) => threadKey(row) !== key)
+  const rest = [...order.slice(index + 1), ...order.slice(0, Math.max(index, 0))].filter((row) => threadKey(row) !== key);
+  return [...rest.filter((row) => !inFoldedFolder(row)), ...rest.filter(inFoldedFolder)]
     .map(({ envId, threadId }) => ({ envId, threadId }));
-}
-
-export function openFolderOf(thread: ThreadView) {
-  const key = projectKey(thread);
-  const group = projectGroups().find((candidate) => candidate.members.some((project) => projectKey(project) === key));
-  if (group && collapsedFolders().has(group.key)) {
-    collapsedFolders.update((current) => new Set([...current].filter((place) => place !== group.key)));
-  }
 }

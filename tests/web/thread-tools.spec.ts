@@ -311,7 +311,7 @@ test("linked issues recover the source from the new snapshot even when the URL i
   await expect(row).toHaveAccessibleName(/由 Agent 关联/, { timeout: 15000 });
 });
 
-type PullOverrides = { snapshot?: object; panel?: object; link?: object };
+type PullOverrides = { snapshot?: object; panel?: object; link?: object; hold?: (op: string) => Promise<void> | undefined };
 
 async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mergeable" | "conflicting", others = 0, overrides: PullOverrides = {}) {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
@@ -336,7 +336,12 @@ async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mer
     });
     route.onMessage((data) => {
       const { id, op, params } = JSON.parse(String(data));
-      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      const held = overrides.hold?.(op);
+      const send = (result: object | null) => {
+        const reply = JSON.stringify({ id, ok: true, result });
+        if (held) void held.then(() => route.send(reply));
+        else route.send(reply);
+      };
       if (op === "sourceControl.pullRequest.get" || op === "pull_request.panel") {
         send({ snapshot, checks: [{ name: "build", status: "success", required: true }], checks_complete: true,
           platform_allows_merge: true, version: "v1", merge_methods: ["squash"], can_mark_ready: false, commits: [], reviews: [],
@@ -382,6 +387,85 @@ test("the pull request card confirms a merge in place, without a deadline or a h
   await expect(id("pull-gate-merged")).toContainText("Merged into main");
   await expect(id("details-pr-done")).toHaveText("Mark as done");
   expect(actions).toEqual(["merge"]);
+});
+
+test("the pull request card keeps its rows and its button while it loads and after a merge", async ({ page, baseURL }) => {
+  let release: (() => void) | undefined;
+  let holding: string | undefined = "pull_request.panel_stack";
+  const hold = (op: string) => op === holding ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
+  await linkedPullRequest(page, baseURL ?? "", "mergeable", 0, { hold });
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await id("details-links").click();
+  const card = id("details-panel");
+  const footer = id("pull-footer");
+  await expect(id("pull-gate-checks")).toContainText("1 of 1 checks passed");
+  await expect(id("details-pr-merge")).toBeDisabled();
+  await expect(id("details-pr-blocked")).toHaveCount(0);
+  const height = (await card.boundingBox())?.height;
+  const top = (await footer.boundingBox())?.y;
+  holding = undefined;
+  release?.();
+  await expect(id("details-pr-merge")).toBeEnabled();
+  await id("details-pr-merge").click();
+  await expect(id("details-pr-confirm")).toBeEnabled();
+  const confirm = await id("details-pr-confirm").boundingBox();
+  const cancel = await id("details-pr-confirm-cancel").boundingBox();
+  expect(cancel?.x).toBeGreaterThan((confirm?.x ?? 0) + (confirm?.width ?? 0));
+  holding = "pull_request.panel";
+  release = undefined;
+  await id("details-pr-confirm").click();
+  await expect(id("details-pr-done")).toBeVisible();
+  await expect(id("pull-gate-remote")).toHaveText("Remote branch");
+  const rows = async () => ({ merged: await id("pull-gate-merged").count(), remote: await id("pull-gate-remote").count() });
+  const shown = await rows();
+  const settled = { height: (await card.boundingBox())?.height, top: (await footer.boundingBox())?.y };
+  await expect.poll(() => release !== undefined).toBe(true);
+  holding = undefined;
+  release?.();
+  await expect(id("pull-gate-remote")).toHaveText("No remote branch left to delete");
+  expect(await rows()).toEqual(shown);
+  expect({ height: (await card.boundingBox())?.height, top: (await footer.boundingBox())?.y }).toEqual(settled);
+  expect(settled.height).toBeLessThanOrEqual(height ?? 0);
+  expect(settled.top).toBeLessThanOrEqual(top ?? 0);
+});
+
+test("every card opened from the rail is as wide as the expanded panel", async ({ page, baseURL }) => {
+  await linkedPullRequest(page, baseURL ?? "", "mergeable");
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  for (const kind of ["changes", "links", "crew", "location", "context"]) {
+    await id(`details-${kind}`).click();
+    await expect(id(`details-${kind}`)).toHaveAttribute("aria-expanded", "true");
+    await expect(id("details-panel")).toHaveCSS("width", "280px");
+  }
+  await page.keyboard.press("Escape");
+  await id("tools-expand").click();
+  await expect(id("tools-surface")).toHaveCSS("width", "280px");
+});
+
+test("the next step confirms a merge in place and can be cancelled", async ({ page, baseURL }) => {
+  const actions = await linkedPullRequest(page, baseURL ?? "", "mergeable");
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await id("tools-expand").click();
+  const next = id("tools-next");
+  const pick = async () => {
+    await id("tools-git-action-menu").click();
+    await id("tools-next-pr-merge").click();
+    await expect(next).toContainText("Merge into main?");
+    await expect(next.getByTestId("tools-next-pr-merge")).toBeEnabled();
+  };
+  await pick();
+  const confirm = await next.getByTestId("tools-next-pr-merge").boundingBox();
+  const cancel = await id("tools-next-cancel").boundingBox();
+  expect(cancel?.x).toBeGreaterThan((confirm?.x ?? 0) + (confirm?.width ?? 0));
+  await id("tools-next-cancel").click();
+  await expect(id("tools-next-cancel")).toHaveCount(0);
+  expect(actions).toEqual([]);
+  await pick();
+  await next.getByTestId("tools-next-pr-merge").click();
+  await expect.poll(() => actions).toEqual(["merge"]);
 });
 
 test("a pull request with running checks waits to merge, and a stopped wait says why", async ({ page, baseURL }) => {

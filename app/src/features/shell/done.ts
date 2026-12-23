@@ -8,7 +8,7 @@ import type { ActionResult, ThreadRef, ThreadView } from "../../store/types";
 import { reportAsync } from "../../shared/feedback";
 import { offerUndo } from "../../shared/notices";
 import { threadTitle } from "../../shared/names";
-import { openFolderOf, threadsAfter } from "../sidebar/order";
+import { threadsAfter } from "../sidebar/order";
 import { letLeave } from "../sidebar/view";
 import { revealThread } from "./navigation";
 
@@ -25,12 +25,8 @@ const doneNow = (thread: ThreadRef) => {
 
 function leave(departure: Departure) {
   const next = departure.after.map(({ threadId, envId }) => threadOf(threadId, envId)).find((thread) => thread && !isDone(thread));
-  if (next) {
-    openFolderOf(next);
-    revealThread(next);
-  } else {
-    startNewThread({ envId: departure.from.envId, projectId: departure.from.projectId });
-  }
+  if (next) revealThread(next);
+  else startNewThread({ envId: departure.from.envId, projectId: departure.from.projectId });
   departure.landed = place();
 }
 

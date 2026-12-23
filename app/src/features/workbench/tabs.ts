@@ -47,7 +47,7 @@ export function describePane(pane: WorkbenchPane): PaneLook {
     case "terminal":
       return { icon: "terminal", label: t("terminal.numbered", { n: terminalNumber(pane.id) }), testID: `tab-terminal-${pane.terminalId ?? pane.id}` };
     case "chat":
-      return { icon: !pane.threadId || isSideChat(paneThread(pane)) ? "chat" : "agent", label: chatLabel(pane), testID: `tab-chat-${pane.threadId ?? pane.id}` };
+      return { icon: !pane.threadId || isSideChat(paneThread(pane)) ? "chat" : "subagents", label: chatLabel(pane), testID: `tab-chat-${pane.threadId ?? pane.id}` };
   }
 }
 

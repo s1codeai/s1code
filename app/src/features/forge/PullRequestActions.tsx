@@ -102,6 +102,8 @@ export function reviewMergeMethod(target: ForgeTargetView, allowed: PullRequestM
   return last ? preferredMergeMethod(target, allowed, methodsByPullRequest().get(methodKey(target)) ?? null, last) : null;
 }
 
+export const likelyMergeMethod = (target: ForgeTargetView) => methodsByPullRequest().get(methodKey(target)) ?? lastSelectedMethod();
+
 export function chooseReviewMergeMethod(target: ForgeTargetView, value: PullRequestMergeMethod) {
   methodsByPullRequest.update((previous) => {
     const next = new Map(previous);
@@ -119,6 +121,7 @@ export type WriteKind = "merge" | "ready" | "wait" | "stopWaiting" | "update" | 
 type WriteState = Exclude<PullRequestActionOutcome, "completed"> | "busy";
 type Write = { kind: WriteKind; target?: MergeTarget; send: () => Promise<PullRequestActionOutcome> };
 const writes = signal(new Map<string, { status: WriteState; kind: WriteKind; target?: MergeTarget }>());
+const landedMerges = signal<ReadonlySet<string>>(new Set());
 export const writeLabel: Record<WriteKind, () => string> = {
   merge: () => t("review.merging"),
   ready: () => t("review.markingReady"),
@@ -170,6 +173,7 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
     writes.update((saved) => new Map(saved).set(id, { status: "busy", kind, target }));
     try {
       const result = await send();
+      if (kind === "merge" && result === "completed") landedMerges.update((saved) => new Set(saved).add(id));
       setWriteState(id, result);
       if (result === "completed" || result === "queued") props.onChanged?.();
     } catch {
@@ -190,7 +194,8 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
     if (!current) return undefined;
     return current === "busy" ? writeLabel[kind() ?? "merge"]() : outcomeLabel[current]();
   };
-  return { state, busyKind, target, blocked, writable, run, verified, forget, text };
+  const landed = () => landedMerges().has(key());
+  return { state, busyKind, target, landed, blocked, writable, run, verified, forget, text };
 }
 
 export function PullRequestWatchItem(props: Target & { closed: boolean }) {

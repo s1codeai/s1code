@@ -41,7 +41,7 @@ function AssigneesRow(props: CardProps) {
   };
   const claim = () => allowed() && !people().length ? writes.viewer() : undefined;
   return <CardRow testID="issue-assignees-row" first bare={props.bare} label={label()} quiet={!people().length}
-    lead={<If when={people()[0]} else={<Icon name="agent" size={16} tone="3" />}>{(login) => <Avatar size={16} name={login()} src={writes.avatarOf(login())} />}</If>}
+    lead={<If when={people()[0]} else={<Icon name="person" size={16} tone="3" />}>{(login) => <Avatar size={16} name={login()} src={writes.avatarOf(login())} />}</If>}
     open={several() ? props.open("assignees") : undefined} onPress={press()}
     tail={<>
       <If when={claim()}>{(viewer) => <Button label={t("issue.assignToMe")} testID="issue-assign-me" onPress={() => void save([viewer()])} />}</If>

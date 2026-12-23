@@ -288,6 +288,11 @@ family = "object"
 [[icon]]
 name = "subagents"
 meaning = "子智能体"
+family = "ai"
+
+[[icon]]
+name = "person"
+meaning = "人：指派人与评审人"
 family = "object"
 
 [[icon]]

@@ -3703,6 +3703,14 @@ pull.merged:
   en: "Merged into %{base}"
   zh-CN: "已合入 %{base}"
 
+pull.branch:
+  en: "Remote branch"
+  zh-CN: "远端分支"
+
+pull.branchGone:
+  en: "No remote branch left to delete"
+  zh-CN: "没有要删除的远端分支"
+
 pull.branchLeft:
   en: "Remote branch still there"
   zh-CN: "远端分支还在"

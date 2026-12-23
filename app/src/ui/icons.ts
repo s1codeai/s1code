@@ -49,6 +49,7 @@ import newChat from "../../assets/icons/new-chat.svg";
 import pause from "../../assets/icons/pause.svg";
 import pending from "../../assets/icons/pending.svg";
 import persistent from "../../assets/icons/persistent.svg";
+import person from "../../assets/icons/person.svg";
 import pin from "../../assets/icons/pin.svg";
 import plan from "../../assets/icons/plan.svg";
 import play from "../../assets/icons/play.svg";
@@ -144,6 +145,7 @@ export const icons = {
   pause,
   pending,
   persistent,
+  person,
   pin,
   plan,
   play,

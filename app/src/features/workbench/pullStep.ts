@@ -4,9 +4,10 @@ import { canWriteSourceControl } from "../../store/session";
 import type { PullRequestFocus, PullRequestView, ThreadView } from "../../store/types";
 import { failureMessage } from "../forge/failures";
 import { repairPullRequest, type Repair } from "../forge/handoff";
-import { mergeLabel, mergeTargetText, usePullRequestDecisions, waitLabel } from "../forge/PullRequestActions";
+import { likelyMergeMethod, mergeLabel, mergeTargetText, usePullRequestDecisions, waitLabel } from "../forge/PullRequestActions";
 import type { PullRequestDetailState } from "../forge/PullRequestDetail";
 import { loadPanel, openPullRequestAt, pullRequestFocus } from "./PullRequestPanel";
+import { pullRequestKey } from "./pullRequestStatus";
 
 export type PullAction = "merge" | "wait" | "fix" | "address" | "resolve" | "update" | "ready" | "review";
 
@@ -35,10 +36,14 @@ const expected: Record<PullRequestFocus, PullAction | null> = {
 const HANDED_MS = 4000;
 
 export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
-  const data = loadPanel(props, () => "checks", () => null);
+  const data = loadPanel(props, () => "checks", () => null, () => pullRequestKey(props.thread, props.pr));
   const panel = () => data()?.panel ?? undefined;
-  const outdated = () => props.pr.state !== "open" && panel()?.state === "open";
-  const current = () => (outdated() ? undefined : panel()) ?? props.pr;
+  const landed = (): boolean => decisions.action.landed();
+  const outdated = () => (props.pr.state !== "open" || landed()) && panel()?.state === "open";
+  const current = () => {
+    const shown = (outdated() ? undefined : panel()) ?? props.pr;
+    return landed() && shown.state === "open" ? { ...shown, state: "merged" as const } : shown;
+  };
   const focus = () => pullRequestFocus(current());
   const closed = () => current().state === "closed" || current().state === "merged";
   const failing = () => current().checksState === "failing" || (focus().tab === "checks" && focus().tone === "destructive");
@@ -78,10 +83,12 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
     if (decisions.canMerge() && !decisions.canWait()) return "merge";
     return decisions.canWait() ? "wait" : null;
   };
+  const settledRead = () => panel() !== undefined && (decisions.stackData() !== undefined || Boolean(decisions.stackData.error()));
   const guess = (): PullAction | null => {
-    if (panel() || props.pr.state !== "open" || !writable()) return null;
-    if (props.pr.focus) return expected[props.pr.focus];
-    return props.pr.isDraft ? "ready" : "merge";
+    if (settledRead() || current().state !== "open" || !writable() || decisions.automatic()) return null;
+    const known = current().focus;
+    if (known) return expected[known];
+    return current().isDraft ? "ready" : "merge";
   };
   const busy = () => decisions.action.run.busy();
   const labels: Record<PullAction, () => string> = {
@@ -94,7 +101,7 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
     wait: () => waitLabel(current()),
     merge: () => {
       if (decisions.pin()) return t("pr.mergeStack");
-      const chosen = decisions.selected();
+      const chosen = decisions.selected() ?? likelyMergeMethod(decisions.methodTarget());
       return chosen ? mergeLabel[chosen]() : t("pr.merge");
     },
   };
