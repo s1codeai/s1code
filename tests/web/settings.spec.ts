@@ -568,6 +568,38 @@ test("follow-up settings travel across clients and agent search focuses the matc
   }
 });
 
+test("an agent update keeps the focused launch arguments row and the text being typed", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  let updates = 0;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    route.connectToServer().onMessage((data) => {
+      if (JSON.parse(String(data)).event?.agents) updates += 1;
+      route.send(data);
+    });
+  });
+  const updateAgents = async () => {
+    const before = updates;
+    await call(baseURL ?? "", "agent.refresh", { setup: true });
+    await expect.poll(() => updates).toBeGreaterThan(before);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-search").getByRole("textbox").fill("launch arguments");
+  await id("settings-result-settings.agent.launchArgs-fake").click();
+  const row = id("settings-row-settings.agent.launchArgs-fake");
+  await expect(row).toBeFocused();
+  await updateAgents();
+  await expect(row).toBeFocused();
+  const field = row.getByRole("textbox");
+  await field.click();
+  await field.pressSequentially("--verb");
+  await updateAgents();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("--verb");
+  await field.fill("");
+});
+
 test("a newly added agent is checked again after a reconnect", async ({ page }) => {
   let socket: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {

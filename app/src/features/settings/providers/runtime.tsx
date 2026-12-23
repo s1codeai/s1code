@@ -58,7 +58,7 @@ export function runtimeEntries(kind: AgentKind): RuntimeEntries {
   };
 }
 
-export function RuntimeFields(props: {
+type RuntimeProps = {
   kind: AgentKind;
   config: RuntimeValues;
   onChange: (field: keyof RuntimeValues, value: string) => void;
@@ -66,40 +66,49 @@ export function RuntimeFields(props: {
   disabled?: boolean;
   id: string;
   entries?: RuntimeEntries;
-}) {
-  const field = (key: keyof RuntimeValues, label: string, placeholder: string, hint?: string) => {
-    const entry = props.entries?.[key];
-    return entry ? <Target entry={entry}>{input(key, label, placeholder, hint)}</Target> : input(key, label, placeholder, hint);
-  };
-  const input = (key: keyof RuntimeValues, label: string, placeholder: string, hint?: string) => (
+};
+
+function RuntimeField(props: RuntimeProps & { field: keyof RuntimeValues; label: string; placeholder: string; hint?: string }) {
+  const input = () => (
     <View class="gap-1.5">
-      <Txt>{label}</Txt>
-      <If when={hint}>{(detail) => <Txt size="small" tone="3">{detail()}</Txt>}</If>
+      <Txt>{props.label}</Txt>
+      <If when={props.hint}>{(detail) => <Txt size="small" tone="3">{detail()}</Txt>}</If>
       <View class="flex-row">
         <TextField
           mono
           width="full"
-          label={label}
-          placeholder={placeholder}
-          value={props.config[key]}
+          label={props.label}
+          placeholder={props.placeholder}
+          value={props.config[props.field]}
           disabled={props.disabled}
-          testID={`${props.id}-${key}`}
-          onCommit={props.draft ? undefined : (value) => props.onChange(key, value)}
-          onEdit={props.draft ? (value) => props.onChange(key, value) : undefined}
+          testID={`${props.id}-${props.field}`}
+          onCommit={props.draft ? undefined : (value) => props.onChange(props.field, value)}
+          onEdit={props.draft ? (value) => props.onChange(props.field, value) : undefined}
         />
       </View>
     </View>
   );
   return (
+    <If when={props.entries?.[props.field]} else={input()}>
+      {(entry) => <Target entry={entry()}>{input()}</Target>}
+    </If>
+  );
+}
+
+export function RuntimeFields(props: RuntimeProps) {
+  return (
     <View class="gap-3">
-      {field("binaryPath", props.kind === "acp" ? t("settings.provider.command") : t("settings.agent.executable"), props.kind === "acp" ? "" : props.kind)}
+      <RuntimeField {...props} field="binaryPath" placeholder={props.kind === "acp" ? "" : props.kind}
+        label={props.kind === "acp" ? t("settings.provider.command") : t("settings.agent.executable")} />
       <If when={configHomes[props.kind]}>
-        {(home) => field("homeDir", t("settings.provider.home", { variable: home()[0] }), home()[1])}
+        {(home) => <RuntimeField {...props} field="homeDir" label={t("settings.provider.home", { variable: home()[0] })} placeholder={home()[1]} />}
       </If>
       <If when={props.kind === "codex"}>
-        {field("shadowHomePath", t("settings.provider.shadowHome"), "~/.codex-s1/work", t("settings.provider.shadowHomeHint"))}
+        <RuntimeField {...props} field="shadowHomePath" label={t("settings.provider.shadowHome")} placeholder="~/.codex-s1/work"
+          hint={t("settings.provider.shadowHomeHint")} />
       </If>
-      {field("launchArgs", t("settings.agent.launchArgs"), props.kind === "codex" ? "-c model_verbosity=low" : "", t("settings.agent.launchArgsHint"))}
+      <RuntimeField {...props} field="launchArgs" label={t("settings.agent.launchArgs")}
+        placeholder={props.kind === "codex" ? "-c model_verbosity=low" : ""} hint={t("settings.agent.launchArgsHint")} />
     </View>
   );
 }
