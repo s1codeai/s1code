@@ -10,7 +10,6 @@ import { focusRing, type Tone, traceLine } from "../../ui/styles";
 export type StepLineProps = {
   text: StepText;
   active?: boolean;
-  disclosure?: boolean;
   open?: boolean;
   testID?: string;
   onToggle?: () => void;
@@ -50,7 +49,7 @@ function Label(props: { text: StepText; lit?: boolean }) {
 function Line(props: StepLineProps) {
   const open = () => props.open === true;
   const live = () => props.active === true && props.text.live;
-  const quiet = () => !open() && !props.disclosure && !isNarrow();
+  const quiet = () => !open() && !isNarrow();
   return (
     <View testID={props.onToggle ? undefined : props.testID} class="min-w-0 max-w-full flex-row items-center gap-1.5 py-px">
       <Shimmer active={live()} value={props.text.verb} class="min-w-0 shrink" glow={<Label text={props.text} lit />}>
@@ -93,6 +92,7 @@ function Line(props: StepLineProps) {
       </If>
       <If when={props.onToggle}>
         <View
+          testID="step-chevron"
           class="shrink-0 transition-opacity duration-120 ease-out"
           classList={{ "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100": quiet() }}
         >

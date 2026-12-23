@@ -9,6 +9,8 @@ import { Txt } from "./Txt";
 
 const SIDEBAR_GUTTER = 8;
 
+export const titleBarHeight = () => Math.max(isNarrow() ? 44 : 40, titleBar().height);
+
 export const TitleBarClearance = context<{ right: () => number }>({ right: () => 0 });
 
 type TitleBarProps = {
@@ -28,14 +30,13 @@ export function TitleBar(props: TitleBarProps) {
       ref={room}
       desktop={{ windowDrag: true }}
       class="shrink-0 flex-row items-center"
-      classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}
       style={{
-        minHeight: titleBar().height,
+        height: titleBarHeight(),
         paddingLeft: clearance(titleBar().left, props.left),
         paddingRight: right(),
       }}
     >
-      <View class="h-full w-full flex-1 flex-row pl-2" classList={{ "pr-3": !props.sidebar }}>
+      <View class="h-full w-full flex-1 flex-row pl-2" classList={{ "pr-2": !props.sidebar }}>
         <ControlRow height={28} spacing="mixed" fit="grow" class="h-full">
           <TitleBarClearance.Provider value={{ right }}>{props.children}</TitleBarClearance.Provider>
         </ControlRow>

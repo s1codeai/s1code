@@ -82,7 +82,7 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
             else props.onOpen(props.entry.path);
           }}
         >
-          <View class="h-7 w-full flex-row items-center gap-2 pr-3" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: 8 + props.depth * 12 }}>
+          <View class="h-7 w-full flex-row items-center gap-2 pr-2" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: 8 + props.depth * 12 }}>
             <View class="w-4 shrink-0 items-center">
               <If when={isDir()}>
                 <Chevron open={props.open} size={14} tone="4" />
@@ -161,7 +161,7 @@ function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void })
                     } else props.onOpen(hit().path);
                   }}
                 >
-                  <View class="h-7 w-full flex-row items-center gap-2 pl-2 pr-2.5">
+                  <View class="h-7 w-full flex-row items-center gap-2 pl-2 pr-1.5">
                     <View class="w-4 shrink-0 items-center">
                       <If when={hit().kind === "dir"} else={<FileIcon path={hit().path} size={14} />}>
                         <Icon name="folder" size={14} tone="3" />
@@ -197,7 +197,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; fills: boo
     <View testID="files-tree" class="h-full min-h-0 flex-col"
       classList={{ "min-w-0 flex-1": props.fills, "shrink-0 border-l border-line-1": !props.fills }}
       style={props.fills ? undefined : { width: treeWidth }}>
-      <View class="h-10 shrink-0 flex-row items-center gap-1 pl-3 pr-3.5">
+      <View class="h-10 shrink-0 flex-row items-center gap-1 pl-3 pr-2.5">
         <SearchField
           inputRef={(ref) => { input = ref; }}
           variant="plain"

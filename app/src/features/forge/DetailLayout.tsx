@@ -32,7 +32,7 @@ export function DetailBar(props: { joined?: boolean; title?: JSX.Element; width?
   </>;
   return <View class="relative shrink-0">
     <If when={chrome} else={
-      <View class="pl-2 pr-3.5" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}><ControlRow height={24} class="h-full">{content()}</ControlRow></View>
+      <View class="pl-2 pr-2.5" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}><ControlRow height={24} class="h-full">{content()}</ControlRow></View>
     }>
       {(own) => own().bar(content())}
     </If>

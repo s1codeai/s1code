@@ -4,7 +4,7 @@ import type { Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
 export function MessageSlot(props: { children?: JSX.Element }) {
-  return <View class="min-h-6 w-full items-end">{props.children}</View>;
+  return <View class="mt-1 min-h-6 w-full items-end">{props.children}</View>;
 }
 
 export function MessageStatus(props: { actions: boolean; testID?: string; children: JSX.Element }) {

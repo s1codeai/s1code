@@ -135,7 +135,7 @@ function LargeFileRow(props: { file: PaneFile }) {
   const state = () => largeFiles().get(props.file.path)?.kind;
   const busy = () => state() === "loading";
   return (
-    <View class="h-7 flex-row items-center gap-2 pl-10 pr-3.5" testID={`diff-large-${props.file.path}`}>
+    <View class="h-7 flex-row items-center gap-2 pl-10 pr-2.5" testID={`diff-large-${props.file.path}`}>
       <View class="min-w-0 flex-1">
         <StatusLine status={state() === "error" ? errorStatus(t("diff.unavailable")) : null} hint={t("diff.tooLarge")} />
       </View>
@@ -333,7 +333,7 @@ function DiffError(props: { error: FailureCode; retry: () => void }) {
     return t("diff.unavailable");
   };
   return (
-    <View class="flex-row items-center gap-2 py-1.5 pl-4 pr-3.5" testID="diff-error">
+    <View class="flex-row items-center gap-2 py-1.5 pl-4 pr-2.5" testID="diff-error">
       <Txt size="small" tone="warning" grow>{text()}</Txt>
       <Button label={t("files.retry")} variant="outline" size="small" testID="diff-retry" disabled={diffOffline() || loading()} onPress={props.retry} />
     </View>

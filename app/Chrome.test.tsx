@@ -128,7 +128,7 @@ test("title bars clear the Windows caption buttons only where they meet the righ
     if (!box) throw new Error(`Missing ${id}`);
     return box.x + box.width;
   };
-  const clear = end("shell") - 138 - 12;
+  const clear = end("shell") - 138 - 8;
   expect(end("toggle-workbench")).toBe(clear);
   await app.press("id:toggle-workbench");
   await app.waitFor("id:workbench");

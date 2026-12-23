@@ -3,7 +3,7 @@ import { PITCH, RowControls, type RowHeight } from "./control";
 import { classes } from "./styles";
 
 type RowSpacing = "icons" | "mixed" | "buttons";
-type RowPlace = "flow" | "navLead" | "pageStart" | "blockStart" | "messageStart" | "messageEnd" | "end" | "optionEnd" | "headEnd" | "overlay" | "panelOverlay" | "contentOverlay";
+type RowPlace = "flow" | "navLead" | "pageStart" | "blockStart" | "messageStart" | "messageEnd" | "end" | "optionEnd" | "headEnd" | "overlay" | "contentOverlay";
 type RowFit = "fixed" | "shrink" | "grow";
 
 const gaps: Record<RowSpacing, (height: RowHeight) => number> = {
@@ -22,7 +22,6 @@ const places: Record<RowPlace, string> = {
   optionEnd: "-mr-1.5",
   headEnd: "mr-1.5",
   overlay: "absolute inset-y-0 right-0.5",
-  panelOverlay: "absolute inset-y-0 right-1.5",
   contentOverlay: "absolute inset-y-0 right-1",
 };
 

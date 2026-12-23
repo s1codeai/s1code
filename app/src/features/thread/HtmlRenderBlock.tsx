@@ -62,7 +62,7 @@ export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "r
       <If when={height() > 0 ? document() : null} else={<If when={page.error()}>{unavailable()}</If>}>
         {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fitHeight={height()} scrollable fallback={unavailable()} />}
       </If>
-      <View class={`absolute right-3.5 top-2 bg-raised shadow-sm ${corner.compact}`}>
+      <View class={`absolute right-2.5 top-2 bg-raised shadow-sm ${corner.compact}`}>
         <DownloadButton testID="render-panel-download" subject={htmlFile(props.pane.envId, props.pane.threadId, props.pane.attachmentId, props.pane.title)} />
       </View>
     </View>

@@ -174,7 +174,7 @@ export function rowAttachments(parts: MessagePart[], attachments: AttachmentView
 
 function BubbleActions(props: { testID?: string; hidden?: boolean; children: JSX.Element }) {
   return (
-    <View testID={props.testID} class="min-h-6 flex-row items-center justify-end focus-within:opacity-100"
+    <View testID={props.testID} class="mt-1 min-h-6 flex-row items-center justify-end focus-within:opacity-100"
       classList={{ "opacity-0 group-hover:opacity-100": props.hidden === true && !isNarrow() }}>
       <ControlRow height={24} place="messageEnd">{props.children}</ControlRow>
     </View>

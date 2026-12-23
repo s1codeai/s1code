@@ -30,6 +30,7 @@ import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { livePages, trackBrowser } from "../workbench/browser/state";
 import { BrowserPages } from "../workbench/browser/BrowserPanel";
+import { ToolsVeil } from "../workbench/DetailsCard";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
@@ -79,6 +80,7 @@ const computerOff = () => !localEnvironmentEnabled() && catalogReady() && enviro
 function Main(props: { covered?: boolean }) {
   const hasThread = () => currentThreadId() !== null;
   const width = signal(0);
+  const room = signal(0);
   const clearance = () => toolsClearance(width());
   return (
     <View
@@ -93,16 +95,19 @@ function Main(props: { covered?: boolean }) {
             <If when={hasThread()} else={
               <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
             }>
-              <Topbar width={width()} covered={props.covered === true} />
+              <Topbar width={width()} room={room()} covered={props.covered === true} />
             </If>
           </MainTitleBar>
           <If when={hasThread() || selectedLaunch() !== undefined} else={<NewThread />}>
             <View class="min-h-0 flex-1 flex-col">
-              <If when={hasThread()} else={
-                <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} inset={clearance()} />}</If>
-              }>
-                <Conversation inset={clearance()} />
-              </If>
+              <View class="relative min-h-0 flex-1 flex-col" onLayout={({ bounds }) => room.set(bounds.size.height)}>
+                <If when={hasThread()} else={
+                  <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} inset={clearance()} />}</If>
+                }>
+                  <Conversation inset={clearance()} />
+                </If>
+                <ToolsVeil over="chat" active={hasThread() && props.covered !== true} />
+              </View>
               <View class="w-full shrink-0" style={{ paddingRight: clearance() }}>
               <View
                 class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
@@ -313,9 +318,10 @@ function Content(props: { covered: boolean }) {
         onResize={setWorkbenchWidth}
         second={
           <If when={workbenchOpen() || pages().length > 0}>
-            <View class="h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
+            <View class="relative h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
               <If when={workbenchOpen() && !props.covered}><Workbench overlay={!!overlay()} /></If>
               <BrowserPages pages={pages()} covered={props.covered} />
+              <ToolsVeil over="workbench" active={!props.covered && (!!overlay() || maximized())} />
             </View>
           </If>
         }

@@ -168,7 +168,6 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
     <StepLine
       testID="subagent-group"
       text={{ verb: tn("delegation.group", props.itemIds.length), trailer: props.open ? undefined : progress(), live: false, expandable: true }}
-      disclosure
       open={props.open}
       onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
     />

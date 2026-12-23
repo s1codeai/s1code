@@ -67,7 +67,7 @@ function historyKey(thread: ThreadView) {
 
 function FailureLine(props: { code: FailureCode; testID: string; onRetry: () => void }) {
   return (
-    <View testID={props.testID} class="flex-row items-center gap-2 py-2 pl-4 pr-3.5">
+    <View testID={props.testID} class="flex-row items-center gap-2 py-2 pl-4 pr-2.5">
       <Txt size="small" tone="3" lines={1} grow shrink>{failureText(props.code)}</Txt>
       <Button variant="outline" label={t("history.retry")} testID={`${props.testID}-retry`} onPress={props.onRetry} />
     </View>
@@ -94,7 +94,7 @@ function CommitFiles(props: { files: GitDiffView | null; failure: FailureCode | 
     <View testID="history-files" class="-ml-3">
       <If when={props.files} else={
         <If when={props.failure} else={
-          <View testID="history-files-skeleton" class="h-7 flex-row items-center gap-1.5 pl-3 pr-2.5" accessibilityElementsHidden>
+          <View testID="history-files-skeleton" class="h-7 flex-row items-center gap-1.5 pl-3 pr-1.5" accessibilityElementsHidden>
             <SkeletonBar class="h-2.5 w-24" fill="soft" />
           </View>
         }>
@@ -103,7 +103,7 @@ function CommitFiles(props: { files: GitDiffView | null; failure: FailureCode | 
       }>
         {(loaded) => (
           <If when={!loaded().error} else={<FailureLine code={loaded().error ?? "internal"} testID="history-files-failed" onRetry={props.onRetry} />}>
-            <View class="h-6 flex-row items-center gap-2 pl-3 pr-2.5">
+            <View class="h-6 flex-row items-center gap-2 pl-3 pr-1.5">
               <Txt size="small" tone="3">{tn("history.fileCount", loaded().files.length)}</Txt>
               <If when={loaded().files.length > 0}>
                 <DiffCounts added={added()} removed={removed()} compact />

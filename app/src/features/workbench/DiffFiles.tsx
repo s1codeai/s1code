@@ -28,7 +28,7 @@ export type PaneFile = Pick<DiffFile, "path" | "status" | "added" | "deleted"> &
 export type FileSelection = { path: string; side: DiffLineRange["side"]; start: number; end: number };
 export type DiffNote = { id: string; side: DiffLineRange["side"]; line: number; content: () => JSX.Element };
 
-const row = `${control[28].height} w-full min-w-0 flex-row items-center gap-1 pl-3 pr-4.5`;
+const row = `${control[28].height} w-full min-w-0 flex-row items-center gap-1 pl-3 pr-3.5`;
 const treeRail = 180;
 const headerHeight = 28;
 const lineHeight = 20;
@@ -300,7 +300,7 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
           </Pressable>
         </View>
         <View class="absolute inset-y-0 left-0 w-55 border-r border-line-1 bg-raised shadow-lg" testID="diff-tree-overlay">
-          <View class="h-9 flex-row items-center justify-between pl-4 pr-3.5">
+          <View class="h-9 flex-row items-center justify-between pl-4 pr-2.5">
             <Txt size="small" tone="3">{tn("diff.files", state.files().length)}</Txt>
             <IconButton icon="close" size="small" label={t("common.close")} onPress={props.tree.toggle} />
           </View>

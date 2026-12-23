@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSeededThread } from "./checkout";
 import { scenarioTest } from "./scenarios";
 
 async function centre(page: Page, name: string | RegExp) {
@@ -24,6 +25,9 @@ scenarioTest("the title bar, the rail and panel toolbars share one right line", 
   await page.setViewportSize({ width: 1800, height: 900 });
   await startChat("steer", "Keep the right line");
   const line = await centre(page, "toggle-workbench");
+  const sidebar = (await page.getByTestId("sidebar").boundingBox())!;
+  expect(1800 - line).toBe(22);
+  expect(sidebar.x + sidebar.width - await centre(page, "nav-forward")).toBe(22);
   expect(await centre(page, "tools-expand")).toBe(line);
   expect(await centre(page, "details-files")).toBe(line);
   await page.getByTestId("details-files").click();
@@ -31,6 +35,53 @@ scenarioTest("the title bar, the rail and panel toolbars share one right line", 
   expect(await centre(page, "close-workbench")).toBe(line);
   expect(await centre(page, "files-collapse")).toBe(line);
   expect(await centre(page, "files-refresh")).toBe(await centre(page, "maximize-workbench"));
+});
+
+for (const { covering, width } of [{ covering: true, width: 900 }, { covering: false, width: 1440 }]) {
+  test(`the expanded tools panel ${covering ? "fades the chat it covers" : "sits beside the chat"} without moving its button`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await openSeededThread(page);
+    const box = async (name: string) => (await page.getByTestId(name).boundingBox())!;
+    const veil = page.getByTestId("tools-veil-chat");
+    const toggle = await box("tools-expand");
+    expect(toggle.x + toggle.width).toBe(width - 8);
+    await expect(veil).toHaveCSS("opacity", "0");
+    await page.getByTestId("tools-expand").click();
+    expect(await box("tools-collapse")).toEqual(toggle);
+    const row = await box("tools-row-files");
+    expect(row.x + row.width).toBe(width - 8);
+    await expect(veil).toHaveCSS("opacity", covering ? "1" : "0");
+    if (covering) {
+      const shade = await box("tools-veil-chat");
+      const composer = await box("composer-bar");
+      const surface = await box("tools-surface");
+      expect(shade.x + shade.width).toBe(width - 8);
+      expect(shade.y + shade.height).toBeLessThanOrEqual(composer.y);
+      expect(surface.y + surface.height).toBeLessThanOrEqual(composer.y);
+      await page.getByTestId("conversation").click({ position: { x: 40, y: 400 } });
+      await expect(page.getByTestId("tools-surface")).toHaveCount(0);
+      await expect(veil).toHaveCSS("opacity", "0");
+    } else {
+      const composer = await box("composer-bar");
+      expect(composer.x + composer.width).toBeLessThanOrEqual(row.x);
+    }
+  });
+}
+
+test("a panel over the maximized workbench fades the workbench up to the window edge", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 760 });
+  await openSeededThread(page);
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("launch-files").click();
+  await page.getByTestId("maximize-workbench").click();
+  await page.getByTestId("workbench").getByTestId("toggle-details").click();
+  await page.getByTestId("tools-expand").click();
+  const veil = page.getByTestId("tools-veil-workbench");
+  await expect(veil).toHaveCSS("opacity", "1");
+  const shade = (await veil.boundingBox())!;
+  const tabs = (await page.getByTestId("close-workbench").boundingBox())!;
+  expect(shade.x + shade.width).toBe(1200);
+  expect(shade.y).toBeGreaterThan(tabs.y + tabs.height);
 });
 
 test("settings headers end on the line of the arrows below them", async ({ page }) => {

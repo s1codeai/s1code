@@ -595,7 +595,7 @@ test("a tall composer neither clips a summary card nor meets the rail", async ()
 test("one summary at a time, direct tools and a transient rail leave the reading pane intact", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("id:details-changes", { timeout: 10000 });
-  expect(app.layout("id:details-card")?.width).toBe(36);
+  expect(app.layout("id:details-card")?.width).toBe(28);
   expect(app.shows("id:toggle-details")).toBe(false);
   await app.press("id:details-changes");
   await app.waitFor("id:changes-summary");

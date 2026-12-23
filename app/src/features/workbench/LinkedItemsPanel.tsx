@@ -172,7 +172,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
 
 function SectionHead(props: { label: string; count: number; addLabel: string; addTestID: string; canAdd: boolean; onAdd: () => void; extra?: JSX.Element }) {
   return (
-    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-4 pr-3.5">
+    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-4 pr-2.5">
       <Txt size="small" weight="medium" tone="3">{props.label}</Txt>
       <If when={props.count > 0}>
         <Txt size="small" tone="4" tabular>{String(props.count)}</Txt>

@@ -12,7 +12,7 @@ import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Chevron, Reveal } from "../../ui/motion";
 import { FADE, scrollEdges } from "../../ui/scrollEdges";
-import { focusRing, type Tone, cardInset, rowHover } from "../../ui/styles";
+import { focusRing, type Tone, rowHover } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { agentKind } from "../../shared/models";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
@@ -31,15 +31,14 @@ import {
   type Direct, type Tool, type ToolsState,
 } from "./toolParts";
 import { scrollbarTheme } from "../../ui/scrollbar";
-import { panelWidths } from "../../ui/layout";
 
-export const PANEL_WIDTH = panelWidths.medium;
+export const TOOLS_WIDTH = 276;
 
 export type Density = "full" | "compact" | "essential";
 
 const ROW = 28;
 const DIVIDER = 9;
-const CHROME = 38;
+const CHROME = 32;
 const LIST_LIMIT = 4;
 const DIRECT: Direct[] = nativeBrowser ? ["files", "terminal", "browser", "side"] : ["files", "terminal", "side"];
 const INFO: ToolPanel[] = ["context", "location"];
@@ -273,12 +272,12 @@ export function ToolsPanel(props: { state: ToolsState; maxHeight: number }) {
   return (
     <ContextMenu trigger={
       <View testID="tools-panel" class="w-full overflow-hidden" style={{ maxHeight: props.maxHeight }}>
-        <View class={cardInset.head}>
+        <View class="mb-1 h-7 shrink-0 flex-row items-center gap-2 pl-2 pr-9">
           <View class="w-4 shrink-0 items-center"><Icon name="branch" size={14} tone="3" /></View>
-          <View class="mr-5 min-w-0 flex-1"><Txt size="small" tone="3" lines={1} middle>{heading()}</Txt></View>
+          <View class="min-w-0 flex-1"><Txt size="small" tone="3" lines={1} middle>{heading()}</Txt></View>
         </View>
         <Scroll scrollbar={scrollbarTheme} smoothWheel testID="tools-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
-          <View class={cardInset.body} onLayout={edges.content} testID={`tools-density-${density()}`}>
+          <View onLayout={edges.content} testID={`tools-density-${density()}`}>
             <NextStep thread={thread()} controls={props.state.git} />
             <If when={shown("changes")}><ChangesRow state={props.state} /></If>
             <If when={shown("links")}><LinkRows thread={thread()} /></If>

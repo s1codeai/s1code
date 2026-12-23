@@ -19,11 +19,10 @@ export type Disclosure = {
   onToggle: () => void;
 };
 
-type RowEdge = "sidebar" | "panel" | "content";
+type RowEdge = "pane" | "content";
 
 const rowEdges = {
-  sidebar: { pads: "pl-2 pr-1.5", overlay: "overlay" },
-  panel: { pads: "pl-2 pr-2.5", overlay: "panelOverlay" },
+  pane: { pads: "pl-2 pr-1.5", overlay: "overlay" },
   content: { pads: "px-2", overlay: "contentOverlay" },
 } as const satisfies Record<RowEdge, { pads: string; overlay: string }>;
 
@@ -90,7 +89,7 @@ function buttonLook(props: ListItemProps, nav: boolean) {
 
 function rowPads(props: ListItemProps) {
   if (props.card) return "bg-surface-1 px-3";
-  return rowEdges[props.edge ?? "sidebar"].pads;
+  return rowEdges[props.edge ?? "pane"].pads;
 }
 
 function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
@@ -262,7 +261,7 @@ function ListButton(props: ListItemProps) {
         </View>
       </If>
       <If when={showActions() && overlaid()}>
-        <ControlRow height={24} place={rowEdges[props.edge ?? "sidebar"].overlay}>{props.actions}</ControlRow>
+        <ControlRow height={24} place={rowEdges[props.edge ?? "pane"].overlay}>{props.actions}</ControlRow>
       </If>
       <If when={hovered() && !isNarrow() && props.hint}>
         <View class="shrink-0 flex-row items-center">{props.hint}</View>
