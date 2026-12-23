@@ -3,11 +3,11 @@ use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
 use s1_provider::json::owned_text_of;
-use s1_provider::process::{agent_command, kill_child};
+use s1_provider::process::{AgentChild, agent_command, kill_child};
 use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
 use serde_json::{Value, json};
 use tokio::io::BufReader;
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::process::{ChildStdin, ChildStdout};
 
 use super::account;
 use super::extension::{API_KEY, CACHED_TOKEN, auth_method, initialize_meta};
@@ -38,7 +38,7 @@ pub(crate) async fn check(profile: &AcpProfile, command: LaunchCommand) -> Provi
 }
 
 pub(super) struct Visit {
-    child: Child,
+    child: AgentChild,
     peer: Peer<ChildStdin, BufReader<ChildStdout>>,
     pub(super) hello: Value,
 }
