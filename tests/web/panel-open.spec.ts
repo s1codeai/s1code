@@ -300,58 +300,87 @@ test("restarting an exited terminal immediately accepts input in the same tab", 
   expect(await written.promise).toMatchObject({ terminal_id: next.terminal_id, data: "x" });
 });
 
-test("Welcome only mounts nearby projects and keeps selections as their rows are recycled", async ({ page }) => {
-  const candidates = Array.from({ length: 420 }, (_, index) => ({
-    path: `/projects/sample-${index}`, title: `Sample workspace ${index + 1}`, project_id: index === 1 ? "already_imported" : null,
-    sources: ["codex"], thread_count: index + 1, last_active_at: 1700000000000 - index,
-  }));
-  await intercept(page, ({ op, params }, reply, forward) => {
-    if (op === "agent.workspaceCatalog" && params.catalog === "agent_sessions") {
-      reply({ candidates, truncated: false, scanned_at: 1700000000000 });
-    } else forward();
-  });
+async function openWelcome(page: Page) {
   const id = (key: string) => page.getByTestId(key);
   await openSeededThread(page);
   await id("nav-settings").click();
   await id("settings-nav-about").click();
   await id("about-open-welcome").click();
-  await id("welcome-projects-find").click();
-  const row = (index: number) => id(`welcome-project-/projects/sample-${index}`);
-  const toggle = (index: number) => row(index).getByRole("checkbox");
-  await expect(row(0)).toBeInViewport();
-  await expect(row(1)).toHaveCount(0);
-  await expect(row(210)).toHaveCount(0);
-  await expect(toggle(0)).toBeChecked();
-  await toggle(0).click();
-  await expect(toggle(0)).not.toBeChecked();
-  await id("welcome-start").scrollIntoViewIfNeeded();
-  await expect(row(419)).toBeInViewport();
-  await expect(row(0)).not.toBeInViewport();
-  await expect(toggle(419)).toBeChecked();
-  await expect(row(419)).toContainText("Sample workspace 420");
-  await id("welcome-headline").scrollIntoViewIfNeeded();
-  await expect(row(0)).toBeInViewport();
-  await expect(toggle(0)).not.toBeChecked();
-  await expect(toggle(2)).toBeChecked();
+  await expect(id("welcome-skip")).toBeVisible();
+  return id;
+}
+
+const missing = (kind: string) => ({
+  agent_id: kind, name: kind, kind, enabled: true, available: false, status: "not_installed",
+  health: { installed: false, state: "error", auth: { status: "unknown", type: "", label: "", email: "" }, message: "cli_missing" },
 });
 
-test("welcome offers local setup guidance for drivers without an installer", async ({ page }) => {
+const signedOut = (kind: string, name: string) => ({
+  agent_id: kind, name, kind, enabled: true, available: false, status: "unauthenticated",
+  health: { installed: true, state: "warning", executable: `/bin/${kind}`, auth: { status: "unauthenticated", type: "", label: "", email: "" }, message: "sign_in_required" },
+});
+
+const signedIn = (kind: string, name: string) => ({
+  agent_id: kind, name, kind, enabled: true, available: true, status: "ready",
+  health: { installed: true, state: "ready", executable: `/bin/${kind}`, auth: { status: "authenticated", type: "", label: "", email: "" } },
+});
+
+test("the Welcome project list only mounts nearby rows and keeps choices as its rows are recycled", async ({ page }) => {
+  const now = Date.now();
+  const candidates = Array.from({ length: 420 }, (_, index) => ({
+    path: `/projects/sample-${index}`, title: `Sample workspace ${index + 1}`, project_id: index === 1 ? "already_imported" : null,
+    sources: ["codex"], thread_count: index + 3, recent_thread_count: index + 3, last_active_at: now - index * 1000,
+    git: { remote_key: null, repository: null },
+  }));
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "agent.workspaceCatalog" && params.catalog === "agent_sessions") {
+      reply({ candidates, truncated: false, scanned_at: now });
+    } else forward();
+  }, [signedIn("codex", "Codex")]);
+  const id = await openWelcome(page);
+  await expect(id("welcome-sentence")).toHaveAccessibleName("Use Codex, bring my 419 recent projects, ask me before every step.");
+  await id("sentence-token-projects").click();
+  const row = (index: number) => id(`welcome-project-/projects/sample-${index}`);
+  await expect(row(0)).toBeInViewport();
+  await expect(row(0)).toHaveRole("checkbox");
+  await expect(row(1)).toHaveCount(0);
+  await expect(row(210)).toHaveCount(0);
+  await expect(row(0)).toBeChecked();
+  await row(0).click();
+  await expect(row(0)).not.toBeChecked();
+  await expect(id("welcome-sentence")).toHaveAccessibleName(/bring my 418 recent projects,/);
+  await row(2).hover();
+  await page.mouse.wheel(0, 20000);
+  await expect(row(419)).toBeInViewport();
+  await expect(row(0)).not.toBeInViewport();
+  await expect(row(419)).toBeChecked();
+  await expect(row(419)).toContainText("Sample workspace 420");
+  await page.mouse.wheel(0, -20000);
+  await expect(row(0)).toBeInViewport();
+  await expect(row(0)).not.toBeChecked();
+  await expect(row(2)).toBeChecked();
+});
+
+test("Welcome lists no agent it could not find and offers only installs s1code can run", async ({ page }) => {
   const requests: string[] = [];
   const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy", "grok"];
   await intercept(page, ({ op }, _reply, forward) => {
     if (op === "provider.setup.terminal" || op === "provider.install.start") requests.push(op);
     else forward();
-  }, kinds.map(kind => ({ agent_id: kind, name: kind, kind, available: false, status: "not_installed" })));
-  const id = (key: string) => page.getByTestId(key);
-  await openSeededThread(page);
-  await id("nav-settings").click();
-  await id("settings-nav-about").click();
-  await id("about-open-welcome").click();
-  for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install guide");
-  for (const kind of ["claude", "codex", "agy", "grok"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
-  await id("welcome-install-acp").click();
-  await expect(id("agent-command-acp")).toBeVisible();
-  await expect(id("settings-row-settings.provider.command-acp")).toBeFocused();
+  }, kinds.map(missing));
+  const id = await openWelcome(page);
+  await expect(id("welcome-sentence")).toHaveAccessibleName("Use");
+  for (const kind of ["claude", "codex", "agy", "grok"]) await expect(id(`welcome-install-${kind}`)).toBeVisible();
+  for (const kind of ["opencode", "pi", "dsh", "acp"]) await expect(id(`welcome-install-${kind}`)).toHaveCount(0);
+  for (const kind of kinds) await expect(id(`sentence-token-agent:${kind}`)).toHaveCount(0);
+  await expect(id("welcome-key")).toHaveCount(0);
+  await expect(id("welcome")).not.toContainText("Not found");
+  await id("welcome-link-others").click();
+  for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-guide-${kind}`)).toBeVisible();
+  await expect(id("welcome-guide-acp")).toHaveCount(0);
+  await id("welcome-link-locateAny").click();
+  await expect(id("provider-row-acp")).toBeVisible();
+  await expect(id("welcome")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 
@@ -372,21 +401,20 @@ test("setup terminals keep input on the right session when another setup is canc
     } else if (op === "terminal.attach") reply({ terminal, start: 0, data: "Sign-in prompt" });
     else if (op === "terminal.resize" || op === "terminal.detach") reply({});
     else forward();
-  }, [
-    { agent_id: "pi", name: "pi", kind: "pi", available: false, status: "unauthenticated" },
-    { agent_id: "opencode", name: "OpenCode", kind: "opencode", available: false, status: "unauthenticated" },
-  ]);
-  const id = (key: string) => page.getByTestId(key);
-  await openSeededThread(page);
-  await id("nav-settings").click();
-  await id("settings-nav-about").click();
-  await id("about-open-welcome").click();
-  await id("welcome-sign-in-opencode").click();
+  }, [signedOut("pi", "pi"), signedOut("opencode", "OpenCode")]);
+  const id = await openWelcome(page);
+  await expect(id("welcome-sentence")).toHaveAccessibleName("Use pi and OpenCode");
+  await expect(id("welcome-key")).toHaveAccessibleName("Sign in to pi");
+  await id("sentence-token-agent:opencode").click();
+  await id("welcome-fix-opencode").click();
   const cancelled = await first.promise;
   await expect(id("provider-login-terminal")).toBeVisible();
-  await id("welcome-cancel-opencode").click();
+  await expect(id("welcome-key")).toHaveAccessibleName("Sign in to OpenCode");
+  await expect(id("welcome-key")).toBeDisabled();
+  await id("welcome-link-cancel").click();
   await expect(id("provider-login-terminal")).toBeHidden();
-  await id("welcome-sign-in-pi").click();
+  await expect(id("welcome-key")).toHaveAccessibleName("Sign in to pi");
+  await id("welcome-key").click();
   const login = await signIn.promise;
   await expect(id("provider-login-terminal")).toBeVisible();
   await page.keyboard.press("x");
@@ -395,7 +423,7 @@ test("setup terminals keep input on the right session when another setup is canc
   login(terminal);
   await expect(id("provider-login-terminal")).toContainText("Sign-in prompt");
   expect(await received.promise).toMatchObject({ terminal_id: terminal.terminal_id, data: "x" });
-  await id("welcome-cancel-pi").click();
+  await id("welcome-link-cancel").click();
   await expect(id("provider-login-terminal")).toBeHidden();
 });
 

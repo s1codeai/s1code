@@ -321,6 +321,11 @@ meaning = "快捷键"
 family = "object"
 
 [[icon]]
+name = "return-key"
+meaning = "按回车确认"
+family = "object"
+
+[[icon]]
 name = "laptop"
 meaning = "本机环境"
 family = "object"

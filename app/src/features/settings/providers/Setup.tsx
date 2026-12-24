@@ -39,6 +39,7 @@ export const installGuides: Record<BuiltIn, string> = {
 export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy", "grok"];
 
 export const browserSignIn = (kind: AgentKind) => FIRST_CLASS.includes(kind);
+export const terminalSignIn = (kind: AgentKind) => kind === "pi" || kind === "opencode";
 
 const installPhases: Record<InstallPhase, () => string> = {
   idle: () => t("welcome.install.starting"),
@@ -75,7 +76,7 @@ function reportSetup(pending: Promise<{ error?: FailureCode | null }>): Promise<
 
 const finishedAuth = (phase: AuthPhase | null | undefined) => phase === "succeeded" || phase === "failed" || phase === "cancelled";
 
-function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; testID: string }) {
+function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; status: boolean; testID: string }) {
   const answer = signal("");
   const interaction = () => props.view.interaction ?? undefined;
   const submit = () => {
@@ -90,7 +91,9 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; tes
   };
   return (
     <View class="gap-2" testID={`${props.testID}-auth-${props.agent.agentId}`}>
-      <Txt size="small" tone="3">{props.view.phase ? authPhases[props.view.phase]() : t("welcome.auth.starting")}</Txt>
+      <If when={props.status}>
+        <Txt size="small" tone="3">{props.view.phase ? authPhases[props.view.phase]() : t("welcome.auth.starting")}</Txt>
+      </If>
       <If when={interaction()?.url ?? props.view.authorizationUrl}>
         {(url) => (
           <View class="flex-row items-center gap-2">
@@ -219,6 +222,7 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
   };
   return {
     failure,
+    install,
     auth,
     terminal,
     runInstall,
@@ -235,10 +239,12 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
 
 export type AgentSetup = ReturnType<typeof agentSetup>;
 
-export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; testID: string }) {
+export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; status?: boolean; testID: string }) {
   return (
     <>
-      <If when={props.setup.auth()}>{(view) => <AuthPanel envId={props.envId} agent={props.agent} view={view()} testID={props.testID} />}</If>
+      <If when={props.setup.auth()}>
+        {(view) => <AuthPanel envId={props.envId} agent={props.agent} view={view()} status={props.status ?? true} testID={props.testID} />}
+      </If>
       <If when={props.setup.terminal()}>
         <If when={props.agent.kind === "pi"}><Txt size="small" tone="3">{t("settings.provider.piAuth")}</Txt></If>
         <LoginTerminal envId={props.envId} open={() => providerSetupTerminal(props.envId, props.agent.agentId, "terminalSignIn")}

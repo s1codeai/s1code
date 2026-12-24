@@ -7617,62 +7617,6 @@ connect.copyCode:
   en: "Copy code"
   zh-CN: "复制验证码"
 
-welcome.headline:
-  en: "Set up your agents."
-  zh-CN: "设置你的智能体。"
-
-welcome.headlineHint:
-  en: "Install, sign in, or paste a sign-in code."
-  zh-CN: "安装、登录，或粘贴授权码。"
-
-welcome.headlineReady.one:
-  en: "You're set. %{count} agent ready."
-  zh-CN: "准备好了，%{count} 个智能体可用。"
-
-welcome.headlineReady.other:
-  en: "You're set. %{count} agents ready."
-  zh-CN: "准备好了，%{count} 个智能体可用。"
-
-welcome.agents:
-  en: "Agents"
-  zh-CN: "智能体"
-
-welcome.projects:
-  en: "Projects"
-  zh-CN: "项目"
-
-welcome.projectsLater:
-  en: "Projects · after your first agent is ready"
-  zh-CN: "项目 · 第一个智能体可用后可导入"
-
-welcome.agent.checking:
-  en: "Checking…"
-  zh-CN: "正在检查…"
-
-welcome.agent.disabled:
-  en: "Turned off"
-  zh-CN: "已关闭"
-
-welcome.agent.notInstalled:
-  en: "Not installed"
-  zh-CN: "未安装"
-
-welcome.agent.signIn:
-  en: "Needs sign-in"
-  zh-CN: "需要登录"
-
-welcome.agent.ready:
-  en: "Ready"
-  zh-CN: "可用"
-
-welcome.agent.turnOn:
-  en: "Turn on"
-  zh-CN: "开启"
-
-welcome.agent.install:
-  en: "Install"
-  zh-CN: "安装"
-
 welcome.agent.signInAction:
   en: "Sign in"
   zh-CN: "登录"
@@ -7757,22 +7701,6 @@ welcome.failure.timedOut:
   en: "Timed out. Try again."
   zh-CN: "等待超时，请重试。"
 
-welcome.projects.prompt:
-  en: "Bring in your projects and their past chats."
-  zh-CN: "导入你的项目和历史对话。"
-
-welcome.projects.find:
-  en: "Find my projects"
-  zh-CN: "查找我的项目"
-
-welcome.projects.none:
-  en: "No new projects found in your agents' history."
-  zh-CN: "没有在智能体历史中找到新的项目。"
-
-welcome.projects.truncated:
-  en: "Scan limit reached. Some projects or chats may be missing."
-  zh-CN: "已达到扫描上限，部分项目或对话可能没有列出。"
-
 welcome.projects.threads.one:
   en: "%{count} chat"
   zh-CN: "%{count} 个对话"
@@ -7781,33 +7709,633 @@ welcome.projects.threads.other:
   en: "%{count} chats"
   zh-CN: "%{count} 个对话"
 
-welcome.start:
-  en: "Start"
-  zh-CN: "开始"
+welcome.enter:
+  en: "Open s1code"
+  zh-CN: "进入 s1code"
 
-welcome.startWithout:
-  en: "Start without an agent"
-  zh-CN: "不设置智能体，直接开始"
+welcome.skip:
+  en: "Skip"
+  zh-CN: "跳过"
 
-welcome.importAndStart.one:
-  en: "Import %{count} project and start"
-  zh-CN: "导入 %{count} 个项目并开始"
+welcome.retry:
+  en: "Try again"
+  zh-CN: "重试"
 
-welcome.importAndStart.other:
-  en: "Import %{count} projects and start"
-  zh-CN: "导入 %{count} 个项目并开始"
+welcome.looking:
+  en: "Looking at this computer…"
+  zh-CN: "正在看这台电脑…"
 
-welcome.importing:
-  en: "Importing…"
-  zh-CN: "正在导入…"
+welcome.sentence.agents:
+  en: "Use %{agents},"
+  zh-CN: "用 这台 电脑 上的 %{agents}，"
 
-welcome.starting:
-  en: "Starting…"
-  zh-CN: "正在启动…"
+welcome.sentence.and:
+  en: "and"
+  zh-CN: "和"
 
-welcome.finishFailed:
-  en: "Your settings could not be saved. Try again."
-  zh-CN: "设置无法保存，请重试。"
+welcome.sentence.comma:
+  en: ","
+  zh-CN: "、"
+
+welcome.sentence.more.one:
+  en: "and %{count} more"
+  zh-CN: "和另外 %{count} 个"
+
+welcome.sentence.more.other:
+  en: "and %{count} more"
+  zh-CN: "和另外 %{count} 个"
+
+welcome.sentence.bring:
+  en: "bring my %{projects},"
+  zh-CN: "带上 我 最近的 %{projects}，"
+
+welcome.sentence.alone:
+  en: "%{projects},"
+  zh-CN: "%{projects}，"
+
+welcome.sentence.later:
+  en: "%{projects},"
+  zh-CN: "项目 %{projects}，"
+
+welcome.sentence.start:
+  en: "start in %{projects},"
+  zh-CN: "从 %{projects} 开始，"
+
+welcome.sentence.connect:
+  en: "connect my %{machines},"
+  zh-CN: "接上 %{machines}，"
+
+welcome.sentence.connectSeveral:
+  en: "connect %{machines},"
+  zh-CN: "接上 %{machines}，"
+
+welcome.sentence.mode:
+  en: "%{mode}."
+  zh-CN: "%{mode}。"
+
+welcome.sentence.end:
+  en: "."
+  zh-CN: "。"
+
+welcome.sentence.remote.connect:
+  en: "Connect my %{machines},"
+  zh-CN: "接上 %{machines}，"
+
+welcome.sentence.remote.use:
+  en: "use its %{agents},"
+  zh-CN: "用 那边的 %{agents}，"
+
+welcome.sentence.remote.pickUp:
+  en: "and pick up its %{projects}."
+  zh-CN: "接着做 那边的 %{projects}。"
+
+welcome.sentence.offline:
+  en: "The s1code background service isn't running."
+  zh-CN: "s1code 的后台没有启动。"
+
+welcome.sentence.stuck:
+  en: "The background service still isn't running."
+  zh-CN: "后台还是没起来。"
+
+welcome.token.reading:
+  en: "recent projects"
+  zh-CN: "项目"
+
+welcome.token.project:
+  en: "%{name} project"
+  zh-CN: "%{name}"
+
+welcome.token.projects.one:
+  en: "%{count} recent project"
+  zh-CN: "%{count} 个项目"
+
+welcome.token.projects.other:
+  en: "%{count} recent projects"
+  zh-CN: "%{count} 个项目"
+
+welcome.token.noProjects:
+  en: "leave my projects for now"
+  zh-CN: "先不带项目"
+
+welcome.token.pickLater:
+  en: "pick a project later"
+  zh-CN: "进去再选"
+
+welcome.token.clone:
+  en: "a GitHub repository"
+  zh-CN: "一个 GitHub 仓库"
+
+welcome.token.computers.one:
+  en: "my other computer"
+  zh-CN: "我的另一台电脑"
+
+welcome.token.computers.other:
+  en: "my %{count} other computers"
+  zh-CN: "我的另外 %{count} 台电脑"
+
+welcome.token.theirProjects.one:
+  en: "%{count} project"
+  zh-CN: "%{count} 个项目"
+
+welcome.token.theirProjects.other:
+  en: "%{count} projects"
+  zh-CN: "%{count} 个项目"
+
+welcome.token.mode.ask:
+  en: "ask me before every step"
+  zh-CN: "动手之前都先问我"
+
+welcome.token.mode.edit:
+  en: "ask me before commands and deletes"
+  zh-CN: "跑命令、删文件之前先问我"
+
+welcome.token.mode.auto:
+  en: "ask me only when it's risky"
+  zh-CN: "有风险的才先问我"
+
+welcome.token.mode.full:
+  en: "don't ask me, just do it"
+  zh-CN: "不用问我，直接做"
+
+welcome.state.ready:
+  en: "Ready"
+  zh-CN: "可用"
+
+welcome.state.signIn:
+  en: "Needs sign-in"
+  zh-CN: "需要登录"
+
+welcome.state.old:
+  en: "Out of date"
+  zh-CN: "版本太旧"
+
+welcome.state.unknown:
+  en: "No answer"
+  zh-CN: "没查出来"
+
+welcome.state.checking:
+  en: "Checking…"
+  zh-CN: "正在检查…"
+
+welcome.state.downloading:
+  en: "Downloading…"
+  zh-CN: "正在下载…"
+
+welcome.state.verifying:
+  en: "Verifying install…"
+  zh-CN: "正在验证安装…"
+
+welcome.state.browser:
+  en: "Waiting for your browser…"
+  zh-CN: "等你在浏览器里登录…"
+
+welcome.state.terminal:
+  en: "Waiting for the sign-in below…"
+  zh-CN: "等你在下面登录…"
+
+welcome.state.updating:
+  en: "Updating…"
+  zh-CN: "正在更新…"
+
+welcome.state.failed:
+  en: "Not finished"
+  zh-CN: "没装完"
+
+welcome.act.signIn:
+  en: "Sign in to %{name}"
+  zh-CN: "登录 %{name}"
+
+welcome.act.install:
+  en: "Install %{name}"
+  zh-CN: "安装 %{name}"
+
+welcome.act.reinstall:
+  en: "Install %{name} again"
+  zh-CN: "重装 %{name}"
+
+welcome.act.update:
+  en: "Update %{name}"
+  zh-CN: "更新 %{name}"
+
+welcome.act.recheck:
+  en: "Check %{name} again"
+  zh-CN: "再查一次 %{name}"
+
+welcome.link.reopen:
+  en: "Open page again"
+  zh-CN: "重新打开页面"
+
+welcome.link.another:
+  en: "Pick another"
+  zh-CN: "换一家"
+
+welcome.link.command:
+  en: "What will run?"
+  zh-CN: "会运行什么？"
+
+welcome.link.locate:
+  en: "Already installed? Locate it"
+  zh-CN: "已经装了，指定位置"
+
+welcome.link.reread:
+  en: "Read again"
+  zh-CN: "重读记录"
+
+welcome.link.installHere:
+  en: "Install one on this computer too"
+  zh-CN: "也在这台电脑上装一个"
+
+welcome.link.useRemote:
+  en: "Never mind, use the ones on %{name}"
+  zh-CN: "不装了，用 %{name} 上的"
+
+welcome.link.diagnose:
+  en: "Copy diagnostics"
+  zh-CN: "复制诊断信息"
+
+welcome.link.others:
+  en: "Other agents"
+  zh-CN: "其他智能体"
+
+welcome.note.found:
+  en: "%{account}. Your existing settings still apply."
+  zh-CN: "%{account}。现有的配置照常生效。"
+
+welcome.note.foundPlain:
+  en: "Ready to use. Your existing settings still apply."
+  zh-CN: "可以直接用，现有的配置照常生效。"
+
+welcome.note.etc:
+  en: " and more"
+  zh-CN: " 等"
+
+welcome.note.projects:
+  en: "%{names}. Bring them over to keep chatting. Your original history stays as it is."
+  zh-CN: "%{names}。带过来可以接着聊，原来的记录不会动。"
+
+welcome.note.mode:
+  en: "%{hint}. You can change this next to the message box anytime."
+  zh-CN: "%{hint}。随时能在输入框旁边改。"
+
+welcome.note.listed:
+  en: "%{names} and %{last}"
+  zh-CN: "%{names} 和 %{last}"
+
+welcome.note.reading:
+  en: "Reading your history…"
+  zh-CN: "正在翻看记录…"
+
+welcome.note.readingSub:
+  en: "There's a lot of it, still counting. No need to wait: the rest comes over in the background."
+  zh-CN: "记录很多，还在数。不用等，数完的会在后台带进来。"
+
+welcome.note.readFailed:
+  en: "Couldn't read your earlier chats"
+  zh-CN: "没能读到以前的记录"
+
+welcome.note.readFailedSub:
+  en: "So no projects for now. Read again, or add them later in the app."
+  zh-CN: "所以先不带项目。可以重读一次，也可以进去以后再加。"
+
+welcome.note.picked:
+  en: "Chose %{name}"
+  zh-CN: "已选 %{name}"
+
+welcome.note.where:
+  en: "Where do you want to start?"
+  zh-CN: "从哪个文件夹开始？"
+
+welcome.note.whereSub:
+  en: "Pick a code folder, or choose one later."
+  zh-CN: "选一个代码文件夹，也可以进去以后再选。"
+
+welcome.note.noProjects:
+  en: "Bringing none is fine. You can add projects anytime."
+  zh-CN: "一个都不带也行，进去以后随时能加。"
+
+welcome.note.skip:
+  en: "Go in with nothing brought over. You can add projects, agents and computers anytime."
+  zh-CN: "什么都不带，直接进去。项目、智能体和别的电脑，进去以后随时能加。"
+
+welcome.note.more:
+  en: "%{names}. New chats start with %{first}. Open it to change that."
+  zh-CN: "%{names}。新对话默认用 %{first}，点开可以换。"
+
+welcome.note.retrying:
+  en: "Reconnecting to the background service…"
+  zh-CN: "正在重新连接后台…"
+
+welcome.note.offline:
+  en: "Every agent runs through it. Try again, it usually takes a few seconds."
+  zh-CN: "智能体都由它来运行。重试一次，一般几秒就好。"
+
+welcome.note.looking:
+  en: "Finding the agents you have. Nothing gets changed."
+  zh-CN: "找装好的智能体，不会改动任何东西。"
+
+welcome.note.none:
+  en: "There's no coding agent on this computer yet. Pick one and s1code installs it, then opens the sign-in."
+  zh-CN: "这台电脑上还没有编程智能体。选一家，s1code 替你装好并打开登录。"
+
+welcome.note.stillLooking:
+  en: "Still checking the rest. You can go in."
+  zh-CN: "还在查其余的，可以先进去。"
+
+welcome.fix.timeout:
+  en: "The %{name} sign-in didn't finish"
+  zh-CN: "%{name} 的登录没等到"
+
+welcome.fix.timeoutSub:
+  en: "The sign-in page stayed open without finishing. Try again."
+  zh-CN: "登录页开了很久都没有完成，再试一次。"
+
+welcome.fix.signIn:
+  en: "%{name} isn't signed in"
+  zh-CN: "%{name} 还没登录"
+
+welcome.fix.signInSub:
+  en: "Sign in once and it's ready."
+  zh-CN: "登录一次就能用。"
+
+welcome.fix.browser:
+  en: "Sign in to %{name} in your browser"
+  zh-CN: "去浏览器里登录 %{name}"
+
+welcome.fix.browserSub:
+  en: "The sign-in page is open. This page continues once you're signed in."
+  zh-CN: "登录页已经打开，登录完这里会自动继续。"
+
+welcome.fix.openSub:
+  en: "Open the sign-in page below. This page continues once you're signed in."
+  zh-CN: "打开下面的登录页，登录完这里会自动继续。"
+
+welcome.fix.pasteSub:
+  en: "Sign in on the sign-in page, then paste the code it gives you below."
+  zh-CN: "在登录页完成登录，再把它给出的授权码粘贴到下面。"
+
+welcome.fix.codeSub:
+  en: "Enter the code below on the sign-in page. This page continues once you're signed in."
+  zh-CN: "在登录页输入下面的代码，登录完这里会自动继续。"
+
+welcome.fix.terminal:
+  en: "Sign in to %{name} below"
+  zh-CN: "在下面登录 %{name}"
+
+welcome.fix.terminalSub:
+  en: "Follow the prompts in the terminal. This page continues once you're signed in."
+  zh-CN: "按终端里的提示操作，登录完这里会自动继续。"
+
+welcome.fix.installing:
+  en: "Installing %{name}"
+  zh-CN: "正在装 %{name}"
+
+welcome.fix.installingSub:
+  en: "The sign-in opens as soon as it's done."
+  zh-CN: "装好以后会自动打开登录。"
+
+welcome.fix.failed:
+  en: "Couldn't install %{name}"
+  zh-CN: "没能装上 %{name}"
+
+welcome.fix.failedSub:
+  en: "The installer stopped partway. Check your connection and try again, or follow the official guide."
+  zh-CN: "安装程序中途停了。检查网络后再试一次，或照官方指南自己装。"
+
+welcome.fix.updateFailed:
+  en: "Couldn't update %{name}"
+  zh-CN: "没能更新 %{name}"
+
+welcome.fix.updateFailedSub:
+  en: "The update stopped partway. Try again, or follow the official guide."
+  zh-CN: "更新中途停了。再试一次，或照官方指南自己更新。"
+
+welcome.fix.old:
+  en: "%{name} needs an update"
+  zh-CN: "%{name} 需要更新"
+
+welcome.fix.oldSub:
+  en: "You have %{version}, which is too old for s1code."
+  zh-CN: "装的是 %{version}，对 s1code 来说太旧了。"
+
+welcome.fix.oldSubPlain:
+  en: "The installed version is too old for s1code."
+  zh-CN: "装的版本对 s1code 来说太旧了。"
+
+welcome.fix.updatingSub:
+  en: "Updating to the latest version."
+  zh-CN: "正在更新到最新版本。"
+
+welcome.fix.unknown:
+  en: "Couldn't check %{name}"
+  zh-CN: "%{name} 没查出来"
+
+welcome.fix.unknownSub:
+  en: "It's on this computer but didn't answer the version check. Check again, or tell s1code where it is."
+  zh-CN: "它装在这台电脑上，但没有回应版本查询。再查一次，或者告诉 s1code 它装在哪。"
+
+welcome.count.projects.one:
+  en: "%{count} project"
+  zh-CN: "%{count} 个项目"
+
+welcome.count.projects.other:
+  en: "%{count} projects"
+  zh-CN: "%{count} 个项目"
+
+welcome.machine.online:
+  en: "%{name} is online with %{holdings}. Its chats and settings stay as they are."
+  zh-CN: "%{name} 在线，那边有 %{holdings}。那边的对话和设置都照旧。"
+
+welcome.machine.onlinePlain:
+  en: "%{name} is online. Its chats and settings stay as they are."
+  zh-CN: "%{name} 在线。那边的对话和设置都照旧。"
+
+welcome.machine.adding:
+  en: "Connecting to %{name}…"
+  zh-CN: "正在接上 %{name}…"
+
+welcome.machine.offline:
+  en: "%{name} is offline right now. It connects by itself when it's back."
+  zh-CN: "%{name} 现在不在线。它一上线就自动接上，不用再登录。"
+
+welcome.machine.pending:
+  en: "Waiting for %{name} to approve this device. Approve it on that computer. You don't have to wait."
+  zh-CN: "等 %{name} 批准这台设备。到那台电脑上点批准。不用等，可以先进去。"
+
+welcome.machine.denied:
+  en: "Can't reach %{name}: %{detail}"
+  zh-CN: "连不上 %{name}：%{detail}"
+
+welcome.machine.addingShort:
+  en: "Connecting…"
+  zh-CN: "正在接上…"
+
+welcome.machine.offlineShort:
+  en: "Offline, connects when it's back"
+  zh-CN: "不在线，上线后自动接上"
+
+welcome.machine.pendingShort:
+  en: "Waiting for approval on that computer"
+  zh-CN: "等那台电脑批准"
+
+welcome.machine.several:
+  en: "%{on} online, %{off} offline. The offline ones connect by themselves when they're back."
+  zh-CN: "%{on} 台在线，%{off} 台不在线。不在线的上线后自动接上。"
+
+welcome.machine.away:
+  en: "%{name} is offline right now. Go in and wait for it, or install an agent on this computer."
+  zh-CN: "%{name} 现在不在线。可以先进去等它，或者在这台电脑上装一个。"
+
+welcome.machine.first:
+  en: "No agent on this computer yet, so this uses the ones on %{name}. They run on that computer, and its projects, chats and settings stay as they are."
+  zh-CN: "这台电脑上还没有智能体，先用 %{name} 上的。智能体在那台电脑上运行，那边的项目、对话和设置都照旧。"
+
+welcome.tray.question:
+  en: "Which account do you already have?"
+  zh-CN: "你平时用哪家的账号？"
+
+welcome.tray.installs:
+  en: "Installs %{name}"
+  zh-CN: "装 %{name}"
+
+welcome.account.claude:
+  en: "Claude"
+  zh-CN: "Claude"
+
+welcome.account.codex:
+  en: "ChatGPT"
+  zh-CN: "ChatGPT"
+
+welcome.account.agy:
+  en: "Google"
+  zh-CN: "Google"
+
+welcome.account.grok:
+  en: "Grok"
+  zh-CN: "Grok"
+
+welcome.pop.recheck:
+  en: "Check again"
+  zh-CN: "再查一次"
+
+welcome.pop.defaultHint:
+  en: "New chats start with the checked one."
+  zh-CN: "新对话默认用打勾的那个。"
+
+welcome.pop.add:
+  en: "Add another"
+  zh-CN: "再加一个"
+
+welcome.pop.pick:
+  en: "Choose a folder"
+  zh-CN: "选择文件夹"
+
+welcome.pop.pickSub:
+  en: "Any folder on this computer"
+  zh-CN: "这台电脑上的任意文件夹"
+
+welcome.pop.clone:
+  en: "Clone from GitHub"
+  zh-CN: "从 GitHub 克隆"
+
+welcome.pop.cloneSub:
+  en: "Paste an address or pick a repository"
+  zh-CN: "粘贴地址，或从你的仓库里选"
+
+welcome.pop.cloneLater:
+  en: "The clone form opens once you're in."
+  zh-CN: "进去以后会打开克隆表单。"
+
+welcome.pop.all:
+  en: "Select all"
+  zh-CN: "全选"
+
+welcome.pop.none:
+  en: "Select none"
+  zh-CN: "全不选"
+
+welcome.pop.more.one:
+  en: "%{count} more you rarely use"
+  zh-CN: "另外 %{count} 个不常用的"
+
+welcome.pop.more.other:
+  en: "%{count} more you rarely use"
+  zh-CN: "另外 %{count} 个不常用的"
+
+welcome.pop.less.one:
+  en: "Hide the %{count} you rarely use"
+  zh-CN: "收起这 %{count} 个"
+
+welcome.pop.less.other:
+  en: "Hide the %{count} you rarely use"
+  zh-CN: "收起这 %{count} 个"
+
+welcome.pop.truncated:
+  en: "There is too much history to read at once. This is the most recent part. Bring the rest later in the app."
+  zh-CN: "记录太多，只看了最近的一部分。其余的进去以后可以再带。"
+
+welcome.pop.keys:
+  en: "Press ↑ ↓ to switch."
+  zh-CN: "按 ↑ ↓ 直接换。"
+
+welcome.foot.joined:
+  en: "Connected to %{name}"
+  zh-CN: "已接上 %{name}"
+
+welcome.foot.adding:
+  en: "Connecting to %{name}…"
+  zh-CN: "正在接上 %{name}…"
+
+welcome.foot.away:
+  en: "%{name} is offline right now"
+  zh-CN: "%{name} 现在不在线"
+
+welcome.foot.pending:
+  en: "Waiting for %{name} to approve"
+  zh-CN: "等 %{name} 批准"
+
+welcome.foot.denied:
+  en: "Can't reach %{name}"
+  zh-CN: "连不上 %{name}"
+
+welcome.foot.joinedSeveral.one:
+  en: "%{count} other computer"
+  zh-CN: "另有 %{count} 台电脑"
+
+welcome.foot.joinedSeveral.other:
+  en: "%{count} other computers"
+  zh-CN: "另有 %{count} 台电脑"
+
+welcome.foot.solo:
+  en: "No other computers on this account yet"
+  zh-CN: "账号下还没有别的电脑"
+
+welcome.foot.connectHint:
+  en: "On another computer too? Sign in to reach it."
+  zh-CN: "在别的电脑上用过 s1code？登录就能接上，项目和对话都在。"
+
+welcome.foot.pairHint:
+  en: "No account: paste a link from the other computer."
+  zh-CN: "不用账号：粘贴另一台电脑「添加设备」里的链接。"
+
+welcome.foot.pair:
+  en: "Use a pairing link"
+  zh-CN: "用配对链接"
+
+welcome.foot.manage:
+  en: "Manage"
+  zh-CN: "管理"
+
+welcome.notice.skipped.one:
+  en: "%{count} chat didn't come over"
+  zh-CN: "有 %{count} 个对话没带过来"
+
+welcome.notice.skipped.other:
+  en: "%{count} chats didn't come over"
+  zh-CN: "有 %{count} 个对话没带过来"
+
+welcome.notice.folder:
+  en: "Couldn't add %{name} as a project"
+  zh-CN: "没能把 %{name} 加成项目"
 
 welcome.reopenTitle:
   en: "Welcome setup"

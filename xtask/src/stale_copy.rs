@@ -26,7 +26,7 @@ fn fragments(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn plain_word(fragment: &str) -> bool {
-    fragment.chars().all(|c| c.is_ascii_lowercase())
+    fragment.chars().all(|c| c.is_ascii_alphabetic())
 }
 
 pub fn retired(before: &[String], now: &[String]) -> BTreeSet<String> {
@@ -122,10 +122,22 @@ mod tests {
     }
 
     #[test]
-    fn a_lowercase_word_beside_a_value_is_not_copy() {
-        let before = texts(&["%{count} monitor", "%{count} items queued", "archived"]);
+    fn a_single_word_beside_a_value_is_not_copy() {
+        let before = texts(&[
+            "%{count} monitor",
+            "%{count} items queued",
+            "archived",
+            "Import %{count} projects and start",
+            "Import",
+        ]);
         let found: Vec<_> = retired(&before, &[]).into_iter().collect();
-        assert_eq!(found, ["archived", "items queued"]);
+        assert_eq!(
+            found,
+            ["Import", "archived", "items queued", "projects and start"]
+        );
+        let kept = texts(&["Import %{count} projects and start"]);
+        let found: Vec<_> = retired(&kept, &[]).into_iter().collect();
+        assert_eq!(found, ["projects and start"]);
     }
 
     #[test]

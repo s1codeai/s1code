@@ -15,8 +15,8 @@ export const requestUpdates = task(async () => {
   if (plan.hasUpdates) await reportAsync(startUpdates(plan.updateKeys));
 });
 
-export function updateProviders(envId?: string, agentId?: string) {
-  void reportAsync(updateAgents(envId ?? null, agentId ?? null));
+export function updateProviders(envId?: string, agentId?: string): Promise<void> {
+  return reportAsync(updateAgents(envId ?? null, agentId ?? null));
 }
 
 const install = task(async (id: number) => {

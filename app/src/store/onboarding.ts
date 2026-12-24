@@ -48,6 +48,20 @@ export async function createWelcomeProject(envId: string, path: string): Promise
 export const agentSessionImport = (envId: string, projectId: string, expectedWorkspaceRoot: string) =>
   Client.agentSessionImport(envId, projectId, expectedWorkspaceRoot);
 
+export async function bringProjects(envId: string, paths: string[]): Promise<number> {
+  let skipped = 0;
+  for (const path of paths) {
+    const created = await createWelcomeProject(envId, path);
+    if (!created.ok || !created.id) {
+      skipped += 1;
+      continue;
+    }
+    const result = await agentSessionImport(envId, created.id, path);
+    skipped += result.skippedCount + (result.error ? 1 : 0);
+  }
+  return skipped;
+}
+
 export function firstRunDecision(): FirstRunView {
   if (prefsHydration() !== "ready") return { decision: "pending", persistCompletion: false };
   if (prefs().onboarding_completed_at) return { decision: "app", persistCompletion: false };

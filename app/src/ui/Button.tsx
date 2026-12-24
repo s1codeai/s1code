@@ -29,6 +29,7 @@ export type ButtonProps = {
   busy?: boolean;
   failed?: string;
   round?: boolean;
+  quiet?: "3" | "4";
   turned?: boolean;
   opensPopup?: boolean;
   buttonRef?: (button: ViewRef) => void;
@@ -63,14 +64,14 @@ export function Button(props: ButtonProps) {
   const tone = (): Tone => {
     if (failed()) return "destructive";
     if (variant() === "update") return "on-material";
-    return filled() ? "on-ink" : "2";
+    return filled() ? "on-ink" : props.quiet ?? "2";
   };
   const pad = () => {
     const spec = control[height()];
     if (icon()) return spec.iconPad;
     return props.trailing ? spec.trailPad : spec.pad;
   };
-  const iconTone = (): Tone => failed() || filled() ? tone() : "3";
+  const iconTone = (): Tone => failed() || filled() ? tone() : props.quiet ?? "3";
   const face = () => (
     <>
       <If when={icon()}>

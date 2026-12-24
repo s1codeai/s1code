@@ -15,7 +15,11 @@ use oxc_span::SourceType;
 
 use crate::source::{LineIndex, files, relative};
 
-const TEXT_HOMES: [&str; 2] = ["app/src/ui/Txt.tsx", "app/src/ui/Mention.tsx"];
+const TEXT_HOMES: [&str; 3] = [
+    "app/src/ui/Txt.tsx",
+    "app/src/ui/Mention.tsx",
+    "app/src/ui/Sentence.tsx",
+];
 const NUDGE_HOMES: [&str; 1] = ["app/src/ui/Kbd.tsx"];
 const MARKS: [&str; 8] = [
     "Icon",
