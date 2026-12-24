@@ -232,7 +232,9 @@ Pick the lowest layer that reproduces the issue.
 
 After building the daemon with `dev-ws,fake-agent`, run `node --test tests/connect/agent-access.test.mjs` to launch a scripted ACP agent through the normal chat command. Two isolated daemons verify discovery, read-only project access, and revocation using the injected MCP server. The test uses no model account.
 
-`machine-access.spec.ts` creates disposable daemons on ephemeral ports. On loopback it advertises test addresses for peer discovery and maps those addresses back to the fixtures for linking. Pairing, authorization, revocation, and the device lists use the running daemons. To exercise direct discovery on a private test network, set `S1_WEB_TEST_PEER_IP` to the test host’s own Tailscale IPv4 address for that run. This binds the disposable listeners to that address. The Connect suite uses a local relay and connector fixtures.
+`machine-access.spec.ts` creates disposable daemons on ephemeral ports. On loopback it advertises test addresses for peer discovery and maps those addresses back to the fixtures for linking. Pairing, authorization, revocation, and the device lists use the running daemons. To exercise direct discovery on a private test network, set `S1_WEB_TEST_PEER_IP` to the test host’s own Tailscale IPv4 address for that run. This binds the disposable listeners to that address. The Connect suite uses a local relay and connector fixtures. The fake relay answers like the real one while a machine is not reachable yet: `status` reports `offline` and `connect` fails with `environment_endpoint_unavailable`. Keep it that way, because the client retries those and stops on `auth_invalid`.
+
+To catch a control that flips back or a row that appears twice, record what the page showed with `changesTo` in `tests/web/changes.ts` and assert the whole sequence. An `expect` on the final text passes over a state that lasted one frame.
 
 ### SSH lifecycle
 
@@ -241,10 +243,10 @@ Run `cargo test -p s1-client-core --features net --lib net::remote::ssh::tests` 
 For a live test, use a disposable host with a verified host key and a key-based SSH alias. Set `S1_SSH_TARGET` to the alias. Give each run a fresh directory name, including after a failed attempt.
 
 ```sh
-S1_SSH_TEST_HOME="s1t-$(uuidgen)" cargo test -p s1-client-core --features net --lib a_real_machine_pairs -- --ignored --nocapture
+S1_SSH_TEST_HOME="s1t-$(uuidgen)" cargo test -p s1-client-core --features net --lib a_real_machine_is_set_up -- --ignored --nocapture
 ```
 
-The test can download a daemon, pair, upload, reconnect, stop and restart it. The test launcher puts its remote data in the named directory under `/tmp` on Unix or the SSH user's profile on Windows. Check the final shutdown even after the last forward is gone. A failed test can leave the service running. Verify the launcher, process and directory before removing any test data. Discard the disposable host when finished.
+The test can download a daemon, pair, upload, reconnect, leave so that the daemon stops, and set it up again. Set `S1CODE_RELEASES_URL` to serve a build that is not published yet. A container with an SSH server works as the host, including Alpine, where `ps` and `flock` come from BusyBox. The test launcher puts its remote data in the named directory under `/tmp` on Unix or the SSH user's profile on Windows. Setup registers a user service there, or a detached launcher when the host has no service manager, and it must keep running after the client quits. Forgetting the last device stops it, so check that final shutdown even after the last forward is gone. A failed test can leave the service running. Verify the launcher, process and directory before removing any test data. Discard the disposable host when finished.
 
 ### Diagnosing a failed shard
 
