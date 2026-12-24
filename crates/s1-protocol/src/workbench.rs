@@ -404,6 +404,55 @@ pub struct ThreadForkParams {
     pub title: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitActionInfo {
+    pub repo: bool,
+    pub branch: Option<String>,
+    pub dirty_files: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub has_upstream: bool,
+    pub has_remote: bool,
+    pub is_default_branch: bool,
+    pub ahead_of_default: u32,
+    pub can_generate: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_create_pr: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub branch_pr_absent: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pr_merged: bool,
+    pub merging: bool,
+    #[serde(default)]
+    pub unresolved_conflicts: bool,
+    pub busy: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitMessageParams {
+    pub thread_id: ThreadId,
+    pub file_paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitMessage {
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitPullStatus {
+    Pulled,
+    SkippedUpToDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPullResult {
+    pub status: GitPullStatus,
+    pub ref_name: String,
+    pub upstream_ref: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,53 +590,4 @@ mod tests {
         assert_eq!(serde_json::to_value(EditorKind::Vscode).unwrap(), "vscode");
         assert_eq!(serde_json::to_value(EntryKind::Dir).unwrap(), "dir");
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitActionInfo {
-    pub repo: bool,
-    pub branch: Option<String>,
-    pub dirty_files: u32,
-    pub ahead: u32,
-    pub behind: u32,
-    pub has_upstream: bool,
-    pub has_remote: bool,
-    pub is_default_branch: bool,
-    pub ahead_of_default: u32,
-    pub can_generate: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub can_create_pr: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub branch_pr_absent: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub pr_merged: bool,
-    pub merging: bool,
-    #[serde(default)]
-    pub unresolved_conflicts: bool,
-    pub busy: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitCommitMessageParams {
-    pub thread_id: ThreadId,
-    pub file_paths: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitCommitMessage {
-    pub message: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GitPullStatus {
-    Pulled,
-    SkippedUpToDate,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitPullResult {
-    pub status: GitPullStatus,
-    pub ref_name: String,
-    pub upstream_ref: Option<String>,
 }
