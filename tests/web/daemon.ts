@@ -1,6 +1,8 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { once } from "node:events";
+import { connect } from "node:net";
+import { framedSession } from "../connect/session.mjs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect } from "@playwright/test";
@@ -87,4 +89,18 @@ export async function call<T = Record<string, unknown>>(origin: string, op: stri
   const reply = await request("call", op, params);
   socket.close();
   return reply;
+}
+
+export async function observePeer(peer: Peer) {
+  const socket = connect(peer.socket);
+  try {
+    await once(socket, "connect");
+    const rpc = framedSession((data: Buffer) => socket.write(data));
+    socket.on("data", rpc.receive);
+    await rpc.call("hello", { version: { major: 1, minor: 0 }, client_name: "Settings test", client_version: "0" });
+    return { ...rpc, close: () => socket.destroy() };
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  }
 }

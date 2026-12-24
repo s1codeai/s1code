@@ -15,6 +15,22 @@ export async function session(endpoint, ticket, device) {
   return { ...rpc, closed, close: () => socket.close() };
 }
 
+const headerLength = 14;
+const dataKind = 2;
+
+function encodeFrame(message, header) {
+  const body = Buffer.from(JSON.stringify(message));
+  header.writeUInt32BE(body.length + headerLength - 4);
+  return Buffer.concat([header, body]);
+}
+
+export function mapRpcFrame(data, change) {
+  const bytes = Buffer.from(data);
+  if (bytes.length < headerLength || bytes.readUInt32BE(0) + 4 !== bytes.length || bytes[5] !== dataKind) return data;
+  const message = JSON.parse(bytes.subarray(headerLength));
+  return change(message) ? encodeFrame(message, bytes.subarray(0, headerLength)) : data;
+}
+
 export function framedSession(send) {
   const pending = new Map();
   const events = [];
@@ -22,9 +38,9 @@ export function framedSession(send) {
   let bytes = Buffer.alloc(0);
   const receive = (data) => {
     bytes = Buffer.concat([bytes, Buffer.from(data)]);
-    while (bytes.length >= 14 && bytes.length >= 4 + bytes.readUInt32BE(0)) {
+    while (bytes.length >= headerLength && bytes.length >= 4 + bytes.readUInt32BE(0)) {
       const end = 4 + bytes.readUInt32BE(0);
-      const message = JSON.parse(bytes.subarray(14, end));
+      const message = JSON.parse(bytes.subarray(headerLength, end));
       bytes = bytes.subarray(end);
       if (message.id) {
         pending.get(message.id)?.(message);
@@ -38,12 +54,10 @@ export function framedSession(send) {
   const call = async (op, params = {}) => {
     const id = crypto.randomUUID();
     const reply = new Promise((resolve) => pending.set(id, resolve));
-    const body = Buffer.from(JSON.stringify({ id, op, params }));
-    const header = Buffer.alloc(14);
-    header.writeUInt32BE(body.length + 10);
+    const header = Buffer.alloc(headerLength);
     header[4] = 1;
-    header[5] = 2;
-    send(Buffer.concat([header, body]));
+    header[5] = dataKind;
+    send(encodeFrame({ id, op, params }, header));
     const response = await reply;
     assert.ok(response.ok, op + " " + JSON.stringify(response.error));
     return response.result;

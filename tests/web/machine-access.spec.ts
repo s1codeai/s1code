@@ -1,0 +1,389 @@
+import { BlockList } from "node:net";
+import { expect, test as base, type Page } from "@playwright/test";
+import { mapRpcFrame } from "../connect/session.mjs";
+import { startPeer, type Peer } from "./daemon";
+import { connectedTo, openMachines, pairFromMachines } from "./pairing";
+
+function localNetwork(page: Page) {
+  const routes = new Map<string, string>();
+  return async (invitation: URL) => {
+    const address = "https://machine-" + routes.size + ".example.invalid";
+    routes.set(address, invitation.origin);
+    await page.routeWebSocket((url) => url.host === invitation.host && url.pathname === "/ws", (socket) => {
+      const peer = socket.connectToServer();
+      const snapshots = new Set<string>();
+      socket.onMessage((data) => peer.send(mapRpcFrame(data, (frame) => {
+        if (frame.op === "remote.access") snapshots.add(frame.id);
+        if (frame.op !== "peer.create") return false;
+        frame.params.urls = frame.params.urls.map((url: string) => routes.get(url) ?? url);
+        return true;
+      })));
+      peer.onMessage((data) => socket.send(mapRpcFrame(data, (frame) => {
+        if (!snapshots.delete(frame.id) || !frame.result?.endpoints) return false;
+        frame.result.endpoints.push({ origin: address, state: "ready" });
+        return true;
+      })));
+    });
+  };
+}
+
+function machineAccess(page: Page, peers: Peer[]) {
+  const network = localNetwork(page);
+  const tailnet = process.env.S1_WEB_TEST_PEER_IP;
+  if (tailnet) {
+    const range = new BlockList();
+    range.addSubnet("100.64.0.0", 10);
+    if (!range.check(tailnet)) throw new Error("Expected the local Tailscale IPv4 address");
+  }
+  const id = (name: string) => page.getByTestId(name);
+  const add = async (name: string, ...scopes: string[]) => {
+    const peer = await startPeer(tailnet ? { S1_REMOTE_BIND: tailnet + ":0" } : {});
+    peers.push(peer);
+    await peer.run("environment", "name", name);
+    const invitation = peer.invitation(...scopes);
+    if (!tailnet) await network(invitation);
+    await pairFromMachines(page, invitation.href);
+    const node = page.getByTestId(/^env-map-node-[0-9a-f]{8}-/).filter({ hasText: name });
+    await expect(node).toHaveAttribute("aria-selected", "true");
+    const env = (await node.getAttribute("data-testid"))!.slice("env-map-node-".length);
+    const choose = async () => {
+      await node.click();
+      await expect(node).toHaveAttribute("aria-selected", "true");
+      await expect(id("env-remote-" + env)).toContainText(name);
+    };
+    const grants = async () => (await peer.run("devices", "list")).split("\n").filter(line => line.includes("\tpaired\t"));
+    return { peer, env, name, node, choose, grants };
+  };
+  const link = async (target: string) => {
+    await id("peer-add").click();
+    await id("peer-target").click();
+    await id("peer-target-" + target).click();
+    await expect(id("peer-return")).not.toBeChecked();
+    await expect(id("peer-confirm")).toBeEnabled();
+  };
+  return { add, link, id };
+}
+
+const test = base.extend<{ machines: ReturnType<typeof machineAccess> }>({
+  machines: async ({ page }, use) => {
+    const peers: Peer[] = [];
+    try {
+      await page.goto("/");
+      await openMachines(page);
+      await use(machineAccess(page, peers));
+    } finally {
+      await Promise.all(peers.map((peer) => peer.stop()));
+    }
+  },
+});
+
+test("reverse access is explicit, resets on permission changes and can be revoked independently", async ({ page, machines }) => {
+  const { add, link, id } = machines;
+  const a = await add("Aster");
+  const b = await add("Birch");
+  await a.choose();
+  await link(b.env);
+  const back = id("peer-return");
+  const label = page.getByText("Also let agents on Birch access Aster", { exact: true });
+  await label.click();
+  await expect(back).toBeChecked();
+  await expect(id("peer-confirm")).toHaveText("Link both ways");
+  await id("peer-access").click();
+  await id("peer-access-readOnly").click();
+  await expect(back).not.toBeChecked();
+  await expect(id("peer-confirm")).toHaveText("Link machine");
+  await label.click();
+  await expect(back).toBeChecked();
+  await id("peer-cancel").click();
+  await expect(id("peer-dialog")).toHaveCount(0);
+  expect(await a.grants()).toHaveLength(1);
+  expect(await b.grants()).toHaveLength(1);
+  await link(b.env);
+  await id("peer-access").click();
+  await id("peer-access-readOnly").click();
+  await back.click();
+  await expect(id("peer-confirm")).toHaveText("Link both ways");
+  await id("peer-confirm").click();
+  await expect(id("peer-dialog")).toHaveCount(0);
+  await expect(id("peer-row-" + b.env)).toContainText("Read only");
+  expect(await a.grants()).toHaveLength(2);
+  expect(await b.grants()).toHaveLength(2);
+  await b.choose();
+  await expect(id("peer-row-" + a.env)).toContainText("Read only");
+  await id("peer-remove-" + a.env).click();
+  await id("confirm-cancel").click();
+  await expect(id("peer-row-" + a.env)).toBeVisible();
+  await id("peer-remove-" + a.env).click();
+  await id("confirm-accept").click();
+  await expect(id("peer-row-" + a.env)).toHaveCount(0);
+  expect(await a.grants()).toHaveLength(1);
+  expect(await b.grants()).toHaveLength(2);
+  await page.reload();
+  await openMachines(page);
+  await b.choose();
+  await expect(id("peer-add")).toBeVisible();
+  await expect(id("peer-row-" + a.env)).toHaveCount(0);
+  await a.choose();
+  await expect(id("peer-row-" + b.env)).toContainText("Read only");
+  await page.getByTestId(/^env-map-path-/).click();
+  await expect(id("env-map-back")).toBeVisible();
+  await id("env-map-unlink-" + a.env).click();
+  await id("confirm-accept").click();
+  await expect(id("peer-row-" + b.env)).toHaveCount(0);
+  await expect(page.getByTestId(/^env-map-path-/)).toHaveCount(0);
+  expect(await b.grants()).toHaveLength(1);
+  await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+});
+
+test("a batch links only selected machines and clears consent whenever the set changes", async ({ page, machines }) => {
+  const { add, id } = machines;
+  const a = await add("Aster");
+  const b = await add("Birch");
+  const c = await add("Cedar");
+  await a.choose();
+  await id("peer-batch").click();
+  const dialog = id("peer-batch-dialog");
+  const confirm = id("peer-batch-confirm");
+  const back = id("peer-batch-back");
+  await expect(confirm).toBeDisabled();
+  await expect(id("peer-batch-pick-" + b.env)).toBeEnabled();
+  await id("peer-batch-pick-" + b.env).click();
+  await expect(back).not.toBeChecked();
+  await dialog.getByText("Also link back where possible (1)", { exact: true }).click();
+  await expect(back).toBeChecked();
+  await id("peer-batch-pick-" + c.env).click();
+  await expect(back).not.toBeChecked();
+  await expect(confirm).toContainText("(2)");
+  await confirm.click();
+  await expect(id("peer-batch-close")).toHaveText("Done");
+  await expect(confirm).toBeDisabled();
+  await id("peer-batch-close").click();
+  await expect(dialog).not.toBeVisible();
+  for (const target of [b, c]) {
+    await expect(id("peer-row-" + target.env)).toContainText("Reachable");
+    expect(await target.grants()).toHaveLength(2);
+  }
+  expect(await a.grants()).toHaveLength(1);
+  await expect(page.getByTestId(/^env-map-path-/)).toHaveCount(2);
+  await c.choose();
+  await expect(id("peer-add")).toBeVisible();
+  await expect(page.getByTestId(/^peer-row-/)).toHaveCount(0);
+  await expect(id("sharing-clients")).toContainText("Aster");
+  await b.choose();
+  await expect(id("peer-add")).toBeVisible();
+  await expect(page.getByTestId(/^peer-row-/)).toHaveCount(0);
+});
+
+test("revoking other devices requires confirmation and keeps the current device connected", async ({ page, browser, baseURL, machines }) => {
+  const { add, id } = machines;
+  const a = await add("Aster");
+  const guest = await browser.newContext({ baseURL });
+  try {
+    const other = await guest.newPage();
+    await other.goto("/");
+    await openMachines(other);
+    await pairFromMachines(other, a.peer.invitation().href);
+    await expect(other.getByTestId("sharing-clients")).toContainText("Browser fixture (this device)");
+    await id("env-map-node-local").click();
+    await a.choose();
+    await id("sharing-create").click();
+    await id("sharing-label").getByRole("textbox").fill("Waiting laptop");
+    await id("sharing-create-link").click();
+    await id("sharing-create-close").click();
+    const invite = id("sharing-clients").getByText("Waiting laptop", { exact: true });
+    await expect(invite).toBeVisible();
+    const revoke = id("sharing-revoke-others");
+    await revoke.click();
+    await expect(id("confirm-cancel")).toBeFocused();
+    await expect(page.getByText(/unused pairing links will expire/)).toBeVisible();
+    await id("confirm-cancel").click();
+    await expect(invite).toBeVisible();
+    expect(await a.grants()).toHaveLength(2);
+    await revoke.click();
+    await id("confirm-accept").click();
+    await expect(revoke).toHaveCount(0);
+    await expect(invite).toHaveCount(0);
+    await expect(id("env-remote-status-" + a.env)).toContainText("Connected");
+    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+    expect(await a.grants()).toHaveLength(1);
+  } finally {
+    await guest.close();
+  }
+});
+
+test("an expired invite stops offering a code, link or QR and leaves the pending list", async ({ page, machines }) => {
+  await page.clock.install();
+  const { add, id } = machines;
+  await add("Aster");
+  await id("sharing-create").click();
+  await id("sharing-label").getByRole("textbox").fill("Reader");
+  await id("sharing-access-readOnly").click();
+  await id("sharing-create-link").click();
+  const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Reader" });
+  await expect(pending).toContainText("Read only");
+  await expect(id("sharing-issued")).toContainText("Each link works once");
+  await expect(id("sharing-copy-code").first()).toBeVisible();
+  await page.clock.fastForward(301_000);
+  await expect(id("sharing-copy-code")).toHaveCount(0);
+  await expect(id("sharing-copy-link")).toHaveCount(0);
+  await expect(id("sharing-qr")).toHaveCount(0);
+  await expect(id("sharing-issued-expired")).toBeVisible();
+  await expect(pending).toHaveCount(0);
+  await expect(id("sharing-create-link")).toHaveText("Create a new link");
+  await page.clock.setFixedTime(new Date());
+  await id("sharing-create-link").click();
+  await expect(id("sharing-issued")).toBeVisible();
+  await expect(id("sharing-copy-code").first()).toBeVisible();
+  await id("sharing-create-close").click();
+  await expect(id("sharing-create-dialog")).toHaveCount(0);
+  await expect(id("sharing-create")).toBeEnabled();
+});
+
+async function receiveInvite(page: Page, guest: Page) {
+  const copied = Promise.withResolvers<string>();
+  await page.exposeFunction("receivePairingLink", (url: string) => copied.resolve(url));
+  await page.evaluate(() => {
+    const execCommand = document.execCommand.bind(document);
+    document.execCommand = (command, ...args) => command !== "copy" && execCommand(command, ...args);
+    const receiver = window as Window & { receivePairingLink?: (text: string) => Promise<void> };
+    navigator.clipboard.writeText = (text) => receiver.receivePairingLink!(text);
+  });
+  await page.getByTestId("sharing-copy-link").first().click();
+  await guest.goto("/");
+  await openMachines(guest);
+  const link = await copied.promise;
+  const connected = connectedTo(guest, new URL(link).host);
+  await pairFromMachines(guest, link);
+  return connected;
+}
+
+test("a consumed code is retired on the issuing screen and replaced by the connected device", async ({ page, machines, browser, baseURL }) => {
+  await page.clock.install();
+  const { id, add } = machines;
+  const host = await add("Aster");
+  await id("sharing-create").click();
+  await id("sharing-label").getByRole("textbox").fill("Viewer");
+  await id("sharing-access-readOnly").click();
+  await id("sharing-create-link").click();
+  const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Viewer" });
+  await expect(pending).toBeVisible();
+  const guest = await browser.newContext({ baseURL });
+  try {
+    const recipient = await guest.newPage();
+    const remote = await receiveInvite(page, recipient);
+    await expect(recipient.getByTestId(/^env-permissions-/)).toContainText("Read only");
+    await page.clock.fastForward(5_000);
+    await expect(id("sharing-copy-code")).toHaveCount(0);
+    await expect(id("sharing-issued-inactive")).toBeVisible();
+    await expect(pending).toHaveCount(0);
+    await id("sharing-create-close").click();
+    const revoke = page.getByTestId(/^sharing-client-revoke-/);
+    await revoke.click();
+    await expect(id("confirm-cancel")).toBeFocused();
+    await expect(page.getByText(/S1 Connect can still reconnect/)).toBeVisible();
+    await id("confirm-cancel").click();
+    expect(remote.isClosed()).toBe(false);
+    expect(await host.grants()).toHaveLength(2);
+    await revoke.click();
+    const disconnected = remote.waitForEvent("close");
+    await id("confirm-accept").click();
+    await disconnected;
+    await expect(revoke).toHaveCount(0);
+    await expect(id("env-remote-status-" + host.env)).toContainText("Connected");
+    expect(await host.grants()).toHaveLength(1);
+  } finally {
+    await guest.close();
+  }
+});
+
+test("a custom invite grants only the selected permissions and terminal controls stay consistent", async ({ page, machines, browser, baseURL }) => {
+  const { add, id } = machines;
+  await add("Aster");
+  await id("sharing-create").click();
+  await id("sharing-access-readOnly").click();
+  await expect(id("sharing-access-custom")).toBeVisible();
+  await id("sharing-access-custom").click();
+  const scope = (name: string) => id("sharing-scope-" + name);
+  await expect(scope("read")).toBeChecked();
+  await expect(scope("read")).toBeDisabled();
+  await expect(scope("operate")).not.toBeChecked();
+  await expect(scope("accessWrite")).not.toBeChecked();
+  await scope("terminalRead").click();
+  await expect(scope("terminalRead")).not.toBeChecked();
+  await scope("terminalOperate").click();
+  await expect(scope("terminalRead")).toBeChecked();
+  await expect(scope("terminalOperate")).toBeChecked();
+  await expect(id("sharing-command-warning")).toBeVisible();
+  await scope("terminalRead").click();
+  await expect(scope("terminalOperate")).not.toBeChecked();
+  await expect(id("sharing-command-warning")).toHaveCount(0);
+  await scope("settings").click();
+  await expect(scope("settings")).toBeChecked();
+  await id("sharing-create-link").click();
+  const guest = await browser.newContext({ baseURL });
+  try {
+    const recipient = await guest.newPage();
+    await receiveInvite(page, recipient);
+    await expect(recipient.getByTestId(/^env-permissions-/)).toContainText("Custom");
+    await expect(recipient.getByTestId("sharing-create")).toHaveCount(0);
+    await recipient.getByTestId("settings-nav-chat").click();
+    await expect(recipient.getByTestId("setting-follow-up-queue")).toBeEnabled();
+    await id("sharing-create-close").click();
+    await id("settings-nav-chat").click();
+    const steer = id("setting-follow-up-steer");
+    await expect(steer).not.toHaveAttribute("aria-selected", "true");
+    await recipient.getByTestId("setting-follow-up-steer").click();
+    await expect(steer).toHaveAttribute("aria-selected", "true");
+    await recipient.reload();
+    await openMachines(recipient);
+    await recipient.getByTestId(/^env-map-node-[0-9a-f]{8}-/).click();
+    await expect(recipient.getByTestId(/^env-permissions-/)).toContainText("Custom");
+    await recipient.getByTestId("settings-nav-chat").click();
+    await expect(recipient.getByTestId("setting-follow-up-steer")).toHaveAttribute("aria-selected", "true");
+    await recipient.getByTestId("settings-nav-agents").click();
+    await expect(recipient.getByTestId(/^provider-toggle-/).first()).toHaveAttribute("aria-disabled", "true");
+    await recipient.getByTestId("settings-nav-browser").click();
+    await expect(recipient.getByTestId("setting-browser-access")).toBeDisabled();
+  } finally {
+    await guest.close();
+  }
+});
+
+test("limited issuers cannot offer permissions that were never granted to them", async ({ machines }) => {
+  const { add, id } = machines;
+  await add("Birch", "orchestration:read", "access:read", "access:write", "settings:write");
+  await id("sharing-create").click();
+  await expect(id("sharing-access-limited")).toBeVisible();
+  await id("sharing-access-custom").click();
+  await expect(id("sharing-scope-settings")).toBeChecked();
+  await expect(id("sharing-scope-terminalOperate")).toHaveCount(0);
+  await expect(id("sharing-scope-providers")).toHaveCount(0);
+  await expect(id("sharing-scope-relayConfigure")).toHaveCount(0);
+  await id("sharing-access-readOnly").click();
+  await id("sharing-access-custom").click();
+  await expect(id("sharing-scope-read")).toBeChecked();
+  await expect(id("sharing-scope-settings")).not.toBeChecked();
+  await expect(id("sharing-scope-accessWrite")).not.toBeChecked();
+  await id("sharing-create-cancel").click();
+  await expect(id("sharing-create-dialog")).not.toBeVisible();
+});
+
+test("on a phone long permission lists scroll between a fixed dialog title and reachable actions", async ({ page, machines }) => {
+  const { add, id } = machines;
+  await add("Aster");
+  await page.setViewportSize({ width: 360, height: 540 });
+  await id("sharing-create").click();
+  await id("sharing-access-custom").click();
+  const cancel = id("sharing-create-cancel");
+  const create = id("sharing-create-link");
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  const bottom = id("sharing-scope-relayWrite");
+  await bottom.click();
+  await expect(bottom).not.toBeChecked();
+  await expect(bottom).toBeInViewport();
+  await expect(id("sharing-create-dialog").getByTestId("dialog-title")).toBeInViewport();
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await cancel.click();
+  await expect(id("sharing-create-dialog")).toBeHidden();
+});
