@@ -555,7 +555,7 @@ impl Host {
                 None => {
                     let grant = origin.grant(
                         engine,
-                        &Grants::standard(),
+                        &Grants::owner(),
                         &PairOptions {
                             ttl_seconds: Some(if wait { 600 } else { 120 }),
                             label: Some("S1 Connect".into()),

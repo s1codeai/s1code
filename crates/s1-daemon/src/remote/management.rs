@@ -2,7 +2,8 @@ use super::*;
 use s1_protocol::{
     ErrorCode, Op, RpcError,
     ops::{
-        AccessGet, ComputerClaim, ComputerFinish, ConnectProof, DeviceRevoke, DevicesList, Empty,
+        AccessGet, ComputerClaim, ComputerFinish, ConnectProof, DeviceLeave, DeviceRevoke,
+        DevicesList, Empty,
         NetworkAccessConfigure, OtherSessionsRevoke, PairIssue, PairRevoke, SessionRevoke,
     },
 };
@@ -39,6 +40,8 @@ async fn issue(
     }
     let default = if options.read_only {
         Grants::read_only()
+    } else if options.owner {
+        Grants::owner()
     } else {
         Grants::standard()
     };
@@ -160,7 +163,7 @@ pub(crate) async fn admin(
             origin.network_access.configure(options.enabled)?;
             serde_json::to_value(Empty {})
         }
-        TailnetAccessConfigure::NAME if caller.is_none() => {
+        TailnetAccessConfigure::NAME => {
             let options = request.params::<TailnetAccessConfigure>()?;
             origin.tailnet.configure(options.enabled).await?;
             serde_json::to_value(Empty {})
@@ -227,6 +230,16 @@ fn devices(
             origin.revoke(engine, &p.id).map_err(rpc_error)?;
             serde_json::to_value(Empty {})
         }
+        DeviceLeave::NAME => {
+            request.params::<DeviceLeave>()?;
+            let (session, _) = caller.ok_or(ErrorCode::InvalidParams)?;
+            engine
+                .store()
+                .leave(session, engine.clock().now_ms())
+                .map_err(rpc_error)?;
+            origin.invalidation.send_replace(());
+            serde_json::to_value(Empty {})
+        }
         other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
     }
     .map_err(RpcError::internal)
@@ -252,7 +265,7 @@ fn snapshot(
         .map_err(rpc_error)?;
     snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
     snapshot.can_configure_serve = caller.is_none();
-    if caller.is_none() {
+    if grants.contains(Scope::RelayConfigure) || caller.is_none() {
         snapshot.tailnet_access = origin.tailnet.preference();
     }
     snapshot.network_access = origin

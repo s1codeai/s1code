@@ -868,6 +868,7 @@ op_table! {
     OtherSessionsRevoke = "remote.sessions.revokeOthers": Empty => Empty;
     DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
     DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;
+    DeviceLeave = "remote.leave": Empty => Empty;
     DaemonStop = "daemon.stop": Empty => Empty;
     DaemonRestart = "daemon.restart": Empty => Empty;
     DaemonReleaseGet = "daemon.release": crate::update::DaemonReleaseQuery => Option<crate::update::DaemonRelease>;

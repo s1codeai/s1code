@@ -186,6 +186,52 @@ async fn a_computer_invitation_is_distinct_from_an_agent_link_or_device_code() {
 }
 
 #[tokio::test]
+async fn only_an_owner_pairing_changes_how_a_host_is_reached_and_any_device_can_leave() {
+    use s1_protocol::ErrorCode;
+    use s1_protocol::ops::{DeviceLeave, DevicesList, TailnetAccessConfigure};
+    use s1_protocol::remote::{NetworkAccessOptions, PairOptions, Scope};
+    let host = Machine::start().await;
+    let pair = async |owner| {
+        let options = PairOptions {
+            owner,
+            ..Default::default()
+        };
+        let grant = host.rpc.request::<PairIssue>(&options).await.unwrap();
+        join_computer(&host, &grant, false).await
+    };
+    let (shared, mut owner) = (pair(false).await, pair(true).await);
+    let off = NetworkAccessOptions { enabled: false };
+    for (client, allowed) in [(&shared, false), (&owner, true)] {
+        let access = client.handle.request::<AccessGet>(&Empty {}).await.unwrap();
+        assert_eq!(access.scopes.contains(&Scope::RelayConfigure), allowed);
+        let changed = client.handle.request::<TailnetAccessConfigure>(&off).await;
+        assert_eq!(
+            changed.err().map(|error| error.code),
+            (!allowed).then_some(ErrorCode::InsufficientScope)
+        );
+    }
+    let active = async || {
+        let devices = host.rpc.request::<DevicesList>(&Empty {}).await.unwrap();
+        devices.iter().filter(|d| d.active == Some(true)).count()
+    };
+    assert_eq!(active().await, 2);
+    let _closed_before_the_reply = owner.handle.request::<DeviceLeave>(&Empty {}).await;
+    owner
+        .until("left", |c| matches!(c.link, super::Link::Offline(_)))
+        .await;
+    assert_eq!(active().await, 1);
+    assert_eq!(
+        host.rpc
+            .request::<DeviceLeave>(&Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidParams
+    );
+    drop(shared);
+}
+
+#[tokio::test]
 async fn one_way_computer_access_and_cancellation_never_start_a_return_connection() {
     let host = Machine::start().await;
     let grant = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();

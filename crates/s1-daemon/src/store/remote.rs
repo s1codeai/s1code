@@ -4,7 +4,8 @@ use crate::sync::LockExt;
 use rusqlite::{OptionalExtension, Transaction, params};
 use s1_protocol::peer::Access;
 use s1_protocol::remote::{
-    AccessSnapshot, AuthorizedClient, Device, Grants, PairOptions, PendingLink, SessionRevocation,
+    AccessSnapshot, AuthorizedClient, Device, Grants, PairOptions, PendingLink, Scope,
+    SessionRevocation,
 };
 use uuid::Uuid;
 
@@ -52,7 +53,11 @@ pub(crate) struct Issue<'a> {
 }
 fn stored(raw: String, standard: bool) -> Result<Grants, AuthError> {
     let scoped = Grants::parse(&raw).ok_or(AuthError::Unavailable)?;
-    Ok(if standard { Grants::standard() } else { scoped })
+    Ok(match (standard, scoped.contains(Scope::RelayConfigure)) {
+        (true, true) => Grants::owner(),
+        (true, false) => Grants::standard(),
+        (false, _) => scoped,
+    })
 }
 fn prune_links(tx: &Transaction<'_>, now: i64) -> Result<(), AuthError> {
     tx.execute("DELETE FROM pairing_links WHERE expires_at<=?1 OR (issuer_session IS NOT NULL AND consumed_at IS NULL AND NOT EXISTS (
@@ -110,8 +115,9 @@ impl Store {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let standard =
-            options.scopes.is_empty() && !options.read_only && *grants == Grants::standard();
+        let standard = options.scopes.is_empty()
+            && !options.read_only
+            && [Grants::standard(), Grants::owner()].contains(grants);
         let (id, connect_key, approval, issuer) = match source {
             None => (Uuid::new_v4().to_string(), None, false, None),
             Some(GrantSource::Connect(id, key, approval)) => {
@@ -553,6 +559,22 @@ impl Store {
                 params![current, now],
             )?;
             tx.execute("UPDATE pairing_links SET revoked_at=?1 WHERE consumed_at IS NULL AND revoked_at IS NULL",[now])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn leave(&self, session: &str, now: i64) -> Result<(), AuthError> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        for table in ["client_devices", "auth_sessions"] {
+            tx.execute(
+                &format!(
+                    "UPDATE {table} SET revoked_at=?2 WHERE revoked_at IS NULL
+                     AND device_id=(SELECT device_id FROM auth_sessions WHERE id=?1)"
+                ),
+                params![session, now],
+            )?;
         }
         tx.commit()?;
         Ok(())

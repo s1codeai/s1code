@@ -17,7 +17,9 @@ enum Access {
 fn access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
-        Hello::NAME | EnvironmentDescribe::NAME | RemoteEcho::NAME => Access::Session,
+        Hello::NAME | EnvironmentDescribe::NAME | RemoteEcho::NAME | DeviceLeave::NAME => {
+            Access::Session
+        }
         EnvSync::NAME
         | EnvSubscribe::NAME
         | AgentList::NAME
@@ -115,13 +117,14 @@ fn machine_access(op: &str) -> Option<Access> {
         | PairRevoke::NAME
         | SessionRevoke::NAME
         | OtherSessionsRevoke::NAME => Access::Scope(AccessWrite),
-        ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
+        ConnectInstall::NAME | ConnectProof::NAME | TailnetAccessConfigure::NAME => {
+            Access::Scope(RelayConfigure)
+        }
         ConnectWait::NAME => Access::Scope(RelayRead),
         ConnectHost::NAME => Access::Connect,
         ComputerInvite::NAME
         | ComputerWait::NAME
         | ComputerFinish::NAME
-        | TailnetAccessConfigure::NAME
         | NetworkAccessConfigure::NAME
         | ServeConfigure::NAME
         | DeviceRevoke::NAME
@@ -359,6 +362,8 @@ mod tests {
             (AccessGet::NAME, Scope::AccessRead),
             (PairIssue::NAME, Scope::AccessWrite),
             (SessionRevoke::NAME, Scope::AccessWrite),
+            (ConnectInstall::NAME, Scope::RelayConfigure),
+            (TailnetAccessConfigure::NAME, Scope::RelayConfigure),
         ] {
             assert!(
                 matches!(access(op),Some(Access::Scope(s)) if s==expected),

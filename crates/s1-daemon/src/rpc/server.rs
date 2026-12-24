@@ -117,6 +117,7 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::OtherSessionsRevoke::NAME,
     s1_protocol::ops::DevicesList::NAME,
     s1_protocol::ops::DeviceRevoke::NAME,
+    s1_protocol::ops::DeviceLeave::NAME,
     EnvSubscribe::NAME,
     EnvSync::NAME,
     DaemonStop::NAME,
@@ -557,7 +558,8 @@ impl Client {
             | s1_protocol::ops::SessionRevoke::NAME
             | s1_protocol::ops::OtherSessionsRevoke::NAME
             | s1_protocol::ops::DevicesList::NAME
-            | s1_protocol::ops::DeviceRevoke::NAME => {
+            | s1_protocol::ops::DeviceRevoke::NAME
+            | s1_protocol::ops::DeviceLeave::NAME => {
                 self.administer(&request).await;
             }
             s1_protocol::ops::EnvironmentDescribe::NAME => {

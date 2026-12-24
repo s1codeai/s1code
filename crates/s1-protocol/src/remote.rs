@@ -117,6 +117,9 @@ pub struct SessionAccess {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grants(Vec<Scope>);
 impl Grants {
+    pub fn owner() -> Self {
+        Self(Scope::ALL.to_vec())
+    }
     pub fn standard() -> Self {
         Self(
             Scope::ALL
@@ -487,6 +490,8 @@ pub struct PairOptions {
     pub ttl_seconds: Option<u32>,
     #[serde(default)]
     pub read_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owner: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<Scope>,
     #[serde(default)]

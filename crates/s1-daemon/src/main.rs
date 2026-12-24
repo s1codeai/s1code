@@ -65,8 +65,13 @@ enum Cmd {
         label: Option<String>,
         #[arg(long="ttl",value_name="DURATION",value_parser=cli::remote::ttl)]
         ttl_seconds: Option<u32>,
-        #[arg(long = "scope")]
+        #[arg(long = "scope", conflicts_with = "owner")]
         scopes: Vec<s1_protocol::remote::Scope>,
+        #[arg(
+            long,
+            help = "Also let the paired device change how this machine is reached"
+        )]
+        owner: bool,
         #[arg(long)]
         tailscale: bool,
         #[arg(long,requires="tailscale",value_parser=clap::value_parser!(u16).range(1..))]
@@ -263,6 +268,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             label,
             ttl_seconds,
             scopes,
+            owner,
             tailscale,
             tailscale_serve_port,
         } => {
@@ -273,6 +279,7 @@ async fn main() -> anyhow::Result<ExitCode> {
                     label,
                     ttl_seconds,
                     read_only: false,
+                    owner,
                     tailscale,
                     serve_port: tailscale_serve_port,
                 },
