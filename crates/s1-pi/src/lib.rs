@@ -4,6 +4,7 @@ pub mod probe;
 mod process;
 mod rpc;
 pub mod session;
+pub mod setup;
 
 use s1_protocol::model::{AgentKind, Capabilities};
 use s1_provider::{

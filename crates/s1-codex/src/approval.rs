@@ -676,6 +676,7 @@ mod tests {
                 cwd: Some("/work/repo".into()),
                 offers_session: true,
                 session_covers_kind: true,
+                session_label: None,
                 always_ask: false,
             }
         );

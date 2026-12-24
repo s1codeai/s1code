@@ -92,7 +92,10 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
                 "type": "extension_ui_request",
                 "id": "ui-repeat",
                 "method": "confirm",
-                "message": format!("{APPROVAL_PREFIX}{}", approval_payload.replace("tc-1", "tc-2"))
+                "message": format!(
+                    "{APPROVAL_PREFIX}{}",
+                    approval_payload.replace("tc-1", "tc-2").replace("cargo test", "cargo test --all")
+                )
             }))
             .await;
         let (mut repeat, mut steer) = (agent.read().await, agent.read().await);
@@ -104,7 +107,7 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
 
         assert_eq!(steer["type"], "steer");
         assert_eq!(steer["message"], "Also check lint");
-        let changed_payload = approval_payload.replace("cargo test", "cargo test --all");
+        let changed_payload = approval_payload.replace("cargo test", "cargo publish");
         agent
             .write(&json!({
                 "type": "extension_ui_request",
@@ -183,7 +186,7 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
                         handle.send(DriverCommand::Prompt(steer.clone()));
                     }
                     "ui-changed" => {
-                        assert_eq!(req.command.as_deref(), Some("cargo test --all"));
+                        assert_eq!(req.command.as_deref(), Some("cargo publish"));
                         handle.send(DriverCommand::Answer {
                             request_key: req.request_key,
                             decision: Decision::Deny,
@@ -351,6 +354,69 @@ async fn usage_adds_up_across_requests_and_compaction_reports_its_progress() {
         })
     ));
     handle.send(DriverCommand::Shutdown);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn work_pi_starts_by_itself_continues_the_chat_unless_the_user_stopped_it() {
+    let (mut agent, client_w, client_r) = pipe();
+    let speak = |text: &str| {
+        [
+            json!({"type": "agent_start"}),
+            json!({"type": "message_update", "usage": {}, "assistantMessageEvent": {"type": "text_end", "contentIndex": 0, "content": text}}),
+            json!({"type": "agent_settled", "aborted": false}),
+        ]
+    };
+    let (quiet, mut quieted) = tokio::sync::mpsc::unbounded_channel();
+    let server = tokio::spawn(async move {
+        let state = agent.read().await;
+        agent.write(&json!({"id": state["id"], "type": "response", "command": "get_state", "success": true, "data": {"sessionId": "s-wake"}})).await;
+        for run in ["asked", "stopped"] {
+            let prompt = agent.read().await;
+            assert_eq!(prompt["type"], "prompt");
+            agent.write(&json!({"id": prompt["id"], "type": "response", "command": "prompt", "success": true, "data": {"disposition": "started"}})).await;
+            for frame in speak(run) {
+                agent.write(&frame).await;
+            }
+            if run == "asked" {
+                for frame in speak("The helper finished") {
+                    agent.write(&frame).await;
+                }
+            }
+            for expected in ["clear_queue", "abort"] {
+                assert_eq!(agent.read().await["type"], expected);
+            }
+            agent.write(&json!({"type": "agent_start"})).await;
+            assert_eq!(agent.read().await["type"], "abort");
+            agent
+                .write(&json!({"type": "agent_settled", "aborted": true}))
+                .await;
+            quiet.send(()).unwrap();
+        }
+    });
+
+    let mut handle = session::start_io(base_config(), client_w, client_r, Dialect::Current)
+        .await
+        .unwrap();
+    let _ = handle.events.recv().await;
+    let spoke = |events: &[DriverEvent], expected: &str| {
+        events.iter().any(|event| {
+            matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == expected)
+        })
+    };
+    handle.send(DriverCommand::prompt("Start a helper"));
+    let asked = until(&mut handle, turn_ended).await;
+    assert!(!asked.contains(&DriverEvent::WakeStarted), "{asked:?}");
+    let woken = until(&mut handle, turn_ended).await;
+    assert_eq!(woken.first(), Some(&DriverEvent::WakeStarted));
+    assert!(spoke(&woken, "The helper finished"), "{woken:?}");
+    handle.send(DriverCommand::Interrupt);
+    quieted.recv().await.unwrap();
+    handle.send(DriverCommand::prompt("Again"));
+    let again = until(&mut handle, turn_ended).await;
+    assert!(!again.contains(&DriverEvent::WakeStarted), "{again:?}");
+    assert!(spoke(&again, "stopped"), "{again:?}");
+    handle.send(DriverCommand::Interrupt);
     server.await.unwrap();
 }
 

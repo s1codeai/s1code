@@ -19,6 +19,12 @@ impl Runtime {
                 label: None,
             });
         }
+        if let Some(label) = &request.session_label {
+            return Some(SessionScope {
+                key: format!("{}:{label}", action.as_str()),
+                label: Some(label.clone()),
+            });
+        }
         SessionScope::for_request(action, request.command.as_deref())
     }
 
@@ -343,16 +349,36 @@ impl Runtime {
             request_key: pending.request_key.clone(),
             decision: answer,
         });
+        let mut covered = Vec::new();
         if !pending.always_ask
             && let Some(scope) = session_scope
         {
+            covered = self.waiting_in(&scope);
             self.session_allow.insert(scope.key);
         }
         if decision != Decision::Deny {
             self.approved_tools.insert(pending.tool_key.clone());
         }
         self.after_resolution(permission, outcome_code, &pending.tool_key);
+        for request_id in covered {
+            self.resolve(&request_id, Decision::AllowOnce, by)?;
+        }
         Ok(())
+    }
+
+    fn waiting_in(&self, scope: &SessionScope) -> Vec<RequestId> {
+        self.permissions
+            .iter()
+            .filter(|(_, waiting)| {
+                !waiting.always_ask
+                    && waiting
+                        .permission
+                        .scope
+                        .as_ref()
+                        .is_some_and(|other| other.key == scope.key)
+            })
+            .map(|(request_id, _)| request_id.clone())
+            .collect()
     }
 
     pub(super) fn after_resolution(

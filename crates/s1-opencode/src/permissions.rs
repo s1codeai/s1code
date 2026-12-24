@@ -63,6 +63,14 @@ impl Approvals {
         true
     }
 
+    pub fn granted(&self, policy: &Policy) -> Vec<Value> {
+        self.permissions
+            .values()
+            .filter(|request| policy.granted(request))
+            .cloned()
+            .collect()
+    }
+
     pub fn take(&mut self, request_key: &str) -> Option<Value> {
         self.permissions.remove(request_key)
     }
@@ -163,12 +171,7 @@ impl Approvals {
     pub async fn reject(&mut self, client: &Client, events: &EventSink, root: &str) {
         for (request_key, request) in self.permissions.drain() {
             let asker = request["sessionID"].as_str().unwrap_or(root);
-            let _ = client
-                .post_json(
-                    &format!("/api/session/{asker}/permission/{request_key}/reply"),
-                    json!({"decision": "reject"}),
-                )
-                .await;
+            reply(client, asker, &request_key, json!({"decision": "reject"})).await;
             events.approval_withdrawn(request_key);
         }
         for (request_key, form) in self.forms.drain() {
@@ -219,6 +222,21 @@ impl Approvals {
     }
 }
 
+async fn reply(client: &Client, session: &str, key: &str, body: Value) {
+    let _ = client
+        .post_json(
+            &format!("/api/session/{session}/permission/{key}/reply"),
+            body,
+        )
+        .await;
+}
+
+pub(crate) async fn allow_once(client: &Client, request: &Value) {
+    if let (Some(session), Some(key)) = (request["sessionID"].as_str(), request["id"].as_str()) {
+        reply(client, session, key, json!({"decision": "once"})).await;
+    }
+}
+
 pub(crate) async fn answer_permission(
     client: &Client,
     policy: &mut Policy,
@@ -245,18 +263,13 @@ pub(crate) async fn answer_permission(
         }
         let _ = policy.write_rules(client, session).await;
     }
-    let body = if decision == Decision::Deny {
+    if decision == Decision::Deny {
         explain_decline(client, session, action, request).await;
-        json!({"decision": "reject", "message": "The user declined this request."})
+        let declined = json!({"decision": "reject", "message": "The user declined this request."});
+        reply(client, session, key, declined).await;
     } else {
-        json!({"decision": "once"})
-    };
-    let _ = client
-        .post_json(
-            &format!("/api/session/{session}/permission/{key}/reply"),
-            body,
-        )
-        .await;
+        allow_once(client, request).await;
+    }
 }
 
 async fn explain_decline(client: &Client, session: &str, action: &str, request: &Value) {

@@ -255,6 +255,7 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                         path: None,
                         cwd: None,
                         offers_session: false,
+                        session_label: None,
                         session_covers_kind: false,
                         always_ask: false,
                     })));

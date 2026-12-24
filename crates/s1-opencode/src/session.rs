@@ -21,7 +21,7 @@ use crate::background::{Background, interrupt};
 use crate::forms;
 use crate::http::{Client, check_response, read_location};
 use crate::normalize::{parse_model_ref, tool_body};
-use crate::permissions::{Approvals, answer_permission};
+use crate::permissions::{Approvals, allow_once, answer_permission};
 use crate::policy::Policy;
 use crate::recovery::{Snapshot, restore, snapshot};
 use crate::server::{ManagedServer, StreamEvent};
@@ -149,7 +149,9 @@ struct Session<'a> {
     effort: Option<String>,
     events: EventSink,
     busy: bool,
+    halted: bool,
     prompt_id: Option<String>,
+    report_id: Option<String>,
     tools: HashMap<String, (String, Value)>,
     background: Background,
     approvals: Approvals,
@@ -179,7 +181,9 @@ impl<'a> Session<'a> {
             effort: config.effort,
             events,
             busy: false,
+            halted: false,
             prompt_id: None,
+            report_id: None,
             tools: HashMap::new(),
             approvals: Approvals::default(),
             turn: TurnState::default(),
@@ -298,6 +302,7 @@ impl<'a> Session<'a> {
         match command {
             DriverCommand::Prompt(prompt) => self.prompt(prompt).await,
             DriverCommand::Interrupt => {
+                self.halted = true;
                 self.interrupt_work().await;
                 self.approvals
                     .reject(self.client, &self.events, self.session_id)
@@ -346,9 +351,8 @@ impl<'a> Session<'a> {
         };
         match sent {
             Ok(reply) if !self.busy => {
-                self.busy = true;
-                self.turn = TurnState::default();
-                self.prompt_id = reply["data"]["id"].as_str().map(str::to_owned);
+                self.halted = false;
+                self.begin_turn(reply["data"]["id"].as_str().map(str::to_owned));
             }
             Ok(_) => {}
             Err(_) if self.busy => self.events.steer_rejected(prompt),
@@ -360,6 +364,23 @@ impl<'a> Session<'a> {
                 );
             }
         }
+    }
+
+    fn begin_turn(&mut self, prompt_id: Option<String>) {
+        self.busy = true;
+        self.turn = TurnState::default();
+        self.prompt_id = prompt_id;
+        self.report_id = None;
+    }
+
+    async fn on_wake(&mut self) {
+        if self.halted {
+            interrupt(self.client, self.session_id).await;
+            return;
+        }
+        let report = self.report_id.take();
+        self.begin_turn(report);
+        self.events.emit(DriverEvent::WakeStarted);
     }
 
     async fn sync_runtime(&mut self) {
@@ -480,6 +501,9 @@ impl<'a> Session<'a> {
                 decision,
             )
             .await;
+            for waiting in self.approvals.granted(&self.policy) {
+                allow_once(self.client, &waiting).await;
+            }
         }
     }
 
@@ -580,34 +604,20 @@ impl<'a> Session<'a> {
                 | "session.tool.failed"),
             ) => self.on_tool(kind, data),
             Some("session.tool.progress") => self.background_tool("session.tool.progress", data),
-            Some("shell.exited" | "shell.deleted") => {
-                if let Some(id) = data["id"].as_str() {
-                    self.background
-                        .finish_shell(
-                            self.client,
-                            &self.policy.cwd,
-                            &self.events,
-                            id,
-                            data,
-                            event["type"] == "shell.deleted",
-                        )
-                        .await;
-                    self.background.ended(id, self.busy);
-                    self.background.publish(&self.events, self.busy);
-                }
-            }
-            Some("experimental.job.updated") => {
-                self.background.job_update(&data["info"], self.busy);
-                self.background.publish(&self.events, self.busy);
-            }
-            Some("session.inbox.enqueued") => {
-                self.background.report(&data["item"], asker, self.busy);
-                self.background.publish(&self.events, self.busy);
-            }
+            Some(
+                kind @ ("shell.exited"
+                | "shell.deleted"
+                | "experimental.job.updated"
+                | "session.inbox.enqueued"),
+            ) => self.on_background(kind, data, asker).await,
             Some("permission.asked")
                 if self.busy || self.background.descendants(self.session_id).contains(asker) =>
             {
-                self.approvals.show(&self.events, data)
+                if self.policy.granted(data) {
+                    allow_once(self.client, data).await;
+                } else {
+                    self.approvals.show(&self.events, data);
+                }
             }
             Some("permission.replied") => {
                 if let Some(request_key) = data["requestID"].as_str() {
@@ -632,6 +642,7 @@ impl<'a> Session<'a> {
                 | "session.compaction.ended"
                 | "session.compaction.failed"),
             ) if self.busy && own => self.on_compaction(kind, event).await,
+            Some("session.execution.started") if !self.busy && own => self.on_wake().await,
             Some("session.execution.succeeded") if self.busy && own => {
                 self.end_turn(StopReason::EndTurn, None);
             }
@@ -646,6 +657,39 @@ impl<'a> Session<'a> {
             }
             _ => {}
         }
+    }
+
+    async fn on_background(&mut self, kind: &str, data: &Value, asker: &str) {
+        match kind {
+            "session.inbox.enqueued" => {
+                let item = &data["item"];
+                if asker == self.session_id && !self.busy && item["type"] == "synthetic" {
+                    self.report_id = data["inboxID"].as_str().map(str::to_owned);
+                }
+                self.background.report(item, asker, self.busy);
+            }
+            "experimental.job.updated" => {
+                self.background.job_update(&data["info"], self.busy);
+            }
+            _ => {
+                let Some(id) = data["id"].as_str() else {
+                    return;
+                };
+                let deleted = kind == "shell.deleted";
+                self.background
+                    .finish_shell(
+                        self.client,
+                        &self.policy.cwd,
+                        &self.events,
+                        id,
+                        data,
+                        deleted,
+                    )
+                    .await;
+                self.background.ended(id, self.busy);
+            }
+        }
+        self.background.publish(&self.events, self.busy);
     }
 
     async fn on_step(&mut self, kind: &str, event: &Value) {

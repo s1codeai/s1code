@@ -64,9 +64,19 @@ pub fn expand_home_in(path: &str, home: Option<&OsStr>) -> PathBuf {
     let relative = relative.or_else(|| path.strip_prefix("~\\"));
     match (home, relative) {
         (Some(home), _) if path == "~" => home.to_owned(),
-        (Some(home), Some(rest)) => home.join(rest.trim_start_matches('/')),
+        (Some(home), Some(rest)) => home.join(native_separators(rest.trim_start_matches('/'))),
         _ => PathBuf::from(path),
     }
+}
+
+#[cfg(windows)]
+fn native_separators(path: &str) -> String {
+    path.replace('/', "\\")
+}
+
+#[cfg(not(windows))]
+const fn native_separators(path: &str) -> &str {
+    path
 }
 
 pub fn inherited() -> Env {

@@ -149,18 +149,17 @@ struct PendingPrompt {
     slash_command: bool,
 }
 
-type SessionScope = (Option<String>, String);
-
 struct Session<'a, W, R> {
     peer: &'a mut Peer<W, R>,
     config: &'a mut SessionConfig,
     events: &'a EventSink,
     turn: Option<Turn>,
+    halted: bool,
     turn_serial: u64,
     steers: HashMap<String, Prompt>,
-    approvals: HashMap<String, Option<SessionScope>>,
+    approvals: HashMap<String, Option<String>>,
     tool_args: HashMap<String, Value>,
-    session_allows: HashSet<SessionScope>,
+    session_allows: HashSet<String>,
     applied_tier: Option<String>,
 }
 
@@ -175,6 +174,7 @@ where
             config,
             events,
             turn: None,
+            halted: false,
             turn_serial: 0,
             steers: HashMap::new(),
             approvals: HashMap::new(),
@@ -231,6 +231,7 @@ where
             }
             self.applied_tier = tier;
         }
+        self.halted = false;
         if prompt.attachments.is_empty() && is_compact_command(&prompt.text) {
             let id = self.peer.next_id("compact");
             self.turn_serial = self.peer.serial;
@@ -295,6 +296,7 @@ where
     }
 
     async fn interrupt(&mut self) -> io::Result<()> {
+        self.halted = true;
         if let Some(turn) = &mut self.turn {
             turn.interrupted = true;
         }
@@ -306,34 +308,62 @@ where
             self.peer.cancel_request(&request_key).await?;
             self.events.approval_withdrawn(request_key);
         }
-        let abort_id = self.peer.next_id("abort");
-        self.peer
-            .send(json!({"id": abort_id, "type": "abort"}))
-            .await
+        self.abort().await
+    }
+
+    async fn abort(&mut self) -> io::Result<()> {
+        let id = self.peer.next_id("abort");
+        self.peer.send(json!({"id": id, "type": "abort"})).await
+    }
+
+    async fn on_agent_start(&mut self) -> io::Result<()> {
+        if let Some(turn) = &mut self.turn {
+            turn.saw_activity = true;
+            return Ok(());
+        }
+        if self.halted {
+            return self.abort().await;
+        }
+        self.peer.next_id("wake");
+        self.turn_serial = self.peer.serial;
+        self.turn = Some(Turn {
+            saw_activity: true,
+            ..Turn::default()
+        });
+        self.events.emit(DriverEvent::WakeStarted);
+        Ok(())
     }
 
     async fn answer(&mut self, request_key: &str, decision: Decision) -> io::Result<()> {
         let Some(scope) = self.approvals.remove(request_key) else {
             return Ok(());
         };
+        self.peer
+            .confirm(request_key, decision != Decision::Deny)
+            .await?;
         if decision == Decision::AllowSession
             && let Some(scope) = scope
         {
+            let covered: Vec<String> = self
+                .approvals
+                .iter()
+                .filter(|(_, waiting)| waiting.as_ref() == Some(&scope))
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in covered {
+                self.approvals.remove(&key);
+                self.peer.confirm(&key, true).await?;
+                self.events.approval_withdrawn(key);
+            }
             self.session_allows.insert(scope);
         }
-        self.peer
-            .confirm(request_key, decision != Decision::Deny)
-            .await
+        Ok(())
     }
 
     async fn on_frame(&mut self, frame: &Value) -> io::Result<()> {
         match frame["type"].as_str() {
             Some("response") => self.on_response(frame).await?,
-            Some("agent_start") => {
-                if let Some(turn) = &mut self.turn {
-                    turn.saw_activity = true;
-                }
-            }
+            Some("agent_start") => self.on_agent_start().await?,
             Some("message_start") if frame["message"]["role"] == "assistant" => {
                 if let Some(turn) = &mut self.turn {
                     turn.pace.reset();
@@ -612,10 +642,8 @@ where
             && let Some(payload) = message.strip_prefix(APPROVAL_PREFIX)
             && let Ok(payload) = serde_json::from_str::<Value>(payload)
         {
-            let request = approval_request(id.to_owned(), &payload);
-            let scope = request
-                .offers_session
-                .then(|| (request.title.clone(), payload["input"].to_string()));
+            let (request, scope) = approval_request(id.to_owned(), &payload);
+            let scope = scope.map(|scope| scope.key);
             if scope
                 .as_ref()
                 .is_some_and(|scope| self.session_allows.contains(scope))

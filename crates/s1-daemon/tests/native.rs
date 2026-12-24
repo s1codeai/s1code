@@ -70,6 +70,7 @@ fn fake_driver(log: Log) -> DriverHandle {
             native_id: "native-session-1".into(),
         });
         let mut turn = 0;
+        let mut unanswered = 0;
         let mut command = String::new();
         while let Some(cmd) = rx.recv().await {
             log.lock().unwrap().push(cmd.clone());
@@ -137,20 +138,23 @@ fn fake_driver(log: Log) -> DriverHandle {
                         body: exec(&command, "", None),
                         urgent: true,
                     });
-                    let _ = tx.send(DriverEvent::Approval(ApprovalRequest {
-                        request_key: format!("r{turn}"),
-                        tool_key: Some(format!("t{turn}")),
-                        action: ActionCode::Execute,
-                        title: None,
-                        command: Some(command.clone()),
-                        path: None,
-                        cwd: None,
-                        offers_session: true,
-                        session_covers_kind: kind_wide,
-                        always_ask: text.contains("network"),
-                    }));
+                    unanswered = if text.contains("parallel") { 2 } else { 1 };
+                    for call in 0..unanswered {
+                        let _ = tx.send(DriverEvent::Approval(ApprovalRequest {
+                            tool_key: Some(format!("t{turn}")),
+                            command: Some(command.clone()),
+                            offers_session: true,
+                            session_covers_kind: kind_wide,
+                            always_ask: text.contains("network"),
+                            ..ApprovalRequest::new(format!("r{turn}-{call}"), ActionCode::Execute)
+                        }));
+                    }
                 }
                 DriverCommand::Answer { decision, .. } => {
+                    unanswered -= 1;
+                    if unanswered > 0 {
+                        continue;
+                    }
                     let key = format!("t{turn}");
                     if decision == Decision::Deny {
                         let _ = tx.send(DriverEvent::Tool {
@@ -540,6 +544,52 @@ async fn native_turn_streams_items_and_routes_the_approval() {
         h.answers(),
         vec![Decision::AllowSession, Decision::AllowOnce]
     );
+}
+
+#[tokio::test]
+async fn session_allow_also_answers_the_requests_already_waiting() {
+    let mut h = harness().await;
+    h.send("parallel checks").await;
+    let mut waiting = Vec::new();
+    let mut outcomes = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(10), h.events.recv())
+            .await
+            .expect("timed out")
+            .expect("closed");
+        if let Some(EnvEvent::PermissionPending { permission }) = frame.env_event() {
+            waiting.push(permission.request_id);
+            if let [first, _] = waiting.as_slice() {
+                h.client
+                    .request::<PermissionResolve>(&PermissionResolveParams {
+                        request_id: first.clone(),
+                        decision: Decision::AllowSession,
+                    })
+                    .await
+                    .unwrap();
+            }
+            continue;
+        }
+        match frame.thread_event() {
+            Some((
+                _,
+                ThreadEvent::Permission {
+                    outcome: Some(outcome),
+                    ..
+                },
+            )) => outcomes.push(outcome),
+            Some((_, ThreadEvent::TurnEnded { .. })) => break,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        outcomes,
+        [
+            PermissionOutcome::ApprovedSession,
+            PermissionOutcome::ApprovedOnce
+        ]
+    );
+    assert_eq!(h.answers(), [Decision::AllowSession, Decision::AllowOnce]);
 }
 
 #[tokio::test]
