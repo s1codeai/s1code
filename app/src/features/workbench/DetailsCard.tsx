@@ -99,17 +99,14 @@ function ToolRail(props: {
   const button = (kind: Tool) => {
     const active = () => !isDirect(kind) && toolPanel() === kind;
     const blocked = () => blockedReason(kind, thread());
-    const tone = (): Tone => {
-      if (active()) return "1";
-      return kind === "location" && !isOnline(thread().envId) ? "warning" : "3";
-    };
+    const tone = (): Tone => kind === "location" && !isOnline(thread().envId) ? "warning" : "3";
     return (
       <RailButton testID={`details-${kind}`} label={[toolLabel(kind, thread()), toolStatus(kind, props.state)].filter(Boolean).join(" · ")}
         hint={blocked() ?? undefined} active={active()} disabled={!!blocked()} expanded={isDirect(kind) ? undefined : toolPanel() === kind}
         tip={toolPanel() === null} register={(view) => props.state.register(kind, view)}
         onLayout={(y) => props.place(kind, y + (isNarrow() ? 0 : RAIL_HEADER))}
         onPress={() => { if (kind !== "crew" || crewShown(props.state) || toolPanel() === "crew") press(kind, thread()); }}>
-        <Glyph kind={kind} thread={thread()} tone={tone()} hover={!active()} />
+        <Glyph kind={kind} thread={thread()} tone={tone()} />
         <Marker badge={toolBadge(kind, props.state)} testID={`details-${kind}-badge`} />
       </RailButton>
     );
@@ -265,14 +262,15 @@ export function ThreadTools(props: { thread: ThreadView; width: number; room: nu
     <View ref={(view) => { anchor = view; }} class="shrink-0 flex-row items-center"
       style={{ marginRight: -clearance.right(), paddingRight: clearance.right() }}>
       <GitActionDialogs controls={git} />
-      <If when={toolsOffered()}>
-        <View class="relative">
-          <IconButton icon="details" label={detailsOpen() ? t("details.hide") : t("details.show")}
-            tip={{ shortcut: shortcuts.details }} tone={detailsOpen() ? "1" : undefined} onPress={switchTools} testID="toggle-details" />
-          <Marker badge={alert()} testID="details-alert" />
-        </View>
+      <If when={workbenchOpen()} else={<WorkbenchToggle />}>
+        <If when={toolsOffered()}>
+          <View class="relative">
+            <IconButton icon="details" label={detailsOpen() ? t("details.hide") : t("details.show")}
+              tip={{ shortcut: shortcuts.details }} held={detailsOpen()} onPress={switchTools} testID="toggle-details" />
+            <Marker badge={alert()} testID="details-alert" />
+          </View>
+        </If>
       </If>
-      <If when={!workbenchOpen()}><WorkbenchToggle /></If>
       <If when={shown()}>
         <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE} style={{ pointerEvents: "box-none" }}
           onPosition={({ bounds }) => toolsBounds.set(bounds)}

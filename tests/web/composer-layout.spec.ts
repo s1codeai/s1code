@@ -36,7 +36,7 @@ test("the reading inset and composer overhang stay aligned across the wide break
   expect(new Set(insets).size).toBe(1);
 });
 
-test("the message rail waits for a long chat, previews the message under the pointer and tucks away in a narrow pane", async ({ page }) => {
+test("the message rail waits for a long chat, stays at the page centre, previews messages and tucks away in a narrow pane", async ({ page }) => {
   const title = "Open a thread for message navigation";
   const rail = page.getByTestId("nav-rail");
   const strip = page.getByTestId("nav-strip");
@@ -51,6 +51,20 @@ test("the message rail waits for a long chat, previews the message under the poi
     await expect(ticks).toHaveCount(3);
     await expect(rail).toHaveCSS("opacity", "1");
     await expect(strip).toHaveAccessibleName("Jump to “Look at it once more”");
+    expect(await middle(strip)).toBe(400);
+    const place = await strip.boundingBox();
+    const bar = page.getByTestId("composer-bar");
+    const short = (await bar.boundingBox())!.height;
+    await page.getByTestId("composer-input").click();
+    for (let line = 1; line <= 8; line++) {
+      await page.keyboard.insertText(`line ${line}`);
+      await page.keyboard.press("Shift+Enter");
+    }
+    await expect.poll(async () => (await bar.boundingBox())!.height).toBeGreaterThan(short + 100);
+    expect(await strip.boundingBox()).toEqual(place);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect.poll(async () => (await bar.boundingBox())!.height).toBe(short);
     await ticks.nth(1).hover({ force: true });
     const preview = page.getByTestId("nav-preview");
     await expect(preview).toContainText("Check message navigation");

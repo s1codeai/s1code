@@ -31,7 +31,7 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
   expect(app.shows("id:details-card")).toBe(true);
-  expect(app.shows("id:toggle-details")).toBe(true);
+  expect(app.shows("id:toggle-details")).toBe(false);
   expect(app.shows("id:toggle-workbench")).toBe(true);
   expect(missingKeys(texts)).toEqual([]);
 });

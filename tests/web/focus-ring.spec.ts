@@ -136,13 +136,11 @@ scenarioTest("images opened with the keyboard keep the focus in view and give it
 test("showing and leaving the thread tools keeps the focus where it was", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 });
   await openSeededThread(page);
-  const summon = page.getByTestId("toggle-details");
   const field = page.getByTestId("composer-input").locator("textarea");
   await field.focus();
   await page.keyboard.press("ControlOrMeta+Shift+b");
   await expect(page.getByTestId("details-card")).toHaveCount(0);
   await expect(field).toBeFocused();
-  expect(await ring(summon)).toBe("none");
   await page.keyboard.press("ControlOrMeta+Shift+b");
   await expect(page.getByTestId("details-card")).toBeVisible();
   await expect(field).toBeFocused();

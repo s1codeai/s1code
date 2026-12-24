@@ -552,7 +552,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(`id:thread-title >> text:${prompt}`, { timeout: 10000 });
     await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });
     const summary = () => app.texts().find((text) => /^[\d.]+\S* \/ [\d.]+\S*$/.test(text));
-    await app.press("id:toggle-details");
+    await app.keyboard.press("mod+shift+b");
     await app.waitFor("id:details-card");
     await app.press("id:details-context");
     await app.waitFor("id:context-summary");
@@ -591,9 +591,9 @@ test("a tall composer neither clips a summary card nor meets the rail", async ()
   expect(box("composer-bar").x + box("composer-bar").width).toBeLessThanOrEqual(box("details-card").x);
 });
 
-test("one summary at a time, and only their button or a full-screen right panel hides the thread tools", async () => {
+test("one summary at a time, and the thread tools get a button only beside an open right panel", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  const on = ["details-card", "toggle-details"];
+  const beside = ["details-card", "toggle-details"];
   const tools = () => ["details-card", "details-panel", "tools-surface", "toggle-details"].filter((id) => app.shows(`id:${id}`));
   const offered = async () => {
     await app.keyboard.press("mod+k");
@@ -609,7 +609,7 @@ test("one summary at a time, and only their button or a full-screen right panel 
   };
   await app.waitFor("id:details-changes", { timeout: 10000 });
   expect(app.layout("id:details-card")?.width).toBe(28);
-  expect(tools()).toEqual(on);
+  expect(tools()).toEqual(["details-card"]);
   await app.press("id:details-changes");
   await app.waitFor("id:changes-summary");
   expect(app.shows("id:workbench")).toBe(false);
@@ -618,16 +618,16 @@ test("one summary at a time, and only their button or a full-screen right panel 
   expect(app.shows("id:changes-summary")).toBe(false);
   await app.press("id:thread-title");
   await app.waitFor("id:environment-summary", { state: "gone" });
-  expect(tools()).toEqual(on);
+  expect(tools()).toEqual(["details-card"]);
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary");
 
   await app.press("id:toggle-workbench");
   await app.waitFor("id:linked-items");
-  expect(tools()).toEqual(on);
+  expect(tools()).toEqual(beside);
   await app.press("id:thread-title");
   await app.press("id:tab-linked");
-  expect(tools()).toEqual(on);
+  expect(tools()).toEqual(beside);
   expect(await offered()).toBe(true);
   await app.press("id:maximize-workbench");
   await app.waitFor("id:thread-title", { state: "gone" });
@@ -636,21 +636,35 @@ test("one summary at a time, and only their button or a full-screen right panel 
   await app.keyboard.press("mod+shift+b");
   await app.press("id:maximize-workbench");
   await app.waitFor("id:thread-title");
-  expect(tools()).toEqual(on);
+  expect(tools()).toEqual(beside);
 
   await app.press("id:toggle-details");
   await app.waitFor("id:details-card", { state: "gone" });
   expect(tools()).toEqual(["toggle-details"]);
   await app.press("id:close-workbench");
-  await app.waitFor("id:workbench", { state: "gone" });
-  expect(tools()).toEqual(["toggle-details"]);
-  expect(app.storage()["details-card"]).toBe("0");
+  await app.waitFor("id:details-card");
+  expect(tools()).toEqual(["details-card"]);
   await app.press("id:toggle-workbench");
   await app.waitFor("id:linked-items");
   expect(tools()).toEqual(["toggle-details"]);
+  expect(app.storage()["tools-beside"]).toBe("0");
+});
+
+test("thread tools hidden while the right panel is closed come back from their button beside it", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  await app.waitFor("id:details-card", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:details-card", { state: "gone" });
+  expect(app.shows("id:toggle-details")).toBe(false);
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:toggle-details");
+  expect(app.shows("id:details-card")).toBe(false);
   await app.press("id:toggle-details");
   await app.waitFor("id:details-card");
-  expect(app.storage()["details-card"]).toBe("1");
+  await app.press("id:close-workbench");
+  await app.waitFor("id:toggle-workbench");
+  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.shows("id:toggle-details")).toBe(false);
 });
 
 test("the rail expands in place into one panel that stays open where it fits", async () => {

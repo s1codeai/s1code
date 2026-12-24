@@ -1,5 +1,5 @@
 import {
-  detailsRowVisible, setSectionOpen, toolPanel, toolsCovering, toolsExpanded, toolsPreference, type SummaryKind, type ToolPanel,
+  detailsRowVisible, setSectionOpen, toolPanel, toolsBeside, toolsCovering, toolsExpanded, toolsPreference, type SummaryKind, type ToolPanel,
 } from "../../shared/layout";
 import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchCoversChat, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
@@ -11,7 +11,7 @@ import { openChanges } from "./ChangesSummary";
 import { TOOLS_WIDTH } from "./ToolsPanel";
 
 export const toolsOffered = () => !workbenchCoversChat();
-export const detailsOpen = () => toolsOffered() && toolsPreference();
+export const detailsOpen = () => toolsOffered() && toolsPreference() && (toolsBeside() || !workbenchOpen());
 
 const RAIL_RESERVE = 36;
 const PANEL_RESERVE = TOOLS_WIDTH + 20;
@@ -29,9 +29,11 @@ export function toolsClearance(width: number) {
 
 export function toggleDetails() {
   if (!toolsOffered()) return;
+  const show = !detailsOpen();
   toolPanel.set(null);
   toolsCovering.set(false);
-  toolsPreference.update((shown) => !shown);
+  if (workbenchOpen()) toolsBeside.set(show);
+  if (show || !workbenchOpen()) toolsPreference.set(show);
 }
 
 export function expandTools(width: number, focus: ToolPanel[]) {

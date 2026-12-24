@@ -9,7 +9,7 @@ import { control } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
-import { focusRing, pressScale, type Tone, rowHover, rowSelected } from "../../ui/styles";
+import { focusRing, pressScale, type Tone, rowHeld, rowHover } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
@@ -163,14 +163,14 @@ export function Marker(props: { badge?: Badge; testID: string }) {
   );
 }
 
-export function Glyph(props: { kind: Tool; thread: ThreadView; tone: Tone; hover: boolean }) {
+export function Glyph(props: { kind: Tool; thread: ThreadView; tone: Tone }) {
   const used = () => props.kind === "context" ? contextShare(props.thread) : null;
   const left = () => props.kind === "context" ? limitLeft(tightestLimit(meterLimits(props.thread))) : null;
   return (
     <If when={used() !== null || left() !== null} else={
-      <Icon name={toolIcon(props.kind, props.thread)} size={16} tone={props.tone} hoverTone={props.hover ? "1" : undefined} />
+      <Icon name={toolIcon(props.kind, props.thread)} size={16} tone={props.tone} />
     }>
-      <MeterGlyph used={used()} left={left()} base={props.tone === "1" ? "fg-1" : "fg-2"} />
+      <MeterGlyph used={used()} left={left()} />
     </If>
   );
 }
@@ -265,7 +265,7 @@ export function RailButton(props: {
       accessibilityState={{ disabled: props.disabled === true, expanded: props.expanded }}
       tooltip={props.tip ? <Tip label={props.label} placement="left" /> : undefined}
       class={`group relative shrink-0 items-center justify-center ${control[28].square} ${control[28].corner} ${focusRing}`}
-      classList={{ [rowSelected]: props.active,
+      classList={{ [rowHeld]: props.active,
         [rowHover]: !props.active, "opacity-40": props.disabled === true, [pressScale]: props.disabled !== true }}
       onLayout={({ bounds }) => props.onLayout?.(bounds.origin.y)}
       onMouseLeave={props.onLeave}

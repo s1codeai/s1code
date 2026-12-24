@@ -110,7 +110,7 @@ function Main() {
                 </If>
                 <ToolsVeil active={hasThread()} width={width()} />
               </View>
-              <View class="w-full shrink-0" style={{ paddingRight: clearance() }}>
+              <View class="w-full shrink-0" style={{ paddingRight: clearance(), pointerEvents: "box-none" }}>
               <View
                 class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
                 style={{ maxWidth: chatColumn() }}

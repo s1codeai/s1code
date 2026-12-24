@@ -4,7 +4,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 
-test("an expanded workspace and tools toggle retain the idle icon tone", async ({ page }) => {
+test("an expanded workspace, an opened tool and the tools toggle retain the idle icon tone", async ({ page }) => {
   await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
   const workspace = id("sidebar").getByRole("button", { name: "repo", exact: true });
@@ -12,11 +12,15 @@ test("an expanded workspace and tools toggle retain the idle icon tone", async (
   await expect(workspace).toHaveAttribute("aria-expanded", "true");
   const idle = await icon(id("nav-search")).evaluate((el) => getComputedStyle(el).backgroundColor);
   const expanded = await icon(workspace).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await id("details-changes").click();
+  await expect(id("changes-summary")).toBeVisible();
+  const opened = await icon(id("details-changes")).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await id("details-changes").click();
   await id("tools-expand").click();
   await expect(id("tools-collapse")).toHaveAttribute("aria-expanded", "true");
   await page.mouse.move(4, 4);
   const collapsed = await icon(id("tools-collapse")).evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect({ folder: expanded, toggle: collapsed }).toEqual({ folder: idle, toggle: idle });
+  expect({ folder: expanded, tool: opened, toggle: collapsed }).toEqual({ folder: idle, tool: idle, toggle: idle });
 });
 
 test("the subagent summary fits two lines and opens the full task from either surface", async ({ page }) => {
@@ -47,7 +51,7 @@ test("thread tools stay beside the right panel until their button is pressed or 
   const id = (name: string) => page.getByTestId(name);
   await expect(id("details-card")).toBeVisible();
   await expect(id("details-card")).toHaveCSS("width", "28px");
-  await expect(id("toggle-details")).toHaveAccessibleName("Hide thread tools");
+  await expect(id("toggle-details")).toHaveCount(0);
   await id("details-changes").hover();
   await expect(page.getByTestId("hint-text")).toHaveText(/^Changes( · .+)?$/);
   await expect(id("details-panel")).toHaveCount(0);
@@ -70,6 +74,7 @@ test("thread tools stay beside the right panel until their button is pressed or 
   await id("details-files").click();
   await expect(id("files-panel")).toBeVisible();
   await expect(id("details-card")).toBeVisible();
+  await expect(id("toggle-details")).toHaveAccessibleName("Hide thread tools");
   const bounds = await id("workbench").boundingBox();
   await id("details-changes").click();
   await expect(id("changes-summary")).toBeVisible();
@@ -87,10 +92,11 @@ test("thread tools stay beside the right panel until their button is pressed or 
   await expect(id("details-card")).toHaveCount(0);
   await expect(id("toggle-details")).toHaveAccessibleName("Show thread tools");
   await id("close-workbench").click();
-  await expect(id("workbench")).toHaveCount(0);
-  await expect(id("details-card")).toHaveCount(0);
-  await id("toggle-details").click();
   await expect(id("details-card")).toBeVisible();
+  await expect(id("toggle-details")).toHaveCount(0);
+  await id("toggle-workbench").click();
+  await expect(id("toggle-details")).toHaveAccessibleName("Show thread tools");
+  await expect(id("details-card")).toHaveCount(0);
 });
 
 test("the rail expands in place and lines up with the workbench toggle", async ({ page }) => {
@@ -229,7 +235,7 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
   }
 });
 
-test("on a narrow screen the right panel covers the thread tools and gives them back as they were", async ({ page }) => {
+test("a rail hidden on a narrow screen stays hidden around the right panel", async ({ page }) => {
   await page.setViewportSize({ width: 414, height: 810 });
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
   await page.goto("/");
@@ -239,7 +245,7 @@ test("on a narrow screen the right panel covers the thread tools and gives them 
   expect((await id("details-panel").boundingBox())?.y).toBeGreaterThan(200);
   await page.keyboard.press("Escape");
   await expect(id("details-panel")).toHaveCount(0);
-  await id("toggle-details").click();
+  await page.keyboard.press("ControlOrMeta+Shift+KeyB");
   await expect(id("details-card")).toHaveCount(0);
   await id("toggle-workbench").click();
   await expect(id("workbench-launcher")).toBeVisible();
@@ -249,8 +255,7 @@ test("on a narrow screen the right panel covers the thread tools and gives them 
   await page.keyboard.press("ControlOrMeta+Shift+KeyB");
   await id("close-workbench").click();
   await expect(id("workbench")).toHaveCount(0);
-  await expect(id("toggle-details")).toBeVisible();
-  await expect(id("details-card")).toHaveCount(0);
+  await expect(id("details-card").or(id("toggle-details"))).toHaveCount(0);
   await page.reload();
   await expect(id("thread-title")).toBeVisible();
   await expect(id("details-card")).toHaveCount(0);

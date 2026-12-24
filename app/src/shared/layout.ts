@@ -18,6 +18,7 @@ const MIN_CONVERSATION_WIDTH = 360;
 const workbenchWidth = persisted("workbench-width", 0, number((width) => Math.max(MIN_WORKBENCH_WIDTH, Math.round(width))));
 const fileTree = persisted("files-tree-open", true, flag);
 export const toolsPreference = persisted("details-card", true, flag);
+export const toolsBeside = persisted("tools-beside", true, flag);
 export const toolsExpanded = persisted("tools-expanded", false, flag);
 
 const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOverrides>(overridesFrom, {}));
