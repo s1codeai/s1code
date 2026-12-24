@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { openSeededThread, seededThread } from "./checkout";
+import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
 
@@ -717,7 +717,10 @@ test("a chat started from an issue stays on its launch page until its first mess
   confirm();
   await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);
   expect(sent).toEqual([text]);
+  await expect(page.getByTestId("conversation").getByTestId("copy-answer")).toBeVisible();
+  const { threadId } = await activeThread(page, baseURL!);
   await markDone(page, text);
+  expect((await call(baseURL!, "thread.delete", { thread_id: threadId })).ok).toBe(true);
 });
 
 test("a new chat accepts follow-ups before launch and keeps a further draft", async ({ page }) => {

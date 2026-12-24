@@ -303,7 +303,7 @@ test("restarting an exited terminal immediately accepts input in the same tab", 
 test("Welcome only mounts nearby projects and keeps selections as their rows are recycled", async ({ page }) => {
   const candidates = Array.from({ length: 420 }, (_, index) => ({
     path: `/projects/sample-${index}`, title: `Sample workspace ${index + 1}`, project_id: index === 1 ? "already_imported" : null,
-    sources: ["codex"], thread_count: index + 1, last_active_at: 1700000000000 - index,
+    sources: ["codex"], thread_count: index + 3, git: { repository: "demo", remote_key: null }, last_active_at: 1700000000000 - index,
   }));
   await intercept(page, ({ op, params }, reply, forward) => {
     if (op === "agent.workspaceCatalog" && params.catalog === "agent_sessions") {
@@ -319,12 +319,16 @@ test("Welcome only mounts nearby projects and keeps selections as their rows are
   const row = (index: number) => id(`welcome-project-/projects/sample-${index}`);
   const toggle = (index: number) => row(index).getByRole("checkbox");
   await expect(row(0)).toBeInViewport();
-  await expect(row(1)).toHaveCount(0);
+  await expect(row(1)).toContainText("Already added");
+  await expect(toggle(1)).not.toBeChecked();
+  await toggle(1).click();
+  await expect(toggle(1)).toBeChecked();
   await expect(row(210)).toHaveCount(0);
   await expect(toggle(0)).toBeChecked();
   await toggle(0).click();
   await expect(toggle(0)).not.toBeChecked();
-  await id("welcome-start").scrollIntoViewIfNeeded();
+  await id("welcome-projects").evaluate(element => element.scrollIntoView({ block: "end" }));
+  await expect(id("welcome-start")).toBeInViewport();
   await expect(row(419)).toBeInViewport();
   await expect(row(0)).not.toBeInViewport();
   await expect(toggle(419)).toBeChecked();
@@ -332,6 +336,7 @@ test("Welcome only mounts nearby projects and keeps selections as their rows are
   await id("welcome-headline").scrollIntoViewIfNeeded();
   await expect(row(0)).toBeInViewport();
   await expect(toggle(0)).not.toBeChecked();
+  await expect(toggle(1)).toBeChecked();
   await expect(toggle(2)).toBeChecked();
 });
 
@@ -439,11 +444,13 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
   const auth = { instance_id: "grok", flow_id: "flow", methods: ["grok"], authorization_url: null, interaction: null, expires_at: null };
   let next = { ...auth, phase: "failed", failure: "signInFailed", revision: 1 } as object;
   let checks = 0;
+  let refreshed = Promise.withResolvers<void>();
   await intercept(page, ({ op, params }, reply, forward) => {
     if (op === "agent.refresh" && params.setup) {
       expect(params).toEqual({ limits_only: true, setup: true });
       checks += 1;
       forward({});
+      refreshed.resolve();
     } else if (op === "provider.auth.start") reply(next);
     else if (op === "provider.auth.state") {
       if (params.after_revision == null) reply(next);
@@ -457,18 +464,23 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
     });
     agents[0] = agent as typeof agents[number];
     const before = checks;
+    refreshed = Promise.withResolvers<void>();
     await page.evaluate(() => {
       document.hasFocus = () => true;
       window.dispatchEvent(new Event("focus"));
     });
-    await expect.poll(() => checks).toBe(before + 1);
+    await refreshed.promise;
+    expect(checks).toBe(before + 1);
   };
   await openSeededThread(page);
   await id("nav-settings").click();
   await id("settings-nav-agents").click();
   await expect(id("provider-row-grok")).toContainText("Not found");
-  await expect.poll(() => checks).toBe(1);
+  await refreshed.promise;
+  expect(checks).toBe(1);
+  await expect(id("provider-fix-grok")).toHaveText("Locate…");
   await comeBackWith(grok(true, "unauthenticated"));
+  await expect(id("provider-fix-grok")).toHaveText("Sign in");
   await id("provider-fix-grok").click();
   await expect(id("provider-account")).toContainText("Sign-in didn't finish");
   await comeBackWith(grok(true, "authenticated"));
