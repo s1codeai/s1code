@@ -80,6 +80,7 @@ export async function peer(t, relay, browser = false, { signIn = true } = {}) {
   }
   return {
     home,
+    socket: env.S1_SOCKET,
     cmd,
     run,
     useRelay: (next) => {
