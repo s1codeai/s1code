@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { observePeer, startPeer, type Peer } from "./daemon";
-import { openMachines, pairFromMachines } from "./pairing";
+import { closeAddMachine, openMachines, pairFromMachines } from "./pairing";
 
 async function controls(page: Page, peer: Peer) {
   const observer = await observePeer(peer);
@@ -251,18 +251,17 @@ test("a local-only search result returns to this machine and focuses the exact c
   const input = id("settings-search").getByRole("textbox");
   for (const [query, key] of [
     ["保持唤醒", "settings.env.keepAwake"],
-    ["Restart", "settings.env.restart"],
-    ["local network", "sharing.network"],
+    ["Restart", "settings.page.machines-local"],
   ]) {
     await id("env-map-node-" + envId).click();
     await expect(id("env-map-node-" + envId)).toHaveAttribute("aria-selected", "true");
     await input.fill(query);
     await id("settings-result-" + key).click();
     await expect(id("env-map-node-local")).toHaveAttribute("aria-selected", "true");
-    const row = id(key === "sharing.network" ? "sharing-network-row" : "settings-row-" + key);
+    const row = id("settings-row-" + key);
     await expect(row).toBeFocused();
     await expect(row).toBeInViewport();
-    await expect(id("env-restart")).toBeVisible();
+    await expect(id("env-remote-menu-local")).toBeVisible();
   }
 });
 
@@ -283,20 +282,21 @@ test("selecting one machine in the map stops aggregating usage", async ({ machin
 test("search only offers machine actions supported by this client and the selected host", async ({ page, machine }) => {
   const { id } = machine;
   const input = id("settings-search").getByRole("textbox");
-  await input.fill("SSH host");
+  await input.fill("SSH address for your editor");
   await expect(id("settings-results")).toBeVisible();
   await expect(page.getByTestId(/^settings-result-(machines|settings.page.machines)/)).toHaveCount(0);
   await input.fill("配对链接");
   await id("settings-result-machines.add").click();
-  await expect(id("add-machine-link")).toBeVisible();
-  await expect(id("add-machine-ssh")).toHaveCount(0);
+  await expect(id("add-machine")).toBeVisible();
+  await closeAddMachine(page);
   await input.fill("Test machine");
   await page.getByTestId(/^settings-result-settings.page.machines-/).click();
   await expect(id("env-map-details")).toContainText("Test machine");
-  await expect(id("sharing-clients")).toBeVisible();
-  await input.fill("Add device");
+  await expect(id("sharing-devices")).toHaveAttribute("aria-expanded", "false");
+  await input.fill("Invite a device");
   await id("settings-result-sharing.invite").click();
-  await expect(id("settings-row-sharing.invite")).toBeFocused();
+  await expect(id("sharing-devices")).toHaveAttribute("aria-expanded", "true");
+  await expect(id("sharing-create")).toBeVisible();
   await expect(id("env-map-details")).toContainText("Test machine");
 });
 

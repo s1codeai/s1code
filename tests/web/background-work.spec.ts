@@ -8,7 +8,7 @@ const copy = {
   en: {
     waiting: "Waiting",
     working: "Working",
-    resumed: "Resumed after the daemon restarted",
+    resumed: "Resumed after s1code restarted",
     dialog: "Background work",
     several: "2 background tasks",
     running: "Running",
@@ -19,7 +19,7 @@ const copy = {
   "zh-CN": {
     waiting: "等待",
     working: "进行中",
-    resumed: "守护进程重启后已继续对话",
+    resumed: "s1code 重启后已继续对话",
     dialog: "后台工作",
     several: "2 个后台任务",
     running: "运行中",

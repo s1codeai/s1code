@@ -295,7 +295,7 @@ test("two new chats start in parallel and a refused one returns to the composer"
   const rows = pendingChats(page);
   await expect(rows).toHaveCount(2);
   second.refuse("server_busy");
-  await expect(page.getByTestId("new-launch-error")).toContainText("The host is busy");
+  await expect(page.getByTestId("new-launch-error")).toContainText("This machine is busy");
   await expect(page.getByTestId("new-input")).toContainText("Parallel chat two");
   await expect(rows).toHaveCount(1);
   await page.getByTestId("new-launch-error").getByRole("button", { name: "Retry" }).click();
@@ -306,7 +306,7 @@ test("two new chats start in parallel and a refused one returns to the composer"
   await expect(rows).toHaveCount(1);
   await rows.click();
   await expect(page.getByTestId("new-input")).toContainText("Parallel chat one");
-  await expect(page.getByTestId("new-launch-error")).toContainText("The host is busy");
+  await expect(page.getByTestId("new-launch-error")).toContainText("This machine is busy");
   await clear(page, page.getByTestId("new-input"));
   await deleteThread(page, "Parallel chat two");
 });

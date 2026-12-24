@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { paste } from "./paste";
 import { expect, test, type Page } from "@playwright/test";
 import { startPeer, type Peer } from "./daemon";
-import { connectedTo, newChatOn, pairInSettings } from "./pairing";
+import { closeAddMachine, connectedTo, newChatOn, pairInSettings } from "./pairing";
 
 async function request(page: Page, source: Peer) {
   const origin = await newChatOn(page, source, "move-thread");
@@ -132,16 +132,13 @@ test("a limited move offers pairing and keeps the unsent text and image on the d
     await moveToLinkedMachine(page, target);
     await expect(id("linked-thread")).toContainText("Resumed with the conversation", { timeout: 18000 });
     await id("linked-thread-connect").click();
-    const pair = id("pair-dialog");
-    await expect(pair).toBeVisible();
     const invitation = target.invitation();
-    const address = pair.getByTestId("pair-link").locator("input");
+    const address = id("add-machine-link").locator("input");
     await expect(address).toHaveValue(invitation.origin);
     await address.fill(invitation.href);
-    await pair.getByTestId("pair-continue").click();
-    await expect(pair.getByTestId("pair-preview")).toBeVisible();
-    await pair.getByTestId("pair-connect").click();
-    await expect(pair).toBeHidden();
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-ready")).toBeVisible();
+    await closeAddMachine(page);
     await expect(id("linked-thread")).toBeHidden();
     await expect(id("move-received")).toBeVisible();
     await expect(editor).toContainText("Keep this draft");

@@ -475,7 +475,7 @@ test("a finished command whose output cannot be read shows how it ended and why 
   const start = page.getByText(/batch_0::parser_0 /);
   await expect(start).toBeVisible();
   output.endUnreadable();
-  await expect(page.getByText("The host is busy. Try again in a moment.")).toBeVisible();
+  await expect(page.getByText("This machine is busy. Try again in a moment.")).toBeVisible();
   await expect(page.getByText(/parser_47 \.\.\. ok\s*$/)).toBeVisible();
   await expect(start).toHaveCount(0);
   await page.getByRole("button", { name: "Stop", exact: true }).click();

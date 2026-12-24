@@ -1,13 +1,16 @@
 import { BlockList } from "node:net";
 import { expect, test as base, type Page } from "@playwright/test";
 import { mapRpcFrames } from "../connect/session.mjs";
+import { changesTo, switchOf } from "./changes";
 import { observePeer, startPeer, type Peer } from "./daemon";
-import { connectedTo, openMachines, pairFromMachines } from "./pairing";
+import { closeAddMachine, connectedTo, deviceName, openMachines, pairFromMachines } from "./pairing";
 
 function localNetwork(page: Page) {
   const routes = new Map<string, string>();
   let reject: string | undefined;
   const refuseNext = (op: string) => { reject = op; };
+  let tailscale: { on: boolean; running: boolean } | undefined;
+  const runTailscale = (running = true) => { tailscale = { on: tailscale?.on ?? false, running }; };
   let hold: { op: string; ready: (send: () => void) => void } | undefined;
   const untilRequested = (op: string) => new Promise<() => void>((ready) => { hold = { op, ready }; });
   const register = async (invitation: URL) => {
@@ -33,6 +36,12 @@ function localNetwork(page: Page) {
           hold = undefined;
         }
         if (frame.op === "remote.access") snapshots.add(frame.id);
+        if (tailscale && frame.op === "remote.tailnet_access.configure") {
+          tailscale.on = frame.params.enabled;
+          frame.op = "remote.echo";
+          frame.params = {};
+          return true;
+        }
         if (frame.op !== "peer.create") return false;
         frame.params.urls = frame.params.urls.map((url: string) => routes.get(url) ?? url);
         return true;
@@ -40,11 +49,13 @@ function localNetwork(page: Page) {
       peer.onMessage(mapRpcFrames((data: Buffer) => socket.send(data), (frame) => {
         if (!snapshots.delete(frame.id) || !frame.result?.endpoints) return false;
         frame.result.endpoints.push({ origin: address, state: "ready" });
+        if (tailscale) frame.result.tailnet_access = tailscale.on;
+        if (tailscale?.on && tailscale.running) frame.result.endpoints.push({ origin: "http://100.64.0.9:4100", state: "ready" });
         return true;
       }));
     });
   };
-  return { register, untilRequested, refuseNext };
+  return { register, untilRequested, refuseNext, runTailscale };
 }
 
 function machineAccess(page: Page, peers: Peer[]) {
@@ -81,7 +92,14 @@ function machineAccess(page: Page, peers: Peer[]) {
     await expect(id("peer-return")).not.toBeChecked();
     await expect(id("peer-confirm")).toBeEnabled();
   };
-  return { add, link, id, hold: network.untilRequested, refuse: network.refuseNext };
+  return { add, link, id, hold: network.untilRequested, refuse: network.refuseNext, runTailscale: network.runTailscale };
+}
+
+async function openDevices(page: Page) {
+  const row = page.getByTestId("sharing-devices");
+  await expect(row).toContainText("device");
+  if (await row.getAttribute("aria-expanded") === "false") await row.click();
+  await expect(row).toHaveAttribute("aria-expanded", "true");
 }
 
 const test = base.extend<{ machines: ReturnType<typeof machineAccess> }>({
@@ -98,20 +116,16 @@ const test = base.extend<{ machines: ReturnType<typeof machineAccess> }>({
 });
 
 test("the heading owns Add machine and map help explains how agent access differs", async ({ page, machines }) => {
-  const { id } = machines;
-  await expect(id("env-map")).toBeVisible();
-  await expect(id("env-map").getByRole("button", { name: "Add machine" })).toHaveCount(0);
+  const { add, id } = machines;
+  await expect(id("env-map")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add machine", exact: true })).toHaveCount(1);
   await id("machines-add").click();
-  await expect(id("add-machine-link")).toBeInViewport();
   await expect(id("add-machine")).not.toContainText("SSH");
-  await expect(id("machines-add")).toHaveAccessibleName("Close");
   await page.keyboard.press("Escape");
   await expect(id("add-machine")).toHaveCount(0);
-  await expect(id("machines-add")).toBeVisible();
-  await id("machines-add").click();
-  await id("env-map-node-local").click();
-  await expect(id("add-machine")).toHaveCount(0);
+  await add("Studio");
+  await expect(id("env-map")).toBeVisible();
+  await expect(id("env-map").getByRole("button", { name: "Add machine" })).toHaveCount(0);
   await id("env-map-help").click();
   await expect(id("env-map-instructions")).toContainText("MCP");
   await page.keyboard.press("Escape");
@@ -123,19 +137,49 @@ test("loading access for a newly selected machine does not look like creating a 
   test.skip(!!process.env.S1_WEB_TEST_PEER_IP, "This test controls RPC delivery");
   const { add, id, hold } = machines;
   const a = await add("Studio");
-  await expect(id("sharing-create")).toBeEnabled();
+  const devices = id("sharing-devices");
+  await expect(devices).toContainText("1 device");
   await id("env-map-node-local").click();
   await expect(id("env-remote-local")).toBeVisible();
   const reading = hold("remote.access");
   await a.choose();
   const release = await reading;
   try {
+    await expect(devices).not.toContainText("device");
+    await devices.click();
     await expect(id("sharing-create")).toBeDisabled();
     await expect(id("sharing-create")).not.toHaveAttribute("aria-busy", "true");
   } finally {
     release();
   }
+  await expect(devices).toContainText("1 device");
   await expect(id("sharing-create")).toBeEnabled();
+});
+
+test("the Tailscale switch stays where it was put while the machine catches up", async ({ page, machines }) => {
+  machines.runTailscale();
+  await machines.add("Lab");
+  const toggle = machines.id("sharing-tailnet-direct");
+  await expect(toggle).not.toBeChecked();
+  const changes = await changesTo(page, switchOf, { row: "way-tailnet", toggle: "sharing-tailnet-direct" });
+  for (const on of [true, false]) {
+    const confirmed = machines.hold("remote.access");
+    await toggle.click();
+    const answer = await confirmed;
+    await expect(machines.id("way-tailnet")).toContainText(on ? "Turning on…" : "Direct and fast inside your Tailscale network");
+    await expect(toggle).toBeChecked({ checked: on });
+    answer();
+    await expect(machines.id("way-tailnet")).toContainText(on ? "On. Checking the connection…" : "Direct and fast inside your Tailscale network");
+  }
+  const steps = (await changes()).map((text) => text.replace("Tailscale", ""));
+  expect(steps).toEqual([
+    "off: Direct and fast inside your Tailscale network", "on: Turning on…", "on: On. Checking the connection…",
+    "off: Turning off…", "off: Direct and fast inside your Tailscale network",
+  ]);
+  machines.runTailscale(false);
+  await toggle.click();
+  await expect(machines.id("way-tailnet")).toContainText("Needs Tailscale running on that machine");
+  await expect(toggle).toBeChecked();
 });
 
 test("a failed link lookup is not displayed as zero grants and refresh recovers it", async ({ page, machines }) => {
@@ -147,10 +191,10 @@ test("a failed link lookup is not displayed as zero grants and refresh recovers 
   await id("env-map-refresh").click();
   await expect(id("env-map-handle-" + a.env)).toHaveCount(0);
   await expect(id("env-map-note-" + a.env)).toHaveText("Links unavailable");
-  await expect(id("env-map-summary")).not.toContainText("No agent links");
+  await expect(id("env-map-summary")).toContainText("could not be checked");
   await id("env-map-refresh").click();
   await expect(id("env-map-handle-" + a.env)).toBeVisible();
-  await expect(id("env-map-summary")).toContainText("No agent links");
+  await expect(id("env-map-summary")).toHaveText(/^\d machines$/);
   await expect(page.locator(".nsh-error")).toHaveCount(0);
 });
 
@@ -186,7 +230,7 @@ test("the map chooses a source, selects eligible machines and shows per-machine 
   const { add, id, hold } = machines;
   const a = await add("Studio");
   const b = await add("Office");
-  await id("env-map-batch").click();
+  await id("env-map-peers").getByTestId("env-map-batch").click();
   await expect(id("env-map-from-" + a.env)).toContainText("From Studio");
   await expect(id("env-map-from-" + b.env)).toContainText("From Office");
   await id("env-map-from-" + a.env).click();
@@ -271,7 +315,7 @@ test("a two-way badge keeps each direction inspectable while one is being remove
   await id("confirm-accept").click();
   await expect(details).toHaveCount(0);
   await expect(badge).toHaveCount(0);
-  await expect(id("env-map-summary")).toContainText("No agent links");
+  await expect(id("env-map-summary")).toHaveText(/^\d machines$/);
   await expect(a.node).toBeVisible();
   await expect(b.node).toBeVisible();
 });
@@ -316,24 +360,6 @@ test("the wire and badge open the same grant and a failed unlink is retryable in
   await expect(badge).toHaveCount(0);
   await expect(id("env-map-notice")).toHaveCount(0);
   expect(await b.grants()).toHaveLength(1);
-});
-
-test("search can select a machine and clear the query without closing settings", async ({ page, machines }) => {
-  const { add, id } = machines;
-  const a = await add("Render Studio");
-  const b = await add("Office");
-  await expect(b.node).toHaveAttribute("aria-selected", "true");
-  const search = id("env-map-search").getByRole("textbox");
-  await search.fill("render");
-  await expect(id("env-map-count")).toHaveText("1/1");
-  await search.press("Enter");
-  await expect(a.node).toHaveAttribute("aria-selected", "true");
-  await expect(a.node).toBeFocused();
-  await search.fill("missing");
-  await expect(id("env-map-count")).toHaveText("No match");
-  await search.press("Escape");
-  await expect(search).toHaveValue("");
-  await expect(a.node).toHaveAttribute("aria-selected", "true");
 });
 
 test("a stale confirmation leaves the new grant in place even when both grants have the same permission", async ({ page, machines }) => {
@@ -423,32 +449,30 @@ test("a refused saved sign-in can be paired again in place only with the origina
   await saved.peer.run("devices", "revoke", device.split("\t")[0]);
   await expect(status).toContainText("Sign-in rejected");
   await expect(saved.node).not.toContainText("pairing code");
-  await expect(pairAgain).toHaveAccessibleName("Pair again…");
+  await expect(pairAgain).toHaveAccessibleName("Sign in again");
   await expect(id("env-remote-retry-" + saved.env)).toBeEnabled();
   await pairAgain.click();
-  await expect(id("pair-dialog")).toContainText("Pair with Studio again");
-  const input = id("pair-link").locator("input");
+  await expect(id("add-machine")).toContainText("Sign in to Studio again");
+  const input = id("add-machine-link").locator("input");
   await expect(input).toHaveValue("");
   const other = await startPeer();
   try {
     await other.run("environment", "name", "Studio");
     await input.fill(other.invitation().href);
-    await id("pair-continue").click();
-    await expect(id("pair-error")).toContainText("A different machine");
-    await expect(id("pair-preview")).toHaveCount(0);
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-error")).toContainText("A different machine");
+    await expect(id("add-machine-ready")).toHaveCount(0);
     expect(await other.run("devices", "list")).not.toContain("\tpaired\t");
   } finally {
     await other.stop();
   }
-  await id("pair-cancel").click();
-  await expect(id("pair-dialog")).toBeHidden();
+  await closeAddMachine(page);
   await pairAgain.click();
   await expect(input).toHaveValue("");
   await input.fill(saved.peer.invitation().href);
-  await id("pair-continue").click();
-  await expect(id("pair-preview")).toContainText("Studio");
-  await id("pair-connect").click();
-  await expect(id("pair-dialog")).toBeHidden();
+  await id("add-machine-submit").click();
+  await expect(id("add-machine-ready")).toContainText("Studio is ready");
+  await closeAddMachine(page);
   await expect(status).toContainText("Connected");
   await expect(pairAgain).toHaveCount(0);
   await expect(saved.node).toHaveAttribute("aria-selected", "true");
@@ -512,23 +536,23 @@ test("reverse access is explicit, resets on permission changes and can be revoke
   await expect(id("peer-row-" + b.env)).toHaveCount(0);
   await expect(page.getByTestId(/^env-map-path-/)).toHaveCount(0);
   expect(await b.grants()).toHaveLength(1);
-  await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+  await openDevices(page);
+  await expect(id("sharing-clients")).toContainText(deviceName + " (this device)");
 });
 
 test("a zoomed map links the dropped machine and list view keeps the same choices", async ({ page, machines }) => {
   const { add, id } = machines;
   const a = await add("Studio");
   const b = await add("Build server");
-  await id("env-map-plus").click();
-  await expect(id("env-map-fit")).toContainText("125%");
+  await expect(id("env-map-plus")).toHaveCount(0);
+  await b.node.focus();
+  await page.keyboard.press("=");
+  await expect(id("env-map-fit")).toHaveText("125%");
   await id("env-map-handle-" + a.env).dragTo(b.node);
   await expect(id("peer-target")).toHaveText("Build server");
   await id("peer-cancel").click();
   await id("env-map-center").click();
-  await expect(id("env-map-fit")).toHaveText("100%");
-  await id("env-map-search").locator("input").fill("build");
-  await expect(id("env-map-count")).toHaveText("1/1");
-  await id("env-map-clear").click();
+  await expect(id("env-map-fit")).toHaveCount(0);
   await id("env-map-list").click();
   await expect(id("env-map-viewport")).not.toContainText("This app");
   await id("env-map-handle-" + b.env).click();
@@ -590,8 +614,6 @@ test("a disconnected drop keeps the destination while switching to a code and re
   await id("env-remote-menu-" + target.env).click();
   await id("env-remote-switch-" + target.env).click();
   await expect(id("env-map-wire-" + target.env + "-off")).toBeVisible();
-  await expect(id("env-map-summary")).toContainText("Some agent links may be hidden");
-  await expect(id("env-map-summary")).not.toContainText("No agent links");
   await expect(id("env-map-handle-" + target.env)).toHaveCount(0);
   await id("env-map-handle-" + source.env).dragTo(target.node);
   await expect(id("peer-offline")).toContainText("Laptop");
@@ -608,7 +630,6 @@ test("a disconnected drop keeps the destination while switching to a code and re
   await expect(id("peer-confirm")).toBeEnabled();
   await expect(id("peer-target")).toHaveText("Laptop");
   await id("peer-cancel").click();
-  await expect(id("env-map-summary")).toContainText("No agent links");
   expect(await source.grants()).toHaveLength(1);
   expect(await target.grants()).toHaveLength(1);
 });
@@ -646,6 +667,7 @@ test("a batch links only selected machines and clears consent whenever the set c
   await c.choose();
   await expect(id("peer-add")).toBeVisible();
   await expect(page.getByTestId(/^peer-row-/)).toHaveCount(0);
+  await openDevices(page);
   await expect(id("sharing-clients")).toContainText("Aster");
   await expect(id("sharing-clients")).toContainText("Agent link · Ask every time");
   const revoke = page.getByTestId(/^sharing-client-revoke-/);
@@ -690,6 +712,7 @@ test("a single session can end independently of other sessions on the same devic
     const manage = async () => {
       await id("env-map-node-local").click();
       await host.choose();
+      await openDevices(page);
     };
     const first = await pair();
     const closed = first.socket.waitForEvent("close");
@@ -705,7 +728,8 @@ test("a single session can end independently of other sessions on the same devic
     expect(second.socket.isClosed()).toBe(false);
     await viewer.getByTestId("env-map-node-local").click();
     await viewer.getByTestId("env-map-node-" + host.env).click();
-    await expect(viewer.getByTestId("sharing-clients")).toContainText("Browser fixture (this device)");
+    await openDevices(viewer);
+    await expect(viewer.getByTestId("sharing-clients")).toContainText(deviceName + " (this device)");
     const replaced = second.socket.waitForEvent("close");
     const third = await pair();
     await replaced;
@@ -734,17 +758,20 @@ test("revoking other devices requires confirmation and keeps the current device 
     await other.goto("/");
     await openMachines(other);
     await pairFromMachines(other, a.peer.invitation().href);
-    await expect(other.getByTestId("sharing-clients")).toContainText("Browser fixture (this device)");
+    await openDevices(other);
+    await expect(other.getByTestId("sharing-clients")).toContainText(deviceName + " (this device)");
     await id("env-map-node-local").click();
     await a.choose();
-    const namesake = id("sharing-clients").getByText("Browser fixture", { exact: true });
+    await openDevices(page);
+    await expect(id("sharing-revoke-others")).toHaveCount(0);
+    const namesake = id("sharing-clients").getByText(deviceName, { exact: true });
     await expect(namesake).toBeVisible();
     const onlyOther = page.getByTestId(/^sharing-client-revoke-/);
     const otherRow = page.getByTestId(/^sharing-client-/).filter({ has: onlyOther });
     await expect(otherRow).toContainText("Paired ");
-    await expect(onlyOther).toHaveAccessibleName(/Revoke access for Browser fixture · Paired /);
+    await expect(onlyOther).toHaveAccessibleName(/Revoke access for s1code in a browser · Paired /);
     await onlyOther.click();
-    await expect(id("confirm-target")).toContainText("Browser fixture");
+    await expect(id("confirm-target")).toContainText(deviceName);
     await expect(id("confirm-target")).toContainText("Paired ");
     await id("confirm-cancel").click();
     await expect(id("confirm-dialog")).toHaveCount(0);
@@ -757,7 +784,7 @@ test("revoking other devices requires confirmation and keeps the current device 
     const revoke = id("sharing-revoke-others");
     await revoke.click();
     await expect(id("confirm-cancel")).toBeFocused();
-    await expect(page.getByText(/unused pairing links will expire/)).toBeVisible();
+    await expect(page.getByText(/unused links stop working/)).toBeVisible();
     await id("confirm-cancel").click();
     await expect(invite).toBeVisible();
     expect(await a.grants()).toHaveLength(2);
@@ -766,7 +793,7 @@ test("revoking other devices requires confirmation and keeps the current device 
     await expect(revoke).toHaveCount(0);
     await expect(invite).toHaveCount(0);
     await expect(id("env-remote-status-" + a.env)).toContainText("Connected");
-    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+    await expect(id("sharing-clients")).toContainText(deviceName + " (this device)");
     expect(await a.grants()).toHaveLength(1);
   } finally {
     await guest.close();
@@ -777,6 +804,7 @@ test("an expired invite stops offering a code, link or QR and leaves the pending
   await page.clock.install();
   const { add, id } = machines;
   await add("Aster");
+  await openDevices(page);
   await id("sharing-create").click();
   await id("sharing-label").getByRole("textbox").fill("Reader");
   await id("sharing-access-readOnly").click();
@@ -823,6 +851,7 @@ test("a consumed code is retired on the issuing screen and replaced by the conne
   await page.clock.install();
   const { id, add } = machines;
   const host = await add("Aster");
+  await openDevices(page);
   await id("sharing-create").click();
   await id("sharing-label").getByRole("textbox").fill("Viewer");
   await id("sharing-access-readOnly").click();
@@ -861,6 +890,7 @@ test("a consumed code is retired on the issuing screen and replaced by the conne
 test("a custom invite grants only the selected permissions and terminal controls stay consistent", async ({ page, machines, browser, baseURL }) => {
   const { add, id } = machines;
   await add("Aster");
+  await openDevices(page);
   await id("sharing-create").click();
   await id("sharing-access-readOnly").click();
   await expect(id("sharing-access-custom")).toBeVisible();
@@ -911,9 +941,10 @@ test("a custom invite grants only the selected permissions and terminal controls
   }
 });
 
-test("limited issuers cannot offer permissions that were never granted to them", async ({ machines }) => {
+test("limited issuers cannot offer permissions that were never granted to them", async ({ page, machines }) => {
   const { add, id } = machines;
   await add("Birch", "orchestration:read", "access:read", "access:write", "settings:write");
+  await openDevices(page);
   await id("sharing-create").click();
   await expect(id("sharing-access-limited")).toBeVisible();
   await id("sharing-access-custom").click();
@@ -934,6 +965,7 @@ test("on a phone long permission lists scroll between a fixed dialog title and r
   const { add, id } = machines;
   await add("Aster");
   await page.setViewportSize({ width: 360, height: 540 });
+  await openDevices(page);
   await id("sharing-create").click();
   await id("sharing-access-custom").click();
   const cancel = id("sharing-create-cancel");

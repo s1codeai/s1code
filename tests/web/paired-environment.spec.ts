@@ -3,8 +3,12 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { openSeededThread } from "./checkout";
 import { startPeer } from "./daemon";
-import { connectedTo, pairInSettings } from "./pairing";
+import {
+  closeAddMachine, connectedTo, deviceName, openLinkWay, openMachines, pairFromMachines, pairInSettings,
+} from "./pairing";
 import { chooseScenario } from "./scenarios";
+
+const remoteNode = /^env-map-node-[0-9a-f]{8}-/;
 
 test("pairing through the dialog adds a remote environment that restores after reload and disconnects when revoked", async ({ page }) => {
   const peer = await startPeer();
@@ -26,38 +30,36 @@ test("pairing through the dialog adds a remote environment that restores after r
     await page.getByTestId("sidebar").getByRole("button", { name: "New chat", exact: true }).click();
     await page.getByTestId("new-project-menu").click();
     await page.getByTestId("new-add-environment").click();
-    const dialog = page.getByTestId("pair-dialog");
-    const link = dialog.getByTestId("pair-link").locator("input");
+    const dialog = page.getByTestId("add-machine");
+    const link = await openLinkWay(page);
+    const submit = dialog.getByTestId("add-machine-submit");
+    const passcode = dialog.getByTestId("add-machine-code").locator("input");
     await expect(link).toBeFocused();
     await link.fill("not a link");
-    await expect(dialog.getByTestId("pair-continue")).toBeDisabled();
-    await dialog.getByTestId("pair-code").locator("input").fill("ABCD2345EFGH");
-    await dialog.getByTestId("pair-continue").click();
-    await expect(dialog.getByTestId("pair-error")).toHaveText("That is not a valid pairing link");
+    await expect(submit).toBeDisabled();
+    await passcode.fill("ABCD2345EFGH");
+    await submit.click();
+    await expect(dialog.getByTestId("add-machine-error")).toHaveText("That is not a valid pairing link");
 
-    const passcode = dialog.getByTestId("pair-code").locator("input");
     await link.fill(invitation.origin);
     await expect(passcode).toHaveValue("");
-    await expect(passcode).toHaveAttribute("type", "password");
-    await expect(dialog.getByTestId("pair-continue")).toBeDisabled();
+    await expect(submit).toBeDisabled();
     await link.fill(`s1code://pair?pairingUrl=${encodeURIComponent(invitation.href)}`);
     await expect(link).toHaveAttribute("type", "password");
     await expect(passcode).toHaveCount(0);
-    await expect(dialog.getByTestId("pair-continue")).toBeEnabled();
+    await expect(submit).toBeEnabled();
     await link.fill(invitation.href);
     await expect(link).toHaveAttribute("type", "password");
     await expect(passcode).toHaveCount(0);
-    await dialog.getByTestId("pair-continue").click();
-    await expect(dialog.getByTestId("pair-preview")).toContainText(invitation.origin);
-    await dialog.getByTestId("pair-device-name").locator("input").fill("Browser fixture");
     const observer = await page.context().newPage();
     await observer.goto("/");
     await expect(observer.getByTestId("sidebar")).toBeVisible();
     const registered = connectedTo(observer, invitation.host);
-    await dialog.getByTestId("pair-connect").click();
+    await submit.click();
     await registered;
     await observer.close();
-    await expect(dialog).toBeHidden();
+    await expect(dialog.getByTestId("add-machine-ready")).toBeVisible();
+    await closeAddMachine(page);
 
     await page.getByTestId("new-project-menu").click();
     const remoteItem = page.getByTestId(/^new-(machine|add-project)-(?!local$)/);
@@ -97,11 +99,98 @@ test("pairing through the dialog adds a remote environment that restores after r
     await page.reload();
     const remote = await restored;
     expect(new URL(remote.url()).searchParams.has("dpop")).toBe(true);
-    const device = command("devices", "list").split("\n").find(line => line.includes("Browser fixture"));
+    const device = command("devices", "list").split("\n").find(line => line.includes(deviceName));
     expect(device).toContain("\tpaired\t");
     const closed = remote.waitForEvent("close");
     command("devices", "revoke", device!.split("\t")[0]);
     await closed;
+  } finally {
+    await peer.stop();
+  }
+});
+
+test("cancelling while a machine is being added leaves nothing behind and the same machine can be added later", async ({ page }) => {
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    const { host, href } = peer.invitation();
+    const reached = Promise.withResolvers<void>();
+    let hold = true;
+    await page.routeWebSocket((url) => url.host === host, (route) => {
+      if (!hold) return void route.connectToServer();
+      reached.resolve();
+    });
+    await page.goto("/");
+    await openMachines(page);
+    await expect(id("env-remote-local")).toBeVisible();
+    await id("machines-add").click();
+    await (await openLinkWay(page)).fill(href);
+    await id("add-machine-submit").click();
+    await reached.promise;
+    await expect(id("add-machine-review")).toBeVisible();
+    await expect(id("add-machine-submit")).toHaveAttribute("aria-busy", "true");
+    await id("add-machine-dismiss").click();
+    await expect(id("add-machine-link-form")).toBeVisible();
+    await expect(id("add-machine-error")).toHaveCount(0);
+    await closeAddMachine(page);
+    await expect(id("env-map")).toHaveCount(0);
+    await page.reload();
+    await openMachines(page);
+    await expect(id("env-remote-local")).toBeVisible();
+    await expect(id("env-map")).toHaveCount(0);
+
+    hold = false;
+    await pairFromMachines(page, peer.invitation().href);
+    await expect(page.getByTestId(remoteNode)).toHaveCount(1);
+  } finally {
+    await peer.stop();
+  }
+});
+
+test("a link nobody answers says what to check, and a local-only link points to another way", async ({ page }) => {
+  const peer = await startPeer();
+  const { href } = peer.invitation();
+  await peer.stop();
+  const id = (key: string) => page.getByTestId(key);
+  await page.route("http://192.168.1.20:4100/**", (route) => route.abort("connectionrefused"));
+  await page.goto("/");
+  await openMachines(page);
+  await id("machines-add").click();
+  const link = await openLinkWay(page);
+  await link.fill(href);
+  await id("add-machine-submit").click();
+  await expect(id("add-machine-error")).toHaveText("This link only works on that machine itself. Choose another way above.");
+  const [text, button] = await Promise.all(["add-machine-error", "add-machine-submit"].map(async (key) => (await id(key).boundingBox())!));
+  expect(text.x + text.width).toBeLessThanOrEqual(button.x + button.width + 0.5);
+  await link.fill("http://192.168.1.20:4100/pair#token=ABCD2345EFGH");
+  await expect(id("add-machine-error")).toHaveCount(0);
+  await id("add-machine-submit").click();
+  await expect(id("add-machine-error")).toHaveText("No answer. Check that the machine is on, and that both are on the same network or Tailscale.");
+});
+
+test("a machine that was reached but did not answer can be tried again without a new link", async ({ page }) => {
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    const { host, href } = peer.invitation();
+    let away = true;
+    await page.routeWebSocket((url) => url.host === host, (route) => {
+      if (away) void route.close({ code: 1011 });
+      else route.connectToServer();
+    });
+    await page.goto("/");
+    await openMachines(page);
+    await id("machines-add").click();
+    await (await openLinkWay(page)).fill(href);
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-error")).toBeVisible({ timeout: 30_000 });
+    await expect(id("add-machine-review")).toBeVisible();
+    await expect(id("add-machine-submit")).toBeEnabled();
+    away = false;
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-ready")).toBeVisible();
+    await closeAddMachine(page);
+    await expect(page.getByTestId(remoteNode)).toHaveCount(1);
   } finally {
     await peer.stop();
   }
@@ -122,19 +211,16 @@ test("an incoming pairing link opens and clears the URL before the host descript
   });
   await page.goto("/#token=ABCD2345EFGH");
   const fail = await started.promise;
-  const dialog = page.getByTestId("pair-dialog");
+  const dialog = page.getByTestId("add-machine");
   await expect(dialog).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
-  await expect(dialog.getByTestId("pair-connect")).toBeDisabled();
-  await expect(dialog.getByTestId("pair-checking")).toContainText("Checking the machine");
-  await expect(dialog.getByTestId("pair-cancel")).toBeEnabled();
-  await expect(dialog.getByTestId("pair-device-name").locator("input")).toBeEditable();
-  await dialog.getByTestId("pair-cancel").click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog.getByTestId("add-machine-submit")).toBeDisabled();
+  await expect(dialog.getByTestId("add-machine-submit")).toHaveAttribute("aria-busy", "true");
+  await closeAddMachine(page);
   await fail();
   await page.getByTestId("nav-settings").click();
   await expect(page.getByTestId("settings-nav-general")).toBeVisible();
-  await expect(dialog).toBeHidden();
+  await expect(dialog).toHaveCount(0);
 });
 
 test("a paired machine opens a linked worktree in its data directory and explains a preview it may not send", async ({ page }) => {

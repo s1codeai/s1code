@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { closeAddMachine, openLinkWay } from "./pairing";
 
 async function open(page: Page, width: number) {
   await page.setViewportSize({ width, height: 680 });
@@ -42,7 +43,7 @@ test("settings search follows arrow keys without dropping the input and submits 
   const search = await open(page, 1180);
   await page.keyboard.press("ControlOrMeta+f");
   await expect(search).toBeFocused();
-  await search.fill("terminal");
+  await search.fill("model");
   const results = page.getByTestId("settings-results").getByTestId(/^settings-result-/);
   await expect(results.first()).toHaveAttribute("aria-selected", "true");
   await search.press("ArrowDown");
@@ -78,22 +79,21 @@ test("Escape retraces search, settings and the workspace in a compact layout", a
   await expect(page.getByTestId("settings")).toHaveCount(0);
 });
 
-test("Add machine opens the same choices from the palette and settings search", async ({ page }) => {
+test("Add machine opens the same dialog from settings search and the palette", async ({ page }) => {
   const search = await open(page, 1120);
   await search.fill("添加机器");
   await search.press("Enter");
-  const link = page.getByTestId("add-machine-link");
-  await expect(link).toBeVisible();
+  const dialog = page.getByTestId("add-machine");
+  await expect(dialog).toBeVisible();
+  await closeAddMachine(page);
   await page.getByTestId("settings-back").click();
   await page.keyboard.press("ControlOrMeta+k");
   const input = page.getByTestId("search-command").getByRole("textbox");
   await input.fill("Add machine");
   await input.press("Enter");
-  await expect(link).toBeVisible();
-  await expect(page.getByTestId("pair-dialog")).toHaveCount(0);
-  await link.click();
-  await page.getByTestId("pair-cancel").click();
-  await expect(link).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect(await openLinkWay(page)).toBeFocused();
+  await closeAddMachine(page);
 });
 
 test("keyboard selection leaves visible results in place, wraps and follows a shorter window", async ({ page }) => {
@@ -157,27 +157,24 @@ test("adding a machine shows one account sign-in, a direct pairing action and th
   await id("settings-nav-machines").click();
   await id("machines-add").click();
   await expect(id("add-machine")).toBeVisible();
+  await expect(id("add-machine-way-ssh")).toHaveCount(0);
+  await expect(id("add-machine-share")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Sign in/ })).toHaveCount(1);
-  await expect(id("connect-account-sign-in")).toBeEnabled();
-  await expect(id("add-machine")).toContainText("one-way");
-  await expect(id("add-machine-link")).toContainText("Add device");
-  await expect(id("add-machine-ssh")).toHaveCount(0);
-  await id("add-machine-link").click();
-  await expect(id("pair-link").getByRole("textbox")).toBeFocused();
-  await id("pair-cancel").click();
-  await expect(id("add-machine")).toBeVisible();
-  await id("env-map-node-local").click();
+  await expect(id("add-machine-sign-in")).toBeEnabled();
+  await expect(await openLinkWay(page)).toBeFocused();
+  await expect(id("add-machine-make-link")).toHaveCount(0);
+  await closeAddMachine(page);
   await expect(id("env-remote-local")).not.toContainText("This Mac");
-  await expect(id("sharing-no-access")).toContainText("desktop app");
+  await expect(id("sharing-no-access")).toContainText("open Settings › Machines in s1code on that computer");
 });
 
 test("a complete setting name does not match unrelated fragments from the section name and a keyword", async ({ page }) => {
   const input = await open(page, 375);
   await input.fill("Add machine");
   await expect(page.getByTestId("settings-result-machines.add")).toBeVisible();
-  await expect(page.getByTestId("settings-result-sharing.network")).toHaveCount(0);
-  await input.fill("network");
-  await expect(page.getByTestId("settings-result-sharing.network")).toBeVisible();
+  await expect(page.getByTestId("settings-result-settings.env.keepAwake")).toHaveCount(0);
+  await input.fill("awake");
+  await expect(page.getByTestId("settings-result-settings.env.keepAwake")).toBeVisible();
 });
 
 test("GitHub search focuses the signed-in account without reporting that the app is unsupported", async ({ page }) => {
@@ -243,8 +240,8 @@ test("the usage note includes the cost basis when the sidebar leaves a compact c
 });
 
 for (const [locale, accountTitle, machineTitle] of [
-  ["en", "Choose how to add this account", "Connect this app to another machine"],
-  ["zh-CN", "选择添加账号的方式", "让本应用连接其他机器"],
+  ["en", "Choose how to add this account", "Your own machines, from any network"],
+  ["zh-CN", "选择添加账号的方式", "你自己的机器，任何网络都能连"],
 ]) {
   test("agent accounts and machine pairing use distinct instructions in " + locale, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("nsh:dev.s1code.app:locale", value), locale);

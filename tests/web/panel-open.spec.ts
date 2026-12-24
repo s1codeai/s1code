@@ -340,7 +340,7 @@ test("Welcome only mounts nearby projects and keeps selections as their rows are
   await expect(toggle(2)).toBeChecked();
 });
 
-test("welcome offers local setup guidance for drivers without an installer", async ({ page }) => {
+test("welcome installs every agent it can and links to a guide for the rest", async ({ page }) => {
   const requests: string[] = [];
   const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy", "grok"];
   await intercept(page, ({ op }, _reply, forward) => {
@@ -352,8 +352,8 @@ test("welcome offers local setup guidance for drivers without an installer", asy
   await id("nav-settings").click();
   await id("settings-nav-about").click();
   await id("about-open-welcome").click();
-  for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install guide");
-  for (const kind of ["claude", "codex", "agy", "grok"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
+  await expect(id("welcome-install-dsh")).toHaveText("Install guide");
+  for (const kind of ["claude", "codex", "agy", "grok", "opencode", "pi"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
   await id("welcome-install-acp").click();
   await expect(id("agent-command-acp")).toBeVisible();
   await expect(id("settings-row-settings.provider.command-acp")).toBeFocused();
@@ -475,10 +475,10 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
   await openSeededThread(page);
   await id("nav-settings").click();
   await id("settings-nav-agents").click();
-  await expect(id("provider-row-grok")).toContainText("Not found");
+  await expect(id("provider-row-grok")).toContainText("Not installed");
   await refreshed.promise;
   expect(checks).toBe(1);
-  await expect(id("provider-fix-grok")).toHaveText("Locate…");
+  await expect(id("provider-fix-grok")).toHaveText("Install");
   await comeBackWith(grok(true, "unauthenticated"));
   await expect(id("provider-fix-grok")).toHaveText("Sign in");
   await id("provider-fix-grok").click();

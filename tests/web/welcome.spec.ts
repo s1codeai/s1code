@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { observePeer, startPeer } from "./daemon";
+import { addWithLink, closeAddMachine, openLinkWay } from "./pairing";
 
 const alpha = "/work/alpha";
 const beta = "/work/beta";
@@ -93,15 +94,9 @@ test("first launch offers a machine without opening hidden navigation or reading
   const fixture = await history(page, true);
   await page.goto("/");
   await expect(page.getByTestId("welcome")).toBeVisible();
-  await page.getByTestId("welcome-join-computer").click();
-  await expect(page.getByTestId("pair-link").locator("input")).toBeFocused();
-  await page.getByTestId("pair-cancel").click();
-  await expect(page.getByTestId("welcome")).toBeVisible();
   await page.getByTestId("welcome-add-machine").click();
-  await expect(page.getByTestId("add-machine-link")).toBeVisible();
-  await page.getByTestId("add-machine-link").click();
-  await page.getByTestId("pair-cancel").click();
-  await page.getByTestId("settings-back").click();
+  await expect(await openLinkWay(page)).toBeFocused();
+  await closeAddMachine(page);
   await expect(page.getByTestId("welcome")).toBeVisible();
   await page.getByTestId("welcome-start").click();
   await expect(page.getByTestId("nav-settings")).toBeVisible();
@@ -109,14 +104,13 @@ test("first launch offers a machine without opening hidden navigation or reading
   await expect(page.getByTestId("nav-settings")).toBeVisible();
   await expect(page.getByTestId("welcome")).toHaveCount(0);
   await expect(page.getByTestId("empty-add-project")).toBeVisible();
-  await page.getByTestId("empty-join-computer").click();
-  await expect(page.getByTestId("pair-link").locator("input")).toBeFocused();
-  await page.getByTestId("pair-cancel").click();
-  await expect(page.getByTestId("pair-dialog")).toHaveCount(0);
+  await page.getByTestId("empty-add-machine").click();
+  await expect(await openLinkWay(page)).toBeFocused();
+  await closeAddMachine(page);
   expect(fixture.scans()).toBe(0);
 });
 
-test("losing the inviter after pairing does not ask a one-way browser to fix return access", async ({ page }) => {
+test("losing the inviter after pairing still finishes in a browser that only connects one way", async ({ page }) => {
   const peer = await startPeer();
   const owner = await observePeer(peer);
   try {
@@ -130,16 +124,15 @@ test("losing the inviter after pairing does not ask a one-way browser to fix ret
     });
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
-    await id("welcome-join-computer").click();
-    await id("pair-link").locator("input").fill(link.href);
-    await id("pair-continue").click();
-    await expect(id("pair-connect")).toHaveText("One way only");
-    await id("pair-connect").click();
-    await expect(id("pair-error")).toContainText("confirmation of your one-way connection");
-    await expect(id("pair-new-invitation")).toHaveCount(0);
-    await expect(id("pair-open-sharing")).toHaveCount(0);
-    await id("pair-cancel").click();
-    await expect(id("pair-dialog")).toHaveCount(0);
+    await id("welcome-add-machine").click();
+    await (await openLinkWay(page)).fill(link.href);
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-review")).toBeVisible();
+    await expect(id("add-machine-both")).toHaveCount(0);
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-ready")).toBeVisible();
+    await expect(id("add-machine-error")).toHaveCount(0);
+    await closeAddMachine(page);
     await expect(id("nav-settings")).toBeVisible();
   } finally {
     owner.close();
@@ -183,16 +176,17 @@ test("a fresh browser can accept an invitation without offering its host for ret
     await landing.close();
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
-    await id("welcome-join-computer").click();
-    await id("pair-link").locator("input").fill(link.href);
-    await expect(id("pair-link").locator("input")).toHaveAttribute("type", "password");
-    await id("pair-continue").click();
-    await expect(id("pair-preview")).toContainText("Desktop in studio");
-    await expect(id("pair-just-here")).toHaveCount(0);
-    await expect(id("pair-connect")).toHaveText("One way only");
+    await id("welcome-add-machine").click();
+    const input = await openLinkWay(page);
+    await input.fill(link.href);
+    await expect(input).toHaveAttribute("type", "password");
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-review")).toContainText("Desktop in studio");
+    await expect(id("add-machine-both")).toHaveCount(0);
     const answer = owner.call("remote.computer.wait", { id: grant.id });
-    await id("pair-connect").click();
-    await expect(id("pair-dialog")).toHaveCount(0);
+    await id("add-machine-submit").click();
+    await expect(id("add-machine-ready")).toContainText("Desktop in studio is ready");
+    await closeAddMachine(page);
     await expect(id("welcome")).toHaveCount(0);
     expect((await answer).address).toBeNull();
     expect(fixture.scans()).toBe(0);
@@ -226,10 +220,10 @@ test("a read-only computer stays visible without offering to create projects the
     await peer.run("environment", "name", "Read-only laptop");
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
-    await id("welcome-join-computer").click();
-    await id("pair-link").locator("input").fill(peer.invitation("orchestration:read").href);
-    await id("pair-continue").click();
-    await id("pair-connect").click();
+    await id("welcome-add-machine").click();
+    await addWithLink(page, peer.invitation("orchestration:read").href);
+    await expect(id("add-machine-next")).toHaveCount(0);
+    await closeAddMachine(page);
     const machine = page.getByTestId(/^empty-machine-/);
     await expect(machine).toContainText("Read-only laptop");
     await expect(machine).toContainText("Online");

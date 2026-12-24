@@ -57,7 +57,7 @@ test("a refused answer keeps the card, turns the button red and can be sent agai
   await expect(submit).toHaveText("Submit");
   await page.getByTestId("thread-title").hover();
   await submit.hover();
-  await expect(page.getByText("The host is busy", { exact: false }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("This machine is busy", { exact: false }).filter({ visible: true })).toBeVisible();
   answers.refuse = false;
   await submit.click();
   await expect(page.getByTestId("question-dock")).toHaveCount(0);
@@ -115,7 +115,7 @@ test("a refused decision leaves the approval open and the next one confirms it",
   await allow.click();
   await expect.poll(() => decisions.sent).toBe(1);
   await expect(allow).toBeEnabled();
-  await expect(allow).toHaveAccessibleDescription(/The host is busy/);
+  await expect(allow).toHaveAccessibleDescription(/This machine is busy/);
   decisions.refuse = false;
   await allow.click();
   await expect(page.getByTestId("approval-dock")).toHaveCount(0);

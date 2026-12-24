@@ -37,12 +37,13 @@ test("the app reads daemon capabilities before opening settings and refreshes th
   expect(after.result?.pid).not.toBe(before.result?.pid);
 });
 
-test("Restart daemon on This Mac brings the page back on a new process", async ({ page, baseURL }) => {
+test("Restart background service on This Mac brings the page back on a new process", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-nav-machines").click();
   const before = await call<Info>(origin, "daemon.info");
+  await page.getByTestId("env-remote-menu-local").click();
   const restart = page.getByTestId("env-restart");
   await expect(restart).toBeEnabled();
 

@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { once } from "node:events";
 import { framedSession } from "../connect/session.mjs";
 import { call, startPeer } from "./daemon";
-import { openMachines, pairFromMachines, pairInSettings } from "./pairing";
+import { deviceName, openMachines, pairFromMachines, pairInSettings } from "./pairing";
 import { clickAndWaitForHistory } from "./scenarios";
 import { holdUsage } from "./usage";
 
@@ -68,8 +68,10 @@ test("remote access separates browsing, settings changes and device administrati
     await expect(permissions).toHaveCount(0);
     await id(`env-remote-switch-${envId}`).click();
     await expect(permissions).toContainText("Custom");
-    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
-    await expect(id("sharing-machine")).toHaveCount(0);
+    await id("sharing-devices").click();
+    await expect(id("sharing-clients")).toContainText(deviceName + " (this device)");
+    await expect(id("sharing-connect-switch")).toHaveCount(0);
+    await expect(id("sharing-tailnet-direct")).toHaveCount(0);
     await expect(id("sharing-create")).toHaveCount(0);
     await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
     await id("settings-nav-browser").click();
@@ -90,6 +92,7 @@ test("remote access separates browsing, settings changes and device administrati
 });
 
 test("the machine name peers see survives renaming, switching views and reopening the editor", async ({ page, baseURL }) => {
+  const peer = await startPeer();
   const id = (key: string) => page.getByTestId(key);
   const origin = baseURL ?? "";
   const prior = await call<{ environment_name?: string }>(origin, "settings.get");
@@ -101,12 +104,17 @@ test("the machine name peers see survives renaming, switching views and reopenin
     await set("Office notebook");
     await page.goto("/");
     await openMachines(page);
+    await pairFromMachines(page, peer.invitation().href);
     const node = id("env-map-node-local");
+    await node.click();
     await expect(node).toHaveAccessibleName("Office notebook");
     await expect(id("env-remote-local")).toContainText("Host computer");
-    const edit = id("env-remote-rename-local");
     const input = id("env-rename-input").locator("input");
-    await edit.click();
+    const edit = async () => {
+      await id("env-remote-menu-local").click();
+      await id("env-remote-rename-local").click();
+    };
+    await edit();
     await expect(input).toHaveValue("Office notebook");
     await input.fill("Travel notebook");
     await id("env-rename-save").click();
@@ -115,12 +123,13 @@ test("the machine name peers see survives renaming, switching views and reopenin
     await expect(node).toHaveAccessibleName("Travel notebook");
     await id("env-map-list").click();
     await expect(node).toHaveAccessibleName("Travel notebook");
-    await edit.click();
+    await edit();
     await expect(input).toHaveValue("Travel notebook");
     await id("dialog-close").click();
     await expect(id("env-rename-dialog")).toHaveCount(0);
   } finally {
     await set(prior.result?.environment_name ?? "");
+    await peer.stop();
   }
 });
 
@@ -138,16 +147,14 @@ test("a remote machine can be renamed, pinned, switched off and shared from Mach
     await expect(card).toHaveAttribute("aria-selected", "true");
     await expect(status).toHaveText(/^Connected · /);
     await expect(id(`env-map-wire-${envId}-up`)).toHaveCount(1);
-    await expect(id(`env-remote-body-${envId}`)).toContainText("In use");
-    const connection = id(`env-connection-options-${envId}`);
-    await expect(connection).toHaveAttribute("aria-expanded", "false");
-    await expect(id(`env-ssh-${envId}`)).toHaveCount(0);
-    await connection.click();
-    await expect(id(`env-ssh-${envId}`)).toBeVisible();
-    await expect(id(`env-route-add-${envId}`)).toBeVisible();
-    await connection.click();
-    await expect(id(`env-ssh-${envId}`)).toHaveCount(0);
+    const ways = id(`env-ways-${envId}`);
+    await expect(ways.getByTestId("way-loopback")).toContainText("In use. The only way to reach it so far");
+    await ways.getByTestId("way-loopback-menu").click();
+    await expect(id("way-loopback-remove")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(id("way-loopback-remove")).toHaveCount(0);
 
+    await id(`env-remote-menu-${envId}`).click();
     await id(`env-remote-rename-${envId}`).click();
     await id("env-rename-input").locator("input").fill("Build box");
     await id("env-rename-save").click();
@@ -171,8 +178,8 @@ test("a remote machine can be renamed, pinned, switched off and shared from Mach
     await id(`env-remote-switch-${envId}`).click();
     await expect(status).toHaveText(/^Connected · /);
 
-    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
-    await expect(id(`env-permissions-${envId}`)).toContainText("Standard");
+    await id("sharing-devices").click();
+    await expect(id("env-map-details")).toContainText(deviceName + " (this device)");
     await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
     await page.getByTestId(/^sharing-client-details-/).click();
     const grants = page.getByTestId(/^sharing-client-scopes-/);
@@ -206,10 +213,6 @@ test("agent links use a separate grant and can be removed without disconnecting 
     await target.run("environment", "name", "Peer destination");
     await page.goto("/");
     await openMachines(page);
-    await id("machines-add").click();
-    await expect(id("add-machine-link")).toBeVisible();
-    await expect(id("add-machine-ssh")).toHaveCount(0);
-    await id("env-map-node-local").click();
     await pairFromMachines(page, source.invitation().href);
     await id("peer-add").click();
     await id("peer-target").click();
@@ -289,7 +292,7 @@ test("agent links use a separate grant and can be removed without disconnecting 
     await expect(row).toHaveCount(0);
     await expect(indirect).toHaveCount(0);
     await expect(id("env-map-link-details")).toHaveCount(0);
-    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+    await expect(id("sharing-devices")).toContainText("1 device");
   } finally {
     await Promise.all([source.stop(), target.stop()]);
   }
@@ -498,7 +501,7 @@ test("choosing a machine keeps the page where it is", async ({ page }) => {
     await page.mouse.move(700, 300);
     await page.mouse.wheel(0, -2_000);
     const local = id("env-map-node-local");
-    await expect(id("settings-page-machines").getByText("Machines", { exact: true })).toBeInViewport();
+    await expect(id("settings-page-machines").getByText("Machines", { exact: true }).first()).toBeInViewport();
     const place = await local.boundingBox();
     for (const node of [local, remote, remote, local]) {
       await node.click();
