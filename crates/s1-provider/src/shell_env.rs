@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
-use std::process::{Command, Stdio};
+use std::process::{ChildStdout, Stdio};
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
@@ -368,49 +368,82 @@ pub fn extract_environment_values(output: &str, names: &[&str]) -> Env {
 }
 
 #[cfg(unix)]
+fn probe_output(mut stdout: ChildStdout, deadline: Instant) -> Result<Vec<u8>, ReadError> {
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use std::os::fd::AsFd;
+
+    let mut output = Vec::new();
+    let mut buffer = [0; 8192];
+    loop {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(ReadError::Timeout)?;
+        let mut descriptors = [PollFd::new(stdout.as_fd(), PollFlags::POLLIN)];
+        match poll(
+            &mut descriptors,
+            PollTimeout::try_from(left).unwrap_or(PollTimeout::MAX),
+        ) {
+            Ok(0) => return Err(ReadError::Timeout),
+            Err(nix::errno::Errno::EINTR) => continue,
+            Err(_) => return Err(ReadError::Failed),
+            Ok(_) => (),
+        }
+        match stdout.read(&mut buffer) {
+            Ok(0) => return Ok(output),
+            Ok(n) if output.len() + n <= 1024 * 1024 => output.extend_from_slice(&buffer[..n]),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Ok(_) | Err(_) => return Err(ReadError::Failed),
+        }
+    }
+}
+
+#[cfg(unix)]
 fn run_capturing(
     program: &str,
     args: &[&str],
     env: &Env,
     timeout: Duration,
 ) -> Result<String, ReadError> {
-    use std::os::unix::process::CommandExt;
-    let mut child = Command::new(program)
-        .args(args)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|_| ReadError::Failed)?;
-    let mut stdout = child.stdout.take().ok_or(ReadError::Failed)?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
+    use process_wrap::std::{CommandWrap, ProcessSession};
+    let mut command = CommandWrap::with_new(program, |command| {
+        command
+            .args(args)
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
     });
+    let mut child = command
+        .wrap(ProcessSession)
+        .spawn()
+        .map_err(|_| ReadError::Failed)?
+        .into_inner();
     let deadline = Instant::now() + timeout;
-    let status = loop {
+    let output = child
+        .stdout()
+        .take()
+        .ok_or(ReadError::Failed)
+        .and_then(|pipe| probe_output(pipe, deadline));
+    loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => break None,
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => return Err(ReadError::Failed),
+            Ok(Some(status)) if status.success() => {
+                return output.map(|data| String::from_utf8_lossy(&data).into_owned());
+            }
+            Ok(Some(_)) => return output.and(Err(ReadError::Failed)),
+            Ok(None) if output.is_ok() && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            result => {
+                let _ = child.kill();
+                return output.and(Err(if result.is_err() {
+                    ReadError::Failed
+                } else {
+                    ReadError::Timeout
+                }));
+            }
         }
-    };
-    let Some(status) = status else {
-        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
-        let _ = nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGKILL);
-        let _ = child.wait();
-        return Err(ReadError::Timeout);
-    };
-    let output = reader.join().unwrap_or_default();
-    if !status.success() {
-        return Err(ReadError::Failed);
     }
-    Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
 #[cfg(unix)]
@@ -445,6 +478,54 @@ fn read_path_from_launchctl(env: &Env) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_probe_owns_a_session_without_the_calling_terminal() {
+        const PROBE: &str = "S1_TEST_LOGIN_PROBE_SESSION";
+        if std::env::var_os(PROBE).is_some() {
+            assert_eq!(nix::unistd::getsid(None).unwrap(), nix::unistd::getpid());
+            println!("detached probe");
+            return;
+        }
+        let mut env = inherited();
+        env.insert(PROBE.into(), "1".into());
+        let executable = std::env::current_exe().unwrap();
+        let output = run_capturing(
+            executable.to_str().unwrap(),
+            &[
+                "--exact",
+                "shell_env::tests::a_login_probe_owns_a_session_without_the_calling_terminal",
+                "--nocapture",
+            ],
+            &env,
+            LOGIN_SHELL_TIMEOUT,
+        )
+        .unwrap();
+        assert!(output.contains("detached probe"));
+    }
+
+    #[test]
+    fn a_background_job_holding_stdout_cannot_extend_the_login_probe_deadline() {
+        use std::os::fd::OwnedFd;
+        let (pipe, held) = std::io::pipe().unwrap();
+        let stdout = ChildStdout::from(OwnedFd::from(pipe));
+        let result = probe_output(stdout, Instant::now() + Duration::from_millis(20));
+        drop(held);
+        assert!(matches!(result, Err(ReadError::Timeout)));
+    }
+
+    #[test]
+    fn a_login_probe_rejects_an_oversized_profile() {
+        assert!(matches!(
+            run_capturing(
+                "/bin/dd",
+                &["if=/dev/zero", "bs=1024", "count=1025"],
+                &inherited(),
+                LOGIN_SHELL_TIMEOUT
+            ),
+            Err(ReadError::Failed)
+        ));
+    }
 
     #[test]
     fn expands_a_leading_tilde_only() {
