@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { joinDots, joinParts, tn } from "../../i18n/format";
 import type { PermissionMode } from "../../store/types";
 import { permissionHint, permissionLabel } from "../composer/permission";
-import { slot, type AgentState, type Ask, type FixAction, type FixLink, type Found, type Machine, type Phrases, type Running } from "./model";
+import { quiet, slot, type AgentState, type Ask, type FixAction, type FixLink, type Found, type Machine, type Phrases, type Quiet, type Running } from "./model";
 
 export const spaced = () => !locale().startsWith("zh");
 
@@ -27,6 +27,17 @@ export const stateWords: Record<AgentState, () => string> = {
   updating: () => t("welcome.state.updating"),
   failed: () => t("welcome.state.failed"),
 };
+
+const asking: Record<Ask, () => string> = {
+  wait: () => t("welcome.auth.starting"),
+  page: stateWords.browser,
+  open: stateWords.browser,
+  paste: stateWords.browser,
+  code: stateWords.browser,
+  checking: () => t("welcome.auth.verifying"),
+};
+
+export const statusOf = (agent: Found) => (agent.state === "browser" ? asking[agent.ask ?? "wait"]() : stateWords[agent.state]());
 
 export function phrases(): Phrases {
   return {
@@ -69,10 +80,17 @@ export function phrases(): Phrases {
       checking: stateWords.checking(),
       downloading: stateWords.downloading(),
       verifying: stateWords.verifying(),
-      browser: stateWords.browser(),
       terminal: stateWords.terminal(),
       updating: stateWords.updating(),
       failed: stateWords.failed(),
+    },
+    asking: {
+      wait: asking.wait(),
+      page: asking.page(),
+      open: asking.open(),
+      paste: asking.paste(),
+      code: asking.code(),
+      checking: asking.checking(),
     },
   };
 }
@@ -109,13 +127,11 @@ export const linkLabels: Record<FixLink, () => string> = {
 
 export type Said = { head?: string; text: string };
 
-const asks: Record<Ask, () => string> = {
-  wait: () => t("welcome.auth.starting"),
+const steps: Record<Exclude<Ask, Quiet>, () => string> = {
   page: () => t("welcome.fix.browserSub"),
   open: () => t("welcome.fix.openSub"),
   paste: () => t("welcome.fix.pasteSub"),
   code: () => t("welcome.fix.codeSub"),
-  checking: () => t("welcome.auth.verifying"),
 };
 
 export function trouble(agent: Found, failure: string | null): Said {
@@ -127,7 +143,7 @@ export function trouble(agent: Found, failure: string | null): Said {
       : { head: t("welcome.fix.signIn", { name }), text: t("welcome.fix.signInSub") },
     browser: () => {
       const ask = agent.ask ?? "wait";
-      return ask === "wait" || ask === "checking" ? { text: asks[ask]() } : { head: t("welcome.fix.browser", { name }), text: asks[ask]() };
+      return quiet(ask) ? { text: asking[ask]() } : { head: t("welcome.fix.browser", { name }), text: steps[ask]() };
     },
     terminal: () => ({ head: t("welcome.fix.terminal", { name }), text: t("welcome.fix.terminalSub") }),
     downloading: () => ({ head: t("welcome.fix.installing", { name }), text: t("welcome.fix.installingSub") }),

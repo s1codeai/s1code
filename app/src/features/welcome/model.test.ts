@@ -17,6 +17,7 @@ import {
   shelves,
   slot,
   stageOf,
+  type Ask,
   type Draft,
   type Flow,
   type Found,
@@ -74,8 +75,9 @@ const phrases: Phrases = {
   modes: { approvalRequired: "ask me first", autoAcceptEdits: "ask before commands", auto: "ask when risky", fullAccess: "just do it" },
   captions: {
     signin: "Needs sign-in", old: "Out of date", unknown: "No answer", checking: "Checking", downloading: "Downloading", verifying: "Verifying",
-    browser: "Waiting for your browser", terminal: "Waiting below", updating: "Updating", failed: "Not finished",
+    terminal: "Waiting below", updating: "Updating", failed: "Not finished",
   },
+  asking: { wait: "Starting", page: "Waiting for your browser", open: "Waiting for your browser", paste: "Waiting for your browser", code: "Waiting for your browser", checking: "Verifying sign-in" },
 };
 
 const draft = (patch: Partial<Draft>): Draft =>
@@ -201,6 +203,8 @@ test("the sentence stops after the agents until one of them can be used", () => 
   expect(signIn.lines[0]?.units[1]).toMatchObject({ usable: 0, caption: { text: "Needs sign-in" } });
   const fresh = sentence(draft({ scene: scene({ agents: [entry("Claude", "verifying", { fresh: true })] }) }));
   expect(fresh.lines[0]?.units[1]).toMatchObject({ usable: 0.78, caption: { text: "Verifying" } });
+  const asked = (ask: Ask) => sentence(draft({ scene: scene({ agents: [entry("Codex", "browser", { ask })] }) })).lines[0]?.units[1]?.caption?.text;
+  expect([asked("wait"), asked("page"), asked("code"), asked("checking")]).toEqual(["Starting", "Waiting for your browser", "Waiting for your browser", "Verifying sign-in"]);
   expect(read(sentence(draft({ scene: scene({ offline: true }) })).lines)).toEqual(["The service is not running."]);
 });
 
@@ -277,6 +281,9 @@ test("the small print follows what the pointer rests on, then what needs attenti
   expect(noteOf({ ...base, rest: "skip" })).toEqual({ code: "skip" });
   expect(noteOf({ ...base, rest: "agent:claude" })).toMatchObject({ code: "agentReady", agent: { id: "claude" } });
   expect(noteOf({ ...base, rest: "agent:codex" })).toMatchObject({ code: "fix", agent: { id: "codex" } });
+  const signing = (ask: Ask, rest: string | null = null) => noteOf({ ...base, rest, scene: scene({ agents: [entry("codex", "browser", { ask })] }) });
+  for (const ask of ["page", "open", "paste", "code"] as const) expect(signing(ask)).toMatchObject({ code: "fix", agent: { ask } });
+  for (const ask of ["wait", "checking"] as const) expect([signing(ask), signing(ask, "agent:codex")]).toEqual([null, null]);
   const calm = { ...base, scene: scene({ agents: [entry("claude", "ready")] }) };
   expect(noteOf(calm)).toBe(null);
   expect(noteOf({ ...calm, scene: scene({ agents: calm.scene.agents, history: "failed" }) })).toEqual({ code: "historyFailed" });

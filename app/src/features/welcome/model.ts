@@ -16,6 +16,9 @@ export function askOf(auth: Pick<AuthView, "phase" | "interaction">, opened: boo
 
 export const asksHere = (ask: Ask | null) => ask === "open" || ask === "paste" || ask === "code";
 
+export type Quiet = "wait" | "checking";
+export const quiet = (ask: Ask): ask is Quiet => ask === "wait" || ask === "checking";
+
 export type Flow = {
   install: InstallPhase | null;
   auth: Ask | null;
@@ -175,7 +178,8 @@ export type Phrases = {
   computers: (count: number) => string;
   theirProjects: (count: number) => string;
   modes: Record<PermissionMode, string>;
-  captions: Record<Exclude<AgentState, "ready">, string>;
+  captions: Record<Exclude<AgentState, "ready" | "browser">, string>;
+  asking: Record<Ask, string>;
 };
 
 export const slot = (name: string) => `\u27e6${name}\u27e7`;
@@ -247,7 +251,7 @@ function captionOf(agent: Found, phrases: Phrases): SentenceCaption | undefined 
   if (agent.state === "ready") return undefined;
   return {
     key: captionGroup[agent.state],
-    text: phrases.captions[agent.state],
+    text: agent.state === "browser" ? phrases.asking[agent.ask ?? "wait"] : phrases.captions[agent.state],
     failed: agent.state === "failed",
     busy: agent.state === "browser" || agent.state === "checking" || agent.state === "terminal",
   };
@@ -482,7 +486,7 @@ function restNote(input: NoteInput, full: boolean): Note | null {
   if (rest === "more" && first) return { code: "more", names: scene.agents.map((agent) => agent.name), first: first.name };
   if (rest.startsWith("agent:")) {
     const agent = scene.agents.find((candidate) => candidate.id === rest.slice(6));
-    if (agent) return agent.state === "ready" ? { code: "agentReady", agent } : { code: "fix", agent };
+    if (agent) return agent.state === "ready" ? { code: "agentReady", agent } : fixNote(agent);
   }
   if (rest === "machines" && scene.machines.length > 0) {
     const others = linked(scene.machines);
@@ -495,6 +499,10 @@ function restNote(input: NoteInput, full: boolean): Note | null {
   return null;
 }
 
+function fixNote(agent: Found): Note | null {
+  return agent.state === "browser" && quiet(agent.ask ?? "wait") ? null : { code: "fix", agent };
+}
+
 export function noteOf(input: NoteInput): Note | null {
   const { scene } = input;
   const full = isFull(scene);
@@ -504,7 +512,7 @@ export function noteOf(input: NoteInput): Note | null {
   const others = linked(scene.machines);
   if (!full) {
     if (stage.kind === "offline") return { code: "offline", stuck: stage.stuck, busy: stage.busy };
-    if (stage.kind === "fix") return { code: "fix", agent: stage.agent };
+    if (stage.kind === "fix") return fixNote(stage.agent);
     if (stage.kind !== "none") return { code: "looking" };
     const waiting = others.find((machine) => machine.state === "pending") ?? others.find((machine) => machine.state === "offline");
     if (!waiting || scene.installHere) return { code: "none" };
@@ -512,7 +520,7 @@ export function noteOf(input: NoteInput): Note | null {
   }
   const far = remoteFirst(scene);
   if (far) return far.state === "online" ? { code: "remoteFirst", machine: far } : { code: "machine", machine: far };
-  if (stage.kind === "fix") return { code: "fix", agent: stage.agent };
+  if (stage.kind === "fix") return fixNote(stage.agent);
   if (scene.history === "failed") return { code: "historyFailed" };
   const hot = needsYou(scene.machines);
   if (hot) return { code: "machine", machine: hot };

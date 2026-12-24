@@ -15,7 +15,7 @@ import { permissionHint, permissionIcons, permissionLabel, permissionModes } fro
 import { accountIdentity } from "../settings/providers/status";
 import { folderOf } from "../newthread/projectQuery";
 import { chatsOf, fixAction, isWorking, usable, type FixAction, type Found, type Machine } from "./model";
-import { countLine, machineLine, shortFix, stateWords } from "./words";
+import { countLine, machineLine, shortFix, stateWords, statusOf } from "./words";
 
 export type Guide = { kind: AgentKind; name: string };
 
@@ -54,7 +54,7 @@ export function AgentsPop(props: {
   const ready = () => usable(props.agents);
   const line = (agent: Found) => {
     const view = props.views.find((candidate) => candidate.agentId === agent.id);
-    return agent.state === "ready" ? (view && accountIdentity(view)) || stateWords.ready() : stateWords[agent.state]();
+    return agent.state === "ready" ? (view && accountIdentity(view)) || stateWords.ready() : statusOf(agent);
   };
   const offering = () => adding() || props.agents.length === 0;
   return (

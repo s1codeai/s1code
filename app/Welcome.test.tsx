@@ -200,6 +200,7 @@ test("signing in opens the page once on this computer and waits without asking f
   expect(app.enabled("id:welcome-key")).toBe(false);
   expect(app.shows("id:welcome-auth-codex")).toBe(false);
   expect(app.texts().some((text) => text.includes("The sign-in page is open."))).toBe(true);
+  expect(app.texts()).toContain("Waiting for your browser…");
   await app.press("id:welcome-link-reopen");
   await app.waitUntil(() => app.openedUrls().length === 2);
   await app.press("id:welcome-link-cancel");
