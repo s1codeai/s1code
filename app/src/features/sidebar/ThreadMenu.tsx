@@ -1,3 +1,4 @@
+import { openUrl } from "nsh";
 import { t } from "nsh/i18n";
 import { openWorkbench } from "../../shared/panes";
 import { openThread, startNewThreadOnBranch } from "../../store/selection";
@@ -51,6 +52,9 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
       <If when={isLive() && hasLocalCheckout(props.thread)}>
         <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
           disabled={!canMoveToWorktree(props.thread)} onSelect={() => void moveThreadToWorktree(props.thread)} />
+      </If>
+      <If when={props.thread.cloudUrl}>
+        {(url) => <MenuItem testID="thread-menu-cloud" icon="cloud" label={t("agent.openCloudPage")} onSelect={() => void openUrl(url())} />}
       </If>
       <MenuItem testID="thread-menu-linked" icon="pull-request" label={t("workbench.linked")}
         onSelect={() => {

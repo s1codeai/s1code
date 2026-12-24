@@ -3,7 +3,7 @@ import { isHostPath, LOCAL } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
 import type { MessageReference } from "../../ui/MessageText";
 import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
-import { relativePath, safeDecode } from "./paths";
+import { baseName, relativePath, safeDecode } from "./paths";
 
 export type FileLinkTarget = { path: string; line?: number };
 
@@ -169,7 +169,7 @@ export type LinkKind = "thread" | "file" | "pullRequest" | "issue";
 
 export const LINK_TAG = "s1link";
 
-const LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)|<?(https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/[1-9]\d*)\/?>?/g;
+const LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)|<?(https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/[1-9]\d*)\/?>?|<(?:a|video)\s(?:[^>]*?\s)?(?:href|src)="([^"\n]+)"[^>]*>(?:([^<\n]*)<\/(?:a|video)>)?/g;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const CODE_SPAN = /`+[^`]*`+/g;
 
@@ -218,11 +218,12 @@ export function forgeLabel(url: string): string | undefined {
 }
 
 function tagLink(match: RegExpExecArray, root: string | undefined): string | null {
-  const [, label, url, bare] = match;
-  const href = url ?? bare;
+  const [, label, url, bare, file, caption] = match;
+  const href = url ?? bare ?? file;
   if (!href) return null;
   const kind = linkKind(href, root);
-  const text = label?.replace(/`+/g, "") ?? forgeLabel(href);
+  if (file && kind !== "file") return null;
+  const text = file ? caption?.trim() || baseName(file) : label?.replace(/`+/g, "") ?? forgeLabel(href);
   if (!kind || !text) return null;
   return `<${LINK_TAG} kind="${kind}" href="${encodeURIComponent(href)}">${escapeHtml(text)}</${LINK_TAG}>`;
 }
@@ -262,7 +263,7 @@ function tagLine(line: string, root: string | undefined): string {
   return result + tagCode(line.slice(from), root);
 }
 
-const mayHaveLink = (text: string) => text.includes("](") || text.includes("http") || text.includes("`") || (text.includes(":") && BARE_SERVER.test(text));
+const mayHaveLink = (text: string) => text.includes("](") || text.includes("</") || text.includes("http") || text.includes("`") || (text.includes(":") && BARE_SERVER.test(text));
 
 function tagLines(markdown: string, root: string | undefined, fence: string | null) {
   const text = markdown

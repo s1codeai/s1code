@@ -306,8 +306,24 @@ impl EnvState {
             .is_some_and(|edits| edits.iter().any(|edit| edit.configuring))
     }
 
+    fn workspace_parents<'a>(
+        &'a self,
+        thread: &'a ThreadSummary,
+    ) -> impl Iterator<Item = &'a ThreadId> {
+        std::iter::successors(thread.provider_workspace_parent(), |id| {
+            self.thread(id)?.provider_workspace_parent()
+        })
+        .take(self.threads.len())
+    }
+
     pub fn preview<'a>(&self, thread: &'a ThreadSummary) -> std::borrow::Cow<'a, ThreadSummary> {
         let mut row = std::borrow::Cow::Borrowed(thread);
+        if let Some(cloud) = self
+            .workspace_parents(thread)
+            .find_map(|id| self.thread(id)?.cloud.as_ref())
+        {
+            row.to_mut().cloud = Some(cloud.clone());
+        }
         for edit in self.edits.get(&thread.thread_id).into_iter().flatten() {
             edit.show(row.to_mut());
         }
@@ -601,6 +617,7 @@ impl EnvState {
         incoming: impl IntoIterator<Item = (&'a ThreadId, Option<&'a ThreadSummary>)>,
     ) {
         let mut paths = BTreeSet::new();
+        let mut origins = BTreeSet::new();
         for (id, next) in incoming {
             if next.is_none() {
                 change.removed_threads.push(id.clone());
@@ -610,6 +627,12 @@ impl EnvState {
                 continue;
             }
             change.threads.push(id.clone());
+            if old.and_then(|row| row.cloud.as_ref()) != next.and_then(|row| row.cloud.as_ref())
+                || old.and_then(ThreadSummary::provider_workspace_parent)
+                    != next.and_then(ThreadSummary::provider_workspace_parent)
+            {
+                origins.insert(id.clone());
+            }
             if old.zip(next).is_some_and(|(before, after)| {
                 before.worktree_path == after.worktree_path
                     && before.worktree_removed == after.worktree_removed
@@ -625,7 +648,7 @@ impl EnvState {
                 }
             }
         }
-        if !paths.is_empty() {
+        if !paths.is_empty() || !origins.is_empty() {
             let related = self
                 .threads
                 .values()
@@ -633,6 +656,8 @@ impl EnvState {
                     row.worktree_path
                         .as_ref()
                         .is_some_and(|path| paths.contains(path))
+                        || (!origins.is_empty()
+                            && self.workspace_parents(row).any(|id| origins.contains(id)))
                 })
                 .map(|row| row.thread_id.clone())
                 .collect();
@@ -900,6 +925,7 @@ mod tests {
             project_id: ProjectId::from_raw("prj_1"),
             parent_thread_id: parent.map(ThreadId::from_raw),
             delegation_result: None,
+            cloud: None,
             title: id.into(),
             agent_id: "claude".into(),
             model_id: None,
@@ -929,6 +955,46 @@ mod tests {
             organization: Default::default(),
             created_at: 0,
             updated_at,
+        }
+    }
+
+    #[test]
+    fn only_native_children_share_their_provider_cloud_workspace() {
+        use s1_protocol::model::{CloudRun, CreationSource};
+        let mut env = EnvState::default();
+        let mut host = thread("host", None, 1);
+        host.cloud = Some(CloudRun {
+            url: Some("https://example.invalid/run".into()),
+        });
+        let mut native = thread("native", Some("host"), 2);
+        native.creation_source = CreationSource::Provider;
+        let mut nested = thread("nested", Some("native"), 3);
+        nested.creation_source = CreationSource::Provider;
+        let local = thread("local", Some("host"), 4);
+        for entry in [&host, &native, &nested, &local] {
+            env.threads.insert(entry.thread_id.clone(), entry.clone());
+        }
+        assert_eq!(env.preview(&native).cloud, host.cloud);
+        assert_eq!(env.preview(&nested).cloud, host.cloud);
+        assert!(env.preview(&local).cloud.is_none());
+        assert!(env.thread(&native.thread_id).unwrap().cloud.is_none());
+        for (seq, run) in [
+            (1, Some(CloudRun::default())),
+            (2, host.cloud.take()),
+            (3, None),
+        ] {
+            host.cloud = run;
+            let change = env.apply(
+                seq,
+                EnvEvent::ThreadUpserted {
+                    thread: Box::new(host.clone()),
+                },
+            );
+            assert!(change.threads.contains(&native.thread_id));
+            assert!(change.threads.contains(&nested.thread_id));
+            assert!(!change.threads.contains(&local.thread_id));
+            assert!(!change.reset_threads);
+            assert_eq!(env.preview(&nested).cloud, host.cloud);
         }
     }
 

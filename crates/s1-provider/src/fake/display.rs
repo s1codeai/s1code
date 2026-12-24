@@ -2,6 +2,8 @@ use std::io::Write;
 
 use super::scenarios::Gating;
 use super::*;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use s1_protocol::item::ContextResetReason;
 use serde_json::json;
 
@@ -29,6 +31,11 @@ h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:var(--muted-foreground)
 
 const HOSTILE_DIAGRAM: &str = "```mermaid\nflowchart LR\n  A[\"<img src='{probe}/diagram-image.png'>Input\"] --> B[Parser]\n  click A href \"{probe}/diagram-click\"\n```";
 
+const SAMPLE_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAANwAAABuCAIAAADDOuqoAAABK0lEQVR42u3awQnAIBBFQauym1RpJZZgBzkJnrSHBHSRgVeBzMXPptqGFKrkCQSlBKWglKAUlBKUglKCUoJSUEpQCkoJSkEphUX59il9DkpBKUEpKKEUlIISSkEpKKEUlBKUglKCUlBCKSgFJZSCUlBCKSglKAXlD5T5KToSlFBCCaWghBJKKHny0YESSpOQTEJQCkoJSkEpQSkooRSUghJKQSkooRSUkoMMBxlQQgkllFBCCSWUUApKKKGEUoJSUEpQCkooBaWghFJQCkooBaUEpaCUHGTomtMQKAUllFBCKSihhBJKQWkSkp1SUEIpKCUoBaUEpaCEUlAKSigFpaCEUlBKUApKKAWloJSiBKWglKAUlBKUglKCUlBKUEpQCkoJSkEpQSkopc0td7ByfOSc1dYAAAAASUVORK5CYII=";
+
+const CLOUD_REPORT: &str = "# Connection report\n\n| Path | Result |\n| --- | --- |\n| Tunnel | Connected in 1.2 s |\n| Direct | Refused by the firewall |\n\n![Desktop after the test](desktop.png)\n";
+const CLOUD_ANSWER: &str = "The tunnel works from the cloud machine and the direct route is blocked by its firewall. The findings are in `/opt/cursor/artifacts/report.md`.\n\n<img src=\"/opt/cursor/artifacts/desktop.png\" alt=\"Desktop after the test\" />\n\n<video src=\"/opt/cursor/artifacts/connection_test.mp4\"></video>\n\n<a href=\"/opt/cursor/artifacts/report.html\">Styled report</a>";
+
 #[derive(Clone, Copy)]
 pub(super) enum Sample {
     ToolsRich,
@@ -36,6 +43,7 @@ pub(super) enum Sample {
     Context,
     Attach,
     Browser,
+    CloudFiles,
 }
 
 impl Turn<'_> {
@@ -45,6 +53,7 @@ impl Turn<'_> {
             Sample::Render => self.render_sample().await,
             Sample::Browser => self.browser_sample().await,
             Sample::Context => self.context_sample().await,
+            Sample::CloudFiles => self.cloud_files_sample().await,
             Sample::Attach
                 if self.variant == Some(Variant::Demo) && self.attachments.is_empty() =>
             {
@@ -52,6 +61,38 @@ impl Turn<'_> {
             }
             Sample::Attach => self.attachment_list_sample().await,
         }
+    }
+
+    async fn cloud_files_sample(&mut self) -> Result<(), Stop> {
+        let folder = "/opt/cursor/artifacts";
+        for (name, text) in [("report.md", CLOUD_REPORT), ("report.html", SAMPLE_PAGE)] {
+            let path = format!("{folder}/{name}");
+            self.emit(DriverEvent::CloudFile {
+                path: path.clone(),
+                bytes: text.into(),
+            });
+            let key = self.key("file");
+            let body = self.edit(ActionCode::Create, &path, None, "", text);
+            self.tool(&key, ItemStatus::Completed, body);
+        }
+        let desktop = format!("{folder}/desktop.png");
+        self.emit(DriverEvent::CloudFile {
+            path: desktop.clone(),
+            bytes: STANDARD.decode(SAMPLE_PNG).unwrap_or_default(),
+        });
+        let key = self.key("image");
+        self.tool(
+            &key,
+            ItemStatus::Completed,
+            ItemBody::Generic {
+                viewed_image_path: Some(desktop.clone()),
+                action: ActionCode::Read,
+                tool: "read_file".into(),
+                target: Some(desktop),
+                result: None,
+            },
+        );
+        self.message(CLOUD_ANSWER).await
     }
 
     async fn tools_rich_sample(&mut self) -> Result<(), Stop> {
@@ -104,7 +145,7 @@ impl Turn<'_> {
     }
 
     fn show_sample_lookups(&mut self) {
-        let preview_image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAANwAAABuCAIAAADDOuqoAAABK0lEQVR42u3awQnAIBBFQauym1RpJZZgBzkJnrSHBHSRgVeBzMXPptqGFKrkCQSlBKWglKAUlBKUglKCUoJSUEpQCkoJSkEphUX59il9DkpBKUEpKKEUlIISSkEpKKEUlBKUglKCUlBCKSgFJZSCUlBCKSglKAXlD5T5KToSlFBCCaWghBJKKHny0YESSpOQTEJQCkoJSkEpQSkooRSUghJKQSkooRSUkoMMBxlQQgkllFBCCSWUUApKKKGEUoJSUEpQCkooBaWghFJQCkooBaUEpaCUHGTomtMQKAUllFBCKSihhBJKQWkSkp1SUEIpKCUoBaUEpaCEUlAKSigFpaCEUlBKUApKKAWloJSiBKWglKAUlBKUglKCUlBKUEpQCkoJSkEpQSkopc0td7ByfOSc1dYAAAAASUVORK5CYII="});
+        let preview_image = json!({"type":"image","mimeType":"image/png","data":SAMPLE_PNG});
         for (tool, action, target, result) in [
             (
                 "web_fetch",

@@ -14,6 +14,7 @@ use s1_protocol::workbench::{
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::{Engine, blocking};
+use crate::cloud_files;
 use crate::worktree::recovery::RestoreRequest;
 
 impl Engine {
@@ -137,9 +138,36 @@ impl Engine {
         &self,
         params: &WorkspaceFileParams,
     ) -> Result<WorkspaceFileContent, RpcError> {
-        let root = self.thread_workspace(&params.thread_id)?;
+        let path = self.thread_file(&params.thread_id, &params.path)?;
+        crate::workbench::files::read_at(&path, &params.path)
+    }
+
+    pub(crate) fn thread_file(&self, id: &ThreadId, path: &str) -> Result<PathBuf, RpcError> {
+        if let Some(copy) = self.cloud_copy(id, path)? {
+            return Ok(copy);
+        }
+        let root = self.thread_workspace(id)?;
         let private = self.home();
-        crate::workbench::files::read(&root, &params.path, &self.host_access(&private))
+        crate::workbench::files::resolve_readable(&root, path, &self.host_access(&private))
+    }
+
+    fn cloud_copy(&self, id: &ThreadId, path: &str) -> Result<Option<PathBuf>, RpcError> {
+        let home = self.home();
+        let absolute = cloud_files::is_absolute(path);
+        if let Some(host) = self.store().cloud_host(id)? {
+            let copy = cloud_files::find(&home, &host, path);
+            if copy.is_none() && (absolute || path.starts_with("~/")) {
+                return Err(RpcError::not_found("file", path));
+            }
+            return Ok(copy);
+        }
+        if !absolute || Path::new(path).exists() {
+            return Ok(None);
+        }
+        let children = self.store().cloud_children(id)?;
+        Ok(children
+            .iter()
+            .find_map(|child| cloud_files::find(&home, child, path)))
     }
 
     pub(crate) fn host_access<'a>(
@@ -149,11 +177,14 @@ impl Engine {
         crate::workbench::files::HostAccess {
             home: s1_provider::shell_env::home_from_env(self.shared.launcher.env()).map(Path::new),
             private: crate::engine::configured_home(private),
-            shared: vec![
+            shared: [
                 crate::attachments::dir(private),
                 crate::scratch::root(private),
                 self.default_worktrees_root(),
-            ],
+            ]
+            .into_iter()
+            .chain(cloud_files::root(private))
+            .collect(),
         }
     }
 
@@ -161,6 +192,9 @@ impl Engine {
         &self,
         params: &WorkspaceFileParams,
     ) -> Result<WorkspaceImageContent, RpcError> {
+        if let Some(copy) = self.cloud_copy(&params.thread_id, &params.path)? {
+            return crate::workbench::files::read_image_at(&copy, &params.path).map(Into::into);
+        }
         let root = self.thread_workspace(&params.thread_id)?;
         crate::workbench::files::read_image(&root, &params.path)
     }
@@ -199,13 +233,11 @@ impl Engine {
 
     pub(crate) fn open_editor(&self, params: &EditorOpenParams) -> Result<(), RpcError> {
         let root = self.thread_workspace(&params.thread_id)?;
-        let private = self.home();
-        let access = self.host_access(&private);
         let file = params
             .path
             .as_deref()
             .filter(|path| !path.is_empty())
-            .map(|path| crate::workbench::files::resolve_readable(&root, path, &access))
+            .map(|path| self.thread_file(&params.thread_id, path))
             .transpose()?;
         let locator = crate::workbench::editors::Locator::system(self.path_env());
         let launch = crate::workbench::editors::launch_for(

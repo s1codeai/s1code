@@ -183,6 +183,16 @@ async fn launch(
     args: &DelegateArgs,
     request: &str,
 ) -> ToolResult<(Launched, String, Isolation)> {
+    let isolation = args.isolation.unwrap_or(Isolation::Shared);
+    let strategy = match isolation {
+        Isolation::Shared => json!({"type":"root"}),
+        Isolation::Worktree => json!({"type":"worktree","startFromOrigin":true}),
+        Isolation::Cloud => {
+            return Err(ToolError::invalid(
+                "Choose a linked machine with target.environmentId or the provider's cloud with isolation \"cloud\".",
+            ));
+        }
+    };
     let project_id = project(cx, env, parent, target).await?;
     let selection = model(cx, env, parent, target).await?;
     let title = args
@@ -190,11 +200,6 @@ async fn launch(
         .as_deref()
         .and_then(first_line_title)
         .unwrap_or_else(|| parent.title.clone());
-    let isolation = args.isolation.unwrap_or(Isolation::Shared);
-    let strategy = match isolation {
-        Isolation::Shared => json!({"type":"root"}),
-        Isolation::Worktree => json!({"type":"worktree","startFromOrigin":true}),
-    };
     let mut launch = json!({"title":title,"message":task_prompt(&args.task,args.role),"clientRequestId":request,
         "projectId":project_id,"modelSelection":selection,"workspaceStrategy":strategy});
     if let Some(Inheritable::Value(value)) = args.runtime_mode {

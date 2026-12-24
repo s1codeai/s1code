@@ -98,6 +98,62 @@ impl Linked {
 }
 
 #[tokio::test]
+async fn a_cloud_run_cannot_move_its_parent_checkout_to_a_local_worktree() {
+    let host = Linked::handoff_fixture(false).await;
+    let id = &host.h.thread.thread_id;
+    let store = host.h.engine.store();
+    store
+        .set_cloud(id, &s1_protocol::model::CloudRun::default())
+        .unwrap();
+    let moved = host
+        .rpc
+        .request::<s1_protocol::ops::ThreadMoveToWorktree>(
+            &s1_protocol::worktree::ThreadMoveToWorktreeParams {
+                thread_id: id.clone(),
+                branch: Some("cloud-task".into()),
+                base_ref: Some("main".into()),
+                start_from_origin: Some(false),
+            },
+        )
+        .await;
+    let error = moved.unwrap_err();
+    assert_eq!(error.code, s1_protocol::ErrorCode::InvalidParams);
+    assert_eq!(error.params["reason"], "cloud_workspace");
+    assert!(store.thread(id).unwrap().worktree_path.is_none());
+}
+
+#[tokio::test]
+async fn a_provider_cloud_workspace_cannot_offer_the_local_checkout_for_handoff() {
+    let host = Linked::handoff_fixture(false).await;
+    let id = &host.h.thread.thread_id;
+    let run = s1_protocol::model::CloudRun {
+        url: Some("https://example.invalid/run".to_owned()),
+    };
+    host.h.engine.store().set_cloud(id, &run).unwrap();
+    let options = host
+        .rpc
+        .request::<PeerHandoffOptions>(&OptionsRequest {
+            thread_id: id.clone(),
+            item_id: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(options, Err(Problem::CloudWorkspace)),
+        "{options:?}"
+    );
+    let action = Action::Start {
+        environment_id: "another-machine".into(),
+        project_id: None,
+        item_id: None,
+    };
+    assert_eq!(host.decide(id, action).await, Err(Problem::CloudWorkspace));
+    let live = host.h.engine.store().thread(id).unwrap();
+    assert_eq!(live.cloud, Some(run));
+    assert!(live.handoff.is_none());
+}
+
+#[tokio::test]
 async fn a_handoff_carries_git_history_once_and_holds_to_the_link_until_adopted() {
     let a = Linked::handoff_fixture(false).await;
     let b = Linked::handoff_fixture(false).await;

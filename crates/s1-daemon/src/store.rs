@@ -257,7 +257,7 @@ const THREAD_SELECT: &str =
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
            AND (threads.status = 'waiting_approval' OR json_extract(payload_json, '$.by_message'))
-         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, handoff
+         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, cloud, handoff
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -294,7 +294,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
         worktree_recovery: r.json_opt(32)?,
-        handoff: r.json_opt(42)?,
+        handoff: r.json_opt(43)?,
         worktree_setup: r.parsed_opt(33, WorktreeSetup::parse)?,
         branch: r.get(11)?,
         local_checkout_branch: r.get(35)?,
@@ -302,6 +302,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         pull_requests: r.json_opt(36)?.unwrap_or_default(),
         issues: r.json_opt(37)?.unwrap_or_default(),
         delegation_result: r.json_opt(28)?,
+        cloud: r.json_opt(42)?,
         context_updated_at: r.get(29)?,
         pending_request: r.json_opt(30)?,
         background: r.json_opt(38)?.unwrap_or_default(),

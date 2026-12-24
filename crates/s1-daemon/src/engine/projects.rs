@@ -316,7 +316,7 @@ impl Engine {
         self.threads_to_delete(project_id, force)?;
         self.store().remove_project(project_id)?;
         self.repositories.known.locked().remove(project_id);
-        self.clean_up_checkpoints();
+        self.clean_up_deleted_threads();
         self.hub().publish_env(&EnvEvent::ProjectRemoved {
             project_id: project_id.clone(),
         });

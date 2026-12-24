@@ -58,7 +58,7 @@ function ChildMark(props: { thread: ThreadView }) {
   const kind = () => agentKind(props.thread.agentId, props.thread.envId);
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" needsYou={props.thread.waitingOnUser} testID={`glyph-${props.thread.threadId}`} />}>
-      <AgentLogo kind={kind()} size={14} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
+      <AgentLogo kind={kind()} size={14} cloud={props.thread.cloud} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
     </If>
   );
 }
@@ -175,7 +175,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       tone={isDone(props.thread) || child() ? "3" : "2"}
       selected={selected()}
       leading={
-        <View class="w-4.5 shrink-0 items-center">
+        <View class="min-w-4.5 shrink-0 items-center">
           <If when={!child()} else={<ChildMark thread={props.thread} />}>
             <StatusGlyph plan={shownPlan()} needsYou={needsYou()} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
           </If>

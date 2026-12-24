@@ -18,8 +18,9 @@ pub(super) fn spawn(config: SessionConfig, pace: Duration, profile: Profile) -> 
         format!("fake-{}-{session}", config.thread_key)
     });
     tokio::spawn(async move {
-        events.ready(native_id);
-        Session::new(config, pace, profile, events)
+        events.ready(&native_id);
+        let cloud = (config.cloud && config.resume.is_none()).then_some(native_id);
+        Session::new(config, pace, profile, cloud, events)
             .run(commands)
             .await;
     });
@@ -105,11 +106,18 @@ struct Session {
     turns: u32,
     context: u64,
     detached: Vec<String>,
+    cloud: Option<String>,
     events: EventSink,
 }
 
 impl Session {
-    fn new(config: SessionConfig, pace: Duration, profile: Profile, events: EventSink) -> Self {
+    fn new(
+        config: SessionConfig,
+        pace: Duration,
+        profile: Profile,
+        cloud: Option<String>,
+        events: EventSink,
+    ) -> Self {
         let turns = config
             .resume
             .as_ref()
@@ -133,6 +141,7 @@ impl Session {
             turns,
             context: context_tokens(0),
             detached: Vec::new(),
+            cloud,
             events,
         }
     }
@@ -147,6 +156,11 @@ impl Session {
                     ..
                 }) => {
                     self.turns += 1;
+                    if let Some(agent) = self.cloud.take() {
+                        self.events.emit(DriverEvent::CloudAgent {
+                            url: format!("https://example.com/agents/{agent}"),
+                        });
+                    }
                     let compacting = is_compact_command(&text);
                     if !compacting {
                         self.context =

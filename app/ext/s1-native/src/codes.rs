@@ -54,6 +54,7 @@ mirror!(
         Busy,
         Children,
         ReadOnly,
+        CloudWorkspace,
         Fenced,
         Invalid,
         Changed,

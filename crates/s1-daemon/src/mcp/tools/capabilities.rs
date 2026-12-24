@@ -1,7 +1,7 @@
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{AgentInfo, ModelInfo};
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::{InteractionMode, ProviderOption};
+use s1_protocol::task::{InteractionMode, Isolation, ProviderOption};
 use serde::{Deserialize, Serialize};
 
 use super::launch::MAX_BATCH_THREADS;
@@ -11,6 +11,7 @@ use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
 
 const LISTED_MODEL_LIMIT: usize = 8;
+const CLOUD_CONSTRAINT: &str = "`isolation:\"cloud\"` runs the task on the provider's cloud machine. The current branch must be on the remote, and uncommitted changes are pushed there on a temporary branch. A folder s1code did not create as a worktree must already be trusted in the provider's CLI. `target.options` do not apply.";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -44,6 +45,7 @@ struct Provider {
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted_models: Option<usize>,
     runtime_modes: Vec<PermissionMode>,
+    isolations: Vec<Isolation>,
     can_run_child_task: bool,
     can_run_cross_provider_child_task: bool,
     constraints: Vec<String>,
@@ -101,7 +103,13 @@ pub async fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
             agent.agent_id == thread.agent_id
                 || (agent.enabled && driver_kind(agent) != DriverKind::Fake)
         })
-        .map(|agent| provider(agent, &terms))
+        .map(|agent| {
+            provider(
+                agent,
+                &terms,
+                cx.linked.is_none() && agent.capabilities.cloud,
+            )
+        })
         .collect();
     Ok(Capabilities {
         parent_thread_id: Some(thread.thread_id.clone()),
@@ -124,7 +132,7 @@ pub async fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
     })
 }
 
-fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
+fn provider(agent: &AgentInfo, terms: &[String], cloud: bool) -> Provider {
     let kind = driver_kind(agent);
     let provider_text = fold(&format!(
         "{} {} {}",
@@ -165,12 +173,19 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
             .collect(),
         omitted_models: (omitted > 0).then_some(omitted),
         runtime_modes: agent.capabilities.permission_modes.clone(),
+        isolations: Isolation::ALL
+            .iter()
+            .copied()
+            .filter(|isolation| *isolation != Isolation::Cloud || cloud)
+            .collect(),
         can_run_child_task: ready,
         can_run_cross_provider_child_task: ready,
-        constraints: if ready {
-            Vec::new()
-        } else {
+        constraints: if !ready {
             vec![format!("{}.", unavailable_reason(agent))]
+        } else if cloud {
+            vec![CLOUD_CONSTRAINT.to_owned()]
+        } else {
+            Vec::new()
         },
     }
 }

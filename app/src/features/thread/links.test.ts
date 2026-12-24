@@ -49,6 +49,17 @@ test("streaming link markup matches full rendering across fences, rewrites and w
   expect(stream(edited, "/other", false)).toBe(tagInternalLinks(edited, "/other"));
 });
 
+test("file references written as HTML become file links", () => {
+  const link = (path: string, label: string) => `<s1link kind="file" href="${encodeURIComponent(path)}">${label}</s1link>`;
+  expect(tagInternalLinks('<a href="/opt/cursor/artifacts/report.html">Styled report</a>', "/repo"))
+    .toBe(link("/opt/cursor/artifacts/report.html", "Styled report"));
+  expect(tagInternalLinks('See <video controls src="/opt/cursor/artifacts/login_flow.mp4"></video> first', "/repo"))
+    .toBe(`See ${link("/opt/cursor/artifacts/login_flow.mp4", "login_flow.mp4")} first`);
+  for (const kept of ['`<a href="/tmp/a.md">a</a>`', '<a href="https://example.com/">site</a>', '<img src="/tmp/a.png" alt="A" />']) {
+    expect(tagInternalLinks(kept, "/repo")).toBe(kept);
+  }
+});
+
 test("thread links open their thread", () => {
   expect(threadTarget("s1-thread://v2/local/thr_A", "env_B")).toEqual({ envId: "local", threadId: "thr_A" });
   expect(threadTarget("s1-thread://v1/thr_B", "env_B")).toEqual({ envId: "env_B", threadId: "thr_B" });

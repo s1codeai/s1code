@@ -3,6 +3,7 @@ crate::string_enum! {
         Busy => "busy",
         Children => "children",
         ReadOnly => "read_only",
+        CloudWorkspace => "cloud_workspace",
         Fenced => "fenced",
         Invalid => "invalid",
         Changed => "changed",

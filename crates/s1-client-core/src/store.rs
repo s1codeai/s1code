@@ -517,6 +517,7 @@ mod tests {
                     project_id: ProjectId::from_raw("prj_1"),
                     parent_thread_id: None,
                     delegation_result: None,
+                    cloud: None,
                     title: "t".into(),
                     agent_id: "fake".into(),
                     model_id: None,

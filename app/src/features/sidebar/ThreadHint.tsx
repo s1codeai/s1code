@@ -104,7 +104,7 @@ function details(thread: ThreadView) {
   const project = projectOf(thread);
   const kind = gitHintKind(thread) ?? (project?.repositoryIdentity ? "unknown" : null);
   if (kind) return <>{location(thread, kind, false)}{gitBadge(thread, kind)}</>;
-  const agent = <AgentLogo kind={agentKind(thread.agentId, thread.envId)} mono="3" size={14} />;
+  const agent = <AgentLogo kind={agentKind(thread.agentId, thread.envId)} cloud={thread.cloud} mono="3" size={14} />;
   if (isScratchThread(thread) || !project) {
     return (
       <>

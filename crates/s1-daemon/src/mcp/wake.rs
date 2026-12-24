@@ -7,6 +7,7 @@ use s1_protocol::model::now_ms;
 use s1_protocol::task::CompletionDelivery;
 
 use super::notices::Notice;
+use crate::cloud_files;
 use crate::engine::Engine;
 use crate::store::{DelegatedTask, QueuedMessage, StoreResult, TaskUpdate};
 
@@ -241,6 +242,19 @@ fn withdraw_wake(engine: &Engine, parent: &ThreadId, wake: &str) -> StoreResult<
     Ok(())
 }
 
+pub(super) fn result_of(engine: &Engine, task: &DelegatedTask) -> Option<String> {
+    let mut result = task.summary.clone()?;
+    if let Some(child) = &task.child_thread_id
+        && let Some(copies) = cloud_files::kept(&engine.home(), child)
+    {
+        let copies = copies.display();
+        result.push_str(&format!(
+            "\n\nFiles it wrote or viewed on the cloud machine are copied to {copies}, at the same paths below that folder."
+        ));
+    }
+    Some(result)
+}
+
 pub fn wake_text(tasks: &[DelegatedTask]) -> String {
     let mut remaining = INLINE_RESULT_BYTES;
     tasks
@@ -289,6 +303,10 @@ pub async fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
         .tasks_for_parent(parent)?
         .into_iter()
         .filter(DelegatedTask::awaits_wake)
+        .map(|task| DelegatedTask {
+            summary: result_of(engine, &task),
+            ..task
+        })
         .collect();
     if due.is_empty() {
         return Ok(());

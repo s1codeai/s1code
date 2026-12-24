@@ -3154,6 +3154,12 @@ workbench.restore:
   en: "Restore split view"
   zh-CN: "还原分栏视图"
 
+agent.cloud:
+  en: "Runs in the cloud"
+  zh-CN: "在云端运行"
+agent.openCloudPage:
+  en: "Open cloud page"
+  zh-CN: "打开云端页面"
 chip.subagent:
   en: "Subagent"
   zh-CN: "子任务"
@@ -3209,6 +3215,10 @@ files.pause:
 files.typeSize:
   en: "%{type} · %{size}"
   zh-CN: "%{type} · %{size}"
+
+files.cloudOnly:
+  en: "This file is still on the cloud machine"
+  zh-CN: "这个文件还在云端机器上"
 
 files.offline:
   en: "Reconnect to preview this file"
@@ -6806,6 +6816,10 @@ move.children:
 move.readOnly:
   en: "This link is read-only."
   zh-CN: "这条关联只允许读取。"
+
+move.cloudWorkspace:
+  en: "This conversation uses a cloud workspace. Only workspaces on this machine can be moved."
+  zh-CN: "这条对话使用云端工作区，只能移交当前机器上的工作区。"
 
 move.fenced:
   en: "Take ownership on this machine before moving the conversation again."

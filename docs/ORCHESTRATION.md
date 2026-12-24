@@ -220,7 +220,7 @@ stateDiagram-v2
 | `completionDelivery` | `pending` / `claimed` / `delivered` | 已被 `task_status` 或 `s1_thread_read` 读过的结果不重复投递 |
 | `pendingQuestion`、`pendingApproval` | 请求 id、类别、所属 run | 审批冒泡到父线程；`wait` 遇到时结束等待 |
 | `model`、`executedModel`、`options` | 请求的 / provider 报告的 | 界面显示 |
-| `role`、`isolation`、`runtimeMode`、`interactionMode`、`title` | 派发参数 | 界面与审计 |
+| `role`、`isolation`、`runtimeMode`、`interactionMode`、`title` | 派发参数；`isolation` 比 T3 多一个 `cloud`（ARCHITECTURE.md §9.4） | 界面与审计 |
 | `remoteChild` | `{ environmentId, threadId, label }` | 派到其他环境的子任务 |
 | `resultContextTransferId` | 结果的上下文转移 id | 配合 `s1_thread_transfer` |
 | `clientRequestId` 回执 | 命令 id | 重试幂等 |
@@ -370,7 +370,8 @@ sequenceDiagram
 | 用户确认 | `s1_environment_link` 返回已有链接或持久化的请求卡片。请求编号按线程和提供方会话隔离，重试复用原卡片。只有用户能选择机器、确认权限或拒绝。处理结果和唤醒原线程的通知在同一事务内落盘，配对码不进工具结果和对话历史 |
 | 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 `https`；明文 `http` 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
 | 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
-| 远程子任务 | `delegate_task` 带 `target.environmentId` 时，对方开一个普通线程（带 `delegatedFrom`），本机保留任务行与 `remoteChild` 并跟随到结束，再照常唤醒父线程；`clientRequestId` 保证重试幂等（`RemoteDelegation.ts`） |
+| 远程子任务 | `delegate_task` 指定其他机器的 `target.environmentId` 时，对方开一个普通线程（带 `delegatedFrom`），本机保留任务行与 `remoteChild` 并跟随到结束，再照常唤醒父线程。`clientRequestId` 保证重试幂等（`RemoteDelegation.ts`） |
+| 执行位置 | 指定关联机器时，`orchestrator_capabilities` 只列出 `shared` 和 `worktree`。提供方的 `cloud` 是单独的执行位置，同时指定两种目标会在启动前报错。重启后分别恢复远端子任务和仍在运行的云端任务 |
 | 移交 | `s1_thread_handoff` 只能提议移交当前线程。用户决定是否移交、接收机器和项目。目标端要求可写的机器关联，历史和文件一起校验，`continuationPrompt` 作为新线程的首条续跑消息，保留来源，不计入用户发言。用户已批准但移交失败时通知原智能体一次。已移交副本可以按编号读取，常规列表和搜索只返回仍能继续的对话 |
 | 历史与身份 | 最近的用户消息与智能体答复受条数和字节预算限制，另带已结束子任务的报告。工具运行记录、密钥卡片、唤醒通知及原提供方会话标识留在源机。审批档位取源线程、关联及目标驱动可用范围中的较窄者 |
 | 接管 | 经受限关联抵达的线程保留来源限制，用户接管前无法借目标机的关联继续转移。发起移交的客户端已有对目标的独立管理权限时，核对两端的移交编号及线程身份后可直接接管。接管保留审批档位 |

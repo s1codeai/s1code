@@ -68,6 +68,8 @@ pub(super) enum Variant {
     Approval,
     Nested,
     Relay,
+    Cloud,
+    CloudFiles,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -186,6 +188,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "attach",
         "Echo received attachments and file mentions",
         &[Display(Sample::Attach)],
+    ),
+    scenario(
+        "cloud-files",
+        "Return a report, a page and a screenshot from a cloud machine",
+        &[Display(Sample::CloudFiles)],
     ),
     scenario("profile", "Show active capabilities", &[ShowProfile]),
     scenario("help", "List fake agent scenarios", &[Catalog]),
@@ -409,6 +416,8 @@ pub(super) const VARIANTS: &[(&str, &str, Variant)] = &[
     ("inbox-approval", "inbox", Variant::Approval),
     ("delegate-nested", "delegate", Variant::Nested),
     ("delegate-relay", "delegate", Variant::Relay),
+    ("delegate-cloud", "delegate", Variant::Cloud),
+    ("delegate-cloud-files", "delegate", Variant::CloudFiles),
 ];
 
 pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<Variant>)> {

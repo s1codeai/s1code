@@ -1,5 +1,7 @@
 #[path = "mcp/browser.rs"]
 mod browser;
+#[path = "mcp/cloud.rs"]
+mod cloud;
 mod common;
 #[path = "common/browser.rs"]
 mod preview_server;

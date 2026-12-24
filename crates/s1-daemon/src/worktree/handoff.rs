@@ -26,6 +26,9 @@ impl Engine {
 
     fn local_handoff_thread(&self, id: &ThreadId) -> Result<ThreadSummary, RpcError> {
         let thread = self.store().thread(id)?;
+        if self.store().cloud_host(id)?.is_some() {
+            return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "cloud_workspace"));
+        }
         if thread.handoff_frozen() {
             return Err(ErrorCode::ThreadBusy.into());
         }

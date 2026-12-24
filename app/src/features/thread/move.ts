@@ -11,7 +11,7 @@ export const moveRequest = signal<MoveRequest | null>(null);
 
 export const permitted = (envId: string) => hasPermission(envId, "accessWrite") && hasPermission(envId, "operate");
 export function offersMove(thread: ThreadView) {
-  return isLive() && !thread.archived && !thread.handoff?.active && !thread.handoff?.fenced && !thread.handoff?.frozen &&
+  return isLive() && !thread.cloud && !thread.archived && !thread.handoff?.active && !thread.handoff?.fenced && !thread.handoff?.frozen &&
     environmentOf(thread.envId)?.threadHandoff && permitted(thread.envId);
 }
 export const canMove = (thread: ThreadView) => !thread.busy && !thread.worktreeRemoved && !thread.worktreeSetup && !thread.runningSubagents;
@@ -29,6 +29,7 @@ export const moveProblem: Record<HandoffProblem, () => string> = {
   busy: () => t("move.busy"),
   children: () => t("move.children"),
   readOnly: () => t("move.readOnly"),
+  cloudWorkspace: () => t("move.cloudWorkspace"),
   fenced: () => t("move.fenced"),
   invalid: () => t("move.invalid"),
   changed: () => t("move.changed"),

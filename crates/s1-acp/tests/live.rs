@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use s1_acp::AcpProvider;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::task::BackgroundKind;
-use s1_provider::DriverEvent;
 use s1_provider::testing::{live, shutdown};
+use s1_provider::{DriverCommand, DriverEvent, Provider, SessionConfig};
 
 async fn check_background(provider: AcpProvider, cli: &str, model: &str, effort: Option<&str>) {
     let dir = tempfile::tempdir().unwrap();
@@ -134,4 +136,135 @@ fn assert_completed_tool(events: &[DriverEvent], name: &str) {
     });
     assert!(completed, "expected completed {name}: {events:?}");
     assert!(live::roster(events).is_empty(), "{events:?}");
+}
+
+#[tokio::test]
+#[ignore = "reads the finished Grok cloud agent named by S1_GROK_CLOUD_AGENT without starting one"]
+async fn live_grok_cloud_agent_reads_back() {
+    use s1_provider::testing::turn_ended;
+    let agent = std::env::var("S1_GROK_CLOUD_AGENT").unwrap();
+    let mut config = SessionConfig::new("live", std::env::current_dir().unwrap(), "grok");
+    config.env = std::env::vars().collect();
+    config.resume = Some(serde_json::json!({"agent": agent, "texts": 0}).to_string());
+    config.cloud = true;
+    let mut handle = AcpProvider::grok().start(config).await.unwrap();
+    handle.send(DriverCommand::Prompt(s1_provider::Prompt {
+        wake: true,
+        ..Default::default()
+    }));
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    let ended = loop {
+        let event = s1_provider::testing::next_within(&mut handle, Duration::from_secs(60)).await;
+        let kind = match &event {
+            DriverEvent::Tool { status, body, .. } if status.is_terminal() => {
+                let shown = serde_json::to_value(body).unwrap();
+                format!("{} {:?}", shown["kind"], status)
+            }
+            DriverEvent::Text { .. } => "text".into(),
+            DriverEvent::CloudFile { path, bytes } => format!("{path} {}", bytes.len()),
+            _ => "other".into(),
+        };
+        *counts.entry(kind).or_default() += 1;
+        if turn_ended(&event) {
+            break event;
+        }
+    };
+    eprintln!("{counts:#?}\n{ended:?}");
+    assert!(counts["text"] > 0);
+}
+
+#[tokio::test]
+#[ignore = "asks the finished Grok cloud agent named by S1_GROK_CLOUD_AGENT for a screenshot"]
+async fn live_grok_cloud_agent_returns_a_screenshot() {
+    use s1_provider::attachment::image_mime_from_bytes;
+    use s1_provider::testing::{turn_ended, until_within, user_prompt};
+    let agent = std::env::var("S1_GROK_CLOUD_AGENT").unwrap();
+    let mut config = SessionConfig::new("live", std::env::current_dir().unwrap(), "grok");
+    config.env = std::env::vars().collect();
+    config.model = Some("grok-4.7".into());
+    config.resume = Some(serde_json::json!({"agent": agent, "texts": 0}).to_string());
+    config.cloud = true;
+    let mut handle = AcpProvider::grok().start(config).await.unwrap();
+    handle.send(DriverCommand::Prompt(user_prompt(
+        "Take one screenshot of the current desktop to /opt/cursor/artifacts/screen_now.png and look at it with your read tool. Change nothing else. Then reply DONE.",
+    )));
+    let events = until_within(&mut handle, Duration::from_secs(120), turn_ended).await;
+    let screen = events.iter().find_map(|event| match event {
+        DriverEvent::CloudFile { path, bytes } if path.ends_with("screen_now.png") => Some(bytes),
+        _ => None,
+    });
+    assert!(image_mime_from_bytes(screen.unwrap()).is_some());
+}
+
+#[tokio::test]
+#[ignore = "starts a Grok cloud agent from the trusted, pushed checkout named by S1_GROK_CLOUD_REPO"]
+async fn live_grok_cloud_agent_takes_messages_and_stops() {
+    use s1_provider::testing::{turn_ended, until_within, user_prompt};
+    let wait = Duration::from_secs(180);
+    let working = |event: &DriverEvent| {
+        assert!(!turn_ended(event), "the turn ended early: {event:?}");
+    };
+    let mut config =
+        SessionConfig::new("live", std::env::var("S1_GROK_CLOUD_REPO").unwrap(), "grok");
+    config.model = Some("grok-4.7".into());
+    config.env = std::env::vars().collect();
+    config.cloud = true;
+    let mut handle = AcpProvider::grok().start(config.clone()).await.unwrap();
+    handle.send(DriverCommand::Prompt(user_prompt("This checks the connection only. Change no files, make no commits and start no agents. Run `sleep 20; date` six times, one command per step. Answer any message that arrives in between at once, then go on.")));
+    until_within(&mut handle, wait, |event| {
+        working(event);
+        matches!(
+            event,
+            DriverEvent::Tool {
+                status: ItemStatus::Running,
+                ..
+            }
+        )
+    })
+    .await;
+    handle.send(DriverCommand::Prompt(user_prompt(
+        "Drop the six runs. Run `sleep 90; date` once in the foreground instead.",
+    )));
+    until_within(&mut handle, wait, |event| {
+        working(event);
+        matches!(event, DriverEvent::Tool {
+            status: ItemStatus::Running, body: ItemBody::ExecCommand { command, .. }, ..
+        } if command.contains("sleep 90"))
+    })
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let stopped = until_within(&mut handle, wait, turn_ended).await;
+    assert!(
+        matches!(
+            stopped.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: s1_protocol::event::StopReason::Cancelled,
+                ..
+            })
+        ),
+        "{stopped:?}"
+    );
+    handle.send(DriverCommand::Prompt(user_prompt(
+        "Reply with the single word OTTER and nothing else.",
+    )));
+    let answered = until_within(&mut handle, wait, turn_ended).await;
+    let said: String = answered
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Text { key, delta, .. } if key == "agent_message_chunk" => {
+                Some(delta.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(said.contains("OTTER"), "{answered:?}");
+    assert!(
+        !answered
+            .iter()
+            .any(|event| matches!(event, DriverEvent::Tool {
+                body: ItemBody::ExecCommand { command, .. }, ..
+            } if command.contains("sleep"))),
+        "the follow-up repeated earlier steps: {answered:?}"
+    );
+    shutdown(handle).await;
 }

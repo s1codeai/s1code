@@ -358,6 +358,53 @@ async fn a_remote_delegate_runs_in_the_named_project_and_replays_as_one_task() {
 }
 
 #[tokio::test]
+async fn cloud_and_linked_machine_delegation_are_distinct_destinations() {
+    let parent = Linked::new(PermissionMode::FullAccess).await;
+    let remote = Linked::new(PermissionMode::FullAccess).await;
+    parent.add(&remote, Access::FullAccess).await;
+    let auth = token(&parent.h);
+    let local = call(&parent.h, &auth, "orchestrator_capabilities", json!({})).await;
+    assert_eq!(
+        local["providers"][0]["isolations"],
+        json!(["shared", "worktree", "cloud"])
+    );
+    let linked = call(
+        &parent.h,
+        &auth,
+        "orchestrator_capabilities",
+        json!({"environmentId":remote.id}),
+    )
+    .await;
+    let request = json!({"task":"Choose one destination", "isolation":"cloud",
+        "target":{"environmentId":remote.id,"projectId":remote.h.thread.project_id}});
+    let rejected = call(&parent.h, &auth, "delegate_task", request).await;
+    assert_eq!(rejected["code"], "invalid_request", "{rejected}");
+    assert!(
+        rejected.to_string().contains("target.environmentId"),
+        "{rejected}"
+    );
+    assert!(
+        parent
+            .h
+            .engine
+            .store()
+            .tasks_for_parent(&parent.h.thread.thread_id)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        linked["providers"][0]["isolations"],
+        json!(["shared", "worktree"]),
+        "{linked}"
+    );
+    assert!(
+        !linked["providers"][0]["constraints"]
+            .to_string()
+            .contains("cloud")
+    );
+}
+
+#[tokio::test]
 async fn remote_delegation_will_not_guess_a_project_or_use_an_unwritable_link() {
     let parent = Linked::new(PermissionMode::ApprovalRequired).await;
     let remote = Linked::new(PermissionMode::FullAccess).await;

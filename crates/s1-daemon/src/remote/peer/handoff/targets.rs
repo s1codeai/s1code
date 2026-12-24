@@ -3,6 +3,14 @@ use futures::stream::{self, StreamExt};
 use wire::{Answer, Operation, Project};
 
 pub(super) fn eligible(engine: &Engine, thread: &ThreadSummary) -> Result<(), Problem> {
+    if engine
+        .store()
+        .cloud_host(&thread.thread_id)
+        .map_err(storage)?
+        .is_some()
+    {
+        return Err(Problem::CloudWorkspace);
+    }
     if thread.archived
         || thread.worktree_setup.is_some()
         || thread.worktree_removed
