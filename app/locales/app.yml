@@ -1189,6 +1189,10 @@ failure.unknownThread:
   en: "This chat is no longer available"
   zh-CN: "这个对话已不可用"
 
+failure.terminalStart:
+  en: "Couldn’t start a terminal. Check the shell and workspace folder on the computer running this chat."
+  zh-CN: "终端启动失败。请在运行此对话的电脑上检查 Shell 和工作目录。"
+
 failure.generic:
   en: "Something went wrong"
   zh-CN: "出了点问题"

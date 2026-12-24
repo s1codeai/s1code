@@ -35,6 +35,7 @@ use crate::engine::Engine;
 use crate::store::Store;
 
 tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
+tokio::task_local! { pub(crate) static TERMINAL_VIEWER: uuid::Uuid; }
 
 const REPLY_FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
@@ -326,6 +327,7 @@ fn start_client(
         maintenance,
         principal,
         desktop_owner: None,
+        terminal_viewer: Default::default(),
         subscriptions: HashMap::new(),
         lagged,
     };
@@ -356,6 +358,7 @@ struct Client {
     maintenance: bool,
     principal: Principal,
     desktop_owner: Option<uuid::Uuid>,
+    terminal_viewer: crate::workbench::terminal::Viewer,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
 }
@@ -593,6 +596,7 @@ impl Client {
             TerminalAttach::NAME => self.terminal_attach(&request).await,
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
+                    self.terminal_viewer.detach(&p.terminal_id);
                     self.untrack(&StreamId::Terminal(p.terminal_id));
                     serde_json::json!(Empty {})
                 });
@@ -648,10 +652,12 @@ impl Client {
 
     async fn terminal_attach(&mut self, request: &Request) {
         let attached = request.params::<TerminalAttach>().and_then(|p| {
-            let (attachment, events) =
-                self.engine
-                    .terminals()
-                    .attach(&p.terminal_id, p.after, self.out.clone())?;
+            let (attachment, events) = self.engine.terminals().attach(
+                &p.terminal_id,
+                p.after,
+                self.out.clone(),
+                &mut self.terminal_viewer,
+            )?;
             let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
             Ok((value, StreamId::Terminal(p.terminal_id), events))
         });
@@ -748,6 +754,7 @@ impl Client {
         let operations = operations.clone();
         let bulk = Arc::downgrade(&self.bulk);
         let ordered = self.order.reserve(&request);
+        let viewer = self.terminal_viewer.id();
         let received = std::time::Instant::now();
         tokio::spawn(async move {
             let _queued = queued;
@@ -772,7 +779,9 @@ impl Client {
                     .await
                     .and_then(|v| v)
             } else {
-                SETUP_OWNER.scope(owner, engine.handle(&request)).await
+                TERMINAL_VIEWER
+                    .scope(viewer, SETUP_OWNER.scope(owner, engine.handle(&request)))
+                    .await
             };
             drop(_daemon);
             drop(turn);

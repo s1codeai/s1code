@@ -487,6 +487,7 @@ mirror!(
         LiveUnavailable,
         PermissionNotPending,
         SessionStartFailed,
+        TerminalStartFailed,
         InvalidPairingLink,
         PairingExpired,
         LearnedEnvironmentRoute,

@@ -208,6 +208,56 @@ async fn exit_code(events: &mut mpsc::UnboundedReceiver<EventFrame>, id: &Termin
 
 #[cfg(unix)]
 #[tokio::test]
+async fn the_shared_terminal_fits_every_attached_viewer_until_it_leaves() {
+    let h = setup().await;
+    let thread = create_thread(&h).await;
+    let id = open(&h.client, &thread).await.terminal_id;
+    let (peer, _events) = connect(&h.engine);
+    peer.hello("second screen").await.unwrap();
+    let resize = async |client: &DaemonClient, cols, rows| {
+        client
+            .request::<TerminalResize>(&TerminalResizeParams {
+                terminal_id: id.clone(),
+                cols,
+                rows,
+            })
+            .await
+            .unwrap();
+    };
+    attach(&h.client, &id, None).await;
+    resize(&h.client, 72, 42).await;
+    attach(&peer, &id, None).await;
+    resize(&peer, 130, 24).await;
+    assert_eq!(h.engine.terminals().size(&id).unwrap(), (72, 24));
+    attach(&h.client, &id, Some(0)).await;
+    resize(&peer, 144, 31).await;
+    assert_eq!(h.engine.terminals().size(&id).unwrap(), (72, 31));
+    h.client
+        .request::<TerminalDetach>(&TerminalRef {
+            terminal_id: id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.engine.terminals().size(&id).unwrap(), (144, 31));
+    resize(&h.client, 40, 18).await;
+    assert_eq!(h.engine.terminals().size(&id).unwrap(), (144, 31));
+    let (input, socket) = tokio::io::duplex(1 << 20);
+    let handler = tokio::spawn(handle_connection(h.engine.clone(), Connection::new(socket)));
+    let (transient, _events) = DaemonClient::over(Connection::new(input));
+    transient.hello("temporary window").await.unwrap();
+    attach(&transient, &id, None).await;
+    resize(&transient, 50, 19).await;
+    assert_eq!(h.engine.terminals().size(&id).unwrap(), (50, 19));
+    handler.abort();
+    assert!(handler.await.unwrap_err().is_cancelled());
+    assert_eq!(h.engine.terminals().size(&id).unwrap(), (144, 31));
+    peer.request::<TerminalClose>(&TerminalRef { terminal_id: id })
+        .await
+        .unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn terminal_runs_commands_replays_resizes_and_closes() {
     let mut h = setup().await;
     let thread = create_thread(&h).await;

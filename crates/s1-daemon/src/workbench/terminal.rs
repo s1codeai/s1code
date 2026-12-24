@@ -9,7 +9,9 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use s1_protocol::RpcError;
 use s1_protocol::ids::{TerminalId, ThreadId};
 use s1_protocol::rpc::EventFrame;
-use s1_protocol::terminal::{TerminalAttachment, TerminalEvent, TerminalSummary};
+use s1_protocol::terminal::{
+    CONPTY_CURSOR_QUERY, TerminalAttachment, TerminalEvent, TerminalSummary,
+};
 use s1_provider::shell_env::Env;
 use tokio::sync::{broadcast, mpsc};
 
@@ -139,6 +141,7 @@ struct Output {
 }
 
 type SharedOutput = Arc<Mutex<Output>>;
+type Input = Mutex<Box<dyn Write + Send>>;
 
 impl Output {
     fn append(&mut self, text: &str) {
@@ -168,12 +171,86 @@ pub struct Terminal {
     cwd: String,
     shell_pid: Option<u32>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    viewers: Mutex<HashMap<uuid::Uuid, Option<(u16, u16)>>>,
+    writer: Arc<Input>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     output: SharedOutput,
 }
 
+pub(crate) struct Viewer {
+    id: uuid::Uuid,
+    attached: HashMap<TerminalId, std::sync::Weak<Terminal>>,
+}
+
+impl Default for Viewer {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4(),
+            attached: HashMap::new(),
+        }
+    }
+}
+
+impl Viewer {
+    pub(crate) fn id(&self) -> uuid::Uuid {
+        self.id
+    }
+
+    fn attach(&mut self, terminal: &Arc<Terminal>) {
+        self.attached.retain(|_, t| t.strong_count() > 0);
+        self.attached
+            .insert(terminal.id.clone(), Arc::downgrade(terminal));
+        terminal.viewers.locked().entry(self.id).or_default();
+    }
+
+    pub(crate) fn detach(&mut self, id: &TerminalId) {
+        if let Some(terminal) = self.attached.remove(id).and_then(|t| t.upgrade()) {
+            terminal.leave(self.id);
+        }
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        for terminal in self.attached.values().filter_map(std::sync::Weak::upgrade) {
+            terminal.leave(self.id);
+        }
+    }
+}
+
+fn shared_size(viewers: &HashMap<uuid::Uuid, Option<(u16, u16)>>) -> Option<(u16, u16)> {
+    viewers
+        .values()
+        .flatten()
+        .copied()
+        .reduce(|(x, y), (cols, rows)| (x.min(cols), y.min(rows)))
+}
+
 impl Terminal {
+    fn leave(&self, id: uuid::Uuid) {
+        let mut viewers = self.viewers.locked();
+        let previous = shared_size(&viewers);
+        viewers.remove(&id);
+        if let Some(size) = shared_size(&viewers)
+            && Some(size) != previous
+            && let Err(error) = self.apply_size(size)
+        {
+            tracing::warn!(terminal=?self.id, ?error, "could not restore the shared terminal size");
+        }
+    }
+
+    fn apply_size(&self, (cols, rows): (u16, u16)) -> Result<(), RpcError> {
+        self.master
+            .locked()
+            .resize(PtySize {
+                cols,
+                rows,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(RpcError::internal)
+    }
+
     fn summary(&self, process: Option<String>) -> TerminalSummary {
         TerminalSummary {
             terminal_id: self.id.clone(),
@@ -389,8 +466,7 @@ impl Terminals {
         let writer = Arc::new(Mutex::new(
             pair.master.take_writer().map_err(RpcError::internal)?,
         ));
-        #[cfg(windows)]
-        let dsr_writer = Arc::downgrade(&writer);
+        let dsr_writer = cfg!(windows).then(|| Arc::downgrade(&writer));
         let output = Arc::new(Mutex::new(Output {
             ring: Ring::new(REPLAY_BYTES),
             exited: None,
@@ -402,6 +478,7 @@ impl Terminals {
             cwd: cwd.display().to_string(),
             shell_pid: child.process_id(),
             master: Mutex::new(pair.master),
+            viewers: Mutex::default(),
             writer,
             killer: Mutex::new(child.clone_killer()),
             output: output.clone(),
@@ -410,15 +487,7 @@ impl Terminals {
         let reading = output.clone();
         std::thread::Builder::new()
             .name("s1-terminal-read".into())
-            .spawn(move || {
-                pump(
-                    reader,
-                    &reading,
-                    drained_tx,
-                    #[cfg(windows)]
-                    dsr_writer,
-                )
-            })
+            .spawn(move || pump(reader, &reading, drained_tx, dsr_writer))
             .map_err(RpcError::internal)?;
         let waiting = output;
         std::thread::Builder::new()
@@ -474,16 +543,28 @@ impl Terminals {
         if session.output.locked().exited.is_some() {
             return Ok(());
         }
-        session
-            .master
-            .locked()
-            .resize(PtySize {
-                rows: rows.max(1),
-                cols: cols.max(1),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(RpcError::internal)
+        let size = (cols.max(1), rows.max(1));
+        let mut viewers = session.viewers.locked();
+        let before = shared_size(&viewers);
+        let viewer = crate::rpc::server::TERMINAL_VIEWER.try_with(|id| *id).ok();
+        let Some(entry) = viewer.and_then(|id| viewers.get_mut(&id)) else {
+            return if before.is_none() {
+                session.apply_size(size)
+            } else {
+                Ok(())
+            };
+        };
+        let old = entry.replace(size);
+        let next = shared_size(&viewers);
+        if next != before
+            && let Err(error) = session.apply_size(next.unwrap_or(size))
+        {
+            if let Some(id) = viewer {
+                viewers.insert(id, old);
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub fn size(&self, id: &TerminalId) -> Result<(u16, u16), RpcError> {
@@ -528,13 +609,15 @@ impl Terminals {
         }
     }
 
-    pub fn attach(
+    pub(crate) fn attach(
         &self,
         id: &TerminalId,
         after: Option<u64>,
         out: mpsc::Sender<StreamPacket>,
+        viewer: &mut Viewer,
     ) -> Result<(TerminalAttachment, impl Future<Output = ()> + Send + use<>), RpcError> {
         let session = self.get(id)?;
+        viewer.attach(&session);
         let process = session.foreground();
         let (attachment, live, exited) = {
             let output = session.output.locked();
@@ -566,29 +649,49 @@ impl Terminals {
     }
 }
 
+fn conpty_start(
+    reader: &mut dyn Read,
+    writer: std::sync::Weak<Input>,
+    decoder: &mut Utf8Stream,
+) -> String {
+    let mut prefix = [0; CONPTY_CURSOR_QUERY.len()];
+    for (i, expected) in CONPTY_CURSOR_QUERY.bytes().enumerate() {
+        if let Err(error) = reader.read_exact(&mut prefix[i..=i]) {
+            if error.kind() != std::io::ErrorKind::UnexpectedEof {
+                tracing::debug!(%error, "could not read ConPTY startup");
+            }
+            return decoder.push(&prefix[..i]);
+        }
+        if prefix[i] != expected {
+            return decoder.push(&prefix[..=i]);
+        }
+    }
+    let Some(writer) = writer.upgrade() else {
+        return String::new();
+    };
+    let mut input = writer.locked();
+    if let Err(error) = input.write_all(b"\x1b[1;1R").and_then(|()| input.flush()) {
+        tracing::warn!(%error, "could not report the initial ConPTY cursor");
+        return decoder.push(&prefix);
+    }
+    String::new()
+}
+
 fn pump(
     mut reader: Box<dyn Read + Send>,
     output: &Mutex<Output>,
     drained: std::sync::mpsc::Sender<()>,
-    #[cfg(windows)] mut dsr_writer: std::sync::Weak<Mutex<Box<dyn Write + Send>>>,
+    dsr_writer: Option<std::sync::Weak<Input>>,
 ) {
     let mut decoder = Utf8Stream::default();
+    if let Some(writer) = dsr_writer {
+        append(output, &conpty_start(reader.as_mut(), writer, &mut decoder));
+    }
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => {
-                let chunk = &buf[..n];
-                #[cfg(windows)]
-                if chunk.windows(4).any(|window| window == b"\x1b[6n")
-                    && let Some(writer) = dsr_writer.upgrade()
-                {
-                    let mut guard = writer.locked();
-                    let _ = guard.write_all(b"\x1b[1;1R").and_then(|()| guard.flush());
-                    dsr_writer = std::sync::Weak::new();
-                }
-                append(output, &decoder.push(chunk));
-            }
+            Ok(n) => append(output, &decoder.push(&buf[..n])),
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
@@ -659,6 +762,58 @@ async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conpty_gets_one_startup_reply_and_viewers_never_replay_the_answered_query() {
+        #[derive(Clone, Default)]
+        struct Capture(Arc<Mutex<Vec<u8>>>);
+        impl Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.locked().write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let run = |first: &'static [u8], next: &'static [u8], windows: bool| {
+            let reply = Capture::default();
+            let writer: Arc<Input> = Arc::new(Mutex::new(Box::new(reply.clone())));
+            let reader = Box::new(first.chain(next));
+            let output = Mutex::new(Output {
+                ring: Ring::new(1024),
+                exited: None,
+                live: broadcast::channel(8).0,
+            });
+            let (drained, _) = std::sync::mpsc::channel();
+            pump(
+                reader,
+                &output,
+                drained,
+                windows.then(|| Arc::downgrade(&writer)),
+            );
+            let data = output.locked().ring.since(None).1;
+            let sent = reply.0.locked().clone();
+            (data, sent)
+        };
+        let expected = ("hello\x1b[6n".into(), b"\x1b[1;1R".to_vec());
+        let packet = b"\x1b[6nhello\x1b[6n";
+        for split in 0..=packet.len() {
+            assert_eq!(
+                run(&packet[..split], &packet[split..], true),
+                expected,
+                "split {split}"
+            );
+        }
+        assert_eq!(run(b"\x1b[6", b"", true), ("\x1b[6".into(), vec![]));
+        assert_eq!(
+            run(b"\x1b[", b"mhello\x1b[6n", true),
+            ("\x1b[mhello\x1b[6n".into(), vec![])
+        );
+        assert_eq!(
+            run(b"\x1b[6n", b"hello", false),
+            ("\x1b[6nhello".into(), vec![])
+        );
+    }
 
     #[cfg(unix)]
     #[test]

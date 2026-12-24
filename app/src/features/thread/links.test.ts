@@ -1,7 +1,14 @@
 import { expect, test } from "nsh/test";
 import { codeReference, createLinkTagger, fileTarget, linkReference, threadTarget } from "./links";
 import { splitStructured, stripAnsi } from "./ToolDetail";
-import { webLinks } from "./WebLinks";
+import { outputLinks, webLinks } from "./WebLinks";
+
+test("terminal redraws cannot append the next screen to a URL", () => {
+  const url = "https://example.test/guide";
+  const redraw = "\u001b[?25h\u001b[?25l\u001b[6;1H\u001b[?25h\u001b[?25l\u001b[8;38;58t\u001b[H";
+  expect(outputLinks(url + redraw + "Windows PowerShell\r\n" + url)).toEqual([url]);
+  expect(outputLinks("https://example.test/\u001b[33mguide\u001b[0m")).toEqual([url]);
+});
 
 const tagInternalLinks = createLinkTagger();
 

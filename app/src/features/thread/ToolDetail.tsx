@@ -15,8 +15,11 @@ import { scrollbarTheme } from "../../ui/scrollbar";
 
 const ANSI_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
 
-export function stripAnsi(text: string): string {
-  return text.includes("\u001b") ? text.replace(ANSI_PATTERN, "") : text;
+export function stripAnsi(text: string, separateCursorMoves = false): string {
+  if (!text.includes("\u001b")) return text;
+  if (!separateCursorMoves) return text.replace(ANSI_PATTERN, "");
+  return text.replace(ANSI_PATTERN, (sequence) =>
+    sequence.startsWith("\u001b[") && /[A-HJKSTdf]$/.test(sequence) ? " " : "");
 }
 
 function parsedJson(text: string): string | undefined {

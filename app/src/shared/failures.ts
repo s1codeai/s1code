@@ -7,6 +7,7 @@ const unknownThread = () => t("failure.unknownThread");
 const agentStartFailed = () => t("failure.agentStartFailed");
 
 const texts: Record<FailureCode, (detail?: string | null) => string> = {
+  terminalStartFailed: () => t("failure.terminalStart"),
   permissionNotPending,
   alreadyResolved: permissionNotPending,
   permissionExpired: permissionNotPending,

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{TerminalId, ThreadId};
 
+pub const CONPTY_CURSOR_QUERY: &str = "\x1b[6n";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalSummary {
     pub terminal_id: TerminalId,
