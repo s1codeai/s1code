@@ -22,6 +22,10 @@ Production uses `relay.s1code.dev`. Other stages use `relay-<stage>.s1code.dev`.
 
 The `prod` stage serves stable and nightly builds with the Clerk production instance and the Neon `prod` branch. Release builds embed the `prod` relay, Clerk instance and client ID, and debug builds and the Web client embed `dev-owner` (`crates/s1-protocol/src/connect.rs`). `dev-owner` uses the Clerk development instance and the Neon `dev-owner` branch, and runs only while someone develops against it: deploy it before testing S1 Connect from a debug build, and destroy it afterwards (the `Deploy S1 Connect relay` workflow with `action: destroy`, or `npm run destroy -- --stage dev-owner`). Destroying a stage keeps the zone and the database but not its signing key, so machines linked to it link again after the next deploy.
 
+The Worker asks Cloudflare to place it near the database (`aws:ap-southeast-1`), because one link takes dozens of queries and a Worker started in another region spends seconds on each round trip. Creating a tunnel gets 30 seconds on the relay and 35 seconds on the client, so the relay always answers first.
+
+An approved host request is spent when the link is made. If creating the link fails or the request is interrupted, the approval goes back and the host tries again on its own. Linking a machine again renews the date it was added.
+
 The public Clerk OAuth application for the device flow is configured with `S1CODE_CLERK_CLIENT_ID` on the Worker and client. The Worker checks the authenticated OAuth client ID before accepting an access-token subject. The interactive JWT flow uses the relay-specific Clerk audience. The recorded daemon and relay envelopes in `fixtures/connect-v1.json` use an isolated loopback deployment and disposable signing keys.
 
 ## Deploy

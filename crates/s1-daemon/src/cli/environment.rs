@@ -8,6 +8,7 @@ use s1_protocol::{ops::SettingsUpdate, settings::SettingsUpdateParams};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    #[command(about = "Show the name, or set a new one")]
     Name {
         name: Option<String>,
         #[arg(long, conflicts_with = "name")]

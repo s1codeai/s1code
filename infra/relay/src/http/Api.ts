@@ -143,6 +143,20 @@ export const layerDocsRedirectRoute = HttpRouter.add(
 );
 
 const RELAY_REQUEST_DEADLINE_MS = 9_000;
+const RELAY_PROVISIONING_DEADLINE_MS = 30_000;
+const provisioningRoutes = [
+  /^\/v1\/client\/environment-links$/u,
+  /^\/v1\/host-requests\/[^/]+\/link$/u,
+  /^\/v1\/environments\/[^/]+\/tunnel$/u,
+];
+
+const deadlineFor = (request: HttpServerRequest.HttpServerRequest) => {
+  const { pathname } = new URL(request.url, "http://relay");
+  return request.method === "POST" && provisioningRoutes.some((route) => route.test(pathname))
+    ? RELAY_PROVISIONING_DEADLINE_MS
+    : RELAY_REQUEST_DEADLINE_MS;
+};
+
 const relayRequestDeadline = <E, R>(
   httpEffect: Effect.Effect<
     HttpServerResponse.HttpServerResponse,
@@ -150,29 +164,22 @@ const relayRequestDeadline = <E, R>(
     HttpServerRequest.HttpServerRequest | R
   >,
 ) =>
-  httpEffect.pipe(
-    Effect.timeoutOption(Duration.millis(RELAY_REQUEST_DEADLINE_MS)),
-    Effect.flatMap(
-      Option.match({
-        onNone: Effect.fnUntraced(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          yield* Effect.logError("relay request exceeded deadline", {
-            "http.method": request.method,
-            "http.url": request.url,
-            "relay.request.deadline_ms": RELAY_REQUEST_DEADLINE_MS,
-          });
-          yield* Effect.annotateCurrentSpan({
-            "relay.request.deadline_exceeded": true,
-          });
-          return HttpServerResponse.jsonUnsafe(
-            { error: "relay_request_deadline_exceeded" },
-            { status: 504 },
-          );
-        }),
-        onSome: Effect.succeed,
-      }),
-    ),
-  );
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const deadline = deadlineFor(request);
+    const response = yield* httpEffect.pipe(Effect.timeoutOption(Duration.millis(deadline)));
+    if (Option.isSome(response)) return response.value;
+    yield* Effect.logError("relay request exceeded deadline", {
+      "http.method": request.method,
+      "http.url": request.url,
+      "relay.request.deadline_ms": deadline,
+    });
+    yield* Effect.annotateCurrentSpan({ "relay.request.deadline_exceeded": true });
+    return HttpServerResponse.jsonUnsafe(
+      { error: "relay_request_deadline_exceeded" },
+      { status: 504 },
+    );
+  });
 
 const annotateRelayEdgeLocation = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;

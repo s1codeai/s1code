@@ -1,11 +1,14 @@
 use clap::Subcommand;
 use s1_client_core::net::remote::account::{self, Config, Storage};
 use s1_daemon::{
-    remote::enrollment,
+    remote::enrollment::{self, LocalStatus},
     service::{self, ServiceCommand},
 };
-use s1_protocol::{connect::HostAction, ops::ConnectHost};
-use std::path::Path;
+use s1_protocol::{
+    connect::{HostAction, TunnelStatus, host_request::Status},
+    ops::{ConnectHost, ConnectWait},
+};
+use std::{path::Path, time::Duration};
 
 use s1_protocol::connect::{BUILT_IN_CLERK, BUILT_IN_CLIENT_ID, BUILT_IN_RELAY};
 
@@ -89,19 +92,7 @@ pub(crate) enum Command {
 
 pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Result<()> {
     if let Some(address) = args.address {
-        let relay = account::configured_relay()?;
-        if let Some(record) = enrollment::create(home, &relay, &address).await? {
-            let service = ensure_polling(home, socket).await;
-            print_request(&record, args.json, Some(&service));
-            if !args.json {
-                println!("Compare this code in S1 Connect on a device signed in to that account.");
-            }
-        } else if args.json {
-            println!("{}", serde_json::json!({"status": "already_linked"}));
-        } else {
-            println!("This machine is already linked to S1 Connect.");
-        }
-        return Ok(());
+        return join_account(home, socket, &address, args.json).await;
     }
     let cmd = args
         .command
@@ -169,7 +160,7 @@ pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Resul
         Command::Unlink {
             environment: Some(id),
         } => {
-            storage.active().await?.remove_link(&id, None).await?;
+            storage.active().await?.remove_link(&id).await?;
             return Ok(());
         }
         Command::Unlink { environment: None } => return disconnect(home, socket, &storage).await,
@@ -187,43 +178,152 @@ pub(crate) async fn run(home: &Path, socket: &Path, args: Args) -> anyhow::Resul
     Ok(())
 }
 
-async fn ensure_polling(home: &Path, socket: &Path) -> String {
-    if super::remote::client(socket).await.is_ok() {
-        return "Daemon running.".into();
-    }
-    match service::run(ServiceCommand::Install, home, Some(socket)).await {
-        Ok(status) if status.running => "Background service running.".into(),
-        Ok(_) => "Keep s1-daemon serve running to finish linking.".into(),
-        Err(error) => format!(
-            "Background service unavailable ({error}). Keep s1-daemon serve running to finish linking."
+struct Polling {
+    running: bool,
+    detail: String,
+}
+
+async fn join_account(home: &Path, socket: &Path, address: &str, json: bool) -> anyhow::Result<()> {
+    let created = match ask_to_join(home, socket, address).await {
+        Err(error) if !json => anyhow::bail!(explain(&error)),
+        created => created?,
+    };
+    match created {
+        Some(record) => {
+            let polling = ensure_polling(home, socket).await;
+            print_request(&record, json, Some(&polling));
+        }
+        None if json => println!("{}", serde_json::json!({"status": "already_linked"})),
+        None => println!(
+            "This machine is already connected to S1 Connect. To use another account, run s1-daemon connect unlink first."
         ),
+    }
+    Ok(())
+}
+
+async fn ask_to_join(
+    home: &Path,
+    socket: &Path,
+    address: &str,
+) -> anyhow::Result<Option<enrollment::Record>> {
+    let relay = account::configured_relay()?;
+    let created = enrollment::create(home, &relay, address).await?;
+    if created.is_none() && left_its_account(socket).await {
+        return enrollment::create(home, &relay, address).await;
+    }
+    Ok(created)
+}
+
+async fn left_its_account(socket: &Path) -> bool {
+    let Ok(client) = super::remote::client(socket).await else {
+        return false;
+    };
+    let leaving = async {
+        loop {
+            let host = client
+                .request::<ConnectHost>(&HostAction::Status)
+                .await
+                .ok()?;
+            match host.tunnel {
+                TunnelStatus::Unlinked | TunnelStatus::UnlinkPending => return Some(()),
+                TunnelStatus::Starting
+                | TunnelStatus::Online
+                | TunnelStatus::Recovering
+                | TunnelStatus::Unavailable => {
+                    if enrollment::reachable(&host.endpoint?).await {
+                        return None;
+                    }
+                }
+            }
+            client.request::<ConnectWait>(&host.revision).await.ok()?;
+        }
+    };
+    let left = tokio::time::timeout(Duration::from_secs(20), leaving).await;
+    left.is_ok_and(|left| left.is_some())
+}
+
+fn explain(error: &anyhow::Error) -> String {
+    let code = error.to_string();
+    match code.as_str() {
+        "invalid_address" => {
+            "Use the email address of your S1 Connect account, for example you@example.com.".into()
+        }
+        "host_request_rate_limited" => "Too many tries. Wait a minute, then run this again.".into(),
+        _ if error.chain().any(|cause| cause.is::<reqwest::Error>()) => {
+            "Could not reach S1 Connect. Check this machine's internet connection, then run this again."
+                .into()
+        }
+        _ => format!("S1 Connect could not take the request ({code}). Try again in a minute."),
     }
 }
 
-fn print_request(record: &enrollment::Record, json: bool, service: Option<&str>) {
+async fn ensure_polling(home: &Path, socket: &Path) -> Polling {
+    if let Ok(client) = super::remote::client(socket).await {
+        if let Err(error) = client.request::<ConnectHost>(&HostAction::Status).await {
+            tracing::warn!(%error, "could not tell the running daemon about the new host request");
+        }
+        return Polling {
+            running: true,
+            detail: "Daemon running.".into(),
+        };
+    }
+    match service::run(ServiceCommand::Install, home, Some(socket)).await {
+        Ok(status) if status.running => Polling {
+            running: true,
+            detail: "Background service running.".into(),
+        },
+        Ok(_) => Polling {
+            running: false,
+            detail: "Keep s1-daemon serve running to finish linking.".into(),
+        },
+        Err(error) => Polling {
+            running: false,
+            detail: format!(
+                "Background service unavailable ({error}). Keep s1-daemon serve running to finish linking."
+            ),
+        },
+    }
+}
+
+fn next_step(record: &enrollment::Record) -> &'static str {
+    match (record.status, &record.last_error) {
+        (LocalStatus::Relay(Status::Pending), _) => {
+            "One step left: in s1code on your computer, open Settings › Machines and approve this machine."
+        }
+        (LocalStatus::Relay(Status::Approved), None) => "Approved. Connecting now.",
+        (LocalStatus::Relay(Status::Approved), Some(_)) => {
+            "Approved, but not connected yet. Trying again."
+        }
+        (LocalStatus::Relay(Status::Linked), _) => "This machine is connected.",
+        (LocalStatus::Relay(Status::Rejected), _) => "The request was rejected in s1code.",
+        (LocalStatus::Relay(Status::Cancelled), _) => "The request was withdrawn.",
+        (LocalStatus::Relay(Status::Expired), _) => "The request expired. Run connect --for again.",
+        (LocalStatus::Failed, _) => "This machine could not connect. Run connect --for again.",
+    }
+}
+
+fn print_request(record: &enrollment::Record, json: bool, polling: Option<&Polling>) {
     if json {
         let mut result = serde_json::json!({
             "requestId": record.request_id, "status": record.status, "for": record.masked_address,
             "code": record.code(), "expiresAt": record.expires_at, "lastError": record.last_error,
         });
-        if let Some(service) = service {
-            result["service"] = service.into();
+        if let Some(polling) = polling {
+            result["service"] = polling.detail.as_str().into();
         }
         println!("{result}");
-    } else {
-        println!(
-            "S1 Connect request for {}\nStatus: {}\nVerification code: {}\nExpires: {}",
-            record.masked_address.escape_default(),
-            record.status,
-            record.code(),
-            record.expires_at.escape_default()
-        );
-        if let Some(service) = service {
-            println!("{}", service.escape_default());
-        }
-        if let Some(error) = &record.last_error {
-            println!("Last error: {}", error.escape_default());
-        }
+        return;
+    }
+    println!("{}", next_step(record));
+    if record.status == LocalStatus::Relay(Status::Pending) {
+        println!("  Code     {}  (s1code shows the same one)", record.code());
+    }
+    println!("  Account  {}", super::printable(&record.masked_address));
+    if let Some(polling) = polling.filter(|polling| !polling.running) {
+        println!("{}", super::printable(&polling.detail));
+    }
+    if let Some(error) = &record.last_error {
+        println!("  Problem  {}", super::printable(error));
     }
 }
 

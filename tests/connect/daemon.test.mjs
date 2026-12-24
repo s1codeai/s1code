@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, watch, writeFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import test from "node:test";
 import { session as openSession } from "./session.mjs";
 import { peer } from "./peers.mjs";
@@ -8,6 +9,12 @@ import { fakeRelay } from "./relay.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("base64url");
 const base64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+async function untilCleared(path) {
+  for await (const { filename } of watch(dirname(path), { signal: AbortSignal.timeout(30_000) })) {
+    if (filename === basename(path) && (await readFile(path, "utf8")) === "null") return;
+  }
+}
 
 function device() {
   const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -202,6 +209,11 @@ test(
     assert.equal(JSON.parse(await host.cmd("status")).tunnel, "unlink_pending");
     await viewer.cmd("unlink", "--environment", linked.environment_id);
     assert.deepEqual(JSON.parse(await viewer.cmd("list")), []);
+    await host.stop();
+    const forgotten = untilCleared(host.home + "/secrets/connect-link.json");
+    await host.restart();
+    await forgotten;
+    assert.equal(JSON.parse(await host.cmd("status")).tunnel, "unlinked");
     await viewer.cmd("logout");
     await assert.rejects(readFile(catalogPath(viewer)), {code: "ENOENT"});
   },

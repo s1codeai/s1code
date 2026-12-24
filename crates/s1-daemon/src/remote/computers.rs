@@ -39,7 +39,7 @@ impl Issuer {
         let grant = origin
             .grant(
                 engine,
-                &Grants::standard(),
+                &Grants::owner(),
                 &PairOptions::default(),
                 GrantKind::Computer,
             )

@@ -6,8 +6,22 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { peer } from "./peers.mjs";
 import { fakeRelay } from "./relay.mjs";
+import { observePeer } from "./session.mjs";
 
-test("a signed-in device verifies a headless host and the restarted daemon spends the approval once", async (t) => {
+async function untilOnline(host) {
+  const watcher = await observePeer(host);
+  try {
+    for (;;) {
+      const seen = await watcher.call("connect.host", { action: "status" });
+      if (seen.tunnel === "online") return;
+      await watcher.call("connect.wait", seen.revision);
+    }
+  } finally {
+    watcher.close();
+  }
+}
+
+test("a signed-in device verifies a headless host, which keeps its approval until the link is made and then spends it once", async (t) => {
   const relay = await fakeRelay();
   t.after(() => relay.close());
   const [host, viewer] = await Promise.all([
@@ -59,6 +73,11 @@ test("a signed-in device verifies a headless host and the restarted daemon spend
   await host.stop();
   await decide(approved, "approve");
   const id = (await readFile(host.home + "/environment-id", "utf8")).trim();
+  const unfinished = relay.leaveNextLinkUnfinished();
+  await host.restart();
+  await unfinished;
+  await host.stop();
+  assert.equal((await status()).status, "approved");
   await host.restart();
   await relay.untilReady(id, AbortSignal.timeout(30_000));
   assert.equal((await status()).status, "linked");
@@ -70,4 +89,21 @@ test("a signed-in device verifies a headless host and the restarted daemon spend
     method: "POST", body: JSON.stringify({ proof: "spent" }),
   })).status, 409);
   await assert.rejects(readFile(host.home + "/secrets/connect-account.json"), { code: "ENOENT" });
+
+  await untilOnline(host);
+  assert.equal(JSON.parse(await host.cmd("unlink")).tunnel, "unlink_pending");
+  const returning = await request();
+  assert.equal(returning.status, "pending");
+  await decide(returning, "approve");
+  await untilOnline(host);
+  relay.keepConnectorsAfterRemoval();
+  await viewer.cmd("unlink", "--environment", id);
+  const again = await request();
+  assert.equal(again.status, "pending");
+  assert.notEqual(again.requestId, approved.requestId);
+  assert.equal(JSON.parse(await host.cmd("status")).tunnel, "unlinked");
+  await assert.rejects(host.cmd("--for", "nobody"), /Use the email address of your S1 Connect account/);
+  await host.stop();
+  relay.close();
+  await assert.rejects(host.cmd("--for", "Owner@Example.Test"), /Could not reach S1 Connect/);
 });

@@ -169,6 +169,19 @@ async fn desktop_disconnect_keeps_work_alive_and_complete_quit_stops_only_the_lo
 }
 
 #[tokio::test]
+async fn an_existing_data_folder_becomes_private_when_the_daemon_starts() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let home = root.path().join("home");
+    fs::create_dir(&home).unwrap();
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o755)).unwrap();
+    let _daemon = start_ready(&home, &home.join("d.sock"), &["serve"]).await;
+    let mode = fs::metadata(&home).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
+#[tokio::test]
 async fn daemon_stop_acknowledges_then_exits_successfully() {
     for args in [&["serve"][..], &["serve", "--supervised"]] {
         let home = tempfile::Builder::new()

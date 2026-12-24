@@ -3,8 +3,8 @@ use s1_protocol::{
     ErrorCode, Op, RpcError,
     ops::{
         AccessGet, ComputerClaim, ComputerFinish, ConnectProof, DeviceLeave, DeviceRevoke,
-        DevicesList, Empty,
-        NetworkAccessConfigure, OtherSessionsRevoke, PairIssue, PairRevoke, SessionRevoke,
+        DevicesList, Empty, NetworkAccessConfigure, OtherSessionsRevoke, PairIssue, PairRevoke,
+        SessionRevoke,
     },
 };
 
