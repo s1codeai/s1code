@@ -52,7 +52,6 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   await app.waitFor("id:thread-issue-dialog", { state: "gone" });
   await app.press("id:tab-pr");
   await app.waitFor("id:pr-changes");
-  await app.press("id:toggle-details");
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary >> text:Reject empty keys");
   await app.press("id:tab-linked");

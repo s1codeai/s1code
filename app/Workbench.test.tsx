@@ -592,7 +592,7 @@ test("a tall composer neither clips a summary card nor meets the rail", async ()
   expect(box("composer-bar").x + box("composer-bar").width).toBeLessThanOrEqual(box("details-card").x);
 });
 
-test("one summary at a time, direct tools and a transient rail leave the reading pane intact", async () => {
+test("one summary at a time, and the rail beside the workbench stays until it is hidden", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("id:details-changes", { timeout: 10000 });
   expect(app.layout("id:details-card")?.width).toBe(28);
@@ -615,31 +615,34 @@ test("one summary at a time, direct tools and a transient rail leave the reading
   await app.keyboard.press("escape");
   await app.waitFor("id:environment-summary", { state: "gone" });
   expect(app.shows("id:details-card")).toBe(true);
-  await app.keyboard.press("escape");
-  await app.waitFor("id:details-card", { state: "gone" });
-  expect(app.shows("id:linked-items")).toBe(true);
-  await app.press("id:toggle-details");
+  await app.press("id:details-location");
+  await app.waitFor("id:environment-summary");
+  await app.press("id:thread-title");
+  await app.waitFor("id:environment-summary", { state: "gone" });
+  expect(app.shows("id:details-card")).toBe(true);
   await app.press("id:details-files");
   await app.waitFor("id:files-panel");
-  expect(app.shows("id:details-card")).toBe(false);
-  expect(app.shows("id:tab-linked")).toBe(true);
+  await app.press("id:tab-linked");
+  await app.waitFor("id:linked-items");
+  expect(app.shows("id:details-card")).toBe(true);
   await app.press("id:close-workbench");
-  await app.waitFor("id:details-card");
+  await app.waitFor("id:workbench", { state: "gone" });
   expect(app.shows("id:details-panel")).toBe(false);
   expect(app.shows("id:toggle-details")).toBe(false);
   await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card", { state: "gone" });
   expect(app.shows("id:toggle-details")).toBe(true);
   await app.keyboard.press("mod+alt+b");
-  await app.waitFor("id:files-panel");
-  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:linked-items");
   await app.waitFor("id:details-card");
-  await app.press("id:tab-linked");
+  await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card", { state: "gone" });
+  expect(app.shows("id:linked-items")).toBe(true);
   await app.press("id:close-workbench");
   await app.waitFor("id:workbench", { state: "gone" });
-  expect(app.storage()["details-card"]).toBe("0");
   expect(app.shows("id:details-card")).toBe(false);
+  expect(app.storage()["details-card"]).toBe("0");
+  expect(app.storage()["details-card-workbench"]).toBe("0");
 });
 
 test("the rail expands in place into one panel that stays open where it fits", async () => {
@@ -670,20 +673,57 @@ test("the rail expands in place into one panel that stays open where it fits", a
   expect(app.storage()["tools-expanded"]).toBe("0");
 });
 
-test("where the panel would cover the chat it stays open only until the next outside press", async () => {
+test("a panel that covers the chat stays until it is collapsed and docks once it fits", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 800, storage: {} });
+  const right = (id: string) => app.layout(`id:${id}`)!.x + app.layout(`id:${id}`)!.width;
+  const covers = () => right("composer-bar") > app.layout("id:tools-surface")!.x;
   await app.waitFor("id:tools-expand", { timeout: 10000 });
   await app.press("id:tools-expand");
   await app.waitFor("id:tools-panel");
   await app.press("id:thread-title");
-  await app.waitFor("id:tools-panel", { state: "gone" });
-  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.shows("id:tools-panel")).toBe(true);
+  expect(covers()).toBe(true);
   expect(app.storage()["tools-expanded"]).not.toBe("1");
-  await app.press("id:tools-expand");
-  await app.waitFor("id:tools-panel");
+  await app.setViewport(1800, 900);
+  await app.waitUntil(() => !covers());
+  await app.setViewport(1000, 800);
+  await app.waitUntil(covers);
   await app.keyboard.press("escape");
   await app.waitFor("id:tools-panel", { state: "gone" });
   expect(app.shows("id:details-card")).toBe(true);
+});
+
+test("collapsing a panel that covers the chat keeps the choice to dock it", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 800, storage: { "tools-expanded": "1" } });
+  await app.waitFor("id:tools-expand", { timeout: 10000 });
+  await app.press("id:tools-expand");
+  await app.waitFor("id:tools-panel");
+  await app.press("id:tools-collapse");
+  await app.waitFor("id:tools-panel", { state: "gone" });
+  await app.setViewport(1800, 900);
+  await app.waitFor("id:tools-panel");
+  await app.press("id:tools-collapse");
+  await app.waitFor("id:details-card");
+  expect(app.storage()["tools-expanded"]).toBe("0");
+});
+
+test("the tools take their own space beside a maximized workbench", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "details-card-workbench": "1" } });
+  const box = (id: string) => app.layout(`id:${id}`)!;
+  await app.waitFor("id:details-files", { timeout: 10000 });
+  await app.press("id:details-files");
+  await app.waitFor("id:files-panel");
+  await app.press("id:maximize-workbench");
+  const clear = (id: string) => box("files-panel").x + box("files-panel").width <= box(id).x;
+  await app.waitUntil(() => app.shows("id:details-card") && clear("details-card"));
+  expect(app.count("id:details-card")).toBe(1);
+  await app.press("id:tools-expand");
+  await app.waitUntil(() => app.shows("id:tools-surface") && clear("tools-surface"));
+  await app.press("id:tab-files");
+  expect(app.shows("id:tools-surface")).toBe(true);
+  await app.press("id:toggle-details");
+  await app.waitFor("id:tools-surface", { state: "gone" });
+  await app.waitUntil(() => box("files-panel").x + box("files-panel").width === box("workbench").x + box("workbench").width);
 });
 
 test("the chat yields room to the rail and the docked panel while its scroll bar stays at the edge", async () => {

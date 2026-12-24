@@ -1,5 +1,5 @@
 import { batch, signal, type Signal } from "nsh";
-import { dismissTools } from "./layout";
+import { toolPanel, uncoverWorkbench } from "./layout";
 import { json, persisted } from "../lib/persisted";
 import type { FileSubject } from "../store/assets";
 import { currentEnvId, currentThreadId } from "../store/selection";
@@ -193,7 +193,7 @@ function saveWorkbench(threadId: string, state: ThreadWorkbenchState) {
 }
 
 function saveThreadWorkbench() {
-  dismissTools();
+  uncoverWorkbench();
   if (displayedOwner) saveWorkbench(displayedOwner, snapshot());
 }
 
@@ -457,7 +457,7 @@ export function removePanes(ids: Set<string>) {
   const after = withoutPanes(before, ids);
   batch(() => {
     remember(removed);
-    dismissTools();
+    uncoverWorkbench();
     putTabs(owner, after);
   });
   return (pane: WorkbenchPane) => {
@@ -572,7 +572,7 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {
-  dismissTools();
+  toolPanel.set(null);
   workbenchFile.set(null);
   fileTargets.set(new Map());
   displayedOwner = threadId;

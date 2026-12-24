@@ -133,7 +133,7 @@ export function PullRequestThreadHost() {
       <Dialog open title={intent().failure ? t("review.prepareFailed") : t("review.preparing")}
         dismissLabel={intent().failure ? t("common.close") : t("common.cancel")} meta={intent().failure ? undefined : <Spinner tone="3" />}
         status={intent().failure ? <StatusLine status={errorStatus(intent().failure, { testID: "pr-preparing-failure" })} multiline /> : undefined}
-        testID="pr-preparing" onOpenChange={(open) => { if (!open) preparingRepair.set(null); }}>
+        sticky={!intent().failure} testID="pr-preparing" onOpenChange={(open) => { if (!open) preparingRepair.set(null); }}>
         <Txt tone="2" lines={2}>{intent().panel.title}</Txt>
         <Txt size="small" tone="3">{intent().panel.headBranch}</Txt>
       </Dialog>}

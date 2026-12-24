@@ -1,7 +1,7 @@
 import { Image, openUrl, resource, Scroll, signal, Video, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { copyFeedback, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, workbenchPanes } from "../../shared/panes";
@@ -20,7 +20,7 @@ import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { MermaidBlock } from "../../ui/Mermaid";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { AssetFrame } from "../../ui/RenderFrame";
-import { ResultPane, type ReaderPage, type ResultHost } from "../../ui/Result";
+import { PageReady, ResultPane, type ReaderPage, type ResultHost } from "../../ui/Result";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { type FailureSlot } from "../../ui/failure";
@@ -182,6 +182,8 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
   const asset = assetResource(() => props.subject);
   const failure = signal("");
   const failed = () => asset.value() === null || asset.value()?.url === failure();
+  const ready = PageReady();
+  watch(() => failed() || asset.offline() || (asset.value()?.kind ?? "image") !== "image", (settled) => { if (settled) ready(); });
   const retry = () => {
     failure.set("");
     asset.retry();

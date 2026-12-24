@@ -183,12 +183,12 @@ function imageEntries(items: ItemView[]): ImageEntry[] {
 function GalleryImage(props: { target: ImageTarget | null; name: string; area?: { width: number; height: number } }) {
   const { src } = chatImage(() => props.target);
   return (
-    <If when={src()} else={<View class="h-full w-full bg-surface-1" />}>
-      {(url) => (
-        <If when={props.area} else={<Image src={url()} role="image" accessibilityLabel={props.name} class="h-full w-full object-cover" />}>
-          {(area) => <LargeImage src={url()} name={props.name} area={area()} />}
-        </If>
-      )}
+    <If when={props.area} else={
+      <If when={src()} else={<View class="h-full w-full bg-surface-1" />}>
+        {(url) => <Image src={url()} role="image" accessibilityLabel={props.name} class="h-full w-full object-cover" />}
+      </If>
+    }>
+      {(area) => <LargeImage src={src()} name={props.name} area={area()} />}
     </If>
   );
 }

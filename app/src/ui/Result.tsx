@@ -1,7 +1,7 @@
-import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
-import { watch } from "../lib/reactive";
+import { sustained, watch } from "../lib/reactive";
 import { ControlRow } from "./ControlRow";
 import { IconButton } from "./IconButton";
 import { Pressable } from "./Pressable";
@@ -31,6 +31,9 @@ export type ResultHost = {
 };
 
 export const ResultContext = context<ResultHost | null>(null);
+export const PageReady = context<() => void>(() => {});
+
+const PAGE_HOLD_MS = 300;
 
 const activeActions = signal<object | null>(null);
 
@@ -56,25 +59,49 @@ export function dismissResult() {
   dismiss?.();
 }
 
+function Pages(props: { page: Pick<ReaderPage, "key" | "render">; area: () => Area }) {
+  const ready = signal(untracked(() => props.page));
+  const late = sustained(() => ready().key !== props.page.key, PAGE_HOLD_MS);
+  const shown = () => late() ? props.page.key : ready().key;
+  const mounted = () => ready().key === props.page.key ? [props.page] : [ready(), props.page];
+  return (
+    <Each of={mounted()} key={(page) => page.key}>
+      {(page) => {
+        const { key, render } = untracked(page);
+        const waiting = () => shown() !== key;
+        const report = () => untracked(() => { if (props.page.key === key) ready.set(props.page); });
+        return (
+          <View class="absolute inset-0 items-center justify-center" classList={{ "opacity-0": waiting() }}
+            style={{ pointerEvents: waiting() ? "none" : "box-none" }} accessibilityElementsHidden={waiting()}>
+            <PageReady.Provider value={report}>{render(props.area)}</PageReady.Provider>
+          </View>
+        );
+      }}
+    </Each>
+  );
+}
+
 function ReaderView(props: { reader: Reader; close: () => void }) {
   const area = signal<Area>({ width: 0, height: 0 });
   const pages = () => props.reader.pages?.list ?? [];
   const index = signal(props.reader.pages?.start ?? 0);
   const page = () => pages()[index()];
   const title = () => page()?.title ?? props.reader.title;
-  const render = () => page()?.render ?? props.reader.render;
   const turn = (step: number) => {
     const next = index() + step;
     if (next >= 0 && next < pages().length) index.set(next);
   };
   let closeButton: ViewRef | undefined;
   if (props.reader.byKeyboard) nextFrame(() => closeButton?.focus());
-  keymap.bind("escape", props.close, { when: "always", overFocused: true });
-  keymap.bind("arrowleft", () => turn(-1), { when: "always", overFocused: true });
-  keymap.bind("arrowright", () => turn(1), { when: "always", overFocused: true });
+  const inside = signal(false);
+  watch(inside, (focused) => keymap.bind({
+    escape: props.close,
+    arrowleft: () => turn(-1),
+    arrowright: () => turn(1),
+  }, focused ? { when: "always", overFocused: true } : { when: "notEditing" }));
   return (
     <View testID={props.reader.testID} class="absolute inset-0 z-30 overflow-hidden bg-background"
-      onTouchStart={event => event.stopPropagation()}>
+      onFocusIn={() => inside.set(true)} onFocusOut={() => inside.set(false)}>
       <View class="absolute inset-0" testID="result-backdrop" focusable={false} onPress={props.close} />
       <View style={{ pointerEvents: "box-none" }} class="h-11 shrink-0 flex-row items-center gap-2 pl-4 pr-2">
         <View class="flex-1 pointer-events-none"><Txt size="small" tone="3" lines={1} middle>{title()}</Txt></View>
@@ -103,12 +130,10 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
           <If when={area().height > 0 && area().width > 0}>
             <If when={props.reader.image} else={
               <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} smoothWheel class="max-h-full min-h-0 w-full shrink" contentClass="w-full">
-                {render()(area)}
+                {props.reader.render(area)}
               </Scroll>
             }>
-              <Each of={[page()?.key ?? props.reader.testID]} key={(key) => key}>
-                {() => render()(area)}
-              </Each>
+              <Pages page={page() ?? { key: props.reader.testID, render: props.reader.render }} area={area} />
             </If>
           </If>
         </View>

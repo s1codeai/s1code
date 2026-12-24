@@ -59,7 +59,7 @@ export function Topbar(props: { width: number; room: number; covered: boolean })
           </If>
           <View class="flex-1" />
           <If when={!props.covered}>
-            <ThreadTools thread={thread()} width={props.width} room={props.room} workbenchToggle={!workbenchOpen()} />
+            <ThreadTools thread={thread()} over="chat" width={props.width} room={props.room} workbenchToggle={!workbenchOpen()} />
           </If>
         </>
       )}

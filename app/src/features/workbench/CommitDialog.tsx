@@ -96,7 +96,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
     if (canBranch() && git.canSubmit()) void git.commit(true);
   };
   return (
-    <Dialog open={git.target() !== null} title={dialogTitle(git)} busy={git.busy()}
+    <Dialog open={git.target() !== null} title={dialogTitle(git)} busy={git.busy()} sticky={git.message().trim() !== ""}
       dismissLabel={t("common.cancel")} testID="git-commit-dialog"
       onOpenChange={(next) => { if (!next) git.target.set(null); }}
       onSubmit={primary} onAlternate={onBranch}

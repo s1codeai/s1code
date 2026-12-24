@@ -78,12 +78,9 @@ test("thread tools separate summaries and workbench navigation", async ({ page }
   await page.keyboard.press("Escape");
   await expect(id("details-panel")).toHaveCount(0);
   await expect(id("details-card")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await id("toggle-details").click();
   await expect(id("details-card")).toHaveCount(0);
   await expect(id("files-panel")).toBeVisible();
-  await id("toggle-details").click();
-  await id("tab-files").click();
-  await expect(id("details-card")).toHaveCount(0);
   await id("close-workbench").click();
   await expect(id("details-card")).toBeVisible();
   await expect(id("details-panel")).toHaveCount(0);
@@ -225,7 +222,7 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
   }
 });
 
-test("a hidden rail stays hidden after temporary recall on a narrow screen", async ({ page }) => {
+test("a rail hidden beside the chat stays hidden after it was shown over the workbench", async ({ page }) => {
   await page.setViewportSize({ width: 414, height: 810 });
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
   await page.goto("/");

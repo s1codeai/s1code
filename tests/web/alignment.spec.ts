@@ -58,7 +58,7 @@ for (const { covering, width } of [{ covering: true, width: 900 }, { covering: f
       expect(shade.x + shade.width).toBe(width - 8);
       expect(shade.y + shade.height).toBeLessThanOrEqual(composer.y);
       expect(surface.y + surface.height).toBeLessThanOrEqual(composer.y);
-      await page.getByTestId("conversation").click({ position: { x: 40, y: 400 } });
+      await page.getByTestId("tools-collapse").click();
       await expect(page.getByTestId("tools-surface")).toHaveCount(0);
       await expect(veil).toHaveCSS("opacity", "0");
     } else {
@@ -68,8 +68,8 @@ for (const { covering, width } of [{ covering: true, width: 900 }, { covering: f
   });
 }
 
-test("a panel over the maximized workbench fades the workbench up to the window edge", async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 760 });
+test("a panel over a narrow maximized workbench fades it up to the window edge", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 760 });
   await openSeededThread(page);
   await page.getByTestId("toggle-workbench").click();
   await page.getByTestId("launch-files").click();
@@ -80,8 +80,10 @@ test("a panel over the maximized workbench fades the workbench up to the window 
   await expect(veil).toHaveCSS("opacity", "1");
   const shade = (await veil.boundingBox())!;
   const tabs = (await page.getByTestId("close-workbench").boundingBox())!;
-  expect(shade.x + shade.width).toBe(1200);
+  expect(shade.x + shade.width).toBe(900);
   expect(shade.y).toBeGreaterThan(tabs.y + tabs.height);
+  await page.setViewportSize({ width: 1200, height: 760 });
+  await expect(veil).toHaveCSS("opacity", "0");
 });
 
 test("settings headers end on the line of the arrows below them", async ({ page }) => {
