@@ -90,6 +90,31 @@ diff --git a/crates/nsh-core/src/core/props.rs b/crates/nsh-core/src/core/props.
                      flags |= if label_only {
                          dirty::LABEL
                      } else {
+@@ -2573,6 +2578,6 @@
+                     }
+                     Prop::Secure(secure) => {
+                         c.secure = secure;
+-                        false
++                        true
+                     }
+                     Prop::KeyboardType(keyboard) => {
+diff --git a/crates/nsh-core/src/core/nodes.rs b/crates/nsh-core/src/core/nodes.rs
+--- a/crates/nsh-core/src/core/nodes.rs
++++ b/crates/nsh-core/src/core/nodes.rs
+@@ -719,6 +719,13 @@
+             return;
+         };
+         let shown = input.composing.as_deref().unwrap_or(&input.value);
++        let masked;
++        let shown = if input.config.secure {
++            masked = "•".repeat(shown.chars().count());
++            masked.as_str()
++        } else {
++            shown
++        };
+         let placeholder = shown.is_empty() && !input.config.placeholder.is_empty();
+         let text = self.input_text(
+             key,
 diff --git a/crates/nsh-core/src/core/apply.rs b/crates/nsh-core/src/core/apply.rs
 --- a/crates/nsh-core/src/core/apply.rs
 +++ b/crates/nsh-core/src/core/apply.rs
