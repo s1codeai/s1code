@@ -32,14 +32,15 @@ import { RemoteStatus } from "./RemoteStatus";
 import { openRenameDialog } from "./RenameDialog";
 
 const rows = {
-  restart: settingText("settings.env.restart", { aliases: [(locale) => desktopText("settings.env.thisMac", locale)] }),
-  keepAwake: settingText("settings.env.keepAwake"),
+  restart: settingText("settings.env.restart", { envId: LOCAL, aliases: [(locale) => desktopText("settings.env.thisMac", locale)] }),
+  keepAwake: settingText("settings.env.keepAwake", { envId: LOCAL }),
 };
 
 export const machineRows = () => localEnvironment() ? Object.values(rows) : [];
 
 export const machineEntry = (env: EnvironmentView) => settingText("settings.page.machines", {
-  scope: env.envId, label: environmentName(env), aliases: ["env.rename.action", "remote.route.add", "remote.ssh.title"],
+  scope: env.envId, envId: env.envId, label: environmentName(env),
+  aliases: env.kind === "remote" ? ["env.rename.action", "remote.route.add"] : ["env.rename.action"],
 });
 
 const links = { agents: settingText("machines.agentsHere"), worktrees: settingText("machines.worktreesHere") };

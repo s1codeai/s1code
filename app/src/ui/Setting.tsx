@@ -1,7 +1,7 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
-import { isNarrow } from "./layout";
+import { isWide } from "./layout";
 import { StatusLine, type Status } from "./Status";
 import type { RowHeight } from "./control";
 import { ControlRow } from "./ControlRow";
@@ -25,7 +25,7 @@ export function SettingsHeader(props: { title?: string; description?: string; le
             {props.titleTrailing}
           </View>
         </If>
-        <If when={props.description}>{(text) => <Txt tone="3" lines={isNarrow() ? undefined : 1}>{text()}</Txt>}</If>
+        <If when={props.description}>{(text) => <Txt tone="3" lines={isWide() ? 1 : undefined}>{text()}</Txt>}</If>
       </View>
       <If when={props.trailing}>
         <ControlRow height={28} spacing="buttons" class="min-h-7">{props.trailing}</ControlRow>
@@ -71,6 +71,7 @@ export type SettingRowProps = {
   nested?: boolean;
   top?: boolean;
   dense?: boolean;
+  selected?: boolean;
   editor?: JSX.Element;
   body?: JSX.Element;
   rowRef?: (view: ViewRef) => void;
@@ -89,9 +90,9 @@ export function SettingRow(props: SettingRowProps) {
       <View
         class="flex-row gap-4"
         classList={{
-          "items-center": props.top !== true && !isNarrow(),
+          "items-center": props.top !== true && isWide(),
           "items-start": props.top === true,
-          "flex-wrap items-center gap-y-2": isNarrow() && props.top !== true,
+          "flex-wrap items-center gap-y-2": !isWide() && props.top !== true,
           "min-h-11 py-2.5": props.dense !== true,
           "min-h-10 py-2": props.dense === true,
         }}
@@ -99,15 +100,15 @@ export function SettingRow(props: SettingRowProps) {
         <If when={props.leading}>
           <View class="-mr-1 min-w-5 shrink-0 items-center" classList={{ "ml-8": props.nested === true }}>{props.leading}</View>
         </If>
-        <View class="min-w-0 flex-1 gap-0.5" classList={{ "min-w-40": isNarrow() }}>
-          <If when={props.editor} else={<Txt lines={isNarrow() ? undefined : 1}>{props.title}</Txt>}>
+        <View class="min-w-0 flex-1 gap-0.5" classList={{ "min-w-40": !isWide() }}>
+          <If when={props.editor} else={<Txt lines={isWide() ? 1 : undefined}>{props.title}</Txt>}>
             {(editor) => editor()}
           </If>
-          <StatusLine status={props.status} hint={props.description} multiline={isNarrow()} />
+          <StatusLine status={props.status} hint={props.description} multiline={!isWide()} />
           {props.detail}
         </View>
         <If when={props.children}>
-          <ControlRow height={28} spacing="buttons" class={isNarrow() ? "ml-auto" : undefined}>{props.children}</ControlRow>
+          <ControlRow height={28} spacing="buttons" class={!isWide() ? "ml-auto" : undefined}>{props.children}</ControlRow>
         </If>
       </View>
       <If when={props.body}>
@@ -134,9 +135,10 @@ export function SettingRow(props: SettingRowProps) {
           ref={props.rowRef}
           disabled={props.disabled}
           expanded={props.expanded}
+          selected={props.selected}
           accessibilityLabel={props.title}
           onPress={press()}
-          class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
+          class={`group w-full hover:bg-surface-2 selected:bg-surface-2 disabled:opacity-40 ${focusRing}`}
         >
           <View class={settingCell}>{content()}</View>
         </BaseButton>
@@ -160,7 +162,7 @@ export function AddRow(props: { label: string; testID?: string; disabled?: boole
       disabled={props.disabled}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
+      class={`group w-full hover:bg-surface-2 selected:bg-surface-2 disabled:opacity-40 ${focusRing}`}
     >
       <View class={`min-h-11 flex-row items-center gap-3 ${settingCell}`}>
         <View class="min-w-5 shrink-0 items-center"><Icon name="plus" size={16} tone="3" hoverTone="1" /></View>
@@ -199,7 +201,7 @@ export function SettingHeroRow(props: {
           <Txt weight="medium" lines={1} shrink>{props.title}</Txt>
           {props.titleTrailing}
         </View>
-        <StatusLine status={props.status} hint={props.description} multiline={isNarrow()} />
+        <StatusLine status={props.status} hint={props.description} multiline={!isWide()} />
       </View>
       <If when={props.children}>
         <ControlRow height={28} spacing="buttons" class="ml-auto">{props.children}</ControlRow>

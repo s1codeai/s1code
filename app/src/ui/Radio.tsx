@@ -1,6 +1,5 @@
 import { View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
-import { isNarrow } from "./layout";
 import { focusRing, settingCell } from "./styles";
 import { Txt } from "./Txt";
 
@@ -32,7 +31,7 @@ export function RadioRows<V extends string>(props: {
               </View>
               <View class="min-w-0 flex-1 gap-0.5">
                 <Txt lines={1}>{option().label}</Txt>
-                <If when={option().description}>{(text) => <Txt size="small" tone="3" lines={isNarrow() ? undefined : 1}>{text()}</Txt>}</If>
+                <If when={option().description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
               </View>
             </View>
           </Radio>

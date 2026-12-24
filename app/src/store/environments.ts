@@ -27,6 +27,7 @@ export const setEnvironmentSshAlias = (envId: string, alias: string): Promise<Ac
 export const reorderEnvironmentRoutes = (envId: string, routeIds: string[]): Promise<ActionResult> => Client.reorderEnvironmentRoutes(envId, routeIds);
 export const removeEnvironmentRoute = (envId: string, routeId: string): Promise<ActionResult> => Client.removeEnvironmentRoute(envId, routeId);
 export const hostAccess = (envId: string): Promise<HostAccessView> => Client.hostAccess(envId);
+export const togglePairingScope = Client.togglePairingScope;
 export const createPairingLink = (envId: string, options: CreatePairingOptions): Promise<IssuedPairingLink> => Client.createPairingLink(envId, options);
 export const revokePairingLink = (envId: string, id: string): Promise<ActionResult> => Client.revokePairingLink(envId, id);
 export const revokeAuthorizedClient = (envId: string, id: string): Promise<ActionResult> => Client.revokeAuthorizedClient(envId, id);

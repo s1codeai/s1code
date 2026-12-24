@@ -18,11 +18,13 @@ import { addProjectIn } from "../../newthread/actions";
 import { openSubpage } from "../navigation";
 import { ownSettings } from "../projects/overrides";
 import { ProjectPage, projectRows } from "../projects/ProjectPage";
-import { Row, settingText, SwitchRow, Target } from "../rows";
+import { openWelcome } from "../../welcome/visit";
+import { LinkRow, Row, settingText, SwitchRow, Target } from "../rows";
 import { SettingsScope } from "../SettingsScope";
 
 const rows = {
   add: settingText("settings.project.add"),
+  history: settingText("welcome.history", { keywords: ["import projects", "导入项目", "history", "历史"] }),
   base: settingText("settings.project.base"),
   layout: settingText("settings.project.hostFolders", { keywords: ["ghq"] }),
 };
@@ -37,7 +39,7 @@ function ProjectRow(props: { project: ProjectView }) {
     <SettingRow
       testID={`workspace-${props.project.projectId}`}
       title={props.project.name}
-      description={shortPath(props.project.workspaceRoot)}
+      detail={<Txt size="small" tone="3" lines={1} middle>{shortPath(props.project.workspaceRoot)}</Txt>}
       leading={<Icon name="folder" size={16} tone="3" />}
       onPress={() => openSubpage({ kind: "project", envId: props.project.envId, projectId: props.project.projectId })}
     >
@@ -69,6 +71,10 @@ function ListPage() {
             {(project) => <ProjectRow project={project()} />}
           </VirtualRows>
         </If>
+      </SettingGroup>
+      <SettingGroup>
+        <LinkRow entry={rows.history} description={t("welcome.historyHint")} testID="workspace-import"
+          disabled={!hasPermission(settingsTarget(), "operate")} onPress={() => openWelcome("projects", settingsTarget())} />
       </SettingGroup>
       <SettingGroup label={t("settings.project.newProjects")}>
         <Row entry={rows.base}>

@@ -5,9 +5,10 @@ import { pending } from "../../lib/timers";
 import type { ConnectEnvironmentView, EnvironmentView } from "../../store/types";
 import { SettingGroup } from "../../ui/Setting";
 import { targetRow } from "../settings/navigation";
-import { AddMachine } from "./AddMachine";
+import { Target } from "../settings/rows";
+import { AddMachine, addMachineEntry } from "./AddMachine";
 import { CloudRow } from "./CloudRow";
-import { MachineDetail, machineEntry } from "./MachineDetail";
+import { MachineDetail } from "./MachineDetail";
 import { accessRevision, refreshAccess } from "./Access";
 import { usePeerLists } from "./map/peerLines";
 import { MachineMap } from "./map/MachineMap";
@@ -22,7 +23,7 @@ export function MachinesSection(props: {
   children?: JSX.Element;
 }) {
   const width = signal(0);
-  const adding = signal(false);
+  const adding = signal(targetRow() === addMachineEntry.id);
   let heading: ViewRef | undefined;
   const frame = pending();
   const show = () => frame.frame(() => heading?.reveal({ vertical: "nearest", animated: false }));
@@ -44,9 +45,10 @@ export function MachinesSection(props: {
     props.onSelect(arrived);
   });
   watch(targetRow, (target) => {
-    const found = props.machines.find((env) => machineEntry(env).id === target);
-    if (target) adding.set(false);
-    if (found) props.onSelect(found.envId);
+    if (target === addMachineEntry.id) {
+      adding.set(true);
+      show();
+    } else if (target) adding.set(false);
   });
   return (
     <View onLayout={({ bounds }) => width.set(bounds.size.width)} class="pt-5">
@@ -80,7 +82,7 @@ export function MachinesSection(props: {
         <If when={adding() || !ordered().length} else={
           <Each of={current()} key={(env) => env.envId}>{(env) => <MachineDetail env={env()} directory={directory} />}</Each>
         }>
-          <AddMachine />
+          <Target entry={addMachineEntry}><AddMachine /></Target>
         </If>
       </View>
       {props.children}

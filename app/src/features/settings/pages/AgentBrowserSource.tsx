@@ -5,7 +5,7 @@ import { confirmAndRun } from "../../../shared/confirm";
 import { failureText } from "../../../shared/failures";
 import { CopyButton } from "../../../shared/CopyButton";
 import { report } from "../../../shared/feedback";
-import { browserRuntime, saveBrowserSettings } from "../../../store/browser";
+import { browserRuntime, saveBrowserSettings, validBrowserSource } from "../../../store/browser";
 import type { ActionResult, BrowserIssue, BrowserRuntimeView, BrowserSource } from "../../../store/types";
 import { pressedSlot } from "../../../ui/failure";
 import { Button } from "../../../ui/Button";
@@ -40,15 +40,21 @@ const problems: Record<BrowserIssue, () => string> = {
 type CustomSource = "executable" | "connected";
 const current = () => scopedSettings().browser;
 
-function SourceDialog(props: { kind: CustomSource; env: string; candidates: string[]; close: () => void }) {
+function SourceDialog(props: { kind: CustomSource; env: string; disabled: boolean; candidates: string[]; close: () => void }) {
   const { kind, env } = props;
   const connected = kind === "connected";
   const value = signal(connected ? current().endpoint : current().executable);
   const error = signal("");
   const tested = signal("");
-  const valid = () => !!value().trim() && settingsTarget() === env;
+  const available = () => !!value().trim() && settingsTarget() === env && !props.disabled;
+  const valid = computed(() => available() && validBrowserSource(kind, value()));
   const edit = (next: string) => { value.set(next); error.set(""); tested.set(""); };
   const test = task(async () => {
+    if (!available() || submit.busy()) return;
+    if (!valid()) {
+      error.set(t("browser.endpointHint"));
+      return;
+    }
     const endpoint = value().trim();
     const result = await browserRuntime(env, { action: "test", endpoint });
     if (endpoint !== value().trim()) return;
@@ -56,7 +62,7 @@ function SourceDialog(props: { kind: CustomSource; env: string; candidates: stri
     else { tested.set(endpoint); error.set(""); }
   });
   const submit = task(async () => {
-    if (!valid()) return;
+    if (!valid() || test.busy()) return;
     const result = await saveBrowserSettings(env, { kind: "source", source: kind, value: value().trim() });
     if (result.ok) props.close();
     else if (result.code === "invalidParams") error.set(connected ? t("browser.endpointHint") : t("browser.invalidPath"));
@@ -68,7 +74,7 @@ function SourceDialog(props: { kind: CustomSource; env: string; candidates: stri
       onOpenChange={(open) => { if (!open) props.close(); }} onSubmit={() => void submit()} busy={submit.busy()}
       actions={<>
         <If when={connected}>
-          <Button size="small" label={t("browser.test")} disabled={!valid() || submit.busy()} busy={test.busy()} testID="browser-test" onPress={() => void test()} />
+          <Button size="small" label={t("browser.test")} disabled={!available() || submit.busy()} busy={test.busy()} testID="browser-test" onPress={() => void test()} />
         </If>
         <Button label={t("browser.saved")} variant="solid" disabled={!valid() || test.busy()} busy={submit.busy()}
           testID="browser-source-save" onPress={() => void submit()} />
@@ -76,7 +82,7 @@ function SourceDialog(props: { kind: CustomSource; env: string; candidates: stri
       <If when={connected}><DialogNotice tone="neutral" testID="browser-connection-risk" title={t("browser.risk")} /></If>
       <DialogField label={title()} hint={connected ? t("browser.endpointHint") : t("browser.pathHint")}>
         <TextField label={title()} testID="browser-source-input" width="full" value={value()} autoFocus
-          placeholder={connected ? "http://127.0.0.1:9222" : title()} onEdit={edit} />
+          placeholder={connected ? "http://127.0.0.1:9222" : title()} disabled={submit.busy()} onEdit={edit} />
       </DialogField>
       <If when={!connected && props.candidates.length > 0}>
         <Menu label={t("browser.detected")} wide
@@ -170,7 +176,7 @@ function Engine(props: { disabled: boolean; env: string }) {
           <Button label={t("browser.configure")} testID="browser-source-edit" size="small" variant="outline" disabled={props.disabled} onPress={edit} />
         </SettingRow>
       </If>
-      <If when={custom()}>{(kind) => <SourceDialog kind={kind()} env={env} candidates={status()?.candidates ?? []} close={() => custom.set(undefined)} />}</If>
+      <If when={custom()}>{(kind) => <SourceDialog kind={kind()} env={env} disabled={props.disabled} candidates={status()?.candidates ?? []} close={() => custom.set(undefined)} />}</If>
     </>
   );
 }

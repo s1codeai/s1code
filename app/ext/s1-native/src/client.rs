@@ -37,13 +37,13 @@ use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::{ActionResult, Bridge};
 use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
-use crate::codes::PeerAccess;
 use crate::codes::UpdateChannel;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{ForgeFilterKind, ForgeListKind};
+use crate::codes::{PairingScope, PeerAccess};
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::forge_list::{
     self, ForgeListOptions, ForgeListView, ForgeRepositoryView, ForgeTargetView, ForgeThreadView,
@@ -668,6 +668,15 @@ impl Client {
     pub async fn host_access(env_id: String) -> HostAccessView {
         access::snapshot(&env_id).await
     }
+    pub fn toggle_pairing_scope(
+        held: Vec<PairingScope>,
+        selected: Vec<PairingScope>,
+        scope: PairingScope,
+        enabled: bool,
+    ) -> Vec<PairingScope> {
+        access::toggle_scope(held, selected, scope, enabled)
+    }
+
     pub async fn create_pairing_link(
         env_id: String,
         options: CreatePairingOptions,
@@ -2961,6 +2970,22 @@ impl Client {
         actions::capabilities(&env_id).agent_browser
     }
 
+    pub fn valid_browser_source(source: crate::codes::BrowserSource, address: String) -> bool {
+        use s1_protocol::browser::{BrowserSettings, BrowserSource};
+        let mut settings = BrowserSettings {
+            source: source.into(),
+            ..BrowserSettings::default()
+        };
+        match settings.source {
+            BrowserSource::Connected => settings.endpoint = address.trim().into(),
+            BrowserSource::Executable => settings.executable = address.trim().into(),
+            BrowserSource::Automatic | BrowserSource::Managed | BrowserSource::Disabled => {
+                return false;
+            }
+        }
+        settings.validate().is_ok()
+    }
+
     pub async fn browser_safari_version() -> Option<String> {
         browser::safari_version().await
     }
@@ -3105,6 +3130,20 @@ mod tests {
 
     fn id() -> String {
         "id".to_owned()
+    }
+
+    #[test]
+    fn browser_source_editors_validate_values_for_the_destination_machine() {
+        use crate::codes::BrowserSource::{Connected, Executable};
+        let valid = |kind, value: &str| Client::valid_browser_source(kind, value.into());
+        assert!(valid(Connected, " http://127.0.0.1:9222 "));
+        assert!(valid(Connected, "ws://[::1]:9222/devtools/browser/demo"));
+        assert!(!valid(Connected, "http://example.test:9222"));
+        assert!(!valid(Connected, "http://name@localhost:9222"));
+        assert!(!valid(Connected, "http://127.0.0.1:9222/?extra=yes"));
+        assert!(valid(Executable, r"C:\Program Files\Browser\browser.exe"));
+        assert!(valid(Executable, "/Applications/Browser"));
+        assert!(!valid(Executable, "relative/path"));
     }
 
     #[test]

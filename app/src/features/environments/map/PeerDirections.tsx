@@ -5,6 +5,7 @@ import { hasPermission } from "../../../store/session";
 import type { EnvironmentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Pressable } from "../../../ui/Pressable";
+import { settingCell } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
 import { addLinkedMachine, BatchDialog, LinkDialog, peerDescription, removeLink } from "../LinkedMachines";
 import type { PeerDirection, PeerLine, PeerLists } from "./peerLines";
@@ -64,7 +65,7 @@ export function PeerDirections(props: {
   };
   return (
     <If when={from() || graph().lines.length || notice()}>
-      <View class="mt-3 gap-1 border-t border-line-1 pt-2" testID="env-map-peers">
+      <View class={`mt-3 gap-1 pt-2 -mx-3 ${settingCell}`} testID="env-map-peers">
         <View class="flex-row flex-wrap items-center gap-x-2">
           <Txt size="small" tone="3" weight="medium">{t("peer.title")}</Txt>
           <View class="flex-1" />

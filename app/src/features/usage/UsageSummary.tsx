@@ -1,6 +1,6 @@
 import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
-import { isNarrow, isWide } from "../../ui/layout";
+import { isWide } from "../../ui/layout";
 import { SettingBlock } from "../../ui/Setting";
 import { SkeletonTxt } from "../../ui/Skeleton";
 import { StatusLine, type Status } from "../../ui/Status";
@@ -48,7 +48,7 @@ export function UsageSummary(props: { days: HeatDay[]; loading: boolean; note: S
           <Divider />
           <PeriodFigure testID="usage-summary-month" label={t("usage.summary.month")} total={month()} loading={props.loading} />
         </View>
-        <StatusLine testID="usage-note" status={props.note} hint={month().partial ? t("usage.summary.partial") : t("usage.summary.basis")} multiline={isNarrow()} />
+        <StatusLine testID="usage-note" status={props.note} hint={month().partial ? t("usage.summary.partial") : t("usage.summary.basis")} multiline={!isWide()} />
       </View>
     </SettingBlock>
   );

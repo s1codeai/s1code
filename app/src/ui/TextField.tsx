@@ -93,6 +93,8 @@ export type SearchFieldProps = {
   testID?: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
+  onFocusChange?: (focused: boolean) => void;
+  onCompositionChange?: (composing: boolean) => void;
 };
 
 export function SearchField(props: SearchFieldProps) {
@@ -122,6 +124,9 @@ export function SearchField(props: SearchFieldProps) {
         submitBehavior="submit"
         onChange={({ value }) => props.onChange(value)}
         onSubmit={() => props.onSubmit?.()}
+        onFocus={() => props.onFocusChange?.(true)}
+        onBlur={() => { props.onFocusChange?.(false); props.onCompositionChange?.(false); }}
+        onCompositionChange={({ composing }) => props.onCompositionChange?.(composing)}
         class="h-full min-w-0 flex-1 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
         classList={{ "pr-[9px]": !underline() && !plain() }}
       />

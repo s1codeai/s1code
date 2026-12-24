@@ -119,6 +119,28 @@ mirror!(
 mirror!(AssetPurpose = asset::AssetPurpose { View, Download });
 
 mirror!(
+    PairingScope = remote::Scope {
+        Read,
+        Operate,
+        Settings,
+        Providers,
+        RelayRead,
+        RelayWrite,
+        RelayConfigure,
+        AccessRead,
+        AccessWrite,
+        Maintain,
+        Diagnostics,
+        TerminalRead,
+        TerminalOperate,
+        PreviewForward,
+        SourceControl,
+        FilesRead,
+        FilesWrite
+    }
+);
+
+mirror!(
     AccessLevel = remote::AccessLevel {
         ReadOnly,
         Standard,

@@ -38,6 +38,7 @@ pub mod host_requests;
 pub(crate) mod journal;
 mod liveness;
 pub(crate) mod maintenance;
+pub mod pairing;
 mod proof;
 pub(super) use proof::nonce;
 #[cfg(not(target_arch = "wasm32"))]

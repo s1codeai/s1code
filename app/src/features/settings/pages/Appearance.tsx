@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { linkedSignal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { persist } from "../../../shared/feedback";
 import { diffPrefs, setDiffPrefs } from "../../../shared/diffPrefs";
@@ -96,7 +96,8 @@ const otherFont = "other";
 const knownFonts = ["Menlo", "JetBrains Mono", "Fira Code", "Cascadia Code", "IBM Plex Mono", "Source Code Pro"];
 
 function CodeFont() {
-  const typing = signal(codeFont() !== systemFont && !knownFonts.includes(codeFont()));
+  const mode = linkedSignal<"preset" | "custom" | "editing">(() =>
+    codeFont() === systemFont || knownFonts.includes(codeFont()) ? "preset" : "custom");
   const options = (): SelectOption[] => [
     { value: systemFont, label: t("settings.codeFont.system") },
     ...knownFonts.map((name) => ({ value: name, label: name })),
@@ -107,15 +108,15 @@ function CodeFont() {
       entry={rows.font}
       description={t("settings.codeFontHint")}
       testID="setting-code-font"
-      value={typing() ? otherFont : codeFont()}
+      value={mode() === "preset" ? codeFont() : otherFont}
       options={options()}
       save={async (next) => {
-        typing.set(next === otherFont);
-        if (next !== otherFont) codeFont.set(next);
+        mode.set(next === otherFont ? "editing" : "preset");
+        if (next !== otherFont) await codeFont.set(next);
       }}
-      body={typing() ? (
+      body={mode() !== "preset" ? (
         <TextField testID="setting-code-font-name" width="full" label={t("settings.codeFont.name")} placeholder={t("settings.codeFont.name")}
-          value={codeFont()} autoFocus onCommit={(name) => codeFont.set(name.trim())} />
+          value={codeFont()} autoFocus={mode() === "editing"} onCommit={(name) => persist(codeFont.set(name.trim()))} />
       ) : undefined}
     />
   );
@@ -174,7 +175,7 @@ export function AppearancePage() {
             { value: "default", label: t("settings.chatWidth.default") },
             { value: "wide", label: t("settings.chatWidth.wide") },
           ]}
-          save={async (width) => chatWidth.set(width)}
+          save={chatWidth.set}
         />
         <CodeFont />
         <SelectRow
@@ -182,7 +183,7 @@ export function AppearancePage() {
           testID="setting-code-size"
           value={String(codeSize())}
           options={sizes.map((size) => ({ value: String(size), label: t("settings.codeSize.value", { size }) }))}
-          save={async (size) => codeSize.set(Number(size))}
+          save={(size) => codeSize.set(Number(size))}
         />
       </SettingGroup>
       <SettingGroup label={t("settings.preview")}><Preview /></SettingGroup>

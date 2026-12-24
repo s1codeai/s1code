@@ -1,7 +1,7 @@
 import { computed, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
-import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
+import { devicePreference, flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
 import { moving, ROW_LEAVE_MS } from "../../ui/motion";
@@ -38,7 +38,7 @@ type SidebarView = {
 type Seen = { since: number; threads: Record<string, number> };
 
 const seenKey = "sidebar.seen";
-export const hiddenNavigationEntries = persisted("hidden-navigation-entries", [], strings);
+export const hiddenNavigationEntries = devicePreference<string[]>("hidden-navigation-entries", [], strings);
 
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;

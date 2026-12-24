@@ -1,10 +1,13 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { SelectRow, settingText, SwitchRow, type SettingEntry } from "../rows";
-import { chooseLocale, localeChoice } from "../../../i18n/locale";
-import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
+import { chooseLocale, localeChoice, localeOptions } from "../../../i18n/locale";
+import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { Button } from "../../../ui/Button";
+import { task } from "../../../lib/reactive";
+import { restoreClientStorage } from "../../shell/storage";
 import { formatClock } from "../../../i18n/format";
-import { prefs, setPref, type Prefs } from "../prefs";
+import { prefs, prefsHydration, setPref, type Prefs } from "../prefs";
 import { hiddenNavigationEntries } from "../../sidebar/view";
 
 const sample = new Date(2026, 11, 1, 15, 8).getTime();
@@ -36,19 +39,24 @@ function PrefSwitch(props: { entry: SettingEntry; hint?: string; testID: string;
 
 export function GeneralPage() {
   const reviewShown = () => !hiddenNavigationEntries().includes("review");
+  const retry = task(() => restoreClientStorage("workspace"));
   return (
     <View testID="settings-page-general">
       <SettingsHeader title={t("settings.page.general")} />
+      <If when={prefsHydration() === "failed"}>
+        <SettingGroup>
+          <SettingRow title={t("welcome.loadFailed")} description={t("settings.retryStorageHint")}>
+            <Button variant="outline" label={t("remote.retry")} testID="settings-storage-retry" busy={retry.busy()}
+              disabled={retry.busy()} onPress={() => void retry()} />
+          </SettingRow>
+        </SettingGroup>
+      </If>
       <SettingGroup>
         <SelectRow
           entry={rows.language}
           testID="setting-locale"
           value={localeChoice()}
-          options={[
-            { value: "en", label: t("language.en") },
-            { value: "zh-CN", label: t("language.zh") },
-            { value: "system", label: t("language.system") },
-          ]}
+          options={localeOptions()}
           save={chooseLocale}
         />
         <SelectRow
@@ -66,10 +74,10 @@ export function GeneralPage() {
           entry={rows.review}
           testID="setting-navigation-review"
           checked={reviewShown()}
-          save={async (shown) => {
-            if (shown) hiddenNavigationEntries.reset();
-            else hiddenNavigationEntries.set(["review"]);
-          }}
+          save={(shown) => hiddenNavigationEntries.update((entries) => {
+            const keep = entries.filter((entry) => entry !== "review");
+            return shown ? keep : [...keep, "review"];
+          })}
         />
         <PrefSwitch entry={rows.confirmDelete} testID="setting-confirm-delete" pref="confirmDelete" />
       </SettingGroup>

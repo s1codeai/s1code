@@ -104,6 +104,10 @@ env.local:
   en: "This Mac"
   zh-CN: "本机"
 
+env.webHost:
+  en: "Host computer"
+  zh-CN: "宿主机"
+
 env.thisPC:
   en: "This PC"
   zh-CN: "此电脑"
@@ -2331,6 +2335,14 @@ settings.commit.customPlaceholder:
 settings.results:
   en: "Results"
   zh-CN: "结果"
+
+settings.saveDeviceFailed:
+  en: "This device couldn't save the change. The previous setting is still in use."
+  zh-CN: "此设备未能保存更改，仍在使用原设置。"
+
+settings.clearSearch:
+  en: "Clear settings search"
+  zh-CN: "清空设置搜索"
 
 settings.search:
   en: "Search settings"
@@ -6188,6 +6200,10 @@ usage.modelSpeed:
   en: "Model output speed"
   zh-CN: "模型输出速度"
 
+usage.noSpeed:
+  en: "No timed responses in this period. Try a longer date range."
+  zh-CN: "这段时间没有记录回复耗时，试试更长的时间范围。"
+
 usage.trend:
   en: "Usage trend"
   zh-CN: "用量趋势"
@@ -7483,6 +7499,14 @@ sharing.labelPlaceholder:
   en: "Optional label, such as Laptop"
   zh-CN: "可选备注，例如：笔记本"
 
+sharing.allowOn:
+  en: "Access to %{name}"
+  zh-CN: "对「%{name}」的访问权限"
+
+sharing.manageOnHost:
+  en: "Open Settings → Machines in the desktop app on the host to add or revoke devices."
+  zh-CN: "请在宿主机的桌面应用中打开「设置 › 机器」，添加设备或撤销授权。"
+
 sharing.access:
   en: "Access"
   zh-CN: "权限"
@@ -7492,20 +7516,88 @@ sharing.access.standard:
   zh-CN: "标准"
 
 sharing.access.standardHint:
-  en: "Run chats, approve requests, use the terminal and browser, and change settings"
-  zh-CN: "运行对话、审批请求、使用终端和浏览器、修改设置"
+  en: "Run chats and commands, change files and settings, and manage access for other devices."
+  zh-CN: "运行对话和命令、修改文件和设置，并管理其他设备的访问权限。"
 
 sharing.access.readOnly:
   en: "Read only"
   zh-CN: "只读"
 
 sharing.access.readOnlyHint:
-  en: "View threads without changing anything"
-  zh-CN: "只能查看对话，不能做任何修改"
+  en: "View chats, files, terminal output, diagnostics and usage."
+  zh-CN: "可查看对话、文件、终端输出、诊断信息和用量。"
 
 sharing.access.custom:
   en: "Custom"
   zh-CN: "自定义"
+
+sharing.available:
+  en: "Available"
+  zh-CN: "可授予"
+
+sharing.limited:
+  en: "You can share only the permissions you have on this machine."
+  zh-CN: "只能授予你在这台机器上已有的权限。"
+
+sharing.scope.read:
+  en: "View projects and chats"
+  zh-CN: "查看项目和对话"
+
+sharing.scope.required:
+  en: "Required to open this machine in s1code"
+  zh-CN: "在 s1code 中打开这台机器所必需"
+
+sharing.scope.diagnostics:
+  en: "View diagnostics and usage"
+  zh-CN: "查看诊断信息与用量"
+
+sharing.scope.terminalRead:
+  en: "View terminal output"
+  zh-CN: "查看终端输出"
+
+sharing.scope.filesRead:
+  en: "Read files"
+  zh-CN: "读取文件"
+
+sharing.scope.filesWrite:
+  en: "Write files"
+  zh-CN: "写入文件"
+
+sharing.scope.maintain:
+  en: "Maintain this machine"
+  zh-CN: "维护这台机器"
+
+sharing.scope.accessRead:
+  en: "View devices and invitations"
+  zh-CN: "查看设备和邀请"
+
+sharing.scope.relayRead:
+  en: "View S1 Connect status"
+  zh-CN: "查看 S1 Connect 状态"
+
+sharing.scope.relayWrite:
+  en: "Change S1 Connect settings"
+  zh-CN: "修改 S1 Connect 设置"
+
+sharing.scope.relayConfigure:
+  en: "Configure the S1 Connect relay"
+  zh-CN: "配置 S1 Connect 中继"
+
+sharing.scope.commandWarning:
+  en: "Commands run with the host account’s access to files and programs."
+  zh-CN: "命令会使用宿主机账号的权限访问文件和程序。"
+
+sharing.scope.delegateWarning:
+  en: "This device can invite other devices and revoke their access."
+  zh-CN: "此设备可以邀请其他设备，也可以撤销它们的访问权限。"
+
+sharing.scope.relayWarning:
+  en: "This device can change which relay manages access."
+  zh-CN: "此设备可以更改负责管理访问权限的中继。"
+
+sharing.inactive:
+  en: "This link was used or revoked. Check the device list for current access."
+  zh-CN: "此链接已使用或已撤销。可以在设备列表中查看当前授权。"
 
 sharing.expiresIn:
   en: "Expires in %{duration}. Each link works once."
@@ -7514,6 +7606,14 @@ sharing.expiresIn:
 sharing.issued:
   en: "Link created. Each link works once."
   zh-CN: "链接已创建，每个链接只能使用一次。"
+
+sharing.expired:
+  en: "This pairing link and code have expired."
+  zh-CN: "配对链接和配对码已过期。"
+
+sharing.createAgain:
+  en: "Create a new link"
+  zh-CN: "重新创建链接"
 
 sharing.copyLink:
   en: "Copy link"
@@ -7567,13 +7667,21 @@ sharing.revokeOthers:
   en: "Revoke other paired devices"
   zh-CN: "撤销其他已配对设备"
 
+sharing.revokeOthersTitle:
+  en: "Revoke all other paired devices?"
+  zh-CN: "撤销其他所有已配对设备的访问权限？"
+
+sharing.revokeOthersBody:
+  en: "Other sessions will disconnect and unused pairing links will expire. This session stays connected. To prevent automatic reconnection through S1 Connect, require approval and revoke the other devices' approvals."
+  zh-CN: "其他会话将断开，未使用的配对链接也会失效。当前会话会保持连接。要防止其他设备通过 S1 Connect 自动重连，请开启新设备审批并撤销对应的批准记录。"
+
 sharing.revokeTitle:
   en: "Revoke this device?"
   zh-CN: "撤销此设备的访问权限？"
 
 sharing.revokeBody:
-  en: "It disconnects now and must pair again to reconnect."
-  zh-CN: "它会立即断开，之后必须重新配对才能连接。"
+  en: "This ends the session. A device signed in to S1 Connect can still reconnect. To prevent automatic access, require approval and revoke its S1 Connect approval."
+  zh-CN: "此设备会立即断开。若设备已登录 S1 Connect，要防止它自动重连，请开启新设备审批并撤销它的批准记录。"
 
 sharing.noClients:
   en: "No devices yet"
@@ -7826,6 +7934,10 @@ connect.setup.publish:
 connect.setup.publishHint:
   en: "Your signed-in devices can reach it through S1 Connect"
   zh-CN: "已登录的设备可以通过 S1 Connect 访问它"
+
+connect.setup.approvalChanged:
+  en: "Approval was turned off on this machine. Review the setting before linking."
+  zh-CN: "此机器已在别处关闭新设备审批。请核对设置后再关联。"
 
 connect.setup.continue:
   en: "Continue"
@@ -8099,21 +8211,37 @@ connect.copyCode:
   en: "Copy code"
   zh-CN: "复制验证码"
 
-welcome.headline:
-  en: "Set up your agents."
-  zh-CN: "设置你的智能体。"
+welcome.loadFailed:
+  en: "Can't read device preferences"
+  zh-CN: "无法读取设备偏好"
+
+welcome.storageHint:
+  en: "Try again or continue without changing your saved preferences."
+  zh-CN: "可以重试，或保留已保存的偏好，先进入工作区。"
+
+settings.retryStorageHint:
+  en: "Your saved preferences are intact. Retry to load them before editing."
+  zh-CN: "原有偏好已保留。请重试，读取成功后再修改。"
+
+welcome.continue:
+  en: "Open workspace"
+  zh-CN: "进入工作区"
+
+welcome.intro:
+  en: "Welcome to s1code"
+  zh-CN: "欢迎使用 s1code"
 
 welcome.headlineHint:
-  en: "Install, sign in, or paste a sign-in code."
-  zh-CN: "安装、登录，或粘贴授权码。"
+  en: "Set up an agent here or connect to another machine."
+  zh-CN: "在这里设置智能体，或连接另一台机器。"
 
 welcome.headlineReady.one:
-  en: "You're set. %{count} agent ready."
-  zh-CN: "准备好了，%{count} 个智能体可用。"
+  en: "%{count} agent is ready on this machine."
+  zh-CN: "这台机器上有 %{count} 个智能体可用。"
 
 welcome.headlineReady.other:
-  en: "You're set. %{count} agents ready."
-  zh-CN: "准备好了，%{count} 个智能体可用。"
+  en: "%{count} agents are ready on this machine."
+  zh-CN: "这台机器上有 %{count} 个智能体可用。"
 
 welcome.agents:
   en: "Agents"
@@ -8123,9 +8251,89 @@ welcome.projects:
   en: "Projects"
   zh-CN: "项目"
 
-welcome.projectsLater:
-  en: "Projects · after your first agent is ready"
-  zh-CN: "项目 · 第一个智能体可用后可导入"
+welcome.history:
+  en: "Import chats from agents"
+  zh-CN: "从智能体导入对话"
+
+welcome.historyHint:
+  en: "Choose projects to import chats from the last 30 days. Existing chats are kept."
+  zh-CN: "选择要导入的项目，带回最近 30 天的对话。已有对话会保留。"
+
+welcome.noAccess:
+  en: "Connect with permission to create chats to import history."
+  zh-CN: "连接到目标机器并取得创建对话的权限后，即可导入。"
+
+welcome.scanAgain:
+  en: "Find projects again"
+  zh-CN: "重新查找项目"
+
+welcome.selected:
+  en: "%{selected} of %{total} selected"
+  zh-CN: "共 %{total} 个，已选 %{selected} 个"
+
+welcome.clear:
+  en: "Deselect all"
+  zh-CN: "取消全选"
+
+welcome.all:
+  en: "Select all"
+  zh-CN: "全选"
+
+welcome.existing:
+  en: "Already added"
+  zh-CN: "已添加"
+
+welcome.imported:
+  en: "Imported"
+  zh-CN: "已导入"
+
+welcome.choicesFailed:
+  en: "Your choices could not be saved. They apply while this page stays open."
+  zh-CN: "选择未能保存，离开此页后可能需要重新选择。"
+
+welcome.progress:
+  en: "Importing %{name} (%{index} of %{total})"
+  zh-CN: "正在导入 %{name}（%{index}/%{total}）"
+
+welcome.importCount.one:
+  en: "Imported %{count} chat"
+  zh-CN: "已导入 %{count} 条对话"
+
+welcome.importCount.other:
+  en: "Imported %{count} chats"
+  zh-CN: "已导入 %{count} 条对话"
+
+welcome.skipped.one:
+  en: "%{count} chat couldn't be imported. You can retry without duplicating the others."
+  zh-CN: "还有 %{count} 条对话未导入。重试时会跳过已导入的对话。"
+
+welcome.skipped.other:
+  en: "%{count} chats couldn't be imported. You can retry without duplicating the others."
+  zh-CN: "还有 %{count} 条对话未导入。重试时会跳过已导入的对话。"
+
+welcome.unfinished.one:
+  en: "%{count} project needs attention."
+  zh-CN: "还有 %{count} 个项目未完成导入。"
+
+welcome.unfinished.other:
+  en: "%{count} projects need attention."
+  zh-CN: "还有 %{count} 个项目未完成导入。"
+
+welcome.later:
+  en: "Finish later"
+  zh-CN: "稍后再试"
+
+welcome.retry:
+  en: "Retry import"
+  zh-CN: "重试导入"
+
+welcome.importProjects.one:
+  en: "Import %{count} project"
+  zh-CN: "导入 %{count} 个项目"
+
+welcome.importProjects.other:
+  en: "Import %{count} projects"
+  zh-CN: "导入 %{count} 个项目"
 
 welcome.agent.checking:
   en: "Checking…"
@@ -8240,16 +8448,16 @@ welcome.failure.timedOut:
   zh-CN: "等待超时，请重试。"
 
 welcome.projects.prompt:
-  en: "Bring in your projects and their past chats."
-  zh-CN: "导入你的项目和历史对话。"
+  en: "Find projects with recent agent chats."
+  zh-CN: "查找最近与智能体聊过的项目。"
 
 welcome.projects.find:
   en: "Find my projects"
   zh-CN: "查找我的项目"
 
 welcome.projects.none:
-  en: "No new projects found in your agents' history."
-  zh-CN: "没有在智能体历史中找到新的项目。"
+  en: "No projects found in your agents' history."
+  zh-CN: "未在智能体历史中找到项目。"
 
 welcome.projects.truncated:
   en: "Scan limit reached. Some projects or chats may be missing."
@@ -8286,6 +8494,10 @@ welcome.importing:
 welcome.starting:
   en: "Starting…"
   zh-CN: "正在启动…"
+
+welcome.opening:
+  en: "Opening project…"
+  zh-CN: "正在打开项目…"
 
 welcome.finishFailed:
   en: "Your settings could not be saved. Try again."
@@ -11864,16 +12076,16 @@ machines.addComputer:
   zh-CN: "一台装了 s1code 的电脑"
 
 machines.addComputerHint:
-  en: "Sign in to S1 Connect there and it shows up here"
-  zh-CN: "在那台电脑上登录 S1 Connect，它会自己出现在这里"
+  en: "Turn on S1 Connect there with this account"
+  zh-CN: "在另一台电脑上登录同一账号并开启 S1 Connect"
 
 machines.addLink:
   en: "Pairing link or code"
   zh-CN: "配对链接或配对码"
 
 machines.addLinkHint:
-  en: "From “Add device” on the other machine"
-  zh-CN: "在另一台机器上点「添加设备」获取"
+  en: "On the other machine, open Settings → Machines → Add device"
+  zh-CN: "在对方打开「设置 › 机器 › 添加设备」"
 
 machines.addSsh:
   en: "SSH host"
@@ -11887,9 +12099,13 @@ machines.addServer:
   en: "A server you only reach from its own terminal"
   zh-CN: "只能通过终端登录的服务器"
 
-machines.addServerSignIn:
-  en: "Sign in to S1 Connect first"
-  zh-CN: "请先登录 S1 Connect"
+machines.addWithAccount:
+  en: "Sign in to find your computers or link a server from its terminal"
+  zh-CN: "登录后查找其他电脑，或通过终端关联服务器"
+
+machines.addDirection:
+  en: "Pairing is one-way. To give the other machine access to this one, pair in the other direction too."
+  zh-CN: "配对后，本应用可以访问对方。需要双向访问时，请反向再配对一次。"
 
 machines.agents.one:
   en: "%{count} agent"
@@ -11960,8 +12176,8 @@ machines.turnOn:
   zh-CN: "开启"
 
 machines.whatToAdd:
-  en: "What are you adding?"
-  zh-CN: "要添加什么？"
+  en: "Connect this app to another machine"
+  zh-CN: "让本应用连接其他机器"
 
 machines.worktreesHere:
   en: "Worktrees"
@@ -12128,8 +12344,8 @@ settings.agents.useOnly:
   zh-CN: "使用这个智能体"
 
 settings.agents.whatToAdd:
-  en: "What are you adding?"
-  zh-CN: "要添加什么？"
+  en: "Choose how to add this account"
+  zh-CN: "选择添加账号的方式"
 
 settings.branchNaming.example:
   en: "For example %{branch}"

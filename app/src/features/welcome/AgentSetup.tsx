@@ -1,10 +1,13 @@
 import { openUrl, View } from "nsh";
 import { t } from "nsh/i18n";
+import { task } from "../../lib/reactive";
+import { reportAsync } from "../../shared/feedback";
+import { finishingWelcome } from "./visit";
 import { providerSummary } from "../settings/providers/status";
 import { agentSetup, browserSignIn, FIRST_CLASS, installGuides, SetupPanel } from "../settings/providers/Setup";
 import { openProviderSettings } from "../settings/providers/selection";
 import { turnOnProvider } from "../../store/onboarding";
-import { LOCAL } from "../../store/session";
+import { hasPermission, LOCAL } from "../../store/session";
 import { agentSettings } from "../../store/settings";
 import type { AgentKind, AgentStatus, AgentView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
@@ -25,6 +28,7 @@ const statusTexts: Record<AgentStatus, () => string> = {
 
 export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   const setup = agentSetup(() => ({ envId: LOCAL, agentId: props.agent.agentId }));
+  const enable = task(() => reportAsync(turnOnProvider(LOCAL, props.agent.agentId, props.agent.kind)));
   const flow = () => errorStatus(setup.failure()) ?? setup.progress();
   const agentHint = () => {
     if (props.agent.status === "ready" && props.agent.health) return providerSummary(props.agent, false);
@@ -36,10 +40,11 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   };
   const action = () => {
     const kind = props.agent.kind;
-    const variant = props.primary ? "solid" : "outline";
+    const variant = props.primary ? "outline" : "ghost";
+    if (finishingWelcome() || !hasPermission(LOCAL, "providersManage")) return;
     switch (props.agent.status) {
       case "disabled":
-        return <Button variant={variant} label={t("welcome.agent.turnOn")} onPress={() => void turnOnProvider(LOCAL, props.agent.agentId, kind)} testID={`welcome-turn-on-${props.agent.agentId}`} />;
+        return <Button variant={variant} label={t("welcome.agent.turnOn")} disabled={enable.busy()} busy={enable.busy()} onPress={() => void enable()} testID={`welcome-turn-on-${props.agent.agentId}`} />;
       case "notInstalled": {
         const agentId = props.agent.agentId;
         const testID = `welcome-install-${agentId}`;

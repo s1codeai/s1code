@@ -114,12 +114,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "latest-write",
-        pattern: r"\bfunction latestWrite\b",
+        pattern: r"\bfunction (?:latestWrite|preferenceWrites|devicePreference)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/lib/persisted.ts"],
-        fix: "serialize and coalesce pending snapshots with latestWrite in app/src/lib/persisted.ts",
+        fix: "use latestWrite for snapshots and devicePreference for settings from app/src/lib/persisted.ts",
     },
     Home {
         name: "progressive-resource",
@@ -637,6 +637,15 @@ const HOMES: &[Home] = &[
         fix: "capsule controls belong to the composer zone only; elsewhere controls take their radius from their height (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "connect-host-subscription",
+        pattern: r"\b(?:Client\.waitConnectHost|function watchConnectHosts)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/connect.ts"],
+        fix: "read connectHosts from store/connect so the settings page and approval banner share one subscription",
+    },
+    Home {
         name: "connection-permissions",
         pattern: r"\b(?:function ConnectionPermissions|const accessNames)\b",
         scan: APP,
@@ -656,7 +665,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "settings-scope",
-        pattern: r"\b(?:function SettingsScope|const setSettingsTarget)\b",
+        pattern: r"\b(?:function SettingsScope|(?:const|function) setSettingsTarget)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
@@ -2039,6 +2048,11 @@ mod tests {
                 "partitionPoint(rows, row => row.index < start)",
             ),
             (
+                "connect-host-subscription",
+                "await Client.waitConnectHost(id, revision)",
+                "const current = connectHosts()[id]",
+            ),
+            (
                 "connection-permissions",
                 "function ConnectionPermissions() {}",
                 "<ConnectionPermissions env={env()} />",
@@ -2127,6 +2141,11 @@ mod tests {
                 "read-cache",
                 "struct ReadCache<K, V> {}",
                 "ReadCache::new(1, 1)",
+            ),
+            (
+                "latest-write",
+                "function devicePreference(key, value) {}",
+                "const theme = devicePreference(key, value, codec)",
             ),
             (
                 "daemon-ownership-locks",

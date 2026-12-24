@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { confirmAndRun } from "../../shared/confirm";
 import { connectionDetail } from "../../shared/connection";
-import { localEnvironment } from "../../store/session";
+import { LOCAL, localEnvironment } from "../../store/session";
 import { localEnvironmentEnabled, setLocalEnvironmentEnabled } from "../../store/environments";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -14,7 +14,7 @@ import { openSetting } from "../settings/navigation";
 import { settingText, SwitchRow } from "../settings/rows";
 import { canRetry, openPairDialog, retry } from "./actions";
 
-export const localEnvironmentEntry = settingText("machines.runHere", { keywords: ["local environment", "本地环境", "local", "remote", "this computer", "daemon"] });
+export const localEnvironmentEntry = settingText("machines.runHere", { envId: LOCAL, keywords: ["local environment", "本地环境", "local", "remote", "this computer", "daemon"] });
 
 export const localEnvironmentAvailable = () => platform.os !== "web";
 

@@ -45,7 +45,8 @@ import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
 import { RenameDialog } from "../environments/RenameDialog";
-import { trackFirstRun, WelcomePage, welcomeVisible } from "../welcome/Welcome";
+import { FirstRun, WelcomePage } from "../welcome/Welcome";
+import { checkingFirstRun, finishingWelcome, trackFirstRun, welcomeVisible, welcomeVisit } from "../welcome/visit";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { AddProjectHost } from "../newthread/AddProject";
@@ -161,20 +162,21 @@ export function Shell() {
     else unwatchSubagent();
   });
   const inThread = (run: () => void) => () => {
-    if (currentThreadId() !== null && !settingsOpen() && !forgePage()) run();
+    if (currentThreadId() !== null && !covered() && !forgePage()) run();
   };
   keymap.bind({
-    [shortcuts.back]: goBack,
-    [shortcuts.forward]: goForward,
-    [shortcuts.toggleSidebar]: toggleSidebar,
-    [shortcuts.search]: toggleSearch,
+    [shortcuts.back]: () => { if (!welcomeVisible()) goBack(); },
+    [shortcuts.forward]: () => { if (!welcomeVisible()) goForward(); },
+    [shortcuts.toggleSidebar]: () => { if (!welcomeVisible()) toggleSidebar(); },
+    [shortcuts.search]: () => { if (!welcomeVisible()) toggleSearch(); },
     [shortcuts.newChat]: () => {
-      if (source() === "pending") return;
+      if (source() === "pending" || welcomeVisible()) return;
       setDrawerOpen(false);
       closeSettings();
       startNewThreadHere();
     },
     [shortcuts.settings]: () => {
+      if (finishingWelcome()) return;
       setDrawerOpen(false);
       openSettings();
     },
@@ -187,7 +189,7 @@ export function Shell() {
     [shortcuts.sideChat]: inThread(newSideChatFromSelection),
     [shortcuts.closePane]: () => {
       const pane = activeWorkbenchPane();
-      if (settingsOpen() || forgePage() || !pane) return;
+      if (covered() || forgePage() || !pane) return;
       void closePane(pane);
     },
     [shortcuts.reopenPane]: inThread(reopenClosedPane),
@@ -203,10 +205,11 @@ export function Shell() {
       }}
     >
       <If when={settingsOpen()}><SettingsView /></If>
-      <If when={!settingsOpen() && welcomeVisible()}><WelcomePage /></If>
+      <If when={!settingsOpen() && checkingFirstRun()}><FirstRun /></If>
+      <If when={!settingsOpen() ? welcomeVisit() : null}>{(visit) => <WelcomePage visit={visit()} />}</If>
       <Workspace covered={covered()} />
       <SearchPalette />
-      <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
+      <FloatingUpdate shown={!welcomeVisible() && floatingUpdates()} sidebarHidden={sidebarHidden()} />
       <WhatsNewHost />
       <BranchPickerHost />
       <PullRequestThreadHost />

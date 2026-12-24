@@ -1,4 +1,8 @@
-import { openUrl } from "nsh";
+import { cleanup, computed, openUrl, signal, untracked } from "nsh";
+import { toggled } from "../lib/collections";
+import { watch } from "../lib/reactive";
+import { logProblem } from "../lib/problems";
+import { environments, hasPermission } from "./session";
 import { Client } from "s1-native";
 import type { ActionResult, ConnectAccountView, ConnectHostRequestView, ConnectHostRequestsView, ConnectHostView, ConnectListView, ConnectSignInView } from "./types";
 
@@ -30,13 +34,95 @@ export const checkConnectEnvironment = (envId: string): Promise<ActionResult> =>
 export const connectEnvironment = (envId: string, deviceName: string): Promise<ActionResult> => Client.connectEnvironment(envId, deviceName);
 export const unlinkDiscoveredEnvironment = (envId: string): Promise<ActionResult> => Client.unlinkDiscoveredEnvironment(envId);
 export const connectHost = (envId: string): Promise<ConnectHostView> => Client.connectHost(envId);
-export const waitConnectHost = (envId: string, revision: string): Promise<ConnectHostView> => Client.waitConnectHost(envId, revision);
-export const linkConnectHost = (envId: string): Promise<ConnectHostView> => Client.linkConnectHost(envId);
-export const unlinkConnectHost = (envId: string): Promise<ConnectHostView> => Client.unlinkConnectHost(envId);
-export const setConnectApproval = (envId: string, required: boolean): Promise<ConnectHostView> => Client.setConnectApproval(envId, required);
-export const approveConnectDevice = (envId: string, key: string): Promise<ConnectHostView> => Client.approveConnectDevice(envId, key);
-export const denyConnectDevice = (envId: string, key: string): Promise<ConnectHostView> => Client.denyConnectDevice(envId, key);
-export const revokeConnectDevice = (envId: string, key: string): Promise<ConnectHostView> => Client.revokeConnectDevice(envId, key);
+export const linkConnectHost = (envId: string): Promise<ConnectHostView> => changedHost(envId, Client.linkConnectHost(envId));
+export const unlinkConnectHost = (envId: string): Promise<ConnectHostView> => changedHost(envId, Client.unlinkConnectHost(envId));
+export const setConnectApproval = (envId: string, required: boolean): Promise<ConnectHostView> => changedHost(envId, Client.setConnectApproval(envId, required));
+
+const changing = signal(new Set<string>());
+const deviceId = (envId: string, key: string) => JSON.stringify([envId, key]);
+export const changingConnectDevice = (envId: string, key: string) => changing().has(deviceId(envId, key));
+
+function deviceAction(run: (envId: string, key: string) => Promise<ConnectHostView>) {
+  return async (envId: string, key: string) => {
+    const id = deviceId(envId, key);
+    if (untracked(changing).has(id)) throw new Error("A decision for this device is already pending");
+    changing.update((keys) => toggled(keys, id, true));
+    try {
+      return await changedHost(envId, run(envId, key));
+    } finally {
+      changing.update((keys) => toggled(keys, id, false));
+    }
+  };
+}
+
+export const approveConnectDevice = deviceAction(Client.approveConnectDevice);
+export const denyConnectDevice = deviceAction(Client.denyConnectDevice);
+export const revokeConnectDevice = deviceAction(Client.revokeConnectDevice);
+
+const hosts = signal<Record<string, ConnectHostView>>({});
+export const connectHosts = () => hosts();
+const observers = new Map<string, (view: ConnectHostView) => void>();
+
+async function changedHost(envId: string, reply: Promise<ConnectHostView>) {
+  const observe = observers.get(envId);
+  const next = await reply;
+  if (!next.error && observe === observers.get(envId)) observe?.(next);
+  return next;
+}
+
+async function followHost(envId: string) {
+  const update = (view: ConnectHostView) => hosts.update((before) => ({ ...before, [envId]: view }));
+  observers.set(envId, update);
+  try {
+    let view = await connectHost(envId);
+    while (observers.get(envId) === update) {
+      update(view);
+      if (view.error || !view.revision) return;
+      view = await Client.waitConnectHost(envId, view.revision);
+    }
+  } catch (error) {
+    if (observers.get(envId) === update) logProblem("Could not follow S1 Connect status", envId, error);
+  }
+}
+
+function forgetHostView(envId: string) {
+  observers.delete(envId);
+  hosts.update((before) => {
+    const { [envId]: _, ...rest } = before;
+    return rest;
+  });
+}
+
+export function retryConnectHost(envId: string) {
+  if (!hosts()[envId]?.error || !hasPermission(envId, "relayRead")) return;
+  forgetHostView(envId);
+  void followHost(envId);
+}
+
+export function watchConnectHosts() {
+  const online = computed(() => new Set(environments().filter((env) => hasPermission(env.envId, "relayRead")).map((env) => env.envId)));
+  watch(online, (ids) => {
+    for (const id of observers.keys()) if (!ids.has(id)) forgetHostView(id);
+    for (const id of ids) if (!observers.has(id)) void followHost(id);
+  });
+  cleanup(() => {
+    observers.clear();
+    hosts.set({});
+  });
+}
+
+export async function withDeviceApproval(
+  envId: string,
+  requireApproval: boolean,
+  action: (target: string) => Promise<ConnectHostView>,
+): Promise<ConnectHostView> {
+  if (requireApproval) {
+    const saved = await setConnectApproval(envId, true);
+    if (saved.error) return saved;
+    if (!saved.requireApproval) throw new Error("Device approval was not enabled");
+  }
+  return action(envId);
+}
 
 export const listConnectHostRequests = (): Promise<ConnectHostRequestsView> => Client.listConnectHostRequests();
 export const approveConnectHostRequest = (request: ConnectHostRequestView): Promise<ActionResult> => Client.approveConnectHostRequest(request);

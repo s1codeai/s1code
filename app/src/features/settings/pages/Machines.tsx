@@ -2,6 +2,7 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { environments, localEnvironment } from "../../../store/session";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
+import { addMachineEntry } from "../../environments/AddMachine";
 import { accessRows } from "../../environments/Access";
 import { ConnectButton } from "../../environments/Account";
 import { useCloudEnvironments } from "../../environments/CloudRows";
@@ -13,8 +14,9 @@ import { setSettingsTarget, settingsTarget } from "../../environments/target";
 import { FleetUpdateButton } from "../../updates/SettingsUpdates";
 
 export const machinesRows = () => [
+  addMachineEntry,
   ...environments().map(machineEntry),
-  ...accessRows(),
+  ...accessRows(settingsTarget()),
   ...machineRows(),
   ...(localEnvironmentAvailable() ? [localEnvironmentEntry] : []),
 ];

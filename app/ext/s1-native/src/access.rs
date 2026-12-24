@@ -1,11 +1,12 @@
 use crate::{
     bridge::Bridge,
-    codes::{AccessLevel, FailureCode},
+    codes::{AccessLevel, FailureCode, PairingScope},
     rpc::{self, Fallible},
     view::env::RouteNetwork,
 };
 use nsh_core::prelude::*;
 use qrcode::{QrCode, render::svg};
+use s1_client_core::net::remote::pairing;
 use s1_protocol::{
     ops::{AccessGet, Empty, PairIssue},
     remote::{AuthorizedClient, Grants, PairOptions, PendingLink, Scope, ShareState},
@@ -19,7 +20,7 @@ pub struct HostAccessView {
     pub can_manage_devices: bool,
     pub links: Vec<PairingLinkView>,
     pub clients: Vec<AuthorizedClientView>,
-    pub scopes: Vec<String>,
+    pub pairing: PairingChoices,
     pub error: Option<FailureCode>,
 }
 
@@ -52,7 +53,7 @@ pub struct PairingLinkView {
     pub label: Option<String>,
     pub created_at: f64,
     pub expires_at: f64,
-    pub scopes: Vec<String>,
+    pub scopes: Vec<PairingScope>,
     pub access: AccessLevel,
 }
 
@@ -62,18 +63,43 @@ pub struct AuthorizedClientView {
     pub name: String,
     pub paired_at: f64,
     pub last_seen_at: f64,
-    pub scopes: Vec<String>,
+    pub scopes: Vec<PairingScope>,
     pub current: bool,
     pub connected: bool,
     pub revoked_at: Option<f64>,
     pub access: AccessLevel,
 }
 
-impl Bridge<String> for Scope {
-    fn bridge(self) -> String {
-        self.as_str().into()
+#[derive(Clone, Default, PartialEq, JsObject)]
+pub struct PairingChoices {
+    pub available: Vec<PairingScope>,
+    pub standard: Vec<PairingScope>,
+    pub read_only: Vec<PairingScope>,
+    pub limited: bool,
+}
+
+impl From<pairing::Choices> for PairingChoices {
+    fn from(choices: pairing::Choices) -> Self {
+        Self {
+            available: choices.available.bridge(),
+            standard: choices.standard.bridge(),
+            read_only: choices.read_only.bridge(),
+            limited: choices.limited,
+        }
     }
 }
+
+pub fn toggle_scope(
+    held: Vec<PairingScope>,
+    selected: Vec<PairingScope>,
+    scope: PairingScope,
+    enabled: bool,
+) -> Vec<PairingScope> {
+    let convert =
+        |scopes: Vec<PairingScope>| scopes.into_iter().map(Scope::from).collect::<Vec<_>>();
+    pairing::toggle(&convert(held), &convert(selected), scope.into(), enabled).bridge()
+}
+
 impl From<PendingLink> for PairingLinkView {
     fn from(link: PendingLink) -> Self {
         Self {
@@ -156,7 +182,7 @@ pub struct IssuedPairingLink {
 pub struct CreatePairingOptions {
     pub label: Option<String>,
     pub read_only: bool,
-    pub scopes: Option<Vec<String>>,
+    pub scopes: Option<Vec<PairingScope>>,
     pub ttl_seconds: Option<u32>,
     pub tailscale: bool,
 }
@@ -179,7 +205,7 @@ pub async fn snapshot(env: &str) -> HostAccessView {
             can_manage_devices: s.scopes.contains(&Scope::AccessWrite),
             links: s.links.bridge(),
             clients: s.clients.bridge(),
-            scopes: s.scopes.bridge(),
+            pairing: pairing::choices(&s.scopes).into(),
             error: None,
         },
         Err(e) => HostAccessView::failed(e),
@@ -187,19 +213,16 @@ pub async fn snapshot(env: &str) -> HostAccessView {
 }
 
 pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLink {
-    let scopes = options.scopes.map(|scopes| {
-        if scopes.is_empty() {
-            return None;
+    let scopes = match options.scopes {
+        Some(items)
+            if items.contains(&PairingScope::Read)
+                && (!items.contains(&PairingScope::TerminalOperate)
+                    || items.contains(&PairingScope::TerminalRead)) =>
+        {
+            items.into_iter().map(Scope::from).collect()
         }
-        scopes
-            .iter()
-            .map(|s| Scope::parse(s))
-            .collect::<Option<Vec<_>>>()
-    });
-    let scopes = match scopes {
-        Some(Some(scopes)) => scopes,
+        Some(_) => return IssuedPairingLink::failed(FailureCode::InvalidParams.into()),
         None => Vec::new(),
-        Some(None) => return IssuedPairingLink::failed(FailureCode::InvalidParams.into()),
     };
     let options = PairOptions {
         label: options.label,

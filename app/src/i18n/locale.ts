@@ -1,5 +1,6 @@
-import { platform, signal } from "nsh";
-import { readStored, writeStored } from "../lib/persisted";
+import { platform } from "nsh";
+import { devicePreference } from "../lib/persisted";
+import { logProblem } from "../lib/problems";
 import { setLocale, t, type LocaleTag } from "nsh/i18n";
 
 const dynamicT = t as (key: string, options?: Record<string, unknown>) => string;
@@ -11,7 +12,7 @@ export function translate(key: string, options?: Record<string, unknown>) {
 type Desktop = "windows" | "linux" | "mac";
 type Label = (options?: { locale: LocaleTag }) => string;
 
-const desktops: Record<typeof platform.os, Desktop> = { windows: "windows", linux: "linux", macos: "mac", web: "mac", ios: "mac", android: "mac" };
+const desktops: Record<typeof platform.os, Desktop> = { windows: "windows", linux: "linux", macos: "mac", web: "linux", ios: "mac", android: "mac" };
 const thisPC: Label = (options) => t("env.thisPC", options);
 const thisComputer: Label = (options) => t("env.thisComputer", options);
 const revealInExplorer: Label = (options) => t("files.revealInExplorer", options);
@@ -33,28 +34,30 @@ const desktopLabels = {
 } satisfies Record<string, Record<Desktop, Label>>;
 
 export function desktopText(key: keyof typeof desktopLabels, locale?: LocaleTag): string {
-  return desktopLabels[key][desktops[platform.os]](locale && { locale });
+  const options = locale && { locale };
+  if (platform.os === "web" && (key === "env.local" || key === "details.thisMac" || key === "settings.env.thisMac")) {
+    return t("env.webHost", options);
+  }
+  return desktopLabels[key][desktops[platform.os]](options);
 }
 
 export type LocaleChoice = "en" | "zh-CN" | "system";
 
-const storageKey = "locale";
-const choice = signal<LocaleChoice>("en");
+const choice = devicePreference<LocaleChoice>("locale", "en", {
+  parse: (raw) => raw === "en" || raw === "zh-CN" || raw === "system" ? raw : undefined,
+  format: String,
+}, { separate: true, apply: (next) => setLocale(next === "system" ? null : next) });
 
 export const localeChoice = () => choice();
+export const localeOptions = (): { value: LocaleChoice; label: string }[] => [
+  { value: "en", label: t("language.en") },
+  { value: "zh-CN", label: t("language.zh") },
+  { value: "system", label: t("language.system") },
+];
 
-function apply(next: LocaleChoice) {
-  choice.set(next);
-  setLocale(next === "system" ? null : next);
-}
-
-export function chooseLocale(next: LocaleChoice): Promise<void> {
-  apply(next);
-  return writeStored(storageKey, next);
-}
+export const chooseLocale = choice.set;
 
 export async function restoreLocale() {
-  apply("en");
-  const saved = await readStored(storageKey);
-  if (saved === "en" || saved === "zh-CN" || saved === "system") apply(saved);
+  setLocale("en");
+  await choice.restore().catch((error: unknown) => logProblem("Could not read the language", error));
 }

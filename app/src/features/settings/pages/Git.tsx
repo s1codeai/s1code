@@ -14,6 +14,7 @@ import { scopedSettings, settingsTarget, settingsWritable } from "../../environm
 import { mergeOptions, saveAgentCredits, saveMergeMethod } from "../projects/overrides";
 import { Row, SegmentedRow, SelectRow, settingText, SwitchRow } from "../rows";
 import { SettingsScope } from "../SettingsScope";
+import { targetRow } from "../navigation";
 import { TextModelRow } from "../TextModelRow";
 import { GitHubAppSignIn, githubAppEntry } from "./GitHubAppSignIn";
 import { settingCell } from "../../../ui/styles";
@@ -179,13 +180,14 @@ function GitHubGroup(props: { envId: string }) {
   const online = () => isOnline(props.envId);
   const scan = resource(online, (ready) => ready ? discoverSourceControl(props.envId) : undefined);
   const result = () => online() && !scan()?.error ? scan() : undefined;
+  const requested = () => targetRow() === githubAppEntry.id ? githubAppEntry : rows.github;
   const again = () => (
     <Button variant="outline" label={t("settings.git.scanAgain")} testID="settings-source-control-scan"
       disabled={!online() || scan.loading()} busy={scan.loading()} onPress={() => scan.refetch()} />
   );
   return (
     <SettingGroup label={t("settings.git.accounts")}>
-      <If when={!online()}><SettingRow title={t("settings.sourceControl.offline")} /></If>
+      <If when={!online()}><Row entry={requested()} title={t("settings.sourceControl.offline")} /></If>
       <If when={online() && scan.loading() && !scan()}>
         <View testID="settings-source-control-loading" accessibilityLabel={t("settings.sourceControl.scanning")}
           class={`min-h-11 flex-row items-center gap-3 py-2.5 ${settingCell}`}>
@@ -196,8 +198,8 @@ function GitHubGroup(props: { envId: string }) {
           </View>
         </View>
       </If>
-      <If when={online() && scan()?.error}>
-        <SettingRow title={t("settings.sourceControl.scanFailed")}>{again()}</SettingRow>
+      <If when={online() && !scan.loading() && !result()?.github}>
+        <Row entry={requested()} title={t("settings.sourceControl.scanFailed")}>{again()}</Row>
       </If>
       <If when={result()?.git?.installed === false}>
         <SettingRow title={t("settings.sourceControl.git")} testID="settings-source-control-git"
@@ -212,8 +214,13 @@ function GitHubGroup(props: { envId: string }) {
               {github().auth === "authenticated" ? undefined : again()}
             </Row>
           </If>
-          <If when={github().appSignIn}>
-            <GitHubAppSignIn envId={props.envId} signedIn={github().appSession} account={github().account} onChanged={() => scan.refetch()} />
+          <If when={github().appSignIn || github().appSession} else={
+            <If when={targetRow() === githubAppEntry.id}>
+              <Row entry={githubAppEntry} description={t("settings.githubApp.unsupported")} />
+            </If>
+          }>
+            <GitHubAppSignIn envId={props.envId} entry={github().appSession ? requested() : githubAppEntry}
+              signedIn={github().appSession} account={github().account} onChanged={() => scan.refetch()} />
           </If>
         </>
       )}</If>

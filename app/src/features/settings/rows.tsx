@@ -19,6 +19,7 @@ export type SettingsLocale = "en" | "zh-CN";
 
 export type SettingEntry = {
   id: string;
+  envId?: string;
   label: (locale?: SettingsLocale) => string;
   context?: string;
   terms: (locale: SettingsLocale) => string[];
@@ -29,10 +30,11 @@ type SettingAlias = string | ((locale: SettingsLocale) => string);
 
 export function settingText(
   key: string,
-  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage } = {},
+  options: { scope?: string; envId?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage } = {},
 ): SettingEntry {
   return {
     id: options.scope ? `${key}-${options.scope}` : key,
+    envId: options.envId,
     label: (locale) => options.label ?? translate(key, locale ? { ...options.args, locale } : options.args),
     context: options.context,
     subpage: options.subpage,

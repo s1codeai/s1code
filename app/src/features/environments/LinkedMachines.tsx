@@ -234,10 +234,9 @@ export function LinkDialog(props: LinkDialogProps) {
         </If>
       </If>
       <If when={canReturn()}>
-        <View class="flex-row items-center gap-2">
-          <Checkbox checked={back()} label={t("peer.return", names())} disabled={submit.busy()} onChange={back.set} testID="peer-return" />
+        <Checkbox checked={back()} label={t("peer.return", names())} disabled={submit.busy()} onChange={back.set} testID="peer-return">
           <Txt size="small" shrink>{t("peer.return", names())}</Txt>
-        </View>
+        </Checkbox>
       </If>
       <If when={!props.request && !forward() && !pasting() && checked()?.back && checked()?.back !== "alreadyLinked" ? checked()?.back : null}>
         {(reason) => <Txt size="small" tone="3">{t("peer.returnBlocked", { ...names(), reason: problems[reason()]() })}</Txt>}
@@ -339,11 +338,10 @@ export function BatchDialog(props: { env: EnvironmentView; close: () => void; re
         </Each>
       </SettingGroup>
       <If when={returning().length > 0}>
-        <View class="flex-row items-center gap-2">
-          <Checkbox checked={back()} label={t("peer.batchBack", { count: returning().length })}
-            testID="peer-batch-back" disabled={submit.busy()} onChange={back.set} />
+        <Checkbox checked={back()} label={t("peer.batchBack", { count: returning().length })}
+          testID="peer-batch-back" disabled={submit.busy()} onChange={back.set}>
           <Txt size="small" shrink>{t("peer.batchBack", { count: returning().length })}</Txt>
-        </View>
+        </Checkbox>
       </If>
       <StatusLine status={status()} hint={summary()} multiline />
     </Dialog>

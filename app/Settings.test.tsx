@@ -1,36 +1,39 @@
 import { expect, open, test } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
+const desktops = ["macos", "windows", "linux"] as const;
 const settingsPages = ["general", "appearance", "chat", "shortcuts", "agents", "permissions", "browser", "usage", "projects", "git", "diffs", "worktrees", "machines", "about"];
 
-for (const locale of ["en", "zh-CN"]) {
-  test(`every settings page renders in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
-    await app.waitFor("id:sidebar", { timeout: 10000 });
-    await app.press("id:nav-settings");
-    for (const page of settingsPages) {
-      await app.press(`id:settings-nav-${page}`);
-      await app.waitFor(page === "usage" ? "id:usage-page" : `id:settings-page-${page}`);
-      expect(missingKeys(app.texts())).toEqual([]);
-      if (page === "shortcuts") {
-        expect(app.texts()).toContain(locale === "en" ? "Terminal" : "终端");
+for (const platform of desktops) {
+  for (const locale of ["en", "zh-CN"]) {
+    test(`every settings page renders in ${locale} on ${platform}`, async () => {
+      const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
+      await app.waitFor("id:sidebar", { timeout: 10000 });
+      await app.press("id:nav-settings");
+      for (const page of settingsPages) {
+        await app.press(`id:settings-nav-${page}`);
+        await app.waitFor(page === "usage" ? "id:usage-page" : `id:settings-page-${page}`);
+        expect(missingKeys(app.texts())).toEqual([]);
+        if (page === "shortcuts") {
+          expect(app.texts()).toContain(locale === "en" ? "Terminal" : "终端");
+        }
+        if (page === "git") {
+          expect(app.texts()).toContain(locale === "en" ? "Review guides" : "评审导览");
+          await app.waitFor("id:settings-source-control-github");
+          await app.waitFor("id:github-app-sign-in");
+        }
       }
-      if (page === "git") {
-        expect(app.texts()).toContain(locale === "en" ? "Review guides" : "评审导览");
-        await app.waitFor("id:settings-source-control-github");
-        await app.waitFor("id:github-app-sign-in");
-      }
-    }
-    await app.press("id:settings-back");
-    await app.waitFor("id:settings", { state: "gone" });
-    await app.keyboard.press("mod+k");
-    await app.waitFor("id:search-dialog");
-    await app.type("id:search-command", locale === "en" ? "source control" : "源码托管");
-    await app.waitFor("id:search-dialog >> text:Git");
-    await app.keyboard.press("enter");
-    await app.waitFor("id:settings-page-git");
-    await app.waitFor("id:settings-source-control-github");
-  });
+      await app.press("id:settings-back");
+      await app.waitFor("id:settings", { state: "gone" });
+      await app.keyboard.press("mod+k");
+      await app.waitFor("id:search-dialog");
+      await app.type("id:search-command", locale === "en" ? "source control" : "源码托管");
+      await app.waitFor("id:search-dialog >> text:Git");
+      await app.keyboard.press("enter");
+      await app.waitFor("id:settings-page-git");
+      await app.waitFor("id:settings-source-control-github");
+    });
+  }
 }
 
 for (const [locale, reason] of [
@@ -48,41 +51,43 @@ for (const [locale, reason] of [
   });
 }
 
-for (const [locale, reason] of [
-  ["en", "Enter a host like me@server"],
-  ["zh-CN", "请输入主机，例如 me@server"],
-] as const) {
-  test(`adding an SSH host validates optional overrides and switches back to a pairing link in ${locale}`, async () => {
-    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
-    await app.waitFor("id:sidebar", { timeout: 10000 });
-    await app.press("id:nav-settings");
-    await app.press("id:settings-nav-machines");
-    await app.waitFor("id:env-map");
-    await app.press("id:env-map-node-add");
-    await app.waitFor("id:add-machine-ssh");
-    await app.press("id:add-machine-ssh");
-    await app.waitFor("id:pair-dialog");
-    expect(missingKeys(app.texts())).toEqual([]);
-    expect(app.enabled("id:pair-continue")).toBe(false);
-    await app.waitFor("id:pair-ssh-user");
-    await app.type("id:pair-link", "me@server");
-    await app.type("id:pair-ssh-port", "65536");
-    await app.waitFor("id:pair-error");
-    expect(app.enabled("id:pair-continue")).toBe(false);
-    await app.press("id:pair-method-link");
-    await app.waitFor("id:pair-ssh-user", { state: "gone" });
-    await app.type("id:pair-link", "example.test");
-    await app.waitFor("id:pair-code");
-    await app.press("id:pair-method-ssh");
-    await app.waitFor("id:pair-ssh-port");
-    expect(app.enabled("id:pair-continue")).toBe(false);
-    await app.type("id:pair-link", "me@-server");
-    expect(app.shows("id:pair-code")).toBe(false);
-    await app.press("id:pair-continue");
-    await app.waitFor(`id:pair-dialog >> text:${reason}`);
-    await app.press("id:pair-cancel");
-    await app.waitFor("id:pair-dialog", { state: "gone" });
-  });
+for (const platform of desktops) {
+  for (const [locale, reason] of [
+    ["en", "Enter a host like me@server"],
+    ["zh-CN", "请输入主机，例如 me@server"],
+  ] as const) {
+    test(`adding an SSH host validates optional overrides and switches back to a pairing link in ${locale} on ${platform}`, async () => {
+      const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
+      await app.waitFor("id:sidebar", { timeout: 10000 });
+      await app.press("id:nav-settings");
+      await app.press("id:settings-nav-machines");
+      await app.waitFor("id:env-map");
+      await app.press("id:env-map-node-add");
+      await app.waitFor("id:add-machine-ssh");
+      await app.press("id:add-machine-ssh");
+      await app.waitFor("id:pair-dialog");
+      expect(missingKeys(app.texts())).toEqual([]);
+      expect(app.enabled("id:pair-continue")).toBe(false);
+      await app.waitFor("id:pair-ssh-user");
+      await app.type("id:pair-link", "me@server");
+      await app.type("id:pair-ssh-port", "65536");
+      await app.waitFor("id:pair-error");
+      expect(app.enabled("id:pair-continue")).toBe(false);
+      await app.press("id:pair-method-link");
+      await app.waitFor("id:pair-ssh-user", { state: "gone" });
+      await app.type("id:pair-link", "example.test");
+      await app.waitFor("id:pair-code");
+      await app.press("id:pair-method-ssh");
+      await app.waitFor("id:pair-ssh-port");
+      expect(app.enabled("id:pair-continue")).toBe(false);
+      await app.type("id:pair-link", "me@-server");
+      expect(app.shows("id:pair-code")).toBe(false);
+      await app.press("id:pair-continue");
+      await app.waitFor(`id:pair-dialog >> text:${reason}`);
+      await app.press("id:pair-cancel");
+      await app.waitFor("id:pair-dialog", { state: "gone" });
+    });
+  }
 }
 
 test("without this computer the map lists only remote machines and the empty state offers a way back", async () => {
@@ -324,7 +329,7 @@ test("the registry confirms installation and opens the installed agent", async (
 });
 
 for (const locale of ["en", "zh-CN"]) {
-  for (const width of [390, 1100]) {
+  for (const width of [390, 620, 1100]) {
     test(`usage skeletons stand as tall as the figures they replace in ${locale} at ${width} points`, async () => {
       const app = await open("./visual/UsageLoadingFixture.tsx", { width, height: 1400, reducedMotion: true, platform: "macos", storage: { locale } });
       for (const [tab, cards] of [["summary", ["usage-summary"]], ["cost", ["usage-tokens", "usage-trend"]], ["tokens", ["usage-tokens", "usage-trend"]]] as const) {

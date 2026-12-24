@@ -121,7 +121,7 @@ NSH resolves the Web development runtime in a separate generated workspace under
 
 The Web client is a development surface only: release archives and the macOS app do not ship it. A QR invitation opens the daemon’s `/pair` page, which offers the installed app. To make a development daemon also serve the Web client, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path.
 
-The Web preview, browser tests and Web package use `scripts/lib/web-cargo.sh` for NSH's Cargo calls. Only the WebAssembly build uses `scripts/lib/nsh-web.patch`. Cargo resolves the locked sources, and the Web build applies the patch to copies under `app/target`. The installed SDK, Cargo registry and native build keep their original sources. When upgrading NSH, recheck the browser's accessibility fields, the editor and diff row windows, and explicit scroll targets when a pinned document grows in the same frame. Remove the corresponding patch once the upstream runtime covers it. Keep the extra Cargo config after the build subcommand alongside NSH's own target config.
+The Web preview, browser tests and Web package use `scripts/lib/web-cargo.sh` for NSH's Cargo calls. Only the WebAssembly build uses `scripts/lib/nsh-web.patch`. Cargo resolves the locked sources, and the Web build applies the patch to copies under `app/target`. The installed SDK, Cargo registry and native build keep their original sources. When upgrading NSH, recheck the browser's accessibility fields, the editor and diff row windows, explicit scroll targets when a pinned document grows in the same frame, and storage recovery. A failed initial storage read must reject and remain retryable. A write must never replace unread values with an empty map. Remove the corresponding patch once the upstream runtime covers it. Keep the extra Cargo config after the build subcommand alongside NSH's own target config.
 
 On macOS, `app/ext/s1-native/src/popup/Focus.swift` sets `initialFirstResponder` on NSH's `NshPopupPanel`. NSH 0.10.1 leaves it unset, so AppKit focuses the first control of every overlay as its panel opens. The fix is upstream as [longbridge/nsh#7259](https://github.com/longbridge/nsh/pull/7259): remove the file when upgrading to a release that includes it. Until then a one-line input focused with `focus()` in the update that opens its overlay gets no keys, so use `autoFocus` there.
 
@@ -222,9 +222,15 @@ Pick the lowest layer that reproduces the issue.
 | Settings persistence and hot reload | `cargo test -p s1-daemon --test settings` |
 | Machine grants and revocation | `cargo test -p s1-daemon --features dev-ws,fake-agent --test session peers::` |
 | Remote work, lost handoff receipts and restart | `cargo test -p s1-daemon --features dev-ws,fake-agent --test mcp links::` |
+| Settings, search, and first run | `npm --prefix tests/web test -- settings-navigation.spec.ts device-settings.spec.ts machine-preferences.spec.ts welcome.spec.ts` |
+| Pairing, delegation, approvals, and link expiry | `npm --prefix tests/web test -- machine-access.spec.ts connect.spec.ts` |
 | Machine map, linking and handoff | `npm --prefix tests/web test -- remote-settings.spec.ts peer-request.spec.ts handoff.spec.ts` |
 | Layout, styles, and themes | `./scripts/dev.sh` and a capture of the preview (§5.5) |
 | Window, focus, shortcuts, IME, native controls | `./scripts/shots.sh <suite> macos` or `./scripts/native.sh <port>`, only when the developer asks |
+
+### Device and machine access
+
+`machine-access.spec.ts` creates disposable daemons on ephemeral ports. On loopback it advertises test addresses for peer discovery and maps those addresses back to the fixtures for linking. Pairing, authorization, revocation, and the device lists use the running daemons. To exercise direct discovery on a private test network, set `S1_WEB_TEST_PEER_IP` to the test host’s own Tailscale IPv4 address for that run. This binds the disposable listeners to that address. The Connect suite uses a local relay and connector fixtures.
 
 ### SSH lifecycle
 

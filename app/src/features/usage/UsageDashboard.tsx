@@ -12,7 +12,7 @@ import { agentsIn } from "../../store/session";
 import type { EnvironmentView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Tip } from "../../ui/Tip";
-import { isNarrow, isWide } from "../../ui/layout";
+import { isWide } from "../../ui/layout";
 import { SegmentedTabs } from "../../ui/Segmented";
 import { Select } from "../../ui/Select";
 import { HeadEnd, SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
@@ -21,6 +21,7 @@ import { StatusLine, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { StackedBar, UsageDot, UsageShare } from "../../ui/UsageCharts";
 import { settingText, Target } from "../settings/rows";
+import { targetRow } from "../settings/navigation";
 import { usageNote, usageProblem, type UsageReading } from "./reading";
 import { UsageLimits } from "./UsageLimits";
 import { UsageCalendar, UsageTrend } from "./UsagePlots";
@@ -150,9 +151,9 @@ function UsageOverview(props: { total: UsageTotals; sessions: number; metric: Us
           <StackedBar label={t("usage.tokenTypes")} segments={parts()} />
         </If>
         <If when={props.loading || total().turns > 0} else={
-          <StatusLine testID="usage-empty" status={props.note} hint={t("usage.empty")} multiline={isNarrow()} />
+          <StatusLine testID="usage-empty" status={props.note} hint={t("usage.empty")} multiline={!isWide()} />
         }>
-          <StatusLine testID="usage-note" status={props.note} hint={hint()} multiline={isNarrow()} />
+          <StatusLine testID="usage-note" status={props.note} hint={hint()} multiline={!isWide()} />
         </If>
       </View>
     </SettingBlock>
@@ -296,6 +297,10 @@ export function UsageDashboard(props: {
   const amount = (usage: UsageTotals) => metric() === "cost" ? usage.cost ?? 0 : totalTokens(usage);
   const agents = computed(() => firstBy(catalog(), agent => agent.agentId));
   const rows = computed(() => usageRows(totals(), agents(), amount));
+  const emptySearchResult = () => {
+    if (loading() || props.tab !== "tokens") return;
+    if (!rows().length) return [usageGroups.trend, usageGroups.breakdown].find((entry) => targetRow() === entry.id);
+  };
   const agentName = (id: string) => agents().get(id)?.name ?? id;
   const allSeries = computed(() => chartSeries(buckets(), rows(), breakdown(), agentName));
   const allSeriesLabel = () => breakdown() === "model" ? t("usage.allModels") : t("usage.allAgents");
@@ -428,30 +433,45 @@ export function UsageDashboard(props: {
           </SettingGroup>
         </Target>
       </If>
-      <If when={metric() === "tokens" && modelSpeeds().length > 0}>
+      <If when={emptySearchResult()}>
+        {(entry) => (
+          <Target entry={entry()}>
+            <SettingGroup raised label={entry().label()}>
+              <SettingRow title={problem() ?? t("usage.empty")} />
+            </SettingGroup>
+          </Target>
+        )}
+      </If>
+      <If when={metric() === "tokens" && (modelSpeeds().length > 0 || targetRow() === usageGroups.speed.id)}>
         <Target entry={usageGroups.speed}>
           <SettingGroup raised label={t("usage.modelSpeed")} testID="usage-model-speed">
-            <SettingBlock>
-              <View class="flex-row items-baseline gap-3">
-                <Txt size="small" tone="3" grow lines={1}>{t("usage.modelLabel")}</Txt>
-                <Cell width={84}><Txt size="small" tone="3" lines={1}>{t("usage.speed")}</Txt></Cell>
-                <Cell width={88}><Txt size="small" tone="3" lines={1}>{t("usage.timedColumn")}</Txt></Cell>
-              </View>
-            </SettingBlock>
-            <Each of={modelSpeeds()} key={(row) => JSON.stringify([row.agentId, row.modelId])}>
-              {(row) => (
-                <SettingBlock>
-                  <View class="flex-row items-baseline gap-3">
-                    <View class="min-w-0 flex-1">
-                      <Txt size="small" lines={1}>{row().modelId ?? t("usage.unknownModel")}</Txt>
-                      <Txt size="kbd" tone="3" lines={1}>{agentName(row().agentId)}</Txt>
+            <If when={modelSpeeds().length > 0} else={
+              <SettingBlock>
+                <SkeletonTxt loading={loading()} bar="w-48" size="small">{problem() ?? t("usage.noSpeed")}</SkeletonTxt>
+              </SettingBlock>
+            }>
+              <SettingBlock>
+                <View class="flex-row items-baseline gap-3">
+                  <Txt size="small" tone="3" grow lines={1}>{t("usage.modelLabel")}</Txt>
+                  <Cell width={84}><Txt size="small" tone="3" lines={1}>{t("usage.speed")}</Txt></Cell>
+                  <Cell width={88}><Txt size="small" tone="3" lines={1}>{t("usage.timedColumn")}</Txt></Cell>
+                </View>
+              </SettingBlock>
+              <Each of={modelSpeeds()} key={(row) => JSON.stringify([row.agentId, row.modelId])}>
+                {(row) => (
+                  <SettingBlock>
+                    <View class="flex-row items-baseline gap-3">
+                      <View class="min-w-0 flex-1">
+                        <Txt size="small" lines={1}>{row().modelId ?? t("usage.unknownModel")}</Txt>
+                        <Txt size="kbd" tone="3" lines={1}>{agentName(row().agentId)}</Txt>
+                      </View>
+                      <Cell width={84}><Txt size="small" tabular lines={1}>{formatSpeed(row().speed)}</Txt></Cell>
+                      <Cell width={88}><Txt size="small" tone="2" tabular lines={1}>{wholeNumber(row().timedTurns)}</Txt></Cell>
                     </View>
-                    <Cell width={84}><Txt size="small" tabular lines={1}>{formatSpeed(row().speed)}</Txt></Cell>
-                    <Cell width={88}><Txt size="small" tone="2" tabular lines={1}>{wholeNumber(row().timedTurns)}</Txt></Cell>
-                  </View>
-                </SettingBlock>
-              )}
-            </Each>
+                  </SettingBlock>
+                )}
+              </Each>
+            </If>
           </SettingGroup>
         </Target>
       </If>
@@ -462,7 +482,7 @@ export function UsageDashboard(props: {
   );
   return (
     <View class="w-full" testID="usage-page">
-      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")}
+      <SettingsHeader title={t("settings.page.usage")}
         trailing={
           <>
             {props.scope}

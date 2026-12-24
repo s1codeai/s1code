@@ -1,14 +1,21 @@
 import { loadStored, writeStored } from "../lib/persisted";
-import type { WelcomeImportSelection } from "./types";
+import type { ProjectCandidateView, WelcomeImportSelection } from "./types";
 
 const selectionKey = (envId: string) => `welcome-import-selection:${envId}`;
 
-export function restoreImportPaths(paths: string[], saved: WelcomeImportSelection | null) {
-  if (!saved) return new Set(paths);
-  if (saved.optedOut) return new Set<string>();
-  const checked = new Set(saved.keys);
-  const known = new Set(saved.knownKeys);
-  return new Set(paths.filter(path => checked.has(path) || !known.has(path)));
+type Candidate = Pick<ProjectCandidateView, "path" | "git" | "alreadyImported" | "threadCount" | "lastActiveAt">;
+
+export function suggestedImports(candidates: Candidate[], now: number): Set<string> {
+  const since = now - 30 * 24 * 60 * 60 * 1000;
+  return new Set(candidates.filter((entry) => entry.git && !entry.alreadyImported && entry.threadCount >= 3
+    && entry.lastActiveAt >= since && entry.lastActiveAt <= now).map((entry) => entry.path));
+}
+
+export function restoreImportPaths(paths: string[], saved: WelcomeImportSelection | null, suggested = new Set(paths)) {
+  if (saved?.optedOut) return new Set<string>();
+  const checked = new Set(saved?.keys);
+  const known = new Set(saved?.knownKeys);
+  return new Set(paths.filter((path) => known.has(path) ? checked.has(path) : suggested.has(path)));
 }
 
 export const saveImportSelection = (envId: string, selection: WelcomeImportSelection | null) =>

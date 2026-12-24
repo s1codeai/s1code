@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { View, type JSX } from "nsh";
 import { Checkbox as BaseCheckbox } from "nsh/base";
 import { Icon } from "./Icon";
 import { corner } from "./control";
@@ -10,9 +10,11 @@ export function Checkbox(props: {
   indeterminate?: boolean;
   disabled?: boolean;
   label: string;
+  children?: JSX.Element;
   testID?: string;
   onChange: (checked: boolean) => void;
 }) {
+  const inset = () => isNarrow() ? 12 : 4;
   return (
     <BaseCheckbox
       testID={props.testID}
@@ -20,9 +22,10 @@ export function Checkbox(props: {
       checked={props.checked}
       indeterminate={props.indeterminate}
       disabled={props.disabled}
-      hitSlop={isNarrow() ? 12 : 4}
+      hitSlop={props.children ? 0 : inset()}
       class={`shrink-0 ${corner.glyph} ${focusRing} disabled:opacity-40`}
-      indicatorClass={`size-4 items-center justify-center border border-line-2 bg-raised checked:border-ink checked:bg-ink ${corner.glyph}`}
+      classList={{ "w-full min-w-0 flex-row items-center gap-2.5": !!props.children }}
+      indicatorClass={`size-4 shrink-0 items-center justify-center border border-line-2 bg-raised checked:border-ink checked:bg-ink ${corner.glyph}`}
       indicator={
         <If when={props.indeterminate} else={
           <If when={props.checked}><Icon name="check" size={12} tone="on-ink" /></If>
@@ -31,6 +34,8 @@ export function Checkbox(props: {
         </If>
       }
       onChange={(event) => props.onChange(event.checked)}
-    />
+    >
+      {props.children}
+    </BaseCheckbox>
   );
 }

@@ -21,7 +21,7 @@ import { folderOf } from "../../newthread/projectQuery";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { branchNamingFields } from "../BranchNamingFields";
 import { openSubpage } from "../navigation";
-import { Row, settingText, type SettingEntry } from "../rows";
+import { Row, settingText, Target, type SettingEntry } from "../rows";
 import { SubpageHeader } from "../SubpageHeader";
 import { settingsWritable } from "../../environments/target";
 import { alwaysShown, branchNamingOf, optionalOverrides, overrideWritable, projectOverrides, type OverrideKey } from "./overrides";
@@ -171,25 +171,27 @@ export function ProjectPage(props: { project: ProjectView }) {
     : shortPath(project().workspaceRoot);
   return (
     <View testID="settings-page-project">
-      <SubpageHeader
-        parent={t("settings.page.projects")}
-        title={project().name}
-        description={where()}
-        lead={<Icon name="folder" size={16} tone="3" />}
-        editor={isRenaming(projectKey(project()), "settings") ? (
-          <InlineInput testID="project-rename-field" value={project().name} label={t("settings.workspace.rename")}
-            onDone={(value) => finishWorkspaceRename(project(), value)} />
-        ) : undefined}
-        trailing={
-          <>
-            <Button variant="outline" label={t("settings.workspace.rename")} disabled={!operable()} testID="project-rename"
-              onPress={() => startRename(projectKey(project()), "settings")} />
-            <If when={project().envId === LOCAL}>
-              <Button variant="outline" label={desktopText("settings.workspace.reveal")} testID="project-reveal" onPress={() => reveal(project().workspaceRoot)} />
-            </If>
-          </>
-        }
-      />
+      <Target entry={settingsOf(project())}>
+        <SubpageHeader
+          parent={t("settings.page.projects")}
+          title={project().name}
+          description={where()}
+          lead={<Icon name="folder" size={16} tone="3" />}
+          editor={isRenaming(projectKey(project()), "settings") ? (
+            <InlineInput testID="project-rename-field" value={project().name} label={t("settings.workspace.rename")}
+              onDone={(value) => finishWorkspaceRename(project(), value)} />
+          ) : undefined}
+          trailing={
+            <>
+              <Button variant="outline" label={t("settings.workspace.rename")} disabled={!operable()} testID="project-rename"
+                onPress={() => startRename(projectKey(project()), "settings")} />
+              <If when={project().envId === LOCAL}>
+                <Button variant="outline" label={desktopText("settings.workspace.reveal")} testID="project-reveal" onPress={() => reveal(project().workspaceRoot)} />
+              </If>
+            </>
+          }
+        />
+      </Target>
       <SettingGroup label={t("settings.group.newChats")}>
         <Each of={[...alwaysShown, ...own()]} key={(key) => key}>
           {(key) => <OverrideRow project={project()} name={key()} />}

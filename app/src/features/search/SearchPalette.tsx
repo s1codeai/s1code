@@ -18,6 +18,7 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openAddProject } from "../newthread/actions";
 import { openPairDialog } from "../environments/actions";
+import { addMachineEntry, openAddMachine } from "../environments/AddMachine";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { draftGitTarget } from "../newthread/git";
@@ -144,11 +145,6 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
-    ...(active && offersMove(active) ? [{
-      id: "action:move-to-machine", label: t("move.title"), keywords: ["handoff", "move", "移交", "机器"],
-      group: t("search.chats"), icon: "laptop" as const, disabled: !canMove(active),
-      run: () => showMove(active),
-    }] : []),
     ...(active?.branchPickerAvailable ? [{
       id: "action:switch-branch",
       label: t("branchPicker.switch"),
@@ -178,7 +174,9 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: startNewThreadHere },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("folder") },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("blank") },
-    { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
+    { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openAddMachine,
+      keywords: [...addMachineEntry.terms("en"), ...addMachineEntry.terms("zh-CN")] },
+    ...(hasQuery() ? [{ id: "action:pair-code", label: t("machines.addLink"), group, icon: "code" as const, run: openPairDialog }] : []),
     ...(localEnvironmentAvailable() ? [{
       id: "action:local-environment",
       label: localEnvironmentEntry.label(),
@@ -332,6 +330,11 @@ function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...panelSettings(),
+    ...(active && offersMove(active) ? [{
+      id: "action:move-to-machine", label: t("move.title"), keywords: ["handoff", "move", "移交", "机器"],
+      group: t("search.chats"), icon: "laptop" as const, disabled: !canMove(active),
+      run: () => showMove(active),
+    }] : []),
     ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(), ...done,
   ];
 }

@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { tn } from "../i18n/format";
 import { showNotice } from "../ui/TopNotice";
 import type { IconName } from "../ui/icons";
 
@@ -22,6 +23,10 @@ const copied: Record<CopiedThing, () => string> = {
 
 export function noticeCopied(what: CopiedThing) {
   showNotice({ kind: "copied", key: "copied", icon: "check", text: copied[what], parts: [{}] });
+}
+
+export function noticeImported(count: number) {
+  if (count > 0) showNotice({ kind: "success", key: "history", icon: "check", text: () => tn("welcome.importCount", count), parts: [{}] });
 }
 
 export function noticeFailed(text: () => string) {
