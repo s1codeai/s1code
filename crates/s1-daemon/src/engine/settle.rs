@@ -37,11 +37,11 @@ impl Engine {
         if active_run(self.store(), id)?.is_some() {
             return Ok(Some(SettleBlocker::Running));
         }
-        if self.has_queued_user_message(id)? {
-            return Ok(Some(SettleBlocker::QueuedMessage));
-        }
         if thread.background.iter().any(|work| work.blocks_settle()) {
             return Ok(Some(SettleBlocker::BackgroundWork));
+        }
+        if self.has_queued_user_message(id)? {
+            return Ok(Some(SettleBlocker::QueuedMessage));
         }
         Ok(None)
     }
@@ -74,10 +74,10 @@ impl Engine {
         let promoted = params.pinned == Some(true) && settled;
         match params.settled.or(promoted.then_some(false)) {
             Some(true) if !settled => match self.settle_blocker(before)? {
+                None | Some(SettleBlocker::QueuedMessage) => Ok(Some(true)),
                 Some(blocker) => Err(RpcError::new(ErrorCode::SettleBlocked)
                     .with("thread_id", before.thread_id.to_string())
                     .with("reason", blocker.as_str())),
-                None => Ok(Some(true)),
             },
             Some(false) if settled => {
                 if params.archived.unwrap_or(before.archived) {
@@ -95,6 +95,7 @@ impl Engine {
         settle: bool,
     ) -> Result<ThreadSummary, RpcError> {
         if settle {
+            self.discard_queued_messages(&thread.thread_id)?;
             return self.settle(thread);
         }
         let mut organization = thread.organization.clone();

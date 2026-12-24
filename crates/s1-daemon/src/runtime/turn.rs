@@ -1,4 +1,6 @@
 use super::*;
+use crate::agent::launcher::Start;
+use crate::store::StoreError;
 use s1_protocol::model::ProjectSummary;
 use s1_protocol::platform::canonicalize;
 
@@ -27,7 +29,6 @@ fn session_extra_roots(project: &ProjectSummary, worktree_path: Option<&str>) ->
         .collect()
 }
 
-const KEPT_REMOVALS: usize = 8;
 const CONTINUE_PROMPT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
 
 impl Runtime {
@@ -102,11 +103,16 @@ impl Runtime {
         if let Next::Queued(entry) = &mut next {
             entry.fresh_context &= self.can_dispatch(&entry.item_id);
         }
-        let Some((turn_id, trigger, at)) = self.prepare_turn(&mut next) else {
-            if let Next::Rejected(prompts) = next {
-                self.rejected = prompts;
+        let (turn_id, trigger, at) = match self.prepare_turn(&mut next) {
+            Ok(prepared) => prepared,
+            Err(StoreError::ThreadChanged) => return true,
+            Err(error) => {
+                tracing::error!(thread = %self.thread_id, "turn insert failed: {error}");
+                if let Next::Rejected(prompts) = next {
+                    self.rejected = prompts;
+                }
+                return false;
             }
-            return false;
         };
         self.announce_turn(&turn_id, trigger, at);
         let selection_refused =
@@ -258,9 +264,12 @@ impl Runtime {
         Some(DriverSettings::from(&thread))
     }
 
-    fn prepare_turn(&mut self, next: &mut Next) -> Option<(TurnId, TurnTrigger, Timestamp)> {
+    fn prepare_turn(
+        &mut self,
+        next: &mut Next,
+    ) -> crate::store::StoreResult<(TurnId, TurnTrigger, Timestamp)> {
         let (turn_id, fresh, schema) = match next {
-            Next::Restart(turn) => return Some((turn.id.clone(), TurnTrigger::Restart, turn.at)),
+            Next::Restart(turn) => return Ok((turn.id.clone(), TurnTrigger::Restart, turn.at)),
             Next::Queued(entry) => (
                 entry.turn_id.clone(),
                 entry.fresh_context,
@@ -272,25 +281,21 @@ impl Runtime {
             tracing::warn!(thread = %self.thread_id, %error, "subagent history seed failed");
         }
         let at = now_ms();
-        let started = match next {
-            Next::Queued(entry) if entry.transition.is_some() => self.start_selected(entry, at),
-            Next::Queued(_) | Next::Rejected(_) | Next::Restart(_) => {
+        match next {
+            Next::Queued(entry) if entry.transition.is_some() => self.start_selected(entry, at)?,
+            Next::Queued(entry) => self.store().start_queued_turn(entry, at)?,
+            Next::Rejected(_) | Next::Restart(_) => {
                 self.store()
-                    .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
+                    .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)?;
             }
-        };
-        let fresh = fresh && matches!(next, Next::Queued(entry) if entry.fresh_context);
-        if let Err(err) = started.and_then(|()| {
-            self.store()
-                .record_turn_request(&turn_id, fresh, schema.as_ref())
-        }) {
-            tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
-            return None;
         }
+        let fresh = fresh && matches!(next, Next::Queued(entry) if entry.fresh_context);
+        self.store()
+            .record_turn_request(&turn_id, fresh, schema.as_ref())?;
         if fresh {
             self.reset_driver();
         }
-        Some((turn_id, TurnTrigger::User, at))
+        Ok((turn_id, TurnTrigger::User, at))
     }
 
     fn start_selected(
@@ -298,10 +303,10 @@ impl Runtime {
         entry: &mut QueuedMessage,
         at: Timestamp,
     ) -> crate::store::StoreResult<()> {
-        let Some(change) = &entry.transition else {
-            return Err(crate::store::StoreError::ThreadChanged);
+        let Some(change) = entry.transition.clone() else {
+            return Err(StoreError::ThreadChanged);
         };
-        if let Some(thread) = self.store().start_selected_turn(entry, change, at)? {
+        if let Some(thread) = self.store().start_selected_turn(entry, &change, at)? {
             if change.handoff.from.agent_id != thread.agent_id && !entry.fresh_context {
                 self.reset_driver();
             }
@@ -371,7 +376,10 @@ impl Runtime {
                 SystemCode::AgentDisabled,
             ));
         }
-        let work = self.shared.launcher.provider_work(&thread.agent_id).await;
+        let work = self.shared.launcher.provider_work(&thread.agent_id);
+        let work = unless_abandoned(self.abandoned.clone(), work)
+            .await
+            .ok_or_else(abandoned)?;
         let installation_revision = work.revision();
         self.provider_work = Some(work);
         if let Some(conn) = &self.conn {
@@ -402,8 +410,9 @@ impl Runtime {
                 SystemCode::AgentNotFound,
             ));
         };
-        let handle = start
+        let handle = started(self.abandoned.clone(), start)
             .await
+            .ok_or_else(abandoned)?
             .map_err(|error| start_failure(&thread.agent_id, &error))?;
         self.conn = Some(Conn {
             installation_revision,
@@ -532,106 +541,29 @@ impl Runtime {
         }
     }
 
-    pub(super) fn update_queued(
+    pub(super) fn steer_into(
         &mut self,
-        update: s1_protocol::ops::QueueUpdateParams,
+        update: &s1_protocol::ops::QueueUpdateParams,
     ) -> Result<(), RpcError> {
-        use crate::store::QueueMutation;
-        use s1_protocol::ops::QueueAction;
-        if matches!(update.action, QueueAction::Restore) {
-            return self.restore_queued(&update.item_id);
-        }
         let entry = self
             .store()
             .queued(&self.thread_id)?
             .into_iter()
-            .find(|e| {
-                e.item_id == update.item_id
-                    && e.is_user_authored()
-                    && e.transition.is_none()
-                    && e.client_msg_id.as_ref()
-                        != Some(&s1_protocol::ids::ClientMsgId::initial(&self.thread_id))
-            })
-            .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;
-        let mutation = match update.action {
-            QueueAction::Edit => {
-                let text = update
-                    .text
-                    .as_deref()
-                    .filter(|text| {
-                        !text.trim().is_empty()
-                            && text.chars().count() <= 100_000
-                            && !maintenance_command(text)
-                    })
-                    .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
-                QueueMutation::Edit(&entry, text)
-            }
-            QueueAction::Restore => return Err(ErrorCode::AlreadyResolved.into()),
-            QueueAction::Remove => return self.remove_queued(entry),
-            QueueAction::Send => {
-                if self.turn.is_some() {
-                    return Err(ErrorCode::ThreadBusy.into());
-                }
-                if !self.can_dispatch(&entry.item_id) {
-                    return Err(ErrorCode::ThreadChanged.into());
-                }
-                QueueMutation::Resume(&entry.queue_id)
-            }
-            QueueAction::Steer => {
-                if self.interrupting
-                    || self.turn.is_none()
-                    || self.turn != update.target
-                    || !self.steers()
-                    || entry.fresh_context
-                    || maintenance_command(&entry.text)
-                {
-                    return Err(ErrorCode::ThreadBusy.into());
-                }
-                if !self.can_dispatch(&entry.item_id) {
-                    return Err(ErrorCode::ThreadChanged.into());
-                }
-                self.steer_queued(&entry.turn_id);
-                return Ok(());
-            }
-        };
-        self.change_queue(mutation)
-    }
-
-    fn remove_queued(&mut self, entry: QueuedMessage) -> Result<(), RpcError> {
-        let removed = self.store().removable(entry)?;
-        self.change_queue(crate::store::QueueMutation::Remove(&removed.entry.queue_id))?;
-        self.removed.truncate(KEPT_REMOVALS - 1);
-        self.removed.push_front(removed);
-        Ok(())
-    }
-
-    fn restore_queued(&mut self, item: &ItemId) -> Result<(), RpcError> {
-        let kept = self
-            .removed
-            .iter()
-            .position(|removed| removed.entry.item_id == *item)
-            .and_then(|index| self.removed.remove(index))
-            .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;
-        let removed = crate::store::RemovedMessage {
-            held: kept.held || self.turn.is_none(),
-            ..kept
-        };
-        let restored = self.change_queue(crate::store::QueueMutation::Restore(&removed));
-        if restored.is_err() {
-            self.removed.push_front(removed);
+            .find(|entry| entry.item_id == update.item_id && crate::engine::editable(entry))
+            .ok_or(ErrorCode::AlreadyResolved)?;
+        if self.interrupting
+            || self.turn.is_none()
+            || self.turn != update.target
+            || !self.steers()
+            || entry.fresh_context
+            || maintenance_command(&entry.text)
+        {
+            return Err(ErrorCode::ThreadBusy.into());
         }
-        restored
-    }
-
-    fn change_queue(&self, mutation: crate::store::QueueMutation<'_>) -> Result<(), RpcError> {
-        let engine = self
-            .shared
-            .engine
-            .upgrade()
-            .ok_or_else(|| RpcError::new(ErrorCode::Internal))?;
-        if engine.mutate_queue(&self.thread_id, mutation)? == 0 {
-            return Err(ErrorCode::AlreadyResolved.into());
+        if !self.can_dispatch(&entry.item_id) {
+            return Err(ErrorCode::ThreadChanged.into());
         }
+        self.steer_queued(&entry.turn_id);
         Ok(())
     }
 
@@ -908,6 +840,37 @@ fn joined(prompts: Vec<Prompt>) -> Prompt {
             .flat_map(|prompt| prompt.attachments)
             .collect(),
     }
+}
+
+fn abandoned() -> (RpcError, SystemCode) {
+    (RpcError::new(ErrorCode::ThreadBusy), SystemCode::AgentError)
+}
+
+async fn unless_abandoned<T>(
+    mut abandoned: watch::Receiver<bool>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        Ok(_) = abandoned.wait_for(|abandoned| *abandoned) => None,
+        done = work => Some(done),
+    }
+}
+
+async fn started(
+    abandoned: watch::Receiver<bool>,
+    start: Start,
+) -> Option<Result<s1_provider::DriverHandle, StartError>> {
+    let mut start = tokio::spawn(start);
+    if let Some(outcome) = unless_abandoned(abandoned, &mut start).await {
+        return Some(outcome.unwrap_or_else(|error| Err(StartError::Failed(error.to_string()))));
+    }
+    tokio::spawn(async move {
+        if let Ok(Ok(handle)) = start.await {
+            let _ = handle.commands.send(DriverCommand::Shutdown);
+        }
+    });
+    None
 }
 
 pub(super) fn start_failure(agent_id: &str, error: &StartError) -> (RpcError, SystemCode) {

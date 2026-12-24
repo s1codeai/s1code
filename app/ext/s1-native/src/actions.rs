@@ -7,9 +7,9 @@ use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty, EnvEdit, MessageAccepted,
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectUpdate,
-    ProjectUpdateParams, SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete,
-    ThreadFork, ThreadProvision, ThreadProvisionParams, ThreadUpdate, ThreadUpdateParams,
-    WorkspaceStrategy,
+    ProjectUpdateParams, QueueAction, QueueUpdate, QueueUpdateParams, SettingsUpdate, ThreadCreate,
+    ThreadCreateParams, ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams,
+    ThreadUpdate, ThreadUpdateParams, WorkspaceStrategy,
 };
 use s1_protocol::ops::{MessageDispatch, MessageDispatchParams, ThreadLaunch, ThreadLaunchParams};
 use s1_protocol::settings::SettingsUpdateParams;
@@ -67,6 +67,36 @@ pub fn created(result: Result<String, Failure>) -> ActionResult {
 
 pub async fn perform<O: Op>(env_id: &str, params: &O::Params) -> ActionResult {
     done(rpc::call::<O>(env_id, params).await)
+}
+
+pub async fn update_queued(env_id: &str, update: QueueUpdateParams) -> ActionResult {
+    let id = &update.thread_id;
+    let withdrawn = match update.action {
+        QueueAction::Remove => live::with_live(env_id, |live| {
+            live.store.withdraw_queued(id, &update.item_id)
+        })
+        .flatten(),
+        QueueAction::Edit | QueueAction::Restore | QueueAction::Send | QueueAction::Steer => None,
+    };
+    let Some(withdrawn) = withdrawn else {
+        return perform::<QueueUpdate>(env_id, &update).await;
+    };
+    post_queue(env_id, id);
+    let result = perform::<QueueUpdate>(env_id, &update).await;
+    if !result.ok
+        && live::with_live(env_id, |live| live.store.return_queued(id, withdrawn)) == Some(true)
+    {
+        post_queue(env_id, id);
+    }
+    result
+}
+
+fn post_queue(env_id: &str, id: &ThreadId) {
+    let change = ThreadChange {
+        queue_changed: true,
+        ..Default::default()
+    };
+    post_message(env_id, id, change);
 }
 
 pub fn thread_patch(thread_id: String) -> ThreadUpdateParams {
