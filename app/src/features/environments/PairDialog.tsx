@@ -3,8 +3,9 @@ import { t } from "nsh/i18n";
 import { latest, task, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
 import { settingsOpen } from "../../shared/dialogs";
+import { machineName } from "../../shared/names";
 import { cancelPairing, cancelSshPreview, confirmPairing, hostAccess, previewPairing, previewSshPairing, sshHosts } from "../../store/environments";
-import { LOCAL, localEnvironment, localOnline, remoteEnvironments } from "../../store/session";
+import { environmentOf, LOCAL, localEnvironment, localOnline, remoteEnvironments } from "../../store/session";
 import type { ComputerAccess, PairingPreview } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -176,6 +177,9 @@ export function PairDialogHost() {
     if (partial()) return t("machines.connectedOneWay");
     if (computer()) return t("machines.confirmBoth");
     if (reviewing()) return route() ? t("remote.route.confirmTitle") : t("remote.pair.confirmTitle");
+    const id = pairRequest()?.expected;
+    const saved = id && environmentOf(id);
+    if (saved) return t("remote.pair.againTitle", { name: machineName(saved) });
     const target = route();
     return target ? t("remote.route.title", { name: target.name }) : t("remote.pair.title");
   };
@@ -193,6 +197,7 @@ export function PairDialogHost() {
       testID="pair-dialog"
       open={pairRequest() !== null}
       title={title()}
+      titleLines={2}
       dismissLabel={partial() ? t("common.close") : t("common.cancel")}
       dismissTestID="pair-cancel"
       busy={busy()}

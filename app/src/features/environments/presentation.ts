@@ -11,6 +11,13 @@ export const routeNetworkName = (route: RouteView) => route.connect ? t("route.c
 
 export const isUnlinked = (env: EnvironmentView) => env.connection !== "online" && env.failure === "notLinked";
 
+export function signInRecovery(env: EnvironmentView): "pair" | "connect" | undefined {
+  if (!env.enabled || env.phase !== "blocked" || env.failure !== "authentication") return undefined;
+  const refused = env.routes.filter((route) => route.signInRefused);
+  if (refused.some((route) => !route.connect)) return "pair";
+  return refused.length ? "connect" : undefined;
+}
+
 const muted = (text: string, glyph: GlyphKind = "idle"): Status => ({ text, glyph, tone: "3" });
 const failed = (text: string, glyph: GlyphKind = "destructive"): Status => ({ text, glyph, tone: "destructive" });
 
@@ -38,6 +45,7 @@ export function environmentStatus(env: EnvironmentView | undefined): Status {
   if (!env) return muted(t("connection.offlineShort"));
   if (isUnlinked(env)) return failed(failureDetail("notLinked"));
   if (!env.enabled) return muted(t("env.status.off"));
+  if (env.phase === "blocked" && env.failure === "authentication") return failed(failureDetail(env.failure));
   if (env.phase === "blocked" && (env.failure === "daemonUpdateRequired" || env.failure === "clientUpdateRequired")) {
     return { text: failureDetail(env.failure), glyph: "warning", tone: "warning" };
   }

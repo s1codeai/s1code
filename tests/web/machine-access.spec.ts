@@ -407,6 +407,56 @@ test("pairing an existing machine returns to its details even when no new row ar
   await expect(page.getByTestId(/^env-map-node-/).filter({ hasText: "Studio" })).toHaveCount(1);
 });
 
+test("a refused saved sign-in can be paired again in place only with the original machine", async ({ page, machines }) => {
+  const { add, id } = machines;
+  const saved = await add("Studio");
+  const status = id("env-remote-status-" + saved.env);
+  const pairAgain = id("env-pair-again-" + saved.env);
+  await expect(status).toContainText("Connected");
+  await expect(pairAgain).toHaveCount(0);
+  const menu = id("env-remote-menu-" + saved.env);
+  const pin = id("env-remote-pin-" + saved.env);
+  await menu.click();
+  await pin.click();
+  await expect(pin).toBeHidden();
+  const [device] = await saved.grants();
+  await saved.peer.run("devices", "revoke", device.split("\t")[0]);
+  await expect(status).toContainText("Sign-in rejected");
+  await expect(saved.node).not.toContainText("pairing code");
+  await expect(pairAgain).toHaveAccessibleName("Pair again…");
+  await expect(id("env-remote-retry-" + saved.env)).toBeEnabled();
+  await pairAgain.click();
+  await expect(id("pair-dialog")).toContainText("Pair with Studio again");
+  const input = id("pair-link").locator("input");
+  await expect(input).toHaveValue("");
+  const other = await startPeer();
+  try {
+    await other.run("environment", "name", "Studio");
+    await input.fill(other.invitation().href);
+    await id("pair-continue").click();
+    await expect(id("pair-error")).toContainText("A different machine");
+    await expect(id("pair-preview")).toHaveCount(0);
+    expect(await other.run("devices", "list")).not.toContain("\tpaired\t");
+  } finally {
+    await other.stop();
+  }
+  await id("pair-cancel").click();
+  await expect(id("pair-dialog")).toBeHidden();
+  await pairAgain.click();
+  await expect(input).toHaveValue("");
+  await input.fill(saved.peer.invitation().href);
+  await id("pair-continue").click();
+  await expect(id("pair-preview")).toContainText("Studio");
+  await id("pair-connect").click();
+  await expect(id("pair-dialog")).toBeHidden();
+  await expect(status).toContainText("Connected");
+  await expect(pairAgain).toHaveCount(0);
+  await expect(saved.node).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId(/^env-map-node-/).filter({ hasText: "Studio" })).toHaveCount(1);
+  await menu.click();
+  await expect(pin).toHaveText("Unpin");
+});
+
 test("reverse access is explicit, resets on permission changes and can be revoked independently", async ({ page, machines }) => {
   const { add, link, id } = machines;
   const a = await add("Aster");

@@ -4,6 +4,7 @@ import type { EnvironmentView, PeerLinkView, PeerListView } from "../../../store
 import { pathAt, peerLayout } from "./peerLayout";
 import { linesFor, peerHealth } from "./peerLines";
 import { linkNetwork, linkState, machineRoutes } from "./machineLink";
+import { signInRecovery } from "../presentation";
 import { boundCamera, defaultCamera, dropTarget, mapRequest, zoomAt } from "./linkGesture";
 
 const named = (envId: string) => remote.find((env) => env.envId === envId) as EnvironmentView;
@@ -35,6 +36,18 @@ test("parallel routes keep separate active, standby and refused states", () => {
   expect(machineRoutes(studio).map((route) => route.state)).toEqual(["up", "standby", "refused"]);
   expect(machineRoutes({ ...studio, enabled: false }).every((route) => route.state === "off")).toBe(true);
   expect(machineRoutes(local)[0]?.state).toBe("up");
+});
+
+test("a refused account connection asks for sign-in and a refused direct connection offers pairing", () => {
+  const studio = named("studio");
+  const blocked = { ...studio, phase: "blocked", connection: "blocked", failure: "authentication" } as const;
+  const account = named("unlinked").routes.map((route) => ({ ...route, signInRefused: true }));
+  expect(signInRecovery(studio)).toBeUndefined();
+  expect(signInRecovery({ ...blocked, enabled: false })).toBeUndefined();
+  expect(signInRecovery({ ...blocked, failure: "sshAuthentication" })).toBeUndefined();
+  expect(signInRecovery({ ...blocked, routes: [] })).toBeUndefined();
+  expect(signInRecovery({ ...blocked, routes: account })).toBe("connect");
+  expect(signInRecovery({ ...blocked, routes: [...account, ...studio.routes] })).toBe("pair");
 });
 
 test("drag targets exclude the source, blank rows and removed machines", () => {

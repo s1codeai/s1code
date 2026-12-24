@@ -7606,8 +7606,28 @@ remote.route.removeTitle:
   zh-CN: "移除路由？"
 
 remote.route.signInRefused:
-  en: "Sign-in refused; pair again over this address"
-  zh-CN: "登录被拒绝，请通过这个地址重新配对"
+  en: "Sign-in rejected"
+  zh-CN: "登录未通过"
+
+remote.signInHelp:
+  en: "This device’s access may have expired or been revoked."
+  zh-CN: "此设备的访问权限可能已过期或被撤销。"
+
+remote.connectSignInHint:
+  en: "Try reconnecting. If that fails, check your S1 Connect sign-in and device approval on the host."
+  zh-CN: "请先重新连接。若仍失败，请检查 S1 Connect 登录状态和对方电脑上的设备审批。"
+
+remote.pair.again:
+  en: "Pair again…"
+  zh-CN: "重新配对…"
+
+remote.pair.againTitle:
+  en: "Pair with %{name} again"
+  zh-CN: "重新配对 %{name}"
+
+remote.pair.againHint:
+  en: "Create a new invitation on %{name}, then paste the link here. Your saved connection settings will stay in place."
+  zh-CN: "在 %{name} 上生成新邀请，再到这里粘贴链接。已保存的连接设置会保留。"
 
 remote.route.title:
   en: "Add a route to %{name}"

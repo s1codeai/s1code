@@ -39,7 +39,7 @@ const relay = () => t("remote.failure.relay");
 const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   permission: () => t("remote.failure.permission"),
   invalidLink: () => t("failure.invalidPairingLink"),
-  authentication: () => t("failure.remoteAuthentication"),
+  authentication: () => t("remote.route.signInRefused"),
   unsupported: () => t("connection.protocolMismatch"),
   daemonUpdateRequired: () => t("connection.daemonUpdateRequired"),
   clientUpdateRequired: () => t("connection.clientUpdateRequired"),

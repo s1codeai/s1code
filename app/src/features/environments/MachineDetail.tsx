@@ -25,11 +25,11 @@ import { LinkRow, settingText, SwitchRow, Target } from "../settings/rows";
 import { UpdateSubtitle } from "../updates/SettingsUpdates";
 import type { PeerLists } from "./map/peerLines";
 import { MachineAccess } from "./Access";
-import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, sshAvailable, toggleEnabled, togglePinned } from "./actions";
+import { copyDiagnostics, forget, moveRoute, openAddRoute, pairRequest, removeRoute, retry, saveSshAlias, sshAvailable, toggleEnabled, togglePinned } from "./actions";
 import { LocalConnectionIssue } from "./LocalEnvironment";
 import { machineIcon } from "./map/machineLink";
 import { ConnectionPermissions } from "./Permissions";
-import { routeNetworkName } from "./presentation";
+import { routeNetworkName, signInRecovery } from "./presentation";
 import { RemoteStatus } from "./RemoteStatus";
 import { openRenameDialog } from "./RenameDialog";
 
@@ -76,11 +76,11 @@ const stepTexts: Record<RecoveryStep, () => string> = {
 };
 
 function routeFlags(route: RouteView): string {
+  const cause = route.signInRefused ? "authentication" : route.lastOutcome?.cause;
   const flags = [
     route.inUse ? t("remote.route.inUse") : null,
     route.learned ? t("remote.route.learned") : null,
-    route.signInRefused ? t("remote.route.signInRefused") : null,
-    route.lastOutcome?.cause && !route.inUse ? failureDetail(route.lastOutcome.cause) : null,
+    cause && !route.inUse ? failureDetail(cause) : null,
   ];
   return flags.filter((flag) => flag !== null).join(" · ");
 }
@@ -120,12 +120,29 @@ function routeTone(route: RouteView): Tone {
   return route.inUse ? "success" : "3";
 }
 
+function SignInHelp(props: { env: EnvironmentView; pair: boolean }) {
+  return (
+    <SettingRow
+      title={t("remote.signInHelp")}
+      detail={<Txt size="small" tone="3">
+        {props.pair ? t("remote.pair.againHint", { name: machineName(props.env) }) : t("remote.connectSignInHint")}
+      </Txt>}
+      testID={`env-diagnosis-${props.env.envId}`}
+    >
+      <If when={props.pair}>
+        <Button variant="outline" label={t("remote.pair.again")} testID={`env-pair-again-${props.env.envId}`}
+          onPress={() => pairRequest.set({ expected: props.env.envId })} />
+      </If>
+    </SettingRow>
+  );
+}
+
 function Diagnosis(props: { env: EnvironmentView }) {
   const diagnosis = () => (props.env.enabled && props.env.connection !== "online" ? props.env.diagnosis ?? undefined : undefined);
   return (
-    <If when={diagnosis()}>
-      {(found) => (
-        <SettingGroup><SettingBlock>
+    <If when={signInRecovery(props.env)} else={
+      <If when={diagnosis()}>
+        {(found) => <SettingGroup><SettingBlock>
           <View testID={`env-diagnosis-${props.env.envId}`} class="gap-0.5">
             <Txt size="small" tone="3">{t("remote.diagnosis")}</Txt>
             <Txt size="small" tone="2">
@@ -138,8 +155,10 @@ function Diagnosis(props: { env: EnvironmentView }) {
               {(step) => <Txt size="small" tone="3">{t("remote.diag.step", { step: stepTexts[step()]() })}</Txt>}
             </Each>
           </View>
-        </SettingBlock></SettingGroup>
-      )}
+        </SettingBlock></SettingGroup>}
+      </If>
+    }>
+      {(recovery) => <SettingGroup><SignInHelp env={props.env} pair={recovery() === "pair"} /></SettingGroup>}
     </If>
   );
 }
