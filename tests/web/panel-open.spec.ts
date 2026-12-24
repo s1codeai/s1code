@@ -41,13 +41,6 @@ for (const dirty of [false, true]) {
       void info.promise.then(() => reply({ ...gitInfo, dirty_files: dirtyFiles, has_remote: true, has_upstream: true }));
     }, undefined, dirtyFiles);
     await openSeededThread(page);
-    const action = page.getByTestId("changes-git-action-primary");
-    if (!dirty) {
-      await page.getByTestId("toggle-workbench").click();
-      await page.getByTestId("launch-changes").click();
-      await expect(action).toHaveAccessibleName("Loading Git actions…");
-      await page.getByTestId("toggle-details").click();
-    }
     await page.getByTestId("tools-expand").click();
     const changes = page.getByTestId("tools-row-changes");
     const primary = page.getByTestId("tools-git-action-primary");
@@ -58,7 +51,10 @@ for (const dirty of [false, true]) {
     info.resolve();
     if (dirty) await expect(primary).toHaveText("Commit");
     else {
-      await expect(action).toHaveAccessibleName("Up to date");
+      await changes.click();
+      await expect(page.getByTestId("changes-git-action-primary")).toHaveAccessibleName("Up to date");
+      await page.getByTestId("close-workbench").click();
+      await expect(changes).toBeVisible();
       await expect(primary).toHaveCount(0);
     }
     expect((await changes.boundingBox())!.y).toBe(top);

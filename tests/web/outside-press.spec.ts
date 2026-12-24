@@ -2,77 +2,33 @@ import { expect, test } from "@playwright/test";
 import { openSeededThread } from "./checkout";
 import { scenarioTest, sendImages } from "./scenarios";
 
-scenarioTest("tools shown beside the workbench stay until their own button closes them", async ({ page, startChat }) => {
-  await page.setViewportSize({ width: 1440, height: 800 });
-  await startChat("steer", "Keep the tools open");
-  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
-  const rail = id("details-card");
-  await id("details-files").click();
-  await expect(id("files-panel")).toBeVisible();
-  await expect(rail).toHaveCount(0);
-  await id("toggle-details").click();
-  await expect(rail).toBeVisible();
+for (const { form, width } of [{ form: "docked", width: 1440 }, { form: "covering", width: 900 }]) {
+  test(`a ${form} tools panel ignores presses elsewhere and returns when the right panel closes`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openSeededThread(page);
+    const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+    const panel = id("tools-surface");
+    await id("tools-expand").click();
+    await expect(id("tools-veil")).toHaveCSS("opacity", form === "covering" ? "1" : "0");
+    await id("composer-input").click();
+    await id("thread-title").click();
+    await expect(panel).toBeVisible();
+    await id("nav-settings").click();
+    await expect(id("settings-back")).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await id("settings-back").click();
+    await expect(panel).toBeVisible();
 
-  await id("composer-input").click();
-  await expect(rail).toBeVisible();
-  await id("file-dir-src").click();
-  await id("file-tree-src/parser.rs").click();
-  await expect(id("file-viewer")).toBeVisible();
-  await expect(rail).toBeVisible();
-  await id("maximize-workbench").click();
-  await expect(id("composer-input")).toHaveCount(0);
-  await expect(rail).toHaveCount(1);
-  await id("maximize-workbench").click();
-  await expect(id("composer-input")).toBeVisible();
-  await expect(rail).toHaveCount(1);
-
-  await id("details-context").click();
-  await expect(id("context-summary")).toBeVisible();
-  await id("composer-input").click();
-  await expect(id("context-summary")).toHaveCount(0);
-  await expect(rail).toBeVisible();
-
-  await id("tools-expand").click();
-  await expect(id("tools-surface")).toBeVisible();
-  await id("composer-input").click();
-  await id("files-panel").click({ position: { x: 200, y: 600 } });
-  await expect(id("tools-surface")).toBeVisible();
-  await id("nav-settings").click();
-  await expect(id("settings-back")).toBeVisible();
-  await expect(id("tools-surface")).toHaveCount(0);
-  await id("settings-back").click();
-  await expect(id("tools-surface")).toBeVisible();
-  await id("tools-collapse").click();
-  await expect(rail).toBeVisible();
-
-  await page.reload();
-  await expect(id("files-panel")).toBeVisible();
-  await expect(rail).toBeVisible();
-  await id("toggle-details").click();
-  await expect(rail).toHaveCount(0);
-  await expect(id("files-panel")).toBeVisible();
-});
-
-test("opening something from a panel that covers the workbench shows what was opened", async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 760 });
-  await openSeededThread(page);
-  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
-  await id("details-files").click();
-  await expect(id("files-panel")).toBeVisible();
-  await id("toggle-details").click();
-  await id("tools-expand").click();
-  await expect(id("tools-surface")).toBeVisible();
-  await id("tab-files").hover();
-  await expect(id("tools-surface")).toBeVisible();
-  await id("tools-row-files").click();
-  await expect(id("tools-surface")).toHaveCount(0);
-  await expect(id("details-card")).toBeVisible();
-  await id("tools-expand").click();
-  await id("tools-row-changes").click();
-  await expect(id("diff-panel")).toBeVisible();
-  await expect(id("tools-surface")).toHaveCount(0);
-  await expect(id("details-card")).toBeVisible();
-});
+    await id("tools-row-files").click();
+    await expect(id("files-panel")).toBeVisible();
+    await expect(panel.or(id("details-card")).or(id("toggle-details"))).toHaveCount(0);
+    await id("close-workbench").click();
+    await expect(panel).toBeVisible();
+    await id("tools-collapse").click();
+    await expect(id("details-card")).toBeVisible();
+    await expect(panel).toHaveCount(0);
+  });
+}
 
 scenarioTest("an enlarged image stays open while another pane is used and leaves its keys alone", async ({ page, startChat }) => {
   await page.setViewportSize({ width: 1440, height: 800 });

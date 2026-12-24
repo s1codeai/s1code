@@ -35,10 +35,6 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   await app.waitFor("id:pr-review-activity >> text:1 of 1 checks passed");
   await app.press("id:pr-tab-changes");
   await app.waitFor("id:pr-changes");
-  await app.press("id:toggle-details");
-  await app.waitFor("id:details-links");
-  await app.press("id:details-links");
-  await app.waitFor("id:pull-card");
   await app.press("id:workbench-add-trigger");
   await app.waitFor("id:add-linked");
   await app.press("id:add-linked");
@@ -52,9 +48,11 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   await app.waitFor("id:thread-issue-dialog", { state: "gone" });
   await app.press("id:tab-pr");
   await app.waitFor("id:pr-changes");
+  await app.press("id:close-workbench");
+  await app.waitFor("id:details-links");
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary >> text:Reject empty keys");
-  await app.press("id:tab-linked");
+  await app.press("id:toggle-workbench");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
   await app.waitFor("id:linked-issue-state-open");
   expect(app.layout("id:linked-items >> text:Repair parser")!.y).toBeLessThan(app.layout("id:linked-items >> text:Reject empty keys")!.y);

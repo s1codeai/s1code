@@ -32,7 +32,7 @@ import { livePages, trackBrowser } from "../workbench/browser/state";
 import { BrowserPages } from "../workbench/browser/BrowserPanel";
 import { ToolsVeil } from "../workbench/DetailsCard";
 import { Workbench } from "../workbench/Workbench";
-import { currentThread, currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
@@ -61,7 +61,7 @@ import {
 import { setWorkbenchWidth, toolPanel, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
 import { drawerOpen, openSettings, setDrawerOpen, settingsOpen, settingsPage } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
-import { toggleDetails, toggleThreadWorkbench, toolsClearance, toolsReserve } from "../workbench/tools";
+import { toggleDetails, toggleThreadWorkbench, toolsClearance } from "../workbench/tools";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
@@ -106,7 +106,7 @@ function Main(props: { covered: boolean; hidden: boolean }) {
                 }>
                   <Conversation inset={clearance()} />
                 </If>
-                <ToolsVeil over="chat" active={hasThread() && !props.covered} width={width()} />
+                <ToolsVeil active={hasThread() && !props.covered} width={width()} />
               </View>
               <View class="w-full shrink-0" style={{ paddingRight: clearance() }}>
               <View
@@ -295,9 +295,6 @@ function Content(props: { covered: boolean }) {
   });
   const pages = livePages();
   const maximized = () => workbenchOpen() && !overlay() && workbenchIsMaximized();
-  const paneWidth = signal(0);
-  const hostsTools = () => (!!overlay() || maximized()) && currentThread() !== undefined;
-  const reserve = () => hostsTools() ? toolsReserve({ over: "workbench", width: paneWidth() }) : 0;
   const opening = computed<Opening | null>((last: Opening | null | undefined) => {
     const owner = workbenchOwner();
     if (!owner || !workbenchOpen()) return null;
@@ -321,11 +318,9 @@ function Content(props: { covered: boolean }) {
         onResize={setWorkbenchWidth}
         second={
           <If when={workbenchOpen() || pages().length > 0}>
-            <View class="relative h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane"
-              onLayout={({ bounds }) => paneWidth.set(bounds.size.width)}>
-              <If when={workbenchOpen() && !props.covered}><Workbench overlay={!!overlay()} reserve={reserve()} /></If>
-              <BrowserPages pages={pages()} covered={props.covered} reserve={reserve()} />
-              <ToolsVeil over="workbench" active={!props.covered && hostsTools()} width={paneWidth()} />
+            <View class="relative h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
+              <If when={workbenchOpen() && !props.covered}><Workbench /></If>
+              <BrowserPages pages={pages()} covered={props.covered} />
             </View>
           </If>
         }

@@ -146,11 +146,6 @@ test("thread tools hug the window edge past the Windows caption buttons", async 
     return box.x + box.width;
   };
   expect(end("details-card")).toBe(end("shell") - 8);
-  await app.press("id:toggle-workbench");
-  await app.waitFor("id:workbench");
-  await app.press("id:toggle-details");
-  await app.waitFor("id:details-card");
-  expect(end("details-card")).toBe(end("main") - 8);
 });
 
 test("the title opens the thread menu on right click and the topbar shows icon-only pane toggles", async () => {

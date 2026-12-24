@@ -54,7 +54,7 @@ import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
 import { PullRequestPanel } from "./PullRequestPanel";
-import { ThreadTools, WorkbenchToggle } from "./DetailsCard";
+import { WorkbenchToggle } from "./DetailsCard";
 import { CrewPanel } from "./AgentCrew";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
@@ -217,7 +217,7 @@ function LaunchItems(props: { testPrefix: string }) {
   );
 }
 
-function Strip(props: { overlay: boolean; width: number }) {
+function Strip() {
   return (
     <View class="shrink-0 border-b border-line-1">
       <TitleBar left={isNarrow() || (workbenchIsMaximized() && sidebarCollapsed())} right>
@@ -261,9 +261,7 @@ function Strip(props: { overlay: boolean; width: number }) {
           onPress={toggleWorkbenchMaximized}
           testID="maximize-workbench"
         />
-        <If when={props.overlay || workbenchIsMaximized() ? currentThread() : undefined} else={<WorkbenchToggle />}>
-          {(thread) => <ThreadTools thread={thread()} over="workbench" width={props.width} workbenchToggle />}
-        </If>
+        <WorkbenchToggle />
         </ControlRow>
       </TitleBar>
     </View>
@@ -394,7 +392,7 @@ function trackLinkedTargets() {
   });
 }
 
-export function Workbench(props: { overlay: boolean; reserve: number }) {
+export function Workbench() {
   trackLinkedTargets();
   keymap.bind(shortcuts.close, () => {
     if (cancelReviewConfirmation() || browserEscape()) return;
@@ -402,23 +400,20 @@ export function Workbench(props: { overlay: boolean; reserve: number }) {
     else hideWorkbench();
   }, { when: "notEditing" });
   const width = signal(540);
-  const room = () => width() - props.reserve;
-  const fills = () => ({ "min-h-0 flex-1": !paneFor(activeWorkbenchPane()) });
   return (
-    <View testID="workbench" class="w-full flex-col bg-background" classList={fills()} onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <Strip overlay={props.overlay} width={width()} />
-      <View class="w-full flex-col" classList={fills()} style={{ paddingRight: props.reserve }}>
+    <View testID="workbench" class="w-full flex-col bg-background" classList={{ "min-h-0 flex-1": !paneFor(activeWorkbenchPane()) }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <Strip />
       <If when={activeWorkbenchPane()} else={<Launcher />}>
         {(pane) => (
           <>
             <If when={pane().kind === "changes"}>
-              <DiffPanel width={room()} />
+              <DiffPanel width={width()} />
             </If>
             <If when={workbenchPanes().some((entry) => entry.kind === "history")}>
               <HistoryPanel active={pane().kind === "history"} />
             </If>
             <If when={pane().kind === "files" || pane().kind === "file"}>
-              <If when={filePane(pane())?.asset} else={<FilesPanel path={filePane(pane())?.path ?? null} width={room()} />}>
+              <If when={filePane(pane())?.asset} else={<FilesPanel path={filePane(pane())?.path ?? null} width={width()} />}>
                 {(asset) => <AssetPanel subject={asset()} source={filePane(pane())?.source} />}
               </If>
             </If>
@@ -453,7 +448,6 @@ export function Workbench(props: { overlay: boolean; reserve: number }) {
           </>
         )}
       </If>
-      </View>
     </View>
   );
 }

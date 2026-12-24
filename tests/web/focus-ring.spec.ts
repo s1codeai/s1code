@@ -133,24 +133,22 @@ scenarioTest("images opened with the keyboard keep the focus in view and give it
   await expect(thumb).toBeFocused();
 });
 
-test("the tools beside the workbench leave the focus where it was", async ({ page }) => {
+test("showing and leaving the thread tools keeps the focus where it was", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
   await openSeededThread(page);
-  await page.getByTestId("toggle-workbench").click();
-  await expect(page.getByTestId("close-workbench")).toBeVisible();
   const summon = page.getByTestId("toggle-details");
   const field = page.getByTestId("composer-input").locator("textarea");
   await field.focus();
   await page.keyboard.press("ControlOrMeta+Shift+b");
-  await expect(page.getByTestId("details-card")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("details-card")).toBeVisible();
-  await expect(page.getByTestId("close-workbench")).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+Shift+b");
   await expect(page.getByTestId("details-card")).toHaveCount(0);
   await expect(field).toBeFocused();
   expect(await ring(summon)).toBe("none");
+  await page.keyboard.press("ControlOrMeta+Shift+b");
+  await expect(page.getByTestId("details-card")).toBeVisible();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("details-card")).toBeVisible();
 
-  await summon.click();
   await page.getByTestId("details-context").press("Enter");
   await expect(page.getByTestId("context-summary")).toBeVisible();
   await page.keyboard.press("Escape");

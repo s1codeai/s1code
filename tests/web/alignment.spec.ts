@@ -42,7 +42,7 @@ for (const { covering, width } of [{ covering: true, width: 900 }, { covering: f
     await page.setViewportSize({ width, height: 760 });
     await openSeededThread(page);
     const box = async (name: string) => (await page.getByTestId(name).boundingBox())!;
-    const veil = page.getByTestId("tools-veil-chat");
+    const veil = page.getByTestId("tools-veil");
     const toggle = await box("tools-expand");
     expect(toggle.x + toggle.width).toBe(width - 8);
     await expect(veil).toHaveCSS("opacity", "0");
@@ -52,7 +52,7 @@ for (const { covering, width } of [{ covering: true, width: 900 }, { covering: f
     expect(row.x + row.width).toBe(width - 8);
     await expect(veil).toHaveCSS("opacity", covering ? "1" : "0");
     if (covering) {
-      const shade = await box("tools-veil-chat");
+      const shade = await box("tools-veil");
       const composer = await box("composer-bar");
       const surface = await box("tools-surface");
       expect(shade.x + shade.width).toBe(width - 8);
@@ -67,24 +67,6 @@ for (const { covering, width } of [{ covering: true, width: 900 }, { covering: f
     }
   });
 }
-
-test("a panel over a narrow maximized workbench fades it up to the window edge", async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 760 });
-  await openSeededThread(page);
-  await page.getByTestId("toggle-workbench").click();
-  await page.getByTestId("launch-files").click();
-  await page.getByTestId("maximize-workbench").click();
-  await page.getByTestId("workbench").getByTestId("toggle-details").click();
-  await page.getByTestId("tools-expand").click();
-  const veil = page.getByTestId("tools-veil-workbench");
-  await expect(veil).toHaveCSS("opacity", "1");
-  const shade = (await veil.boundingBox())!;
-  const tabs = (await page.getByTestId("close-workbench").boundingBox())!;
-  expect(shade.x + shade.width).toBe(900);
-  expect(shade.y).toBeGreaterThan(tabs.y + tabs.height);
-  await page.setViewportSize({ width: 1200, height: 760 });
-  await expect(veil).toHaveCSS("opacity", "0");
-});
 
 test("settings headers end on the line of the arrows below them", async ({ page }) => {
   await page.goto("/");

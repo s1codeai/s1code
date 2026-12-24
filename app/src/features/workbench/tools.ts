@@ -1,6 +1,5 @@
 import {
-  detailsRowVisible, setSectionOpen, toolPanel, toolsBesideWorkbench, toolsCovering, toolsExpanded, toolsPreference,
-  type SummaryKind, type ToolPanel, type ToolsHost,
+  detailsRowVisible, setSectionOpen, toolPanel, toolsCovering, toolsExpanded, toolsPreference, type SummaryKind, type ToolPanel,
 } from "../../shared/layout";
 import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
@@ -11,47 +10,39 @@ import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
 import { TOOLS_WIDTH } from "./ToolsPanel";
 
-const railChoice = () => workbenchOpen() ? toolsBesideWorkbench : toolsPreference;
-
-export const detailsOpen = () => railChoice()();
+export const detailsOpen = () => !workbenchOpen() && toolsPreference();
 
 const RAIL_RESERVE = 36;
 const PANEL_RESERVE = TOOLS_WIDTH + 20;
 const MIN_READING_WIDTH = 480;
 
-export type ToolsPlace = { over: ToolsHost; width: number };
-
-const panelDocks = ({ width }: ToolsPlace) => !isNarrow() && width >= MIN_READING_WIDTH + PANEL_RESERVE;
-const wantsPanel = () => toolsExpanded() || toolsCovering() !== null;
-export const panelExpanded = (place: ToolsPlace) => !isNarrow() && (toolsCovering() === place.over || (wantsPanel() && panelDocks(place)));
-export const panelCovers = (place: ToolsPlace) => detailsOpen() && panelExpanded(place) && !panelDocks(place);
-
-export function toolsReserve(place: ToolsPlace) {
-  if (!detailsOpen()) return 0;
-  return panelExpanded(place) && panelDocks(place) ? PANEL_RESERVE : RAIL_RESERVE;
-}
+const panelDocks = (width: number) => !isNarrow() && width >= MIN_READING_WIDTH + PANEL_RESERVE;
+export const panelExpanded = (width: number) => !isNarrow() && (toolsCovering() || (toolsExpanded() && panelDocks(width)));
+export const panelCovers = (width: number) => detailsOpen() && panelExpanded(width) && !panelDocks(width);
 
 export function toolsClearance(width: number) {
-  const inset = toolsReserve({ over: "chat", width });
+  if (!detailsOpen()) return 0;
+  const inset = panelExpanded(width) && panelDocks(width) ? PANEL_RESERVE : RAIL_RESERVE;
   return Math.max(0, Math.min(inset, chatColumn() + inset * 2 - width));
 }
 
 export function toggleDetails() {
+  if (workbenchOpen()) return;
   toolPanel.set(null);
-  toolsCovering.set(null);
-  railChoice().update((shown) => !shown);
+  toolsCovering.set(false);
+  toolsPreference.update((shown) => !shown);
 }
 
-export function expandTools(place: ToolsPlace, focus: ToolPanel[]) {
+export function expandTools(width: number, focus: ToolPanel[]) {
   for (const kind of focus) setSectionOpen(kind, true);
-  if (panelDocks(place)) toolsExpanded.set(true);
-  else toolsCovering.set(place.over);
+  if (panelDocks(width)) toolsExpanded.set(true);
+  else toolsCovering.set(true);
   toolPanel.set(null);
 }
 
-export function collapseTools(place: ToolsPlace) {
-  if (panelDocks(place)) toolsExpanded.set(false);
-  toolsCovering.set(null);
+export function collapseTools(width: number) {
+  if (panelDocks(width)) toolsExpanded.set(false);
+  toolsCovering.set(false);
   toolPanel.set(null);
 }
 

@@ -17,7 +17,6 @@ const MIN_CONVERSATION_WIDTH = 360;
 const workbenchWidth = persisted("workbench-width", 0, number((width) => Math.max(MIN_WORKBENCH_WIDTH, Math.round(width))));
 const fileTree = persisted("files-tree-open", true, flag);
 export const toolsPreference = persisted("details-card", true, flag);
-export const toolsBesideWorkbench = persisted("details-card-workbench", false, flag);
 export const toolsExpanded = persisted("tools-expanded", false, flag);
 
 const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOverrides>(overridesFrom, {}));
@@ -25,8 +24,7 @@ const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOv
 export type SummaryKind = "changes" | "links" | "crew";
 export type ToolPanel = SummaryKind | "tasks" | "context" | "location";
 
-export type ToolsHost = "chat" | "workbench";
-export const toolsCovering = signal<ToolsHost | null>(null);
+export const toolsCovering = signal(false);
 export const toolPanel = signal<ToolPanel | null>(null);
 
 const toolPanels: Record<ToolPanel, true> = { changes: true, links: true, crew: true, tasks: true, context: true, location: true };
@@ -39,11 +37,6 @@ export const sectionOpen = (kind: ToolPanel) => openSections().includes(kind);
 export function setSectionOpen(kind: ToolPanel, open: boolean) {
   if (sectionOpen(kind) === open) return;
   openSections.update((kinds) => open ? [...kinds, kind] : kinds.filter((other) => other !== kind));
-}
-
-export function uncoverWorkbench() {
-  toolPanel.set(null);
-  if (toolsCovering() === "workbench") toolsCovering.set(null);
 }
 
 export const workbenchWidthValue = (browser = false) => workbenchWidth() || (browser ? Math.max(DEFAULT_WORKBENCH_WIDTH, Math.round(windowSize().width * 0.492)) : DEFAULT_WORKBENCH_WIDTH);

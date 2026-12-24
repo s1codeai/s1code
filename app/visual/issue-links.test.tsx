@@ -38,7 +38,7 @@ for (const locale of ["en", "zh-CN"]) {
       await app.waitFor("id:sidebar");
       await app.setColorScheme("light");
     }
-    await app.press("id:toggle-details");
+    await app.press("id:close-workbench");
     await app.waitFor("id:details-links");
     await app.press("id:details-links");
     await app.waitFor("id:details-issue-row");

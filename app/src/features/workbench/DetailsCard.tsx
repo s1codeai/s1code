@@ -4,7 +4,7 @@ import { ResultContext } from "../../ui/Result";
 import { batch, cleanup, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
-import { detailsRowVisible, setSectionOpen, toolPanel, type ToolPanel, type ToolsHost } from "../../shared/layout";
+import { detailsRowVisible, setSectionOpen, toolPanel, type ToolPanel } from "../../shared/layout";
 import { workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { isOnline, localOnline } from "../../store/session";
@@ -16,7 +16,7 @@ import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
 import { SideVeil } from "../../ui/SideVeil";
-import { TitleBarClearance, titleBarHeight } from "../../ui/TitleBar";
+import { TitleBarClearance } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { floating, type Tone, cardInset } from "../../ui/styles";
 import { Float } from "../../ui/motion";
@@ -150,14 +150,12 @@ export function WorkbenchToggle() {
   );
 }
 
-export function ToolsVeil(props: { active: boolean; over: ToolsHost; width: number }) {
+export function ToolsVeil(props: { active: boolean; width: number }) {
   const resultPane = ResultContext();
-  const flush = () => props.over === "workbench";
-  return <SideVeil testID={`tools-veil-${props.over}`} shown={props.active && panelCovers(props) && !resultPane?.reading()}
-    right={flush() ? 0 : EDGE} width={TOOLS_WIDTH + EDGE + (flush() ? EDGE : 0)} top={flush() ? titleBarHeight() + 1 : undefined} />;
+  return <SideVeil testID="tools-veil" shown={props.active && panelCovers(props.width) && !resultPane?.reading()} right={EDGE} width={TOOLS_WIDTH + EDGE} />;
 }
 
-export function ThreadTools(props: { thread: ThreadView; over: ToolsHost; width: number; room?: number; workbenchToggle: boolean }) {
+export function ThreadTools(props: { thread: ThreadView; width: number; room: number }) {
   const resultPane = ResultContext();
   watch(() => localOnline() && props.thread.threadId, (ready) => { if (ready) void loadEditors(); });
   const crew = computed(() => crewStatus(props.thread));
@@ -165,8 +163,8 @@ export function ThreadTools(props: { thread: ThreadView; over: ToolsHost; width:
   const git = createGitControls(() => props.thread);
   const online = () => isOnline(props.thread.envId);
   const height = () => Math.max(96, windowSize().height - WINDOW_RESERVE);
-  const expanded = () => panelExpanded(props);
-  const covers = () => panelCovers(props);
+  const expanded = () => panelExpanded(props.width);
+  const covers = () => panelCovers(props.width);
   const panelHeight = () => covers() && props.room ? Math.max(96, Math.min(height(), props.room - STAGE_TOP - shelfHeight)) : height();
   const offsets = signal<Partial<Record<Tool, number>>>({});
   const cardHeights = signal<Partial<Record<ToolPanel, number>>>({});
@@ -185,7 +183,7 @@ export function ThreadTools(props: { thread: ThreadView; over: ToolsHost; width:
     register: (kind, view) => refs.set(kind, view),
   };
   const alert = (): Badge | undefined => {
-    if (detailsOpen() || !online()) return undefined;
+    if (!online()) return undefined;
     const changes = detailsRowVisible("changes") ? gitBadge(state) : undefined;
     return {
       waiting: crew().waiting + links().waiting,
@@ -213,12 +211,12 @@ export function ThreadTools(props: { thread: ThreadView; over: ToolsHost; width:
   });
   const togglePanel = () => batch(() => {
     swapped.set(true);
-    if (expanded()) return collapseTools(props);
+    if (expanded()) return collapseTools(props.width);
     const carried = toolPanel();
-    expandTools(props, carried ? [carried, ...attention()] : attention());
+    expandTools(props.width, carried ? [carried, ...attention()] : attention());
   });
   const summonRail = () => {
-    summoned = !detailsOpen();
+    summoned = true;
     toggleDetails();
   };
   const shown = () => detailsOpen() && !resultPane?.reading();
@@ -234,7 +232,7 @@ export function ThreadTools(props: { thread: ThreadView; over: ToolsHost; width:
       if (back) refs.get(kind)?.focus();
     } else {
       const back = toolsFocused;
-      collapseTools(props);
+      collapseTools(props.width);
       if (back) toggle?.focus();
     }
   };
@@ -267,14 +265,13 @@ export function ThreadTools(props: { thread: ThreadView; over: ToolsHost; width:
     <View ref={(view) => { anchor = view; }} class="shrink-0 flex-row items-center"
       style={{ marginRight: -clearance.right(), paddingRight: clearance.right() }}>
       <GitActionDialogs controls={git} />
-      <If when={workbenchOpen() || !detailsOpen()}>
-        <View class="relative">
-          <IconButton icon="details" label={detailsOpen() ? t("details.hide") : t("details.show")}
-            tip={{ shortcut: shortcuts.details }} selected={detailsOpen()} onPress={summonRail} testID="toggle-details" />
-          <Marker badge={alert()} testID="details-alert" />
-        </View>
-      </If>
-      <If when={props.workbenchToggle}>
+      <If when={!workbenchOpen()}>
+        <If when={!detailsOpen()}>
+          <View class="relative">
+            <IconButton icon="details" label={t("details.show")} tip={{ shortcut: shortcuts.details }} onPress={summonRail} testID="toggle-details" />
+            <Marker badge={alert()} testID="details-alert" />
+          </View>
+        </If>
         <WorkbenchToggle />
       </If>
       <If when={shown()}>
