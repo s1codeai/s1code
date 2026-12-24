@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { local, remote } from "../../../../EnvironmentFixtures";
 import type { EnvironmentView, PeerLinkView, PeerListView } from "../../../store/types";
+import { pathAt, peerLayout } from "./peerLayout";
 import { linesFor, peerHealth } from "./peerLines";
 import { linkNetwork, linkState, machineRoutes } from "./machineLink";
 import { boundCamera, defaultCamera, dropTarget, mapRequest, zoomAt } from "./linkGesture";
@@ -36,8 +37,8 @@ test("parallel routes keep separate active, standby and refused states", () => {
   expect(machineRoutes(local)[0]?.state).toBe("up");
 });
 
-test("drag targets exclude the source, blank rows and the add action", () => {
-  const boxes = ["local", "studio", "build", "add"].map((id, i) => ({ id, y: i * 60 + 24, height: 48 }));
+test("drag targets exclude the source, blank rows and removed machines", () => {
+  const boxes = ["local", "studio", "build"].map((id, i) => ({ id, y: i * 60 + 24, height: 48 }));
   const target = (x: number, y: number) => dropTarget(boxes, 200, 500, "studio", { x, y });
   expect(target(270, 25)).toBe("local");
   expect(target(210, 145)).toBe("build");
@@ -63,8 +64,8 @@ test("zoom stays anchored at the cursor and the map never pans out of view", () 
 });
 
 const link = (envId: string): PeerLinkView => ({
-  envId, label: envId, access: "readOnly", local: false, status: "reachable", canPair: false,
-  urls: [], expiresAt: 30_000, lastReachedAt: null, lastError: null,
+  envId, grantId: "sample", label: envId, access: "readOnly", local: false, status: "reachable", canPair: false,
+  urls: [], linkedAt: 1, expiresAt: 30_000, lastReachedAt: null, lastError: null,
 });
 const listed = (...links: PeerLinkView[]): PeerListView => ({ supported: true, error: null, links });
 
@@ -111,4 +112,21 @@ test("unknown machines appear once, with an authorized path, until this app adds
   expect(graph.unsaved.map((item) => [item.source, item.target])).toEqual([["laptop", "runner"]]);
   saved.add("runner");
   expect(linesFor(saved, outgoing).unsaved).toEqual([]);
+});
+
+test("access badges, wire hit areas and fallback rows keep the same endpoints", () => {
+  const ids = ["local", "laptop", "builder", "mac", "server", "guest"];
+  const outgoing = new Map(ids.map((source) => [source, listed(...ids.filter((id) => id !== source).map(link))]));
+  const graph = linesFor(new Set(ids), outgoing);
+  const rows = ids.map((id) => ({ id, height: 56 }));
+  const layout = peerLayout(rows, graph.lines, 410, true);
+  expect(layout.listed.length).toBeGreaterThan(0);
+  expect([...layout.listed, ...layout.paths.map((path) => path.line)].map((line) => line.id).sort()).toEqual(graph.lines.map((line) => line.id).sort());
+  for (const path of layout.paths) {
+    expect(layout.boxes.every((box) => Math.abs(box.y - path.badge) >= box.height / 2 + 12)).toBe(true);
+    expect(layout.paths.every((other) => other === path || Math.abs(other.badge - path.badge) >= 24)).toBe(true);
+    expect(pathAt(layout.paths, 410, { x: 405, y: path.end }, 5)).toBe(path.line.id);
+  }
+  expect(pathAt(layout.paths, 410, { x: 180, y: 50 }, 6)).toBeNull();
+  expect(peerLayout(rows, graph.lines, 12, false).listed).toEqual(graph.lines);
 });

@@ -1,6 +1,6 @@
 use crate::{
     bridge::Bridge,
-    codes::{AccessLevel, FailureCode, PairingScope},
+    codes::{AccessLevel, FailureCode, PairingScope, PeerAccess},
     rpc::{self, Fallible},
     view::env::RouteNetwork,
 };
@@ -62,6 +62,10 @@ pub struct PairingLinkView {
 #[derive(Clone, PartialEq, JsObject)]
 pub struct AuthorizedClientView {
     pub id: String,
+    pub agent_link: bool,
+    pub revocable_sessions: Option<u32>,
+    pub peer_access: Option<PeerAccess>,
+    pub expires_at: Option<f64>,
     pub name: String,
     pub paired_at: f64,
     pub last_seen_at: f64,
@@ -124,6 +128,10 @@ impl From<AuthorizedClient> for AuthorizedClientView {
         Self {
             access: Grants::from_scopes(&client.scopes).level().into(),
             id: client.id,
+            agent_link: client.agent_link,
+            revocable_sessions: client.revocable_sessions,
+            peer_access: client.peer_access.map(Into::into),
+            expires_at: client.expires_at.bridge(),
             name: client.name,
             paired_at: client.paired_at.bridge(),
             last_seen_at: client.last_seen_at.bridge(),

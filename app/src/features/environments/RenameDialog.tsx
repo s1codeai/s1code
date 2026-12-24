@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
+import { machineName } from "../../shared/names";
 import { renameEnvironment } from "../../store/environments";
 import { environmentOf } from "../../store/session";
 import type { RenameBlocked } from "../../store/types";
@@ -31,7 +31,7 @@ export function RenameDialog() {
     const id = target();
     return id ? environmentOf(id) : undefined;
   };
-  const value = () => draft() ?? (env() ? environmentName(env()) : "");
+  const value = () => draft() ?? (env() ? machineName(env()) : "");
   const blocked = () => env()?.renameBlocked ?? null;
   const tooLong = () => value().trim().length > MAX_NAME;
   const status = (): Status | null => {
@@ -48,9 +48,9 @@ export function RenameDialog() {
     const id = target();
     if (!id) return;
     failure.set(null);
-    const result = await renameEnvironment(id, value());
-    if (result.ok) close();
-    else failure.set(failureText(result.code));
+    const result = await renameEnvironment(id, value()).catch(() => null);
+    if (result?.ok) close();
+    else failure.set(failureText(result?.code));
   });
   return (
     <Dialog
@@ -58,6 +58,7 @@ export function RenameDialog() {
       open={target() !== null}
       title={t("env.rename.title")}
       dismissLabel={t("common.cancel")}
+      busy={save.busy()}
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open) close();
@@ -82,7 +83,7 @@ export function RenameDialog() {
           value={value()}
           width="full"
           autoFocus
-          disabled={blocked() !== null}
+          disabled={blocked() !== null || save.busy()}
           onEdit={(next) => draft.set(next)}
         />
         <StatusLine status={status()} hint={t("env.rename.hint")} />

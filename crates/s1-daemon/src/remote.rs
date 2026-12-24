@@ -680,7 +680,10 @@ async fn exchange(
                 label: exchange.client_label.as_deref().unwrap_or("Client"),
                 digest: &signed,
                 proof: key.as_ref(),
-                requested: exchange.scope.as_deref(),
+                requested: exchange
+                    .scope
+                    .as_deref()
+                    .map(crate::store::remote::Requested::Scopes),
                 now,
                 expires: now + SESSION_MS,
             };

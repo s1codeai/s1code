@@ -127,7 +127,7 @@ pub(super) async fn remove(cx: &Context<'_>, args: Unlink) -> ToolResult<Value> 
         .ok_or_else(ToolError::linked_environments_off)?;
     let removed = origin
         .peers
-        .remove(cx.engine, &args.environment_id)
+        .remove(cx.engine, &args.environment_id, None)
         .await
         .map_err(|_| ToolError::refused("Could not remove the machine link."))?;
     Ok(json!({"removed":removed.removed,"endedThere":removed.ended_there}))

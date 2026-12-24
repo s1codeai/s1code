@@ -151,7 +151,7 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <Button testID="move-link" variant="ghost" icon="plus" label={t("peer.add")} disabled={busy() || !!waiting() || !permitted(source())}
             onPress={() => { error.set(null); adding.set(true); }} />
-          <Button testID="move-refresh" variant="ghost" label={t("connect.refresh")} disabled={busy() || !!waiting() || result.loading()}
+          <Button testID="move-refresh" variant="ghost" label={t("connect.refresh")} busy={result.loading()} disabled={busy() || !!waiting() || result.loading()}
             onPress={() => { error.set(null); adding.set(false); result.refetch(); }} />
         </View>
         <If when={props.request.instructions}>{(instructions) => (
@@ -163,7 +163,7 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
         <StatusLine status={status()} hint={notice() ?? undefined} multiline />
       </Dialog>
     }>
-      {(env) => <LinkDialog env={env()} links={links()?.links ?? []} close={() => adding.set(false)}
+      {(env) => <LinkDialog forHandoff env={env()} links={links()?.links ?? []} close={() => adding.set(false)}
         linked={(text, id) => { adding.set(false); notice.set(text); choose(id); result.refetch(); }} />}
     </If>
   );

@@ -21,6 +21,11 @@ export function environmentName(env: EnvironmentView | undefined, envId?: string
   return environmentNames[env?.kind ?? "local"](env);
 }
 
+export function machineName(env: EnvironmentView | undefined): string {
+  if (env?.kind === "local" && env.machineId && env.advertisedLabel) return env.advertisedLabel;
+  return environmentName(env);
+}
+
 export function workspaceName(project: ProjectView | undefined): string {
   if (isScratch(project)) return t("new.noWorkspace");
   return project?.name ?? "";

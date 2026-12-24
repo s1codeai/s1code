@@ -199,7 +199,7 @@ fn devices(
         }
         SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             let target = if request.op == SessionRevoke::NAME {
-                Some(request.params::<SessionRevoke>()?.id)
+                Some(request.params::<SessionRevoke>()?)
             } else {
                 request.params::<OtherSessionsRevoke>()?;
                 None
@@ -208,7 +208,7 @@ fn devices(
                 .store()
                 .revoke_sessions(
                     caller.map(|(id, _)| id),
-                    target.as_deref(),
+                    target.as_ref(),
                     engine.clock().now_ms(),
                 )
                 .map_err(rpc_error)?;

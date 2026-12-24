@@ -1,42 +1,49 @@
 import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatClock, joinDots } from "../../i18n/format";
+import { toggled } from "../../lib/collections";
 import { task, watch } from "../../lib/reactive";
 import { forMachines, peerHealth, peerKey, type PeerDirection, type PeerLists } from "./map/peerLines";
-import { confirmAndRun } from "../../shared/confirm";
+import { askConfirm } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
-import { linkPeer, linkPeerWithCode, pairThroughPeer, previewPeer, unlinkPeer } from "../../store/environments";
+import { linkedNotice } from "../../shared/notices";
+import { machineName } from "../../shared/names";
+import { linkPeer, linkPeerWithCode, pairThroughPeer, previewPeer } from "../../store/environments";
 import { environments, hasPermission } from "../../store/session";
 import type { EnvironmentView, LinkRequestView, PeerAccess, PeerChoiceView, PeerLinkView, PeerOutcome, PeerProblem, PeerStatus } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { Glyph } from "../../ui/Glyph";
+import { IconButton } from "../../ui/IconButton";
+import { permissionHint, permissionIcons, permissionLabel, permissionModes } from "../composer/permission";
+import { machineIcon } from "./map/machineLink";
 import { Select } from "../../ui/Select";
-import { AddRow, SettingGroup, SettingRow } from "../../ui/Setting";
+import { SettingGroup, SettingRow, SettingRows } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus } from "../../ui/Status";
+import { rowHover, settingCell } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { pairRequest, defaultDeviceName, includesPairingCode, retry, toggleEnabled } from "./actions";
 import { corner } from "../../ui/control";
 import { Target, settingText } from "../settings/rows";
 
-export const peerRow = settingText("peer.title", { aliases: ["peer.add"], keywords: ["link", "peer", "agent", "双向", "回连"] });
+export const peerRow = settingText("peer.title", { aliases: ["peer.add", "peer.batch"], keywords: ["link", "peer", "agent", "双向", "回连"] });
 
 export const accessLabels: Record<PeerAccess, () => string> = {
   readOnly: () => t("sharing.access.readOnly"),
-  approvalRequired: () => t("permission.askEveryTime"),
-  autoAcceptEdits: () => t("permission.autoEdit"),
-  auto: () => t("permission.auto"),
-  fullAccess: () => t("permission.fullAccess"),
+  approvalRequired: () => permissionLabel("approvalRequired"),
+  autoAcceptEdits: () => permissionLabel("autoAcceptEdits"),
+  auto: () => permissionLabel("auto"),
+  fullAccess: () => permissionLabel("fullAccess"),
 };
 
-const accessHint: Record<PeerAccess, () => string> = {
+export const accessHint: Record<PeerAccess, () => string> = {
   readOnly: () => t("peer.readHint"),
-  approvalRequired: () => t("permission.askEveryTimeHint"),
-  autoAcceptEdits: () => t("permission.autoEditHint"),
-  auto: () => t("permission.autoHint"),
+  approvalRequired: () => permissionHint("approvalRequired"),
+  autoAcceptEdits: () => permissionHint("autoAcceptEdits"),
+  auto: () => permissionHint("auto"),
   fullAccess: () => t("peer.fullHint"),
 };
 
@@ -60,30 +67,33 @@ export const problems: Record<PeerProblem, () => string> = {
   unknown: () => t("peer.unknown"),
 };
 
+export function peerStatus(link: PeerLinkView, now: number) {
+  const health = peerHealth(link, now);
+  switch (health.kind) {
+    case "expired": return statuses.expired();
+    case "failing": return problems[health.detail]();
+    case "unreachable": return health.detail && health.detail !== "offline" ? problems[health.detail]() : statuses.unreachable();
+    case "reachable":
+      if (health.days === null) return statuses.reachable();
+      return health.days === 1 ? t("peer.expiresToday") : t("peer.expiresSoon", { days: health.days });
+  }
+}
+
 export function peerDescription(link: PeerLinkView, now: number, withDate = false) {
   const health = peerHealth(link, now);
-  const status = () => {
-    switch (health.kind) {
-      case "expired": return statuses.expired();
-      case "failing": return problems[health.detail]();
-      case "unreachable": return health.detail && health.detail !== "offline" ? problems[health.detail]() : statuses.unreachable();
-      case "reachable":
-        if (health.days === null) return statuses.reachable();
-        return health.days === 1 ? t("peer.expiresToday") : t("peer.expiresSoon", { days: health.days });
-    }
-  };
   const date = withDate && health.kind !== "expired" ? t("peer.expires", { date: formatClock(link.expiresAt, "24h", now) }) : "";
-  return joinDots([status(), accessLabels[link.access](), date].filter(Boolean));
+  return joinDots([peerStatus(link, now), accessLabels[link.access](), date].filter(Boolean));
 }
 
 const MANUAL = "manual";
-const levels: PeerAccess[] = ["readOnly", "approvalRequired", "autoAcceptEdits", "auto", "fullAccess"];
+const levels: PeerAccess[] = ["readOnly", ...permissionModes];
 
 type LinkDialogProps = {
   env: EnvironmentView;
   links: PeerLinkView[];
   initial?: string;
   indirect?: PeerDirection;
+  forHandoff?: boolean;
   close: () => void;
   request?: LinkRequestView;
   linked: (notice: string | null, id: string) => void;
@@ -103,7 +113,7 @@ export function LinkDialog(props: LinkDialogProps) {
     if (props.initial) return props.initial;
     if (props.request?.address) return MANUAL;
     const hint = props.request?.hint?.trim().toLowerCase();
-    const matches = hint ? saved().filter((item) => environmentName(item).toLowerCase().includes(hint)) : [];
+    const matches = hint ? saved().filter((item) => machineName(item).toLowerCase().includes(hint)) : [];
     if (matches.length === 1 && matches[0]) return matches[0].envId;
     return saved().length || props.links.length ? "" : MANUAL;
   };
@@ -112,7 +122,11 @@ export function LinkDialog(props: LinkDialogProps) {
   const existing = () => props.request && prior()?.status !== "expired" ? prior() : undefined;
   const renewing = () => !props.request && !!prior();
   const manual = () => selected() === MANUAL;
-  const access = signal<PeerAccess>(initial()?.access ?? props.request?.access ?? "approvalRequired");
+  const proposed = (link?: PeerLinkView) => {
+    const level = link?.access ?? props.request?.access ?? "approvalRequired";
+    return props.forHandoff && level === "readOnly" ? "approvalRequired" : level;
+  };
+  const access = signal<PeerAccess>(proposed(initial()));
   const back = signal(false);
   const address = signal(props.request?.address ?? initial()?.urls[0] ?? props.indirect?.link.urls[0] ?? "");
   const code = signal("");
@@ -140,8 +154,8 @@ export function LinkDialog(props: LinkDialogProps) {
   const pasting = () => manual() || (canPaste() && (paste() || (!!forward() && !offline())));
   const canReturn = () => !props.request && !!checked() && !pasting() && !forward() && !checked()?.back && !checked()?.via;
   const names = () => ({
-    source: environmentName(props.env),
-    target: target() ? environmentName(target()) : checked()?.label || prior()?.label || indirect()?.link.label || t("env.remote"),
+    source: machineName(props.env),
+    target: target() ? machineName(target()) : checked()?.label || prior()?.label || indirect()?.link.label || t("env.remote"),
   });
   const canLink = () => pasting()
     ? !!address().trim() && (fullLink() || !!code().trim())
@@ -149,7 +163,7 @@ export function LinkDialog(props: LinkDialogProps) {
   const reset = (next: string) => {
     selected.set(next);
     paste.set(false);
-    access.set(prior()?.access ?? props.request?.access ?? "approvalRequired");
+    access.set(proposed(prior()));
     address.set(prior()?.urls[0] ?? indirect()?.link.urls[0] ?? "");
     code.set("");
     error.set(null);
@@ -163,21 +177,26 @@ export function LinkDialog(props: LinkDialogProps) {
     error.set(null);
     const current = existing();
     if (current) return props.linked(null, current.envId);
+    const direction = names();
+    const to = manual() ? undefined : direction.target;
+    const both = back() && canReturn();
     const result = await (pasting()
       ? linkPeerWithCode(source(), address().trim(), fullLink() ? "" : code(), access(), manual() ? null : selected(), renewing())
-      : linkPeer(source(), selected(), access(), back() && canReturn(), checked()?.via, renewing())).catch(() => null);
+      : linkPeer(source(), selected(), access(), both, checked()?.via, renewing())).catch(() => null);
     if (!result?.environmentId || result.error) return error.set(result?.error ?? "unknown");
     code.set("");
     address.set("");
-    props.linked(result.returnError ? t("peer.partial", { ...names(), reason: problems[result.returnError]() }) : null, result.environmentId);
+    if (!result.returnError && !props.request) linkedNotice(direction.source, to, both);
+    props.linked(result.returnError ? t("peer.partial", { ...direction, reason: problems[result.returnError]() }) : null, result.environmentId);
   });
   const status = () => {
+    if (submit.busy()) return null;
     const issue = error() ?? (!pasting() ? forward() : null);
     if (issue && (error() || !offline())) return errorStatus(problems[issue](), { testID: "peer-link-error" });
     return !manual() && preview.loading() ? busyStatus(t("peer.checking")) : null;
   };
   const options = () => {
-    const direct = saved().map((item) => ({ value: item.envId, label: environmentName(item) }));
+    const direct = saved().map((item) => ({ value: item.envId, label: machineName(item) }));
     const extra = candidates().filter((route) => route.via && !direct.some((item) => item.value === route.envId))
       .map((route) => ({ value: route.envId, label: route.label }));
     const known = [...direct, ...extra];
@@ -197,64 +216,67 @@ export function LinkDialog(props: LinkDialogProps) {
         const via = saved().find((machine) => machine.envId === route?.via);
         const blocked = route?.forward === "offline" ? t("connection.offlineShort") : undefined;
         const detailIssue = blocked ?? (route?.forward ? problems[route.forward]() : undefined);
-        const detail = via ? t("peer.via", { name: environmentName(via) }) : detailIssue;
-        return { ...item, disabled: !props.request && route?.forward === "alreadyLinked", detail };
+        const detail = via ? t("peer.via", { name: machineName(via) }) : detailIssue;
+        const env = saved().find((known) => known.envId === item.value);
+        const leading = () => <Icon name={env ? machineIcon(env) : "laptop"} size={16} tone="3" />;
+        return { ...item, leading, disabled: !props.request && route?.forward === "alreadyLinked", detail };
       }),
       { value: MANUAL, label: t("peer.anotherAddress") },
     ];
   };
   const confirmLabel = () => {
+    if (submit.busy()) return t("peer.linking");
     if (existing()) return t("peer.useExisting");
     if (renewing() && !back()) return t("peer.renew");
     return back() && canReturn() ? t("peer.both") : t("peer.link");
   };
   const instructions = () => {
+    if (props.forHandoff && !back()) return t("move.linkRequiresWrite");
     if (back() && canReturn()) return t("peer.bothHint", names());
     if (renewing()) return t("peer.renewHint", names());
     if (!selected() || manual()) return t("peer.explain");
     return t("peer.direction", names());
   };
+  const reconnecting = () => offline()?.connection === "connecting";
+  const useManual = () => {
+    paste.set(!paste());
+    code.set("");
+    address.set(prior()?.urls[0] ?? indirect()?.link.urls[0] ?? "");
+    error.set(null);
+  };
   return (
-    <Dialog open title={selected() && !manual() ? t("peer.linkTo", names()) : t("peer.dialog", { name: environmentName(props.env) })} titleLines={2} testID="peer-dialog"
-      dismissLabel={t("common.cancel")} dismissTestID="peer-cancel" busy={submit.busy()} onSubmit={() => void submit()}
-      onOpenChange={(open) => { if (!open) props.close(); }}
-      actions={<Button variant="solid" testID="peer-confirm" busy={submit.busy()} disabled={submit.busy() || !canLink()}
-        label={confirmLabel()} onPress={() => void submit()} />}>
+    <Dialog open title={selected() && !manual() ? t("peer.linkTo", names()) : t("peer.dialog", { name: machineName(props.env) })}
+      titleLines={2} testID="peer-dialog" dismissLabel={t("common.cancel")} dismissTestID="peer-cancel" busy={submit.busy()}
+      meta={<IconButton icon="close" label={t("common.close")} disabled={submit.busy()} onPress={props.close} testID="peer-close" />}
+      onSubmit={() => void submit()} onOpenChange={(open) => { if (!open) props.close(); }}
+      actions={<Button variant="solid" icon="arrow-right" testID="peer-confirm" busy={submit.busy()} steady={submit.busy()}
+        disabled={submit.busy() || !canLink()} label={confirmLabel()} onPress={() => void submit()} />}>
       <Txt size="small" tone="2">{instructions()}</Txt>
       <View class="gap-1">
-        <Txt size="small" weight="medium">{t("peer.destination")}</Txt>
+        <View class="flex-row flex-wrap items-center gap-x-2">
+          <Txt size="small" weight="medium" grow>{t("peer.destination")}</Txt>
+          <If when={canPaste() && (!forward() || offline())}>
+            <Button size="small" label={paste() ? t("peer.automatic") : t("peer.paste")} testID="peer-paste"
+              disabled={submit.busy()} onPress={useManual} />
+          </If>
+        </View>
         <Select testID="peer-target" label={t("peer.destination")} value={selected()} fill
           disabled={submit.busy()} options={options()} onChange={reset} />
+        <If when={checked()?.via}>{(via) => <Txt size="small" tone="3">
+          {t("peer.via", { name: machineName(saved().find((item) => item.envId === via())) })}
+        </Txt>}</If>
       </View>
       <If when={!pasting() ? offline() : undefined}>
         {(env) => <View class={`flex-row flex-wrap items-center gap-2 border border-warning/25 bg-warning/10 p-3 ${corner.box}`} testID="peer-offline">
           <View class="min-w-35 flex-1 gap-1">
-            <Txt tone="warning" weight="medium">{t("peer.offlineTitle", { name: environmentName(env()) })}</Txt>
+            <Txt tone="warning" weight="medium">{t("peer.offlineTitle", { name: machineName(env()) })}</Txt>
             <Txt size="small" tone="warning">{t("peer.offlineHelp")}</Txt>
           </View>
           <Button variant="outline" label={env().enabled ? t("remote.retry") : t("settings.env.local.turnOn")} testID="peer-reconnect"
-            disabled={submit.busy()} onPress={() => env().enabled ? retry(env()) : toggleEnabled(env())} />
+            busy={reconnecting()} disabled={submit.busy() || reconnecting()} onPress={() => env().enabled ? retry(env()) : toggleEnabled(env())} />
         </View>}
       </If>
-      <If when={canPaste() && (!forward() || offline())}>
-        <View class="items-start">
-          <Button label={paste() ? t("peer.automatic") : t("peer.paste")} testID="peer-paste" disabled={submit.busy()}
-            onPress={() => { paste.set(!paste()); code.set(""); address.set(prior()?.urls[0] ?? ""); error.set(null); }} />
-        </View>
-      </If>
-      <If when={existing()} else={<AccessPicker access={access()} change={access.set} busy={submit.busy()} full />}>
-        {(link) => <SettingRow dense title={t("composer.permission")} description={accessLabels[link().access]()} />}
-      </If>
-      <If when={pasting()} else={
-        <If when={selected() && !manual() && !existing() && !forward()}>
-          <View class="gap-1">
-            <If when={checked()?.via}>{(via) => <Txt size="small" tone="3">
-              {t("peer.via", { name: environmentName(saved().find((item) => item.envId === via())) })}
-            </Txt>}</If>
-            <If when={checked()?.urls[0]}>{(url) => <Txt size="code" tone="3" lines={1} shrink>{url()}</Txt>}</If>
-          </View>
-        </If>
-      }>
+      <If when={pasting()}>
         <If when={forward() !== "noAddress" ? forward() : null}>{(reason) => <Txt size="small" tone="3">{problems[reason()]()}</Txt>}</If>
         <TextField testID="peer-address" width="full" label={t("remote.pair.link")} placeholder={t("remote.pair.linkPlaceholder")}
           autoFocus masked={fullLink()} value={address()} disabled={submit.busy()}
@@ -263,132 +285,239 @@ export function LinkDialog(props: LinkDialogProps) {
           <TextField testID="peer-code" width="full" masked label={t("remote.pair.code")} placeholder={t("remote.pair.codePlaceholder")}
             value={code()} disabled={submit.busy()} onEdit={(next) => { code.set(next); error.set(null); }} />
         </If>
+        <Txt size="small" tone="3">{t("peer.manualHint")}</Txt>
+      </If>
+      <If when={existing()} else={<AccessPicker access={access()} change={access.set} busy={submit.busy()} forHandoff={props.forHandoff} />}>
+        {(link) => <SettingRow dense title={t("composer.permission")} description={accessLabels[link().access]()} />}
       </If>
       <If when={canReturn()}>
-        <Checkbox checked={back()} label={t("peer.return", names())} disabled={submit.busy()} onChange={back.set} testID="peer-return">
-          <Txt size="small" shrink>{t("peer.return", names())}</Txt>
-        </Checkbox>
+        <LinkBack checked={back()} label={t("peer.return", names())} disabled={submit.busy()} change={back.set}
+          source={names().source} testID="peer-return" />
       </If>
       <If when={!props.request && !forward() && !pasting() && checked()?.back && checked()?.back !== "alreadyLinked" ? checked()?.back : null}>
         {(reason) => <Txt size="small" tone="3">{t("peer.returnBlocked", { ...names(), reason: problems[reason()]() })}</Txt>}
       </If>
-      <StatusLine status={status()} hint={pasting() ? t("peer.manualHint") : accessHint[existing()?.access ?? access()]()} multiline />
+      <StatusLine status={status()} multiline />
+      <If when={preview()?.error && !manual() && !preview.loading()}>
+        <Button label={t("remote.retry")} onPress={preview.refetch} testID="peer-recheck" />
+      </If>
     </Dialog>
   );
 }
 
-function AccessPicker(props: { access: PeerAccess; change: (access: PeerAccess) => void; busy: boolean; full?: boolean }) {
-  const picker = () => (
-      <Select testID="peer-access" label={t("peer.accessHere")} value={props.access} disabled={props.busy} fill={props.full}
-        options={levels.map((level) => ({ value: level, label: accessLabels[level](), description: accessHint[level]() }))}
-        onChange={props.change} />
-  );
+function AccessPicker(props: { access: PeerAccess; change: (access: PeerAccess) => void; busy: boolean; forHandoff?: boolean }) {
+  const extra = () => props.access === "readOnly" || props.access === "fullAccess" ? "" : t("peer.accessLimit");
   return (
-    <If when={props.full} else={<SettingRow dense title={t("composer.permission")}>{picker()}</SettingRow>}>
-      <View class="gap-1"><Txt size="small" weight="medium">{t("peer.accessHere")}</Txt>{picker()}</View>
-    </If>
+    <View class="gap-1.5">
+      <Txt size="small" weight="medium">{t("peer.accessHere")}</Txt>
+      <Select testID="peer-access" label={t("peer.accessHere")} value={props.access} disabled={props.busy} fill
+        options={levels.filter((level) => !props.forHandoff || level !== "readOnly").map((level) => ({
+          value: level, label: accessLabels[level](), description: accessHint[level](),
+          leading: () => <Icon name={level === "readOnly" ? "shield" : permissionIcons[level]} size={16} tone="3" />,
+        }))} onChange={props.change} />
+      <View>
+        <Txt size="small" tone="2">{accessHint[props.access]()}</Txt>
+        <If when={extra()}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
+      </View>
+    </View>
   );
 }
 
-function batchDetail(choice: PeerChoiceView, result: PeerOutcome | undefined): string | undefined {
+function LinkBack(props: {
+  checked: boolean; label: string; source: string; disabled: boolean; change: (checked: boolean) => void;
+  testID: string; oneWay?: number;
+}) {
+  return (
+    <Checkbox checked={props.checked} label={props.label} disabled={props.disabled} onChange={props.change} testID={props.testID}>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Txt size="small" weight="medium">{props.label}</Txt>
+        <Txt size="small" tone="3">{t("peer.returnHint", { name: props.source })}</Txt>
+        <If when={props.checked ? props.oneWay : undefined}>
+          {(count) => <Txt size="small" tone="warning">{t("peer.returnOneWay", { count: count() })}</Txt>}
+        </If>
+      </View>
+    </Checkbox>
+  );
+}
+
+type BatchOutcome = PeerOutcome & { both: boolean };
+
+function batchDetail(choice: PeerChoiceView, result?: BatchOutcome): string | undefined {
   if (result?.error) return problems[result.error]();
   if (result?.returnError) return t("peer.batchPartial", { reason: problems[result.returnError]() });
-  if (result) return t("peer.batchLinked");
+  if (result) return result.both ? t("peer.batchBoth") : t("peer.batchLinked");
   if (choice.forward) return problems[choice.forward]();
   if (choice.back === "alreadyLinked") return t("peer.hasReturn");
   if (choice.back) return t("peer.noReturn", { reason: problems[choice.back]() });
-  return choice.urls[0];
+  return undefined;
 }
 
-export function BatchDialog(props: { env: EnvironmentView; initial?: string[]; close: () => void; refresh: () => void }) {
+function BatchTarget(props: {
+  name: string; entry: PeerChoiceView; result?: BatchOutcome; linking: boolean; checked: boolean;
+  disabled: boolean; toggle: (on: boolean) => void;
+}) {
+  const detail = () => props.linking ? t("peer.linking") : batchDetail(props.entry, props.result);
+  const failed = () => !!props.result?.error || !!props.result?.returnError;
+  const settled = () => failed() ? "warning" : "success";
+  return (
+    <View class={`${settingCell} py-2.5`} classList={{ [rowHover]: !props.disabled }}>
+      <Checkbox checked={props.checked} label={props.name} disabled={props.disabled} keepContent
+        testID={`peer-batch-pick-${props.entry.envId}`} onChange={props.toggle}>
+        <Icon name="laptop" size={16} tone="3" />
+        <View class="min-w-0 flex-1">
+          <Txt weight="medium" lines={1}>{props.name}</Txt>
+          <If when={detail()}>{(text) => <Txt size="small" tone={failed() ? "destructive" : "3"}>{text()}</Txt>}</If>
+        </View>
+        <If when={props.linking || props.result}>
+          <Glyph kind={props.linking ? "spin" : settled()} />
+        </If>
+      </Checkbox>
+    </View>
+  );
+}
+
+export function BatchDialog(props: {
+  env: EnvironmentView; initial?: string[]; presetOnly?: boolean; close: () => void; refresh: () => void;
+}) {
   const source = () => props.env.envId;
-  const others = () => environments().filter((item) => item.envId !== source());
+  const others = () => environments().filter((env) => env.envId !== source() && (!props.presetOnly || props.initial?.includes(env.envId)));
   const selected = signal(new Set<string>(props.initial));
   const access = signal<PeerAccess>("approvalRequired");
   const back = signal(false);
-  const results = signal(new Map<string, PeerOutcome>());
+  const results = signal(new Map<string, BatchOutcome>());
+  const linking = signal(new Set<string>());
   const preview = useCandidates(source, others, access, false);
-  const choices = () => (preview()?.choices ?? []).filter((entry) => !entry.via);
+  const choices = () => (preview()?.choices ?? []).filter((entry) => !entry.via && others().some((env) => env.envId === entry.envId));
   const completed = (id: string) => results().has(id) && !results().get(id)?.error;
-  const chosen = () => choices().filter((item) => !item.forward && !completed(item.envId) && selected().has(item.envId));
+  const eligible = (item: PeerChoiceView) => !item.forward && !completed(item.envId);
+  const selectable = () => choices().filter(eligible);
+  const chosen = () => selectable().filter((entry) => selected().has(entry.envId));
+  const all = () => chosen().length > 0 && chosen().length === selectable().length;
   const returning = () => chosen().filter((item) => !item.back);
   const label = (item: PeerChoiceView) => {
     const known = others().find((e) => e.envId === item.envId);
-    return known ? environmentName(known) : item.label;
+    return known ? machineName(known) : item.label;
   };
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(selected());
-    if (on) next.add(id);
-    else next.delete(id);
+  const select = (next: Set<string>) => {
     selected.set(next);
     back.set(false);
   };
+  watch(computed(() => returning().map((entry) => entry.envId).join("\n")), () => back.set(false));
   const submit = task(async () => {
     if (preview.loading() || preview()?.error) return;
     const queue = chosen();
+    if (!queue.length) return;
     const withReturn = back();
+    const permission = access();
+    const from = source();
+    linking.set(new Set(queue.map((item) => item.envId)));
     await forMachines(queue, async (item) => {
-      const result: PeerOutcome = await linkPeer(source(), item.envId, access(), withReturn && !item.back)
+      const both = withReturn && !item.back;
+      const result: PeerOutcome = await linkPeer(from, item.envId, permission, both)
         .catch(() => ({ error: "unknown" as const, returnError: null, environmentId: null }));
-      results.set(new Map(results()).set(item.envId, result));
-      if (!result.error) toggle(item.envId, false);
+      results.update((next) => new Map(next).set(item.envId, { ...result, both }));
+      linking.update((next) => toggled(next, item.envId, false));
+      if (!result.error) selected.update((next) => toggled(next, item.envId, false));
     });
-    if ([...results().keys()].some(completed)) props.refresh();
+    props.refresh();
   });
   const summary = () => {
-    const counts = results();
-    const linked = [...counts.keys()].filter(completed).length;
-    return counts.size ? t("peer.batchSummary", { linked, total: counts.size }) : accessHint[access()]();
+    const outcomes = [...results().values()];
+    if (!outcomes.length || submit.busy()) return undefined;
+    const linked = outcomes.filter((outcome) => !outcome.error).length;
+    const partial = outcomes.filter((outcome) => !!outcome.returnError).length;
+    const failed = outcomes.length - linked;
+    const text = [
+      failed ? t("peer.batchSummary", { linked, total: outcomes.length }) : t("peer.batchDone"),
+      partial ? t("peer.batchReverseFailed", { count: partial }) : "",
+    ].filter(Boolean).join(" ");
+    return failed || partial ? warningStatus(text) : { tone: "neutral" as const, text };
   };
   const status = () => {
+    if (preview.loading()) return busyStatus(t("peer.checking"));
     const error = preview()?.error;
     if (error) return errorStatus(problems[error]());
-    return preview.loading() ? busyStatus(t("peer.checking")) : null;
+    return summary();
   };
+  const locked = () => submit.busy() || preview.loading() || !!preview()?.error;
+  const sourceName = () => machineName(props.env);
+  const reverseCount = () => returning().length;
   return (
-    <Dialog open testID="peer-batch-dialog" title={t("peer.batchTitle", { name: environmentName(props.env) })}
+    <Dialog open testID="peer-batch-dialog" titleLines={2} title={t("peer.batchTitle", { name: sourceName() })}
       busy={submit.busy()} dismissLabel={results().size ? t("common.done") : t("common.cancel")} dismissTestID="peer-batch-close"
-      onOpenChange={(open) => { if (!open) props.close(); }}
-      actions={<Button variant="solid" label={t("peer.batchConfirm", { count: chosen().length })} testID="peer-batch-confirm"
-        disabled={submit.busy() || preview.loading() || !chosen().length} busy={submit.busy()} onPress={() => void submit()} />}>
+      meta={<IconButton icon="close" disabled={submit.busy()} onPress={props.close} label={t("common.close")} testID="peer-batch-dismiss" />}
+      onSubmit={() => void submit()} onOpenChange={(open) => { if (!open) props.close(); }}
+      actions={<If when={!results().size || submit.busy() || chosen().length}>
+        <Button variant="solid" icon="arrow-right" testID="peer-batch-confirm"
+          label={submit.busy() ? t("peer.linking") : t("peer.batchConfirm", { count: chosen().length })}
+          disabled={locked() || !chosen().length} steady={submit.busy()} busy={submit.busy()} onPress={() => void submit()} />
+      </If>}>
       <Txt tone="2" size="small">{t("peer.batchHint")}</Txt>
-      <SettingGroup>
-        <AccessPicker access={access()} busy={submit.busy()} change={(value) => { access.set(value); back.set(false); }} />
-      </SettingGroup>
-      <SettingGroup>
-        <Each of={choices()} key={(item) => item.envId}>
-          {(item) => (
-            <SettingRow dense title={label(item())}
-              detail={<Txt tone="3" size="small">{batchDetail(item(), results().get(item().envId))}</Txt>}>
-              <Checkbox checked={selected().has(item().envId) && !item().forward} label={label(item())}
-                disabled={submit.busy() || preview.loading() || !!item().forward || completed(item().envId)}
-                testID={`peer-batch-pick-${item().envId}`} onChange={(on) => toggle(item().envId, on)} />
-            </SettingRow>
-          )}
-        </Each>
-      </SettingGroup>
-      <If when={returning().length > 0}>
-        <Checkbox checked={back()} label={t("peer.batchBack", { count: returning().length })}
-          testID="peer-batch-back" disabled={submit.busy()} onChange={back.set}>
-          <Txt size="small" shrink>{t("peer.batchBack", { count: returning().length })}</Txt>
-        </Checkbox>
+      <View class="gap-1">
+        <View class="flex-row items-center justify-between">
+          <Txt size="small" weight="medium">{t("peer.batchTargets")}</Txt>
+          <Button size="small" testID="peer-batch-all" label={all() ? t("peer.selectNone") : t("peer.selectAll")}
+            disabled={locked() || !selectable().length}
+            onPress={() => select(new Set(all() ? [] : selectable().map((entry) => entry.envId)))} />
+        </View>
+        <If when={choices().length > 0}>
+          <View class={`overflow-hidden border border-line-2 ${corner.box}`}>
+            <SettingRows>
+              <Each of={choices()} key={(entry) => entry.envId}>
+                {(entry) => <BatchTarget entry={entry()} name={label(entry())} linking={linking().has(entry().envId)}
+                  result={results().get(entry().envId)} checked={eligible(entry()) && selected().has(entry().envId)}
+                  disabled={locked() || !eligible(entry())} toggle={(on) => select(toggled(selected(), entry().envId, on))} />}
+              </Each>
+            </SettingRows>
+          </View>
+        </If>
+        <If when={!locked() && !choices().length}><Txt tone="3" size="small">{t("peer.batchEmpty")}</Txt></If>
+        <StatusLine status={status()} multiline testID="peer-batch-status" />
+        <If when={preview()?.error && !preview.loading()}>
+          <Button label={t("remote.retry")} onPress={preview.refetch} testID="peer-batch-recheck" />
+        </If>
+      </View>
+      <AccessPicker access={access()} busy={submit.busy()} change={(value) => { access.set(value); back.set(false); }} />
+      <If when={selectable().some((entry) => !entry.back)}>
+        <LinkBack checked={back()} label={reverseCount() ? t("peer.batchBack", { count: reverseCount() }) : t("peer.batchBackEmpty")}
+          source={sourceName()} oneWay={chosen().length - reverseCount()} disabled={locked() || !reverseCount()} change={back.set} testID="peer-batch-back" />
       </If>
-      <StatusLine status={status()} hint={summary()} multiline />
     </Dialog>
   );
 }
 
-export function removeLink(env: EnvironmentView, link: PeerLinkView, linked: (message: string | null) => void) {
-  return confirmAndRun({
-    title: t("peer.removeTitle", { name: link.label }),
-    body: t("peer.removeHint", { source: environmentName(env), target: link.label }),
-    target: { icon: "laptop", name: link.label }, action: t("peer.remove"), destructive: true,
-  }, async () => {
-    const result = await unlinkPeer(env.envId, link.envId);
-    if (result.error) return { ok: false, code: result.error };
-    linked(result.endedThere ? null : t("peer.onlyHere", { name: link.label }));
-    return { ok: true };
+export function UnlinkButton(props: {
+  env: EnvironmentView;
+  link: PeerLinkView;
+  directory: PeerLists;
+  testID: string;
+  refresh: () => void;
+  notify: (message: string | null) => void;
+}) {
+  const busy = () => props.directory.removing(props.env.envId, props.link);
+  const remove = task(async () => {
+    const env = props.env;
+    const link = props.link;
+    const confirmed = await askConfirm({
+      title: t("peer.removeTitle", { name: link.label }),
+      body: t("peer.removeHint", { source: machineName(env), target: link.label }),
+      target: { icon: "laptop", name: link.label }, action: t("peer.remove"), destructive: true,
+    });
+    if (!confirmed) return;
+    props.notify(null);
+    const result = await props.directory.remove(env.envId, link).catch(() => ({ failed: true } as const));
+    if (!result) return;
+    if ("failed" in result) props.notify(t("peer.unknown"));
+    else if (result.changed) props.notify(t("map.relinkFirst"));
+    else if (result.error) props.notify(failureText(result.error));
+    else if (!result.endedThere) props.notify(t("peer.onlyHere", { name: link.label }));
+    props.refresh();
   });
+  return (
+    <Button variant="dangerOutline" size="small" icon="trash" testID={props.testID}
+      label={busy() ? t("map.unlinking") : t("peer.remove")} busy={busy()} steady={busy()}
+      disabled={remove.busy() || busy()} onPress={() => void remove()} />
+  );
 }
 
 export function addLinkedMachine(source: string, target: string) {
@@ -413,15 +542,29 @@ export function LinkedMachines(props: { env: EnvironmentView; directory: PeerLis
     const message = notice();
     return message ? warningStatus(message) : null;
   };
+  const heading = () => {
+    const name = machineName(props.env);
+    if (data()?.error) return name;
+    return links().length ? t("peer.description", { name }) : t("peer.noLinksFrom", { name });
+  };
   watch(source, () => { editing.set(null); notice.set(null); batch.set(false); });
   return (
     <If when={data()?.supported && hasPermission(source(), "accessRead")}>
       <Target entry={peerRow}>
         <SettingGroup testID="peer-group" label={peerRow.label()} trailing={
-          <Button label={t("connect.refresh")} testID="peer-refresh" disabled={props.directory.loading()} onPress={props.refresh} />
+          <>
+            <IconButton size="small" icon="refresh" label={t("connect.refresh")} testID="peer-refresh"
+              busy={props.directory.loading()} disabled={props.directory.loading()} onPress={props.directory.refresh} />
+            <If when={permitted() && !data()?.error}>
+              <Button variant="outline" icon="plus" label={t("peer.link")} testID="peer-add" onPress={() => editing.set("")} />
+            </If>
+          </>
         }>
-          <SettingRow title={t("peer.description", { name: environmentName(props.env) })} dense
-            status={feedback()} />
+          <SettingRow title={heading()} dense status={feedback()}>
+            <If when={permitted() && !data()?.error && environments().filter((item) => item.envId !== source()).length > 1}>
+              <Button label={t("map.batch")} size="small" accessibilityLabel={t("peer.batch")} testID="peer-batch" onPress={() => batch.set(true)} />
+            </If>
+          </SettingRow>
           <Each of={props.directory.ordered(links())} key={(link) => link.envId}>
             {(link) => (
               <SettingRow testID={`peer-row-${link().envId}`} title={link().label} leading={<Icon name="laptop" size={16} tone={props.directory.warning(link()) ? "warning" : "3"} />}
@@ -431,18 +574,13 @@ export function LinkedMachines(props: { env: EnvironmentView; directory: PeerLis
                     <Button label={t("peer.addHere")} testID={`peer-pair-${link().envId}`}
                       onPress={() => addLinkedMachine(source(), link().envId)} />
                   </If>
-                  <Button label={t("peer.renew")} testID={`peer-renew-${link().envId}`} onPress={() => editing.set(peerKey(link()))} />
-                  <Button label={t("peer.remove")} onPress={() => void removeLink(props.env, link(), linked)} testID={`peer-remove-${link().envId}`} />
+                  <Button size="small" variant="outline" disabled={props.directory.removing(source(), link())} label={t("peer.renew")} testID={`peer-renew-${link().envId}`} onPress={() => editing.set(peerKey(link()))} />
+                  <UnlinkButton env={props.env} link={link()} directory={props.directory} refresh={props.refresh}
+                    notify={notice.set} testID={`peer-remove-${link().envId}`} />
                 </If>
               </SettingRow>
             )}
           </Each>
-          <If when={permitted() && !data()?.error}>
-            <AddRow label={t("peer.add")} testID="peer-add" onPress={() => editing.set("")} />
-            <If when={environments().filter((item) => item.envId !== source()).length > 1}>
-              <AddRow label={t("peer.batch")} testID="peer-batch" onPress={() => batch.set(true)} />
-            </If>
-          </If>
         </SettingGroup>
       </Target>
       <If when={batch() && permitted()}>

@@ -9,6 +9,7 @@ export function Checkbox(props: {
   checked: boolean;
   indeterminate?: boolean;
   disabled?: boolean;
+  keepContent?: boolean;
   label: string;
   children?: JSX.Element;
   testID?: string;
@@ -23,9 +24,9 @@ export function Checkbox(props: {
       indeterminate={props.indeterminate}
       disabled={props.disabled}
       hitSlop={props.children ? 0 : inset()}
-      class={`shrink-0 ${corner.glyph} ${focusRing} disabled:opacity-40`}
-      classList={{ "w-full min-w-0 flex-row items-center gap-2.5": !!props.children }}
-      indicatorClass={`size-4 shrink-0 items-center justify-center border border-line-2 bg-raised checked:border-ink checked:bg-ink ${corner.glyph}`}
+      class={`shrink-0 ${corner.glyph} ${focusRing}`}
+      classList={{ "w-full min-w-0 flex-row items-center gap-2.5": !!props.children, "disabled:opacity-40": !props.keepContent }}
+      indicatorClass={`size-4 shrink-0 items-center justify-center border border-line-2 bg-raised checked:border-ink checked:bg-ink ${corner.glyph} ${props.keepContent && props.disabled ? "opacity-40" : ""}`}
       indicator={
         <If when={props.indeterminate} else={
           <If when={props.checked}><Icon name="check" size={12} tone="on-ink" /></If>

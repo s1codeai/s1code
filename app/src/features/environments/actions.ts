@@ -137,11 +137,11 @@ export async function forget(env: EnvironmentView) {
   const name = environmentName(env);
   const relay = env.routes.some((route) => route.connect);
   const unlinked = isUnlinked(env) && relay && env.routes.every((route) => route.connect);
-  const body = relay ? t("remote.forget.relayBody") : t("remote.forget.body");
+  const account = unlinked ? t("remote.forget.unlinkedBody") : t("remote.forget.relayBody");
   await confirmAndRun({
     title: t("remote.forget.title", { name }),
     target: { icon: "cloud", name },
-    body: unlinked ? t("remote.forget.unlinkedBody") : body,
+    body: [t("remote.forget.body"), relay ? account : "", t("remote.forget.separate")].filter(Boolean).join(" "),
     action: t("remote.forget.action"),
     destructive: true,
   }, () => disconnectResult(forgetEnvironment(env.envId)));

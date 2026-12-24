@@ -111,7 +111,7 @@ export function ComputerInviteHost() {
             onPress={() => { visible.set(false); openMachine(id()); }} />}
         </If>
         <If when={active() && !unavailable()}>
-          <Button label={t("sharing.revoke")} onPress={() => void revoke()} busy={revoke.busy()} testID="computer-invite-revoke" />
+          <Button variant="dangerOutline" label={t("sharing.revoke")} onPress={() => void revoke()} busy={revoke.busy()} disabled={revoke.busy()} testID="computer-invite-revoke" />
         </If>
         <If when={!active() && !issue.busy() && (expired() || !!error() || result()?.ok === false)}>
           <Button label={t("sharing.createAgain")} variant="solid" onPress={() => void issue()} testID="computer-invite-again" />

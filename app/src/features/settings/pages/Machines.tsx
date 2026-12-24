@@ -1,12 +1,10 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { environments, localEnvironment, localOnline } from "../../../store/session";
-import { Button } from "../../../ui/Button";
-import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
+import { environmentOf, environments } from "../../../store/session";
+import { SettingGroup } from "../../../ui/Setting";
 import { addMachineEntry } from "../../environments/AddMachine";
 import { accessRows } from "../../environments/Access";
 import { ConnectButton } from "../../environments/Account";
-import { openComputerInvite } from "../../environments/ComputerInvite";
 import { useCloudEnvironments } from "../../environments/CloudRows";
 import { localEnvironmentAvailable, localEnvironmentEntry, LocalEnvironmentRow } from "../../environments/LocalEnvironment";
 import { machineEntry, machineRows } from "../../environments/MachineDetail";
@@ -19,7 +17,7 @@ export const machinesRows = () => [
   addMachineEntry,
   ...environments().map(machineEntry),
   ...accessRows(settingsTarget()),
-  ...machineRows(),
+  ...machineRows(environmentOf(settingsTarget())),
   ...(localEnvironmentAvailable() ? [localEnvironmentEntry] : []),
 ];
 
@@ -28,22 +26,15 @@ export function MachinesPage() {
   const relayAvailability = useRelayAvailability(cloud.loaded, cloud.notAdded);
   return (
     <View testID="settings-page-machines">
-      <SettingsHeader title={t("settings.page.machines")} trailing={<>
-        <FleetUpdateButton />
-        <ConnectButton list={cloud.loaded()} />
-        <If when={localEnvironmentAvailable() && localEnvironment()}>
-          <Button variant="solid" icon="plus" label={t("machines.invite")} disabled={!localOnline()}
-            onPress={openComputerInvite} testID="machines-invite" />
-        </If>
-      </>} />
       <MachinesSection
+        actions={<><FleetUpdateButton /><ConnectButton list={cloud.loaded()} /></>}
         machines={environments()}
         cloud={cloud.notAdded()}
         relayAvailability={relayAvailability()}
         selected={settingsTarget()}
         onSelect={setSettingsTarget}
       >
-        <If when={!localEnvironment() && localEnvironmentAvailable()}>
+        <If when={localEnvironmentAvailable()}>
           <SettingGroup label={t("env.map.thisApp")}><LocalEnvironmentRow /></SettingGroup>
         </If>
       </MachinesSection>

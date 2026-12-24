@@ -5,6 +5,7 @@ import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { Button } from "../../ui/Button";
+import { dialogShown } from "../../ui/Dialog";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
@@ -333,6 +334,7 @@ export function SettingsView() {
   const field = (ref: InputRef) => { search = ref; };
   const focus = pending();
   keymap.bind("mod+f", () => {
+    if (dialogShown()) return;
     narrowNav.set(true);
     focus.frame(() => {
       search?.focus();
@@ -343,6 +345,7 @@ export function SettingsView() {
     if (focused) narrowNav.set(false);
   });
   keymap.bind(shortcuts.close, () => {
+    if (dialogShown()) return;
     if (query()) updateSearch("");
     else if (isNarrow() && !narrowNav()) backToSettingsNav();
     else if (!leaveSubpage()) closeSettings();

@@ -1,132 +1,198 @@
-import { computed, signal, View } from "nsh";
-import { watch } from "../../../lib/reactive";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { environmentName } from "../../../shared/names";
+import { formatClock, joinDots, tn } from "../../../i18n/format";
+import { watch } from "../../../lib/reactive";
+import { machineName } from "../../../shared/names";
+import { hasPermission } from "../../../store/session";
 import type { EnvironmentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
+import { Glyph } from "../../../ui/Glyph";
+import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { Pressable } from "../../../ui/Pressable";
 import { settingCell } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
-import { addLinkedMachine, BatchDialog, LinkDialog, peerDescription, removeLink } from "../LinkedMachines";
+import { prefs } from "../../settings/prefs";
+import { accessHint, accessLabels, addLinkedMachine, BatchDialog, LinkDialog, peerStatus, UnlinkButton } from "../LinkedMachines";
 import { canLinkFrom, type PeerDirection, type PeerLine, type PeerLists } from "./peerLines";
 import type { MapRequest } from "./linkGesture";
+import { AccessMeter } from "./PeerPaths";
 
-export function PeerDirections(props: {
+function Field(props: { label: string; children: JSX.Element }) {
+  return (
+    <View class="flex-row items-start gap-2">
+      <View class="w-20 shrink-0"><Txt tone="3" size="small">{props.label}</Txt></View>
+      <View class="min-w-0 flex-1">{props.children}</View>
+    </View>
+  );
+}
+
+function Endpoint(props: { name: string; onPress?: () => void }) {
+  return (
+    <If when={props.onPress} else={<Txt weight="medium" lines={2} shrink>{props.name}</Txt>}>
+      {(select) => <Pressable shape="reference" label={props.name} onPress={() => select()()}>
+        <Txt weight="medium" lines={2} shrink>{props.name}</Txt>
+      </Pressable>}
+    </If>
+  );
+}
+
+type DirectionsProps = {
   machines: EnvironmentView[];
   directory: PeerLists;
-  selected: string | null;
+  listed: PeerLine[];
+  label: (line: PeerLine) => string;
   picked: string | null;
-  pick: (id: string | null) => void;
+  choose: (id: string) => void;
+  selectMachine: (id: string) => void;
   refresh: () => void;
   request: MapRequest | null;
   open: (request: MapRequest | null) => void;
+};
+
+function Direction(props: Pick<DirectionsProps, "directory" | "selectMachine" | "open" | "refresh"> & {
+  item: PeerDirection;
+  source: EnvironmentView;
+  target?: EnvironmentView;
+  offerReturn: boolean;
+  notify: (message: string | null) => void;
 }) {
+  const link = () => props.item.link;
+  const writable = () => canLinkFrom(props.directory, props.item.source);
+  const busy = () => props.directory.removing(props.item.source, link());
+  const warn = () => props.directory.warning(link());
+  const when = (at: number) => formatClock(at, prefs().timeFormat === "12h" ? "12h" : "24h", props.directory.now(), "always");
+  const back = () => props.offerReturn && canLinkFrom(props.directory, props.item.target) ? props.target : undefined;
+  return (
+    <View class="gap-1" testID={`env-map-direction-${props.item.source}`}>
+      <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 pb-0.5">
+        <View class="min-w-44 flex-1 flex-row flex-wrap items-center gap-1.5">
+          <Endpoint name={machineName(props.source)} onPress={() => props.selectMachine(props.item.source)} />
+          <Icon name="arrow-right" size={14} tone="3" />
+          <Endpoint name={props.target ? machineName(props.target) : link().label}
+            onPress={props.target ? () => props.selectMachine(props.item.target) : undefined} />
+        </View>
+        <View class="flex-row flex-wrap items-center gap-1.5">
+          <If when={back()}>
+            {(source) => <Button size="small" variant="outline" label={t("peer.backShort")}
+              accessibilityLabel={t("peer.reverse", { name: machineName(source()) })} testID="env-map-back" disabled={busy()}
+              onPress={() => props.open({ source: source(), target: props.item.source })} />}
+          </If>
+          <If when={writable()}>
+            <If when={link().canPair && !props.target}>
+              <Button size="small" variant="outline" label={t("peer.addHere")} testID="env-map-pair" disabled={busy()}
+                onPress={() => addLinkedMachine(props.item.source, link().envId)} />
+            </If>
+            <Button size="small" variant="outline" label={t("peer.renew")} disabled={busy()}
+              testID={`env-map-renew-${props.item.source}`} onPress={() => props.open({ source: props.source, target: props.item.target })} />
+            <UnlinkButton env={props.source} link={link()} directory={props.directory} refresh={props.refresh}
+              notify={props.notify} testID={`env-map-unlink-${props.item.source}`} />
+          </If>
+        </View>
+      </View>
+      <Field label={t("map.access")}>
+        <View class="flex-row items-center gap-1.5">
+          <AccessMeter access={link().access} />
+          <Txt size="small" weight="medium">{accessLabels[link().access]()}</Txt>
+        </View>
+        <Txt size="small" tone="3">{accessHint[link().access]()}</Txt>
+      </Field>
+      <Field label={t("map.status")}>
+        <View class="flex-row items-center gap-1">
+          <Glyph kind={warn() ? "warning" : "success"} />
+          <Txt size="small" shrink tone={warn() ? "warning" : "1"}>{peerStatus(link(), props.directory.now())}</Txt>
+        </View>
+      </Field>
+      <Field label={t("map.expires")}><Txt size="small" tabular>{when(link().expiresAt)}</Txt></Field>
+      <If when={link().urls.length > 0}>
+        <Field label={t("map.addresses")}>
+          <Each of={link().urls}>{(address) => <Txt size="code">{address()}</Txt>}</Each>
+        </Field>
+      </If>
+      <Field label={t("map.linked")}><Txt size="small" tabular>{when(link().linkedAt)}</Txt></Field>
+      <If when={link().lastReachedAt}>
+        {(last) => <Field label={t("map.reached")}><Txt size="small" tabular>{when(last())}</Txt></Field>}
+      </If>
+    </View>
+  );
+}
+
+export function PeerDirections(props: DirectionsProps) {
   const notice = signal<string | null>(null);
   const graph = () => props.directory.graph();
-  const machine = (id: string | null) => props.machines.find((env) => env.envId === id);
-  const title = (item: PeerDirection) => {
-    const target = machine(item.target);
-    return target ? environmentName(target) : item.link.label;
-  };
-  const label = (line: PeerLine) => {
-    const from = environmentName(machine(line.first.source));
-    return [from, line.reverse ? "↔" : "→", title(line.first)].join(" ");
-  };
-  const canWrite = (id: string | null) => canLinkFrom(props.directory, id);
-  const from = () => canWrite(props.selected) ? machine(props.selected) : undefined;
+  const machine = (id: string) => props.machines.find((env) => env.envId === id);
   const current = () => graph().lines.find((line) => line.id === props.picked);
-  const direction = (line: PeerLine) => line.reverse ? [line.first, line.reverse] : [line.first];
-  const choose = (id: string) => {
-    notice.set(null);
-    props.pick(props.picked === id ? null : id);
+  const directions = (line: PeerLine) => line.reverse ? [line.first, line.reverse] : [line.first];
+  const incomplete = () => props.machines.some((env) => !!props.directory.read(env.envId)?.error);
+  const summaryTone = () => current() ? "3" : "2";
+  const summary = () => {
+    const count = graph().lines.reduce((n, line) => n + (line.reverse ? 2 : 1), 0);
+    const machines = tn("map.machines", props.machines.length + graph().unsaved.length);
+    if (incomplete()) return t("map.incomplete");
+    if (!count && props.directory.loading()) return t("peer.checking");
+    if (current()?.reverse) return t("map.bothDirections");
+    if (current()) return t("map.grant");
+    const limited = props.machines.some((env) => !hasPermission(env.envId, "accessRead"));
+    const empty = limited ? "" : t("map.noLinks");
+    const links = count ? tn("map.links", count) : empty;
+    return joinDots([machines, links, limited ? t("map.partial") : ""].filter(Boolean));
   };
   const refresh = (message: string | null) => {
     props.open(null);
     notice.set(message);
     props.refresh();
   };
-  const remove = (item: PeerDirection) => {
-    const host = machine(item.source);
-    if (host) void removeLink(host, item.link, refresh);
-  };
-  const reverse = () => {
-    const line = current();
-    if (!line || line.reverse || !canWrite(line.first.target)) return;
-    const source = machine(line.first.target);
-    if (source) return { source, target: line.first.source };
-  };
   const chosenSource = () => {
     const state = props.request;
-    return state && canWrite(state.source.envId) ? state : undefined;
+    return state && canLinkFrom(props.directory, state.source.envId) ? state : undefined;
   };
-  watch(() => props.picked, (id) => { if (id) props.directory.inspect(); });
+  let inspected: string | null = null;
+  watch(computed(() => props.picked), (id) => {
+    if (id || graph().lines.some((line) => line.id === inspected)) notice.set(null);
+    inspected = id;
+    if (id) props.directory.inspect();
+  });
   watch(computed(() => !!props.request && !chosenSource()), (lost) => {
     if (lost) props.open(null);
   });
   return (
-    <If when={from() || graph().lines.length || notice() || chosenSource()}>
-      <View class={`mt-3 gap-1 pt-2 -mx-3 ${settingCell}`} testID="env-map-peers">
-        <View class="flex-row flex-wrap items-center gap-x-2">
-          <Txt size="small" tone="3" weight="medium">{t("peer.title")}</Txt>
+    <>
+      <View class={`${settingCell} gap-1.5 py-2.5`} testID="env-map-peers">
+        <View class="flex-row items-center gap-1.5">
+          <Txt testID="env-map-summary" size="small" tone={incomplete() ? "warning" : summaryTone()} shrink grow>{summary()}</Txt>
           <IconButton icon="refresh" size="small" label={t("connect.refresh")} testID="env-map-refresh"
             busy={props.directory.loading()} disabled={props.directory.loading()} onPress={props.directory.refresh} />
-          <View class="flex-1" />
-          <If when={from()}>
-            {(source) => (
-              <Button label={t("peer.dialog", { name: environmentName(source()) })} testID="env-map-link"
-                onPress={() => props.open({ source: source() })} />
-            )}
+          <If when={props.picked}>
+            {(id) => <IconButton icon="close" size="small" label={t("common.close")} testID="env-map-collapse" onPress={() => props.choose(id())} />}
           </If>
         </View>
-        <View class="flex-row flex-wrap gap-1">
-          <Each of={graph().lines} key={(line) => line.id}>
-            {(line) => (
-              <Pressable shape="chip" label={label(line())} selected={props.picked === line().id}
-                testID={`env-map-path-${line().id}`} onPress={() => choose(line().id)}>
-                <View class="min-w-0 shrink px-2 py-1">
-                  <Txt size="small" lines={1} shrink tone={direction(line()).some((item) => props.directory.warning(item.link)) ? "warning" : "2"}>
-                    {label(line())}
+        <If when={props.listed.length > 0}>
+          <View class="flex-row flex-wrap gap-1">
+            <Each of={props.listed} key={(line) => line.id}>
+              {(line) => (
+                <Pressable shape="chip" label={props.label(line())} selected={props.picked === line().id}
+                  testID={`env-map-path-${line().id}`} onPress={() => props.choose(line().id)}>
+                  <Txt size="small" lines={1} shrink tone={directions(line()).some((item) => props.directory.warning(item.link)) ? "warning" : "2"}>
+                    {props.label(line())}
                   </Txt>
-                </View>
-              </Pressable>
-            )}
-          </Each>
-        </View>
+                </Pressable>
+              )}
+            </Each>
+          </View>
+        </If>
         <If when={current()}>
           {(line) => (
-            <View testID="env-map-link-details" class="gap-1 pt-1">
-              <Each of={direction(line())} key={(item) => item.source}>
-                {(item) => (
-                  <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 py-1">
-                    <View class="min-w-40 flex-1 gap-0.5">
-                      <Txt size="small" weight="medium">{t("peer.canAccess", {
-                        source: environmentName(machine(item().source)), target: title(item()),
-                      })}</Txt>
-                      <Txt size="small" tone={props.directory.warning(item().link) ? "warning" : "3"}>{peerDescription(item().link, props.directory.now())}</Txt>
-                    </View>
-                    <If when={canWrite(item().source)}>
-                      <If when={item().link.canPair && !machine(item().target)}>
-                        <Button label={t("peer.addHere")} testID="env-map-pair"
-                          onPress={() => addLinkedMachine(item().source, item().link.envId)} />
-                      </If>
-                      <Button label={t("peer.renew")} testID={`env-map-renew-${item().source}`} onPress={() => {
-                        const source = machine(item().source);
-                        if (source) props.open({ source, target: item().target });
-                      }} />
-                      <Button label={t("peer.remove")} testID={`env-map-unlink-${item().source}`} onPress={() => remove(item())} />
-                    </If>
-                  </View>
-                )}
+            <View testID="env-map-link-details" class="gap-4 pb-1.5">
+              <Each of={directions(line())} key={(item) => item.source}>
+                {(item) => <If when={machine(item().source)}>{(source) => (
+                  <Direction item={item()} source={source()} target={machine(item().target)} offerReturn={!line().reverse}
+                    directory={props.directory} selectMachine={props.selectMachine} open={props.open} refresh={props.refresh} notify={notice.set} />
+                )}</If>}
               </Each>
-              <If when={reverse()}>
-                {(offer) => <Button label={t("peer.reverse", { name: environmentName(offer().source) })} testID="env-map-back"
-                  onPress={() => props.open(offer())} />}
-              </If>
             </View>
           )}
         </If>
-        <If when={notice()}>{(message) => <Txt tone="warning" size="small">{message()}</Txt>}</If>
+        <If when={notice()}>{(message) => <Txt tone="warning" size="small" testID="env-map-notice">{message()}</Txt>}</If>
       </View>
       <If when={chosenSource()}>
         {(request) => (
@@ -134,10 +200,11 @@ export function PeerDirections(props: {
             <LinkDialog env={request().source} links={props.directory.read(request().source.envId)?.links ?? []}
               initial={request().target} indirect={request().indirect} close={() => props.open(null)} linked={refresh} />
           }>
-            <BatchDialog env={request().source} initial={request().selection} close={() => props.open(null)} refresh={props.refresh} />
+            <BatchDialog env={request().source} initial={request().selection} presetOnly={request().presetOnly}
+              close={() => props.open(null)} refresh={props.refresh} />
           </If>
         )}
       </If>
-    </If>
+    </>
   );
 }

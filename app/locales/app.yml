@@ -6726,8 +6726,12 @@ remote.forget.title:
   zh-CN: "从此设备移除 %{name}？"
 
 remote.forget.body:
-  en: "Clears pairing, credentials, and cached chats on this device. Turn it off instead to keep it saved."
-  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。如需保留，改为关闭即可。"
+  en: "Clears pairing, credentials and cached chats here. To keep them, turn off the connection instead."
+  zh-CN: "将清除本设备上的配对信息、凭据和缓存对话。如需保留，可改为关闭连接。"
+
+remote.forget.separate:
+  en: "Reverse access and agent links stay in place. Revoke them separately under Devices with access and Agent links."
+  zh-CN: "反向访问和智能体关联会保留。如需撤销，请分别到「有权访问的设备」和「智能体互联」操作。"
 
 remote.forget.action:
   en: "Remove from this device"
@@ -6767,7 +6771,7 @@ remote.pair.linkHint:
 
 sharing.revokeShort:
   en: "Revoke others"
-  zh-CN: "撤销其他设备"
+  zh-CN: "撤销其他会话"
 
 peer.expires:
   en: "Expires %{date}"
@@ -6775,7 +6779,7 @@ peer.expires:
 
 peer.bothHint:
   en: "Agents on %{source} and %{target} will have the same permission on each other’s machine."
-  zh-CN: "%{source} 和 %{target} 上的 Agent 将按相同权限互相访问。"
+  zh-CN: "%{source} 和 %{target} 上的智能体将以相同权限互相访问。"
 
 move.connect:
   en: "Connect with a code"
@@ -6820,6 +6824,10 @@ move.busy:
 move.children:
   en: "Wait for background work and subagents to finish, or stop them first."
   zh-CN: "请先等待后台任务和子 Agent 完成，或停止它们。"
+
+move.linkRequiresWrite:
+  en: "Moving a conversation requires permission to start a chat. Choose what agents can do on the destination."
+  zh-CN: "移交对话需要在目标机器上新建对话，请选择允许智能体执行的操作。"
 
 move.readOnly:
   en: "This link is read-only."
@@ -7029,13 +7037,125 @@ move.loading:
   en: "Checking linked machines…"
   zh-CN: "正在检查已关联的机器…"
 
+map.biLink:
+  en: "%{source} ↔ %{target}"
+  zh-CN: "%{source} ↔ %{target}"
+
+map.device:
+  en: "This device"
+  zh-CN: "此设备"
+
+map.unavailable:
+  en: "Links unavailable"
+  zh-CN: "关联状态未知"
+
+map.incomplete:
+  en: "Some links could not be checked. Refresh to try again."
+  zh-CN: "部分关联未能读取，请刷新重试。"
+
+map.help:
+  en: "How to use the map"
+  zh-CN: "如何使用连接图"
+
+map.manageHint:
+  en: "Select a machine to manage it. Select an arrow to inspect or remove that direction of agent access."
+  zh-CN: "点击机器管理连接。点击箭头可查看权限，或只解除一个方向的关联。"
+
+map.multipleHint:
+  en: "Shift-click machines or Shift-drag across them to select several."
+  zh-CN: "按住 Shift 逐台点击或拖动框选。"
+
+map.mcpHint:
+  en: "No extra MCP setup is needed. Ask an agent on the source machine to list the other computer’s projects. It can only access directly linked machines."
+  zh-CN: "无需另配 MCP。要验证授权，可在发起关联的电脑上让智能体列出对方的项目。智能体只能访问直接关联的电脑。"
+
+map.batch:
+  en: "Link several…"
+  zh-CN: "批量关联…"
+
+map.from:
+  en: "From %{name}"
+  zh-CN: "从 %{name}"
+
+map.grant:
+  en: "Agent link"
+  zh-CN: "智能体关联"
+
+map.twoWay:
+  en: "Two-way"
+  zh-CN: "双向"
+
+map.bothDirections:
+  en: "Two links, one in each direction. You can change them separately."
+  zh-CN: "两条关联，每个方向一条，可分别管理。"
+
+map.partial:
+  en: "Some agent links may be hidden by offline machines or limited access."
+  zh-CN: "部分机器离线或无权访问，关联可能显示不全。"
+
+map.noLinks:
+  en: "No agent links"
+  zh-CN: "暂无智能体关联"
+
+map.machines.one:
+  en: "%{count} machine"
+  zh-CN: "%{count} 台机器"
+
+map.machines.other:
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
+
+map.links.one:
+  en: "%{count} agent link"
+  zh-CN: "%{count} 条智能体关联"
+
+map.links.other:
+  en: "%{count} agent links"
+  zh-CN: "%{count} 条智能体关联"
+
+map.access:
+  en: "Access"
+  zh-CN: "访问权限"
+
+map.status:
+  en: "Status"
+  zh-CN: "状态"
+
+map.expires:
+  en: "Expires"
+  zh-CN: "过期时间"
+
+map.addresses:
+  en: "Addresses"
+  zh-CN: "地址"
+
+map.linked:
+  en: "Linked"
+  zh-CN: "关联时间"
+
+map.reached:
+  en: "Last reached"
+  zh-CN: "上次连通"
+
+map.different:
+  en: "Different access"
+  zh-CN: "权限不同"
+
+map.unlinking:
+  en: "Unlinking…"
+  zh-CN: "正在解除…"
+
+map.relinkFirst:
+  en: "This link changed. Review the current permissions before unlinking."
+  zh-CN: "关联已更新，请核对最新权限后再解除。"
+
 map.view:
   en: "Machine view"
   zh-CN: "机器视图"
 
 map.client:
-  en: "Client"
-  zh-CN: "客户端"
+  en: "This app"
+  zh-CN: "此应用"
 
 map.environments:
   en: "Environments"
@@ -7102,8 +7222,8 @@ map.outgoing:
   zh-CN: "向外的关联 · %{count}"
 
 peer.drag:
-  en: "Drag to a machine, or click to choose. Shift-click to select several."
-  zh-CN: "拖到另一台机器，或点击选择。按住 Shift 点击可多选。"
+  en: "Drag a plus to another machine, or click it to choose. Shift-click or Shift-drag to select several."
+  zh-CN: "把加号拖到另一台机器，也可点击加号选择目标。按住 Shift 逐台点击或框选。"
 
 peer.anotherAddress:
   en: "Another address…"
@@ -7131,11 +7251,15 @@ peer.offlineHelp:
 
 peer.title:
   en: "Agent links"
-  zh-CN: "Agent 互联"
+  zh-CN: "智能体互联"
+
+peer.noLinksFrom:
+  en: "No agent links from %{name} yet"
+  zh-CN: "%{name} 还没有向外的智能体关联"
 
 peer.description:
   en: "Machines that agents on %{name} can access"
-  zh-CN: "%{name} 上的 Agent 可以访问以下机器"
+  zh-CN: "%{name} 上的智能体可以访问以下机器"
 
 peer.addHere:
   en: "Add to this app"
@@ -7154,8 +7278,8 @@ peer.destination:
   zh-CN: "目标机器"
 
 peer.direction:
-  en: "Choose what agents on %{source} can do on %{target}. You can revoke access there at any time."
-  zh-CN: "选择 %{source} 上的智能体可以在 %{target} 执行哪些操作。可随时在目标电脑上撤销。"
+  en: "Agents on %{source} can work on %{target} within the permission below. Revoke access on either machine."
+  zh-CN: "%{source} 上的智能体可以按下方权限在 %{target} 上工作。两台机器都可以撤销授权。"
 
 peer.link:
   en: "Link machine"
@@ -7167,7 +7291,7 @@ peer.both:
 
 peer.return:
   en: "Also let agents on %{target} access %{source}"
-  zh-CN: "也允许 %{target} 上的 Agent 访问 %{source}"
+  zh-CN: "也允许 %{target} 上的智能体访问 %{source}"
 
 peer.returnBlocked:
   en: "%{target} cannot link back to %{source}. %{reason}"
@@ -7183,11 +7307,11 @@ peer.manualHint:
 
 peer.readHint:
   en: "Agents can read projects and conversations. They cannot send messages or make changes."
-  zh-CN: "Agent 可以读取项目和对话，不能发消息或做更改。"
+  zh-CN: "智能体只能读取项目和对话，不能发送消息或修改内容。"
 
 peer.fullHint:
   en: "Allows agents to run tasks and change project settings. A lower permission on the calling agent still applies."
-  zh-CN: "允许 Agent 执行任务和修改项目设置。发起方 Agent 自身的权限限制仍然有效。"
+  zh-CN: "允许智能体执行任务和修改项目设置。智能体自身的权限限制仍然有效。"
 
 peer.reachable:
   en: "Reachable"
@@ -7227,11 +7351,11 @@ peer.removeTitle:
 
 peer.removeHint:
   en: "Agents on %{source} will lose access to %{target}. Any link in the other direction stays in place."
-  zh-CN: "%{source} 上的 Agent 将失去对 %{target} 的访问权限。反方向的关联会保留。"
+  zh-CN: "%{source} 上的智能体将无法访问 %{target}。反向授权和应用连接会保留。"
 
 peer.onlyHere:
-  en: "Link removed here. To end the session on %{name}, revoke it there under Authorized devices."
-  zh-CN: "本地关联已移除。请到 %{name} 的授权设备中撤销对应会话。"
+  en: "Link removed here. To end the session on %{name}, revoke it there under Devices with access."
+  zh-CN: "本地关联已移除。请到 %{name} 的「有权访问的设备」中撤销对应会话。"
 
 peer.checking:
   en: "Checking addresses and permissions…"
@@ -7247,7 +7371,7 @@ peer.offline:
 
 peer.incompatible:
   en: "Update s1code on both machines to use agent links."
-  zh-CN: "请将两台机器上的 s1code 更新到支持 Agent 互联的版本。"
+  zh-CN: "请将两台机器上的 s1code 更新到支持智能体互联的版本。"
 
 peer.noPermission:
   en: "Your session cannot grant this level of access."
@@ -7328,6 +7452,10 @@ remote.pair.sshChecking:
 remote.pair.deviceName:
   en: "Device name"
   zh-CN: "设备名称"
+
+remote.pair.checking:
+  en: "Checking the machine’s identity…"
+  zh-CN: "正在核对机器身份…"
 
 remote.pair.deviceHint:
   en: "The other machine lists this device under this name and can revoke it."
@@ -7774,36 +7902,84 @@ sharing.connected:
   zh-CN: "当前在线"
 
 sharing.lastSeen:
-  en: "Last seen %{age}"
-  zh-CN: "最近在线：%{age}"
+  en: "Last active %{when}"
+  zh-CN: "上次活动 %{when}"
+
+sharing.unknownMode:
+  en: "Access mode not recorded"
+  zh-CN: "未记录授权档位"
+
+sharing.revokedAt:
+  en: "Revoked %{when}"
+  zh-CN: "撤销时间 %{when}"
 
 sharing.revoke:
   en: "Revoke"
   zh-CN: "撤销"
+
+sharing.revokeNamed:
+  en: "Revoke access for %{name}"
+  zh-CN: "撤销 %{name} 的访问权限"
 
 sharing.revoked:
   en: "Revoked"
   zh-CN: "已撤销"
 
 sharing.revokeOthers:
-  en: "Revoke other paired devices"
-  zh-CN: "撤销其他已配对设备"
+  en: "Revoke other sessions"
+  zh-CN: "撤销其他会话"
 
 sharing.revokeOthersTitle:
-  en: "Revoke all other paired devices?"
-  zh-CN: "撤销其他所有已配对设备的访问权限？"
+  en: "Revoke all other sessions?"
+  zh-CN: "撤销所有其他会话？"
 
 sharing.revokeOthersBody:
-  en: "Other sessions will disconnect and unused pairing links will expire. This session stays connected. To prevent automatic reconnection through S1 Connect, require approval and revoke the other devices' approvals."
-  zh-CN: "其他会话将断开，未使用的配对链接也会失效。当前会话会保持连接。要防止其他设备通过 S1 Connect 自动重连，请开启新设备审批并撤销对应的批准记录。"
+  en: "Other devices and linked agents will lose access, and unused pairing links will expire. This session stays connected. To prevent automatic reconnection through S1 Connect, require approval and revoke the other devices' approvals."
+  zh-CN: "其他设备和已关联的智能体将失去访问权限，未使用的配对链接也会失效。当前会话会保持连接。要防止其他设备通过 S1 Connect 自动重连，请开启新设备审批并撤销对应的批准记录。"
+
+sharing.pastAccess:
+  en: "Revoked sessions (%{count})"
+  zh-CN: "已撤销的会话（%{count}）"
+
+sharing.revokeAgentTitle:
+  en: "Revoke this agent link?"
+  zh-CN: "撤销这条智能体关联？"
+
+sharing.revokeAgentBody:
+  en: "Agents using this link will lose access. Your app connections and any link in the other direction will stay active."
+  zh-CN: "使用此关联的智能体将失去访问权限。应用连接和反方向的智能体关联均会保留。"
+
+sharing.endSessionTitle:
+  en: "Revoke this session?"
+  zh-CN: "撤销这条会话？"
+
+sharing.onlyThisSession:
+  en: "Only this session"
+  zh-CN: "仅撤销此会话"
+
+sharing.revokeDevice:
+  en: "Revoke device"
+  zh-CN: "撤销整台设备"
+
+sharing.sessionsOnDevice:
+  en: "This device has %{count} active sessions. Revoking the device ends all of them. Choose “Only this session” to keep the others connected."
+  zh-CN: "此设备有 %{count} 条有效会话。撤销整台设备会结束全部会话。要保留其他连接，请选「仅撤销此会话」。"
+
+sharing.legacyDevice:
+  en: "This host cannot revoke a single session. Other sessions on this device may also be disconnected."
+  zh-CN: "此主机不支持单独撤销会话，同一设备上的其他会话也可能断开。"
+
+sharing.connectAgain:
+  en: "To prevent S1 Connect from reconnecting, require approval and revoke this device’s approval."
+  zh-CN: "如需阻止 S1 Connect 自动重连，请开启设备审批并撤销该设备的批准记录。"
 
 sharing.revokeTitle:
   en: "Revoke this device?"
   zh-CN: "撤销此设备的访问权限？"
 
 sharing.revokeBody:
-  en: "This ends the session. A device signed in to S1 Connect can still reconnect. To prevent automatic access, require approval and revoke its S1 Connect approval."
-  zh-CN: "此设备会立即断开。若设备已登录 S1 Connect，要防止它自动重连，请开启新设备审批并撤销它的批准记录。"
+  en: "Only this session ends. A device signed in to S1 Connect can still reconnect."
+  zh-CN: "只结束选中的会话。若设备已登录 S1 Connect，仍可重新连接。"
 
 sharing.noClients:
   en: "No devices yet"
@@ -8134,8 +8310,8 @@ connect.revokeBody:
   zh-CN: "当前未开启新设备批准，已撤销但仍保持登录的设备可自行重新连接。"
 
 sharing.createTitle:
-  en: "Create pairing link"
-  zh-CN: "创建配对链接"
+  en: "Add a device to %{name}"
+  zh-CN: "为 %{name} 添加设备"
 
 settings.targetOffline:
   en: "Offline"
@@ -8190,8 +8366,8 @@ remote.forget.menu:
   zh-CN: "从此设备移除…"
 
 remote.forget.relayBody:
-  en: "It stays on your S1 Connect account. Unlink it in S1 Connect › Manage to remove it there."
-  zh-CN: "它仍保留在你的 S1 Connect 账号中；如需从账号移除，请在 S1 Connect 的「管理」中解除关联。"
+  en: "It stays in your S1 Connect account until you unlink it in S1 Connect › Manage."
+  zh-CN: "机器仍保留在账号中，可在「S1 Connect › 管理」解除关联。"
 
 env.status.off:
   en: "Off"
@@ -8262,8 +8438,8 @@ env.map.foldOff:
   zh-CN: "%{count} 台已关闭的机器"
 
 remote.forget.unlinkedBody:
-  en: "Clears pairing, credentials, and cached chats on this device. It’s no longer on your S1 Connect account."
-  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。该机器已从你的 S1 Connect 账号移除。"
+  en: "It’s no longer on your S1 Connect account."
+  zh-CN: "该机器已从你的 S1 Connect 账号移除。"
 
 env.pin:
   en: "Pin"
@@ -10454,8 +10630,8 @@ settings.env.restarting:
   zh-CN: "正在重启…"
 
 settings.env.local.onHint:
-  en: "Runs agents on this computer. Turn off to use only remote machines."
-  zh-CN: "在本机运行智能体。关闭后仅使用远程机器。"
+  en: "Turn off to run agents only on remote machines."
+  zh-CN: "关闭后，智能体只在远程机器上运行。"
 
 settings.env.local.offHint:
   en: "Agents run only on remote machines"
@@ -12185,9 +12361,65 @@ pr.checksCancelled:
   en: "Checks cancelled"
   zh-CN: "检查已取消"
 
+machines.routes:
+  en: "Connection options"
+  zh-CN: "连接选项"
+
+machines.routesHint:
+  en: "Manage routes and the SSH host for editors"
+  zh-CN: "管理连接方式和编辑器使用的 SSH 主机"
+
+sharing.networkOptions:
+  en: "Local network and Tailscale"
+  zh-CN: "局域网与 Tailscale"
+
+sharing.networkOptionsHint:
+  en: "Choose how other devices can reach this computer"
+  zh-CN: "选择其他设备连接这台电脑的方式"
+
+sharing.copyAddress:
+  en: "Copy address"
+  zh-CN: "复制地址"
+
+sharing.addressHint:
+  en: "An address alone does not grant access. Pair a device to let it in."
+  zh-CN: "地址本身不包含授权。新设备仍然需要配对。"
+
+sharing.deviceInfo:
+  en: "Show permissions for %{name}"
+  zh-CN: "查看 %{name} 的权限"
+
+sharing.deviceSince:
+  en: "Paired %{when}"
+  zh-CN: "配对时间 %{when}"
+
+sharing.oneWay:
+  en: "This link gives one-way access to %{name}. It does not let agents work on other machines."
+  zh-CN: "此链接只允许对方单向访问 %{name}，不会同时建立智能体关联。"
+
+sharing.applying:
+  en: "Applying changes…"
+  zh-CN: "正在应用更改…"
+
+sharing.scope.project:
+  en: "Projects and files"
+  zh-CN: "项目与文件"
+
+sharing.scope.tools:
+  en: "Terminal and previews"
+  zh-CN: "终端与预览"
+
+sharing.scope.host:
+  en: "Machine settings"
+  zh-CN: "机器设置"
+
+sharing.scope.grants:
+  en: "Devices and sharing"
+  zh-CN: "设备与共享"
+
 machines.access:
-  en: "Who can reach it"
-  zh-CN: "谁能连接它"
+  en: "Sharing & access"
+  zh-CN: "共享与访问"
 
 machines.add:
   en: "Add machine"
@@ -12283,7 +12515,7 @@ machines.confirmBoth:
 
 machines.deviceLabel:
   en: "This device’s name in the other computer’s access list"
-  zh-CN: "本机在对方「已授权的设备」中显示的名称"
+  zh-CN: "本机在对方「有权访问的设备」中显示的名称"
 
 machines.onlyHere:
   en: "This computer isn’t reachable yet. You can connect one way now. For both directions, enable sharing here first."
@@ -12315,7 +12547,7 @@ machines.connectedOneWay:
 
 machines.otherOnly:
   en: "The other device chose one-way access. You can revoke it in Devices with access."
-  zh-CN: "对方选择了单向访问。可以在「已授权的设备」中撤销。"
+  zh-CN: "对方选择了单向访问。可以在「有权访问的设备」中撤销。"
 
 machines.returnFailed:
   en: "The return connection was not confirmed. Check sharing and network access on both computers."
@@ -12369,9 +12601,13 @@ machines.addWithAccount:
   en: "Sign in to find your computers or link a server from its terminal"
   zh-CN: "登录后查找其他电脑，或通过终端关联服务器"
 
+machines.webDirection:
+  en: "Browser access is one-way. To connect both ways, join from the desktop app."
+  zh-CN: "浏览器只能单向访问。要双向连接，请在桌面应用中加入。"
+
 machines.addDirection:
-  en: "Device pairing and SSH are one-way. Agent links are managed separately."
-  zh-CN: "设备配对和 SSH 只提供单向访问。智能体之间的访问可在「智能体互联」中单独设置。"
+  en: "For two-way access, invite a computer. Device links and SSH are one-way. Agent access is separate."
+  zh-CN: "两台电脑互相访问，请用「邀请新电脑」。设备配对和 SSH 只提供单向访问。智能体需单独授权。"
 
 machines.agents.one:
   en: "%{count} agent"
@@ -12414,8 +12650,8 @@ machines.onIt:
   zh-CN: "在这台机器上"
 
 machines.reach:
-  en: "How this app reaches it"
-  zh-CN: "此应用如何连接它"
+  en: "Access from this device"
+  zh-CN: "本设备的连接与权限"
 
 machines.runHere:
   en: "Run agents on this computer"
@@ -13225,6 +13461,50 @@ peer.automatic:
   en: "Get a code automatically"
   zh-CN: "自动获取配对码"
 
+peer.linking:
+  en: "Linking…"
+  zh-CN: "正在关联…"
+
+peer.selectAll:
+  en: "Select all"
+  zh-CN: "全选"
+
+peer.selectNone:
+  en: "Select none"
+  zh-CN: "取消全选"
+
+peer.batchDone:
+  en: "All selected machines linked."
+  zh-CN: "已关联所有选中的机器。"
+
+peer.batchBoth:
+  en: "Linked both ways"
+  zh-CN: "已双向关联"
+
+peer.batchReverseFailed:
+  en: "Could not link back on %{count}. You can add the missing direction from the map."
+  zh-CN: "有 %{count} 台机器未能回连。可在图中为它们补上反向关联。"
+
+peer.batchEmpty:
+  en: "No other machines are available. Add a machine first."
+  zh-CN: "没有其他可选机器，请先添加机器。"
+
+peer.batchTargets:
+  en: "Machines"
+  zh-CN: "机器"
+
+peer.accessLimit:
+  en: "With less than full access, agents can change only chats started through this link. Their own mode still applies."
+  zh-CN: "智能体仍受自身权限限制。未获完全访问权限时，只能修改通过这条关联创建的对话。"
+
+peer.returnHint:
+  en: "Agents there will have the same permission on %{name}."
+  zh-CN: "对方的智能体也将在 %{name} 上获得相同权限。"
+
+peer.returnOneWay:
+  en: "%{count} selected machines can only be linked one way."
+  zh-CN: "选中的机器中，有 %{count} 台只能单向关联。"
+
 peer.batch:
   en: "Link several machines"
   zh-CN: "批量关联机器"
@@ -13235,7 +13515,11 @@ peer.batchTitle:
 
 peer.batchHint:
   en: "Agents on this machine can access the machines you select. You can revoke each link on the receiving machine."
-  zh-CN: "这台机器上的 Agent 将能访问选中的机器。你可以在每台接收方机器上单独撤销授权。"
+  zh-CN: "此处的智能体将能访问选中的机器。每台机器都可以单独撤销授权。"
+
+peer.batchBackEmpty:
+  en: "Also link back where possible"
+  zh-CN: "同时允许符合条件的机器回连"
 
 peer.batchBack:
   en: "Also link back where possible (%{count})"
@@ -13269,13 +13553,17 @@ peer.canAccess:
   en: "%{source} → %{target}"
   zh-CN: "%{source} → %{target}"
 
+peer.backShort:
+  en: "Link back…"
+  zh-CN: "反向关联…"
+
 peer.reverse:
   en: "Link back from %{name}"
   zh-CN: "从 %{name} 建立回连"
 
 peer.onlyAgent:
   en: "Agent link only"
-  zh-CN: "仅 Agent 可访问"
+  zh-CN: "仅智能体可访问"
 
 peer.requested:
   en: "Link a machine for agents on %{name}"
@@ -13284,6 +13572,14 @@ peer.requested:
 peer.useExisting:
   en: "Use existing link"
   zh-CN: "使用现有关联"
+
+peer.linkedBoth:
+  en: "Linked %{source} and %{target} both ways"
+  zh-CN: "%{source} 与 %{target} 已双向关联"
+
+peer.linkedFrom:
+  en: "Agent access granted from %{source}"
+  zh-CN: "已为 %{source} 上的智能体建立关联"
 
 peer.linked:
   en: "Linked %{name} to %{target}"

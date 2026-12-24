@@ -13,7 +13,7 @@ const environment = (envId: string, label: string, fields: Partial<EnvironmentVi
   ...fields,
 });
 
-export const local = environment("local", "This Mac", { kind: "local", transport: "local" });
+export const local = environment("local", "Notebook", { machineId: "notebook", kind: "local", transport: "local" });
 export const remote = [
   environment("studio", "Studio", {
     pinned: true,

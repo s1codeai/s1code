@@ -864,7 +864,7 @@ op_table! {
     ServeConfigure = "remote.serve.configure": crate::remote::ServeOptions => Empty;
     AccessGet = "remote.access": Empty => crate::remote::AccessSnapshot;
     PairRevoke = "remote.link.revoke": crate::remote::DeviceRef => Empty;
-    SessionRevoke = "remote.session.revoke": crate::remote::DeviceRef => Empty;
+    SessionRevoke = "remote.session.revoke": crate::remote::SessionRevocation => Empty;
     OtherSessionsRevoke = "remote.sessions.revokeOthers": Empty => Empty;
     DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
     DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;

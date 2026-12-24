@@ -2,7 +2,7 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
+import { machineName } from "../../shared/names";
 import { approveConnectDevice, changingConnectDevice, connectHosts, denyConnectDevice, watchConnectHosts } from "../../store/connect";
 import { environmentOf } from "../../store/session";
 import type { ConnectDeviceView } from "../../store/types";
@@ -44,10 +44,11 @@ export function DeviceApprovalHost() {
   return (
     <If when={first()}>
       {(request) => {
-        const busy = () => decide.busy() || changingConnectDevice(request().envId, request().device.key);
+        const action = () => changingConnectDevice(request().envId, request().device.key);
+        const busy = () => decide.busy() || action() !== undefined;
         const envName = () => {
           const env = environmentOf(request().envId);
-          return env ? environmentName(env) : request().envId;
+          return env ? machineName(env) : request().envId;
         };
         const name = () => request().device.label ?? t("connect.device.unnamed");
         return (
@@ -60,8 +61,8 @@ export function DeviceApprovalHost() {
             </Txt>
             <View class="flex-row flex-wrap items-center justify-end gap-2">
               <Button label={t("connect.approval.review")} disabled={busy()} onPress={() => review(request())} testID="connect-approval-review" />
-              <Button label={t("connect.device.deny")} disabled={busy()} onPress={() => void decide(request(), false)} testID="connect-approval-deny" />
-              <Button variant="solid" label={t("connect.device.approve")} disabled={busy()} onPress={() => void decide(request(), true)} testID="connect-approval-approve" />
+              <Button label={t("connect.device.deny")} disabled={busy()} busy={action() === "deny"} onPress={() => void decide(request(), false)} testID="connect-approval-deny" />
+              <Button variant="solid" label={t("connect.device.approve")} disabled={busy()} busy={action() === "approve"} onPress={() => void decide(request(), true)} testID="connect-approval-approve" />
             </View>
           </View>
         );

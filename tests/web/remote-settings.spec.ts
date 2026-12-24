@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { connect } from "node:net";
 import { once } from "node:events";
 import { framedSession } from "../connect/session.mjs";
-import { startPeer } from "./daemon";
+import { call, startPeer } from "./daemon";
 import { openMachines, pairFromMachines, pairInSettings } from "./pairing";
 import { clickAndWaitForHistory } from "./scenarios";
 import { holdUsage } from "./usage";
@@ -89,6 +89,41 @@ test("remote access separates browsing, settings changes and device administrati
   }
 });
 
+test("the machine name peers see survives renaming, switching views and reopening the editor", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const origin = baseURL ?? "";
+  const prior = await call<{ environment_name?: string }>(origin, "settings.get");
+  expect(prior.ok).toBe(true);
+  const set = async (environment_name: string) => {
+    expect((await call(origin, "settings.update", { environment_name })).ok).toBe(true);
+  };
+  try {
+    await set("Office notebook");
+    await page.goto("/");
+    await openMachines(page);
+    const node = id("env-map-node-local");
+    await expect(node).toHaveAccessibleName("Office notebook");
+    await expect(id("env-remote-local")).toContainText("Host computer");
+    const edit = id("env-remote-rename-local");
+    const input = id("env-rename-input").locator("input");
+    await edit.click();
+    await expect(input).toHaveValue("Office notebook");
+    await input.fill("Travel notebook");
+    await id("env-rename-save").click();
+    await expect(id("env-rename-dialog")).toHaveCount(0);
+    await expect(id("env-remote-local")).toContainText("Travel notebook");
+    await expect(node).toHaveAccessibleName("Travel notebook");
+    await id("env-map-list").click();
+    await expect(node).toHaveAccessibleName("Travel notebook");
+    await edit.click();
+    await expect(input).toHaveValue("Travel notebook");
+    await id("dialog-close").click();
+    await expect(id("env-rename-dialog")).toHaveCount(0);
+  } finally {
+    await set(prior.result?.environment_name ?? "");
+  }
+});
+
 test("a remote machine can be renamed, pinned, switched off and shared from Machines", async ({ page }) => {
   const peer = await startPeer();
   const id = (key: string) => page.getByTestId(key);
@@ -104,6 +139,14 @@ test("a remote machine can be renamed, pinned, switched off and shared from Mach
     await expect(status).toHaveText(/^Connected · /);
     await expect(id(`env-map-wire-${envId}-up`)).toHaveCount(1);
     await expect(id(`env-remote-body-${envId}`)).toContainText("In use");
+    const connection = id(`env-connection-options-${envId}`);
+    await expect(connection).toHaveAttribute("aria-expanded", "false");
+    await expect(id(`env-ssh-${envId}`)).toHaveCount(0);
+    await connection.click();
+    await expect(id(`env-ssh-${envId}`)).toBeVisible();
+    await expect(id(`env-route-add-${envId}`)).toBeVisible();
+    await connection.click();
+    await expect(id(`env-ssh-${envId}`)).toHaveCount(0);
 
     await id(`env-remote-rename-${envId}`).click();
     await id("env-rename-input").locator("input").fill("Build box");
@@ -131,7 +174,15 @@ test("a remote machine can be renamed, pinned, switched off and shared from Mach
     await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
     await expect(id(`env-permissions-${envId}`)).toContainText("Standard");
     await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
+    await page.getByTestId(/^sharing-client-details-/).click();
+    const grants = page.getByTestId(/^sharing-client-scopes-/);
+    await expect(grants).toContainText("View projects and chats");
+    await expect(grants).toContainText("View terminal output");
+    await page.getByTestId(/^sharing-client-details-/).click();
+    await expect(grants).toHaveCount(0);
     await id("sharing-create").click();
+    await expect(id("sharing-create-dialog")).toContainText("Build box");
+    await expect(id("sharing-create-dialog")).toContainText("one-way");
     await id("sharing-label").locator("input").fill("Phone");
     await id("sharing-create-link").click();
     const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Phone" });
@@ -155,7 +206,7 @@ test("agent links use a separate grant and can be removed without disconnecting 
     await target.run("environment", "name", "Peer destination");
     await page.goto("/");
     await openMachines(page);
-    await id("env-map-node-add").click();
+    await id("machines-add").click();
     await expect(id("add-machine-link")).toBeVisible();
     await expect(id("add-machine-ssh")).toHaveCount(0);
     await id("env-map-node-local").click();
@@ -187,7 +238,7 @@ test("agent links use a separate grant and can be removed without disconnecting 
     await indirect.click();
     await expect(id("env-map-link-details")).toContainText("Read only");
     await expect(id("env-map-pair")).toHaveCount(0);
-    await expect(page.getByTestId(/^env-map-path-/)).toContainText("→ Peer destination");
+    await expect(page.getByTestId(/^env-map-path-/)).toHaveAccessibleName(/→ Peer destination$/);
     await expect(page.getByTestId(/^peer-pair-/)).toHaveCount(0);
     await id("env-map-link-details").getByRole("button", { name: "Relink" }).click();
     const dialog = id("peer-dialog");
@@ -200,13 +251,14 @@ test("agent links use a separate grant and can be removed without disconnecting 
     await address.fill(source.invitation().href);
     await id("peer-confirm").click();
     await expect(id("peer-link-error")).toContainText("A different machine answered");
-    await expect(row).toContainText("Read only");
+    await expect(id("env-map-link-details")).toContainText("Read only");
     await address.fill(upgrade.href);
+    await expect(address).toHaveAttribute("type", "password");
+    await expect(page.locator("body")).not.toContainText(upgrade.hash.slice(7));
     await id("peer-confirm").click();
     await expect(dialog).toBeHidden();
-    await expect(row).toContainText("Ask every time");
     await expect(id("env-map-link-details")).toContainText("Ask every time");
-    await expect(row).not.toContainText("Read only");
+    await expect(id("env-map-link-details")).not.toContainText("Read only");
     await expect(page.locator("body")).not.toContainText(upgrade.hash.slice(7));
     const devices = target.command("devices", "list");
     const active = devices.split("\n").filter(line => line.includes("\tpaired\ts1code"));
@@ -214,14 +266,18 @@ test("agent links use a separate grant and can be removed without disconnecting 
     const device = active[0]!.split("\t")[0];
     await page.getByTestId(/^env-map-path-/).click();
     await expect(id("env-map-link-details")).toHaveCount(0);
+    await expect(row).toContainText("Ask every time");
+    await expect(row).not.toContainText("Read only");
     await target.run("devices", "revoke", device);
     await page.clock.fastForward(11_000);
     await indirect.click();
-    await expect(row).toContainText("Access expired");
+    await expect(row).toHaveCount(0);
     await expect(id("env-map-link-details")).toContainText("Access expired");
     await id("env-map-refresh").click();
     await expect(id("env-map-refresh")).toBeEnabled();
     await expect(id("env-map-link-details")).toContainText("Access expired");
+    await id("env-map-collapse").click();
+    await expect(row).toContainText("Access expired");
     await row.getByRole("button", { name: "Relink" }).click();
     await expect(id("peer-access")).toContainText("Ask every time");
     await address.fill(target.invitation("orchestration:read", "orchestration:operate").href);

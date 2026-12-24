@@ -413,6 +413,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
         CREATE INDEX handoff_active ON threads(thread_id) WHERE handoff IS NOT NULL;")),
     (53, Step::Sql("ALTER TABLE threads ADD COLUMN moved_branches TEXT;")),
     (54, Step::Run(reconcile_thread_origins)),
+    (55, Step::Sql("ALTER TABLE auth_sessions ADD COLUMN peer_access TEXT;")),
 ];
 
 fn reconcile_thread_origins(tx: &Transaction) -> rusqlite::Result<()> {
@@ -790,6 +791,12 @@ mod tests {
             configure(&db)?;
             assert_eq!(migrate(&mut db)?, SCHEMA_VERSION);
             assert_eq!(grants(&db)?, original);
+            let access: Option<String> = db.query_row(
+                "SELECT peer_access FROM auth_sessions WHERE id='fixture-session'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert!(access.is_none());
             assert_eq!(
                 db.execute("DELETE FROM auth_sessions WHERE id='fixture-session'", [])?,
                 1

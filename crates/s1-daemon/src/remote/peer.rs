@@ -294,7 +294,11 @@ pub(crate) async fn admin(
             let input = request.params::<PeerRemove>()?;
             serde_json::to_value(
                 peers
-                    .remove(engine, &input.environment_id)
+                    .remove(
+                        engine,
+                        &input.environment_id,
+                        input.expected_grant_id.as_deref(),
+                    )
                     .await
                     .map_err(|_| ErrorCode::Internal)?,
             )

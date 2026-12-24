@@ -155,7 +155,7 @@ test("adding a machine shows one account sign-in, a direct pairing action and th
   await open(page, 620);
   const id = (name: string) => page.getByTestId(name);
   await id("settings-nav-machines").click();
-  await id("env-map-node-add").click();
+  await id("machines-add").click();
   await expect(id("add-machine")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Sign in/ })).toHaveCount(1);
   await expect(id("connect-account-sign-in")).toBeEnabled();
@@ -265,7 +265,7 @@ for (const [locale, accountTitle, machineTitle] of [
     await expect(id("provider-account-form")).toContainText(accountTitle);
     await expect(id("provider-account-form")).not.toContainText(machineTitle);
     await id("settings-nav-machines").click();
-    await id("env-map-node-add").click();
+    await id("machines-add").click();
     await expect(id("add-machine")).toContainText(machineTitle);
   });
 }

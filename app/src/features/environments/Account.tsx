@@ -66,7 +66,7 @@ export function ConnectButton(props: { list?: ConnectListView }) {
   return (
     <If when={connectConfigured()}>
       <If when={signedIn()} else={
-        <Button variant="outline" label={t("machines.signIn")} busy={signIn.busy()} disabled={signIn.busy()} failed={problem()}
+        <Button label={t("machines.signIn")} busy={signIn.busy()} disabled={signIn.busy()} failed={problem()}
           onPress={() => void signIn()} testID="connect-account-sign-in" />
       }>
         <Menu label={t("connect.account")} align="end"

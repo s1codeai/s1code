@@ -41,7 +41,7 @@ test("S1 Connect lists a machine while compatibility and connection requests are
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByTestId("settings-nav-machines").click();
 
-    await page.getByTestId("env-map-node-add").click();
+    await page.getByTestId("machines-add").click();
     await page.getByTestId("add-machine-sign-in").click();
     await expect(page.getByTestId("connect-account")).toBeVisible();
     await expect(page.getByTestId("connect-setup")).toBeVisible();
@@ -116,7 +116,7 @@ test("S1 Connect shows the switch as linking while the relay registers the machi
 
     const line = peer.command("pair", "--label", "Linker", ...allScopes.flatMap((scope) => ["--scope", scope]))
       .split("\n").find((entry) => entry.startsWith("Pairing URL: "));
-    await page.getByTestId("env-map-node-add").click();
+    await page.getByTestId("machines-add").click();
     await page.getByTestId("add-machine-link").click();
     const pairing = page.getByTestId("pair-dialog");
     await pairing.getByTestId("pair-link").locator("input").fill(line!.slice("Pairing URL: ".length));
@@ -478,6 +478,9 @@ test("the banner and machine panel share one host subscription and a new request
   await denying.promise;
   try {
     await expect(id("connect-approval-approve")).toBeDisabled();
+    await expect(id("connect-approval-deny")).toHaveAttribute("aria-busy", "true");
+    await expect(id("connect-device-deny-laptop")).toHaveAttribute("aria-busy", "true");
+    await expect(id("connect-device-approve-laptop")).not.toHaveAttribute("aria-busy", "true");
     await expect(id("connect-device-approve-laptop")).toBeDisabled();
     await expect(id("connect-device-deny-laptop")).toBeDisabled();
   } finally {

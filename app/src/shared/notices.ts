@@ -32,6 +32,14 @@ export function pairedNotice(name: string, view?: () => void) {
   });
 }
 
+export function linkedNotice(source: string, target: string | undefined, both: boolean) {
+  const text = () => {
+    if (!target) return t("peer.linkedFrom", { source });
+    return both ? t("peer.linkedBoth", { source, target }) : t("peer.linked", { name: source, target });
+  };
+  showNotice({ kind: "success", key: "agentLink", icon: "check", text, parts: [{}] });
+}
+
 export function noticeImported(count: number) {
   if (count > 0) showNotice({ kind: "success", key: "history", icon: "check", text: () => tn("welcome.importCount", count), parts: [{}] });
 }

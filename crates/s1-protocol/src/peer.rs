@@ -84,6 +84,8 @@ pub struct Create {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub environment_id: String,
+    #[serde(default)]
+    pub grant_id: String,
     pub label: String,
     pub urls: Vec<String>,
     pub access: Access,
@@ -97,10 +99,14 @@ pub struct Summary {
 #[derive(Serialize, Deserialize)]
 pub struct Remove {
     pub environment_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_grant_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Removed {
+    #[serde(default)]
+    pub changed: bool,
     pub removed: bool,
     pub ended_there: bool,
 }

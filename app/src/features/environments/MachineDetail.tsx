@@ -2,10 +2,10 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
-import { connectionDetail, failureDetail, needsReconnect } from "../../shared/connection";
+import { activeRoute, connectionDetail, failureDetail, needsReconnect } from "../../shared/connection";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
+import { machineName } from "../../shared/names";
 import { agentsIn, hasPermission, isLive, localEnvironment, localOnline, LOCAL, settings, workspacesIn } from "../../store/session";
 import { saveMaintenance } from "../../store/settings";
 import type { ConnectionHop, EnvironmentView, RecoveryStep, RouteView } from "../../store/types";
@@ -19,13 +19,14 @@ import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
 import { addProjectIn } from "../newthread/actions";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../settings/daemon";
-import { openSetting } from "../settings/navigation";
+import { openSetting, targetRow } from "../settings/navigation";
+import { SettingDisclosure } from "../settings/SettingDisclosure";
 import { LinkRow, settingText, SwitchRow, Target } from "../settings/rows";
 import { UpdateSubtitle } from "../updates/SettingsUpdates";
 import type { PeerLists } from "./map/peerLines";
 import { MachineAccess } from "./Access";
-import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, toggleEnabled, togglePinned } from "./actions";
-import { LocalConnectionIssue, LocalEnvironmentRow } from "./LocalEnvironment";
+import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, sshAvailable, toggleEnabled, togglePinned } from "./actions";
+import { LocalConnectionIssue } from "./LocalEnvironment";
 import { machineIcon } from "./map/machineLink";
 import { ConnectionPermissions } from "./Permissions";
 import { routeNetworkName } from "./presentation";
@@ -37,11 +38,18 @@ const rows = {
   keepAwake: settingText("settings.env.keepAwake", { envId: LOCAL }),
 };
 
-export const machineRows = () => localEnvironment() ? Object.values(rows) : [];
+export const machineRows = (env?: EnvironmentView) => [
+  ...(localEnvironment() ? Object.values(rows) : []),
+  ...(env?.kind === "remote" ? [routeEntry(env)] : []),
+];
+
+const routeEntry = (env: EnvironmentView) => settingText("machines.routes", {
+  scope: env.envId, envId: env.envId, aliases: ["remote.route.add", "machines.reach", ...(sshAvailable() ? ["remote.ssh.title"] : [])],
+});
 
 export const machineEntry = (env: EnvironmentView) => settingText("settings.page.machines", {
-  scope: env.envId, envId: env.envId, label: environmentName(env),
-  aliases: env.kind === "remote" ? ["env.rename.action", "remote.route.add"] : ["env.rename.action"],
+  scope: env.envId, envId: env.envId, label: machineName(env),
+  aliases: ["env.rename.action"],
 });
 
 const links = { agents: settingText("machines.agentsHere"), worktrees: settingText("machines.worktreesHere") };
@@ -143,38 +151,48 @@ function sshText(target: { host: string; username?: string | null } | undefined)
 
 function Routes(props: { env: EnvironmentView }) {
   const advertised = () => props.env.sshTargets[0];
+  const entry = () => routeEntry(props.env);
+  const summary = () => {
+    const selected = activeRoute(props.env);
+    return selected ? [routeNetworkName(selected), t("remote.route.inUse")].join(" · ") : t("machines.routesHint");
+  };
+  const offline = () => props.env.enabled && !!props.env.failure && props.env.connection !== "online";
   return (
     <SettingGroup label={t("machines.reach")} testID={`env-remote-body-${props.env.envId}`}>
-      <Each of={props.env.routes} key={(route) => route.id}>
-        {(route, index) => <RouteRow env={props.env} route={route()} index={index()} />}
-      </Each>
-      <SettingRow dense title={t("remote.ssh.title")}>
-        <TextField
-          testID={`env-ssh-${props.env.envId}`}
-          label={t("remote.ssh.title")}
-          placeholder={advertised() ? sshText(advertised()) : t("remote.ssh.placeholder")}
-          value={props.env.sshAlias ?? ""}
-          mono
-          onCommit={(value) => saveSshAlias(props.env, value)}
-        />
-      </SettingRow>
-      <AddRow label={t("remote.route.add")} onPress={() => openAddRoute(props.env)} testID={`env-route-add-${props.env.envId}`} />
+      <If when={props.env.connection === "online" || props.env.permissions}><ConnectionPermissions env={props.env} /></If>
+      <Target entry={entry()}>
+        <SettingDisclosure title={entry().label()} detail={summary()} testID={`env-connection-options-${props.env.envId}`}
+          targeted={targetRow() === entry().id || offline()}>
+          <Each of={props.env.routes} key={(route) => route.id}>
+            {(route, index) => <RouteRow env={props.env} route={route()} index={index()} />}
+          </Each>
+          <SettingRow dense title={t("remote.ssh.title")}>
+            <TextField testID={`env-ssh-${props.env.envId}`} label={t("remote.ssh.title")}
+              placeholder={advertised() ? sshText(advertised()) : t("remote.ssh.placeholder")}
+              value={props.env.sshAlias ?? ""} mono onCommit={(value) => saveSshAlias(props.env, value)} />
+          </SettingRow>
+          <AddRow label={t("remote.route.add")} onPress={() => openAddRoute(props.env)} testID={`env-route-add-${props.env.envId}`} />
+        </SettingDisclosure>
+      </Target>
     </SettingGroup>
   );
 }
 
-function LocalStatus() {
+function LocalStatus(props: { env: EnvironmentView }) {
   const glyph = (): GlyphKind => {
-    if (restartingDaemon() || localEnvironment()?.connection === "connecting") return "spin";
-    return localOnline() ? "success" : "destructive";
+    if (restartingDaemon() || props.env.connection === "connecting") return "spin";
+    return props.env.connection === "online" ? "success" : "destructive";
   };
   const text = () => {
     if (restartingDaemon()) return t("settings.env.restarting");
-    return localOnline() ? t("settings.env.online") : t("settings.env.offline");
+    return props.env.connection === "online" ? t("settings.env.online") : t("settings.env.offline");
   };
   return (
     <View class="h-4.5 min-w-0 flex-row items-center gap-1">
       <Glyph kind={glyph()} />
+      <If when={machineName(props.env) !== desktopText("env.local")}>
+        <Txt size="small" tone="3" lines={1}>{desktopText("env.local")} {t("list.dot")}</Txt>
+      </If>
       <Txt size="small" tone="3" lines={1} testID="env-status">{text()}</Txt>
       <UpdateSubtitle envId={LOCAL} version />
     </View>
@@ -210,7 +228,7 @@ function Actions(props: { env: EnvironmentView }) {
             <Button variant="outline" label={t("new.addProject")} onPress={() => addProjectIn(props.env.envId)} testID="machine-add-project" />
           </If>
           <If when={retryable()}>
-            <Button variant="outline" label={t("remote.retry")} disabled={props.env.connection === "connecting"} onPress={() => retry(props.env)} testID={`env-remote-retry-${props.env.envId}`} />
+            <Button variant="outline" label={t("remote.retry")} busy={props.env.connection === "connecting"} disabled={props.env.connection === "connecting"} onPress={() => retry(props.env)} testID={`env-remote-retry-${props.env.envId}`} />
           </If>
           <If when={!props.env.enabled}>
             <Button variant="outline" label={t("machines.turnOn")} onPress={() => toggleEnabled(props.env)} testID={`env-remote-switch-${props.env.envId}`} />
@@ -218,7 +236,7 @@ function Actions(props: { env: EnvironmentView }) {
         </>
       }>
         <Target entry={rows.restart}>
-          <Button variant="outline" label={rows.restart.label()} testID="env-restart" onPress={restartLocalDaemon}
+          <Button variant="outline" label={rows.restart.label()} testID="env-restart" onPress={restartLocalDaemon} busy={restartingDaemon()}
             disabled={!isLive() || !localOnline() || restartingDaemon() || Boolean(blocked())} />
         </Target>
       </If>
@@ -233,13 +251,13 @@ function OnThisMachine(props: { env: EnvironmentView }) {
   const online = () => props.env.connection === "online";
   const ready = () => agentsIn(props.env.envId).filter((agent) => agent.available).length;
   return (
-    <If when={local() || online() || props.env.permissions}>
+    <If when={local() || online()}>
       <SettingGroup label={t("machines.onIt")}>
         <If when={online()}>
           <LinkRow entry={links.agents} detail={tn("machines.agents", ready())} onPress={() => openSetting("agents")} testID="machine-agents" />
           <LinkRow entry={links.worktrees} onPress={() => openSetting("worktrees", undefined, undefined, { kind: "worktreeList" })} testID="machine-worktrees" />
         </If>
-        <If when={local()} else={<ConnectionPermissions env={props.env} />}>
+        <If when={local()}>
           <SwitchRow
             entry={rows.keepAwake}
             description={t("settings.env.keepAwakeHint")}
@@ -248,7 +266,6 @@ function OnThisMachine(props: { env: EnvironmentView }) {
             disabled={!localOnline()}
             save={(checked) => saveMaintenance({ keepAwake: checked }, LOCAL)}
           />
-          <LocalEnvironmentRow />
         </If>
       </SettingGroup>
     </If>
@@ -264,8 +281,8 @@ export function MachineDetail(props: { env: EnvironmentView; directory: PeerList
         <View class="flex-row flex-wrap items-center gap-x-3 gap-y-2 pt-6" testID={`env-remote-${props.env.envId}`}>
           <Icon name={machineIcon(props.env)} size={18} tone="3" />
           <View class="min-w-40 flex-1 gap-0.5">
-            <Txt size="title" weight="medium" lines={1}>{environmentName(props.env)}</Txt>
-            <If when={remote()} else={<LocalStatus />}>
+            <Txt size="title" weight="medium" lines={1}>{machineName(props.env)}</Txt>
+            <If when={remote()} else={<LocalStatus env={props.env} />}>
               <RemoteStatus env={props.env} trailing={<UpdateSubtitle envId={props.env.envId} version />} />
             </If>
           </View>

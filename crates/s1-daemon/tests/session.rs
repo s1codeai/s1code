@@ -1292,14 +1292,21 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     assert!(snapshot.links.iter().any(|g| g.id == delegated.id));
     let current = snapshot.clients.iter().find(|c| c.current).unwrap();
     assert!(current.connected);
-    assert!(
-        _reconnected
-            .request::<SessionRevoke>(&s1_protocol::remote::DeviceRef {
-                id: current.id.clone()
-            })
-            .await
-            .is_err()
-    );
+    for target in [
+        s1_protocol::remote::SessionRevocation::Device {
+            id: current.id.clone(),
+        },
+        s1_protocol::remote::SessionRevocation::Session {
+            session_id: current.id.clone(),
+        },
+    ] {
+        assert!(
+            _reconnected
+                .request::<SessionRevoke>(&target)
+                .await
+                .is_err()
+        );
+    }
     _reconnected
         .request::<PairRevoke>(&s1_protocol::remote::DeviceRef { id: delegated.id })
         .await

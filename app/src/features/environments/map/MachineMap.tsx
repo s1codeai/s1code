@@ -1,34 +1,36 @@
-import { Canvas, computed, signal, token, View, type AnimatedValue, type GestureResponderEvent, type ViewRef } from "nsh";
+import { Canvas, computed, keymap, signal, token, View, type AnimatedValue, type GestureResponderEvent, type Signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { clamp, toggled } from "../../../lib/collections";
 import { watch } from "../../../lib/reactive";
-import { environmentName } from "../../../shared/names";
-import type { EnvironmentView } from "../../../store/types";
+import { environmentName, machineName } from "../../../shared/names";
+import type { EnvironmentView, PeerListView } from "../../../store/types";
+import { dialogShown } from "../../../ui/Dialog";
 import { corner } from "../../../ui/control";
 import { Icon } from "../../../ui/Icon";
 import { motionEnabled, travelPhase } from "../../../ui/motion";
 import { Pressable } from "../../../ui/Pressable";
-import { focusRing, rowHover, softCard } from "../../../ui/styles";
+import { focusRing, rowHover } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
 import { PeerDirections } from "./PeerDirections";
-import { canLinkFrom, peerDash, peerKey, peerWidth, type PeerDirection, type PeerLists } from "./peerLines";
+import { PeerPaths } from "./PeerPaths";
+import { pathAt, peerLayout } from "./peerLayout";
+import { canLinkFrom, peerKey, type PeerLine, type PeerDirection, type PeerLists } from "./peerLines";
 import { linkState, linkStyles, machineIcon, machineNote, machineRoutes, machineWork, type LinkState, type RouteState } from "./machineLink";
 
 import { boundCamera, defaultCamera, draggingLinks, mapRequest, zoomAt, type Camera, type MapRequest, type Point } from "./linkGesture";
 import { cameraKey, LinkHandle, MapLegend, MapToolbar } from "./MapControls";
 
-const appWidth = 112;
-const badgeRoom = 104;
+const appWidth = 136;
+const badgeRoom = 134;
 const foldAfter = 12;
 
 type FoldGroup = "offline" | "off";
 type Item =
   | { kind: "machine"; id: string; env: EnvironmentView }
   | { kind: "group"; id: string; group: FoldGroup; count: number; expanded: boolean }
-  | { kind: "through"; id: string; peer: PeerDirection }
-  | { kind: "add"; id: string };
+  | { kind: "through"; id: string; peer: PeerDirection };
 
-type Wire = { id: string; envId: string; state: RouteState; network?: string; running: boolean; from: number; to: number };
+type Wire = { id: string; envId: string; state: RouteState; network?: string; running: boolean; from: number; to: number; entry: number };
 
 const routeTone = (state: RouteState) => {
   if (state === "up") return "success";
@@ -62,27 +64,27 @@ const machineOf = (item: Item) => item.kind === "machine" ? item.env : undefined
 const viaItem = (item: Item) => item.kind === "through" ? item.peer : undefined;
 const groupItem = (item: Item) => item.kind === "group" ? item : undefined;
 
-const curve = (wire: Wire, bend: number) => {
-  const bow = (bend - appWidth) * 0.55;
-  return { start: { x: appWidth, y: wire.from }, near: { x: appWidth + bow, y: wire.from }, far: { x: bend - bow, y: wire.to }, end: { x: bend, y: wire.to } };
+const curve = (wire: Wire, origin: number, bend: number) => {
+  const bow = (bend - origin) * 0.55;
+  return { start: { x: origin, y: wire.from }, near: { x: origin + bow, y: wire.from }, far: { x: bend - bow, y: wire.to }, end: { x: bend, y: wire.to } };
 };
 
-function travel(wire: Wire, bend: number, edge: number): { at: number[]; points: Point[] } {
-  const { start, near, far, end } = curve(wire, bend);
+function travel(wire: Wire, origin: number, bend: number, edge: number): { at: number[]; points: Point[] } {
+  const { start, near, far, end } = curve(wire, origin, bend);
   const steps = 14;
-  const turn = (bend - appWidth) / (edge - appWidth);
+  const turn = (bend - origin) / (edge - origin);
   const along = Array.from({ length: steps + 1 }, (_, index) => {
     const s = index / steps;
     const rest = 1 - s;
     const mix = (a: number, b: number, c: number, d: number) => rest ** 3 * a + 3 * rest ** 2 * s * b + 3 * rest * s ** 2 * c + s ** 3 * d;
     return { at: s * turn, point: { x: mix(start.x, near.x, far.x, end.x), y: mix(start.y, near.y, far.y, end.y) } };
   });
-  return { at: [...along.map((step) => step.at), 1], points: [...along.map((step) => step.point), { x: edge, y: wire.to }] };
+  return { at: [...along.map((step) => step.at), 1], points: [...along.map((step) => step.point), { x: edge, y: wire.entry }] };
 }
 
-function Runner(props: { wire: Wire; bend: number; edge: number }) {
+function Runner(props: { wire: Wire; origin: number; bend: number; edge: number }) {
   const phase: AnimatedValue = travelPhase();
-  const path = computed(() => travel(props.wire, props.bend, props.edge));
+  const path = computed(() => travel(props.wire, props.origin, props.bend, props.edge));
   const offset = (axis: "x" | "y") => phase.interpolate({ inputRange: path().at, outputRange: path().points.map((point) => point[axis] - 2.5) });
   return (
     <View class="pointer-events-none absolute left-0 top-0 size-1.25 rounded-full bg-fg-2" accessibilityElementsHidden
@@ -95,18 +97,20 @@ function Runner(props: { wire: Wire; bend: number; edge: number }) {
 
 function MachineCard(props: {
   env: EnvironmentView; port: boolean; selected: boolean; target: boolean; checked: boolean; match: boolean; dimmed: boolean;
-  links?: number; onPress: () => void; toggle: () => void; register: (ref: ViewRef) => void; focus: (offset: number) => void;
+  links?: PeerListView; onPress: () => void; toggle: () => void; register: (ref: ViewRef) => void; focus: (offset: number) => void;
 }) {
   const work = computed(() => machineWork(props.env.envId));
   const note = () => machineNote(props.env, work());
   const state = () => linkState(props.env);
-  const label = () => environmentName(props.env);
+  const label = () => machineName(props.env);
   const routes = () => machineRoutes(props.env).map((route) => route.network).filter(Boolean).join(" · ");
   const text = () => {
     if (state() !== "up") return note().text;
+    if (props.links?.error) return t("map.unavailable");
     if (!props.port) return routes() || note().text;
-    if (props.links === undefined || work().waiting || work().running) return note().text;
-    return props.links ? t("map.outgoing", { count: props.links }) : t("map.noOutgoing");
+    if (!props.links?.supported || work().waiting || work().running) return note().text;
+    const count = props.links.links.length;
+    return count ? t("map.outgoing", { count }) : t("map.noOutgoing");
   };
   const strong = () => props.target || props.checked || props.match;
   return (
@@ -117,8 +121,8 @@ function MachineCard(props: {
       }}
       captureKeys={["ArrowDown", "ArrowUp", "Space"]}
       classList={{
-        "border-ink": props.selected && !strong(), "border-line-2": !strong() && !props.selected,
-        "border-link bg-link/10": strong(), "border-dashed": state() === "off",
+        "border-link": props.selected && !strong(), "border-line-2": !strong() && !props.selected,
+        "border-link bg-link/10": strong(), "border-2": props.target, "border-dashed": state() === "off",
         "opacity-60": props.dimmed || (state() === "off" && !props.selected && !props.target),
       }}>
       <View role="button" accessibilityLabel={label()} accessibilityDescription={[...new Set([note().text, routes(), text()].filter(Boolean))].join(" · ")}
@@ -131,8 +135,8 @@ function MachineCard(props: {
             <View class={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full border ${linkStyles[state()].port}`} />
           </View>
           <View class="min-w-0 flex-1 gap-0.5">
-            <Txt weight="medium" lines={1} shrink>{label()}</Txt>
-            <Txt size="small" tone={note().tone} lines={1} shrink testID={`env-map-note-${props.env.envId}`}>{text()}</Txt>
+            <Txt weight="medium" lines={props.port ? 2 : 1} shrink>{label()}</Txt>
+            <Txt size="small" tone={props.links?.error ? "warning" : note().tone} lines={1} shrink testID={`env-map-note-${props.env.envId}`}>{text()}</Txt>
           </View>
         </View>
       </View>
@@ -140,12 +144,12 @@ function MachineCard(props: {
   );
 }
 
-function PlainCard(props: { label: string; icon: "plus" | "chevron-down" | "chevron-right"; testID: string; selected?: boolean; expanded?: boolean; onPress: () => void }) {
+function FoldCard(props: { label: string; testID: string; expanded: boolean; onPress: () => void }) {
   return (
-    <View class={`h-10 border border-dashed ${corner.box}`} classList={{ "border-ink": props.selected === true, "border-line-2": props.selected !== true }}>
-      <Pressable shape="fill" label={props.label} selected={props.selected} expanded={props.expanded} testID={props.testID} onPress={props.onPress}>
+    <View class={`h-10 border border-dashed border-line-2 ${corner.box}`}>
+      <Pressable shape="fill" label={props.label} expanded={props.expanded} testID={props.testID} onPress={props.onPress}>
         <View class="min-w-0 flex-1 flex-row items-center gap-2 px-3">
-          <Icon name={props.icon} size={16} tone="3" />
+          <Icon name={props.expanded ? "chevron-down" : "chevron-right"} size={16} tone="3" />
           <Txt lines={1} tone="2">{props.label}</Txt>
         </View>
       </Pressable>
@@ -159,14 +163,14 @@ export function MachineMap(props: {
   refresh: () => void;
   width: number;
   selected: string | null;
-  adding: boolean;
+  diagram: boolean;
+  picked: Signal<string | null>;
   onSelect: (id: string) => void;
-  onAdd: () => void;
 }) {
   const opened = signal(new Set<string>());
-  const picked = signal<string | null>(null);
+  const picked = props.picked;
   const request = signal<MapRequest | null>(null);
-  const diagram = signal(true);
+  const hovering = signal<string | null>(null);
   const query = signal("");
   const index = signal(0);
   const marked = signal(new Set<string>());
@@ -184,30 +188,25 @@ export function MachineMap(props: {
   const items = computed((): Item[] => [
     ...folded(visible(), opened(), hit() ?? props.selected),
     ...graph().unsaved.map((peer): Item => ({ kind: "through", id: peer.target, peer })),
-    { kind: "add", id: "add" },
   ]);
-  const wide = () => props.width >= 560;
-  const drawn = () => wide() && diagram();
-  const inner = () => Math.max(1, props.width - 32);
-  const margin = () => drawn() ? Math.min(78, 40 + graph().lines.length * 8) : 16;
+  const drawn = () => props.diagram;
+  const inner = () => Math.max(1, props.width - 2);
+  const margin = () => drawn() ? clamp(Math.round((inner() - 498) / 3.5), 24, 78) : 20;
+  const origin = () => margin() + appWidth;
   const right = () => inner() - margin();
-  const edge = () => drawn() ? Math.max(appWidth + badgeRoom + 34, right() - clamp(Math.round(inner() * 0.39), 200, 284)) : 2;
+  const edge = () => drawn() ? right() - clamp(Math.round(inner() * 0.32), 186, 222) : 12;
   const bend = () => edge() - badgeRoom;
-  const boxes = computed(() => {
-    let top = drawn() ? 23 : 1;
-    return items().map((item) => {
-      const routes = item.kind === "machine" ? item.env.routes.length : 0;
-      const height = item.kind === "machine" ? Math.max(52, drawn() ? routes * 21 + 8 : 0) : 40;
-      const box = { id: item.id, y: top + height / 2, height };
-      top += height + (drawn() ? 15 : 8);
-      return box;
-    });
-  });
+  const layout = computed(() => peerLayout(items().map((item) => {
+    if (item.kind !== "machine") return { id: item.id, height: 44 };
+    const card = drawn() && machineName(item.env).length > 16 ? 68 : 56;
+    return { id: item.id, height: Math.max(card, drawn() ? item.env.routes.length * 22 + 6 : 0) };
+  }), graph().lines, edge(), drawn()));
+  const boxes = () => layout().boxes;
   const content = () => {
     const last = boxes().at(-1);
-    return last ? last.y + last.height / 2 + 6 : 0;
+    return last ? last.y + last.height / 2 + (drawn() ? 18 : 10) : 0;
   };
-  const height = () => drawn() ? clamp(content(), 168, 572) : content();
+  const height = () => drawn() ? clamp(content(), 180, 572) : content();
   const initial = () => Math.max(0.5, Math.min(1, height() / Math.max(content(), 1)));
   const camera = signal<Camera | null>(null);
   const view = computed(() => drawn() ? boundCamera(camera() ?? { ...defaultCamera, zoom: initial() }, inner(), height(), content()) : defaultCamera);
@@ -216,7 +215,7 @@ export function MachineMap(props: {
     camera.set(zoomAt(view(), factor, at));
   };
   const linked = computed(() => items().flatMap((item, i) => item.kind === "machine" ? [{ env: item.env, y: boxes()[i]?.y ?? 0 }] : []));
-  const appHeight = () => Math.min(100, Math.max(38, (linked().length - 1) * 10 + 28));
+  const appHeight = () => Math.min(100, Math.max(44, (linked().length - 1) * 8 + 28));
   const middle = computed(() => {
     const first = linked()[0]?.y ?? 0;
     return (first + (linked().at(-1)?.y ?? first)) / 2;
@@ -225,38 +224,23 @@ export function MachineMap(props: {
     const all = linked().flatMap(({ env, y }) => {
       const rails = machineRoutes(env);
       const running = machineWork(env.envId).running > 0;
+      const pitch = Math.min(4, 10 / Math.max(1, rails.length - 1));
       return rails.map((route, i) => ({
-        ...route, envId: env.envId, running: route.state === "up" && running, to: y + (i - (rails.length - 1) / 2) * 21,
+        ...route, envId: env.envId, running: route.state === "up" && running,
+        to: y + (i - (rails.length - 1) / 2) * 22, entry: y + (i - (rails.length - 1) / 2) * pitch,
       }));
     });
     const gap = Math.min(8, (appHeight() - 16) / Math.max(1, all.length - 1));
     return all.map((wire, i) => ({ ...wire, from: middle() + (i - (all.length - 1) / 2) * gap }));
   });
-  const paths = computed(() => {
-    const positions = new Map(boxes().map((box) => [box.id, box.y]));
-    const spans = graph().lines.flatMap((line) => {
-      const start = positions.get(line.first.source);
-      const end = positions.get(line.first.target);
-      return start === undefined || end === undefined ? [] : [{ line, start, end }];
-    });
-    const ports = new Map<number, number[]>();
-    for (const span of spans) {
-      for (const [here, there] of [[span.start, span.end], [span.end, span.start]] as const) {
-        const destinations = ports.get(here) ?? [];
-        destinations.push(there);
-        ports.set(here, destinations);
-      }
-    }
-    for (const [here, list] of ports) {
-      list.sort((a, b) => Math.sign(a - here) - Math.sign(b - here) || b - a);
-    }
-    const offset = (here: number, there: number) => {
-      const list = ports.get(here) ?? [];
-      return here + (list.indexOf(there) - (list.length - 1) / 2) * Math.min(12, 25 / Math.max(1, list.length - 1));
-    };
-    return spans.sort((a, b) => Math.abs(a.start - a.end) - Math.abs(b.start - b.end))
-      .map(({ line, start, end }) => ({ line, start: offset(start, end), end: offset(end, start) }));
-  });
+  const choose = (id: string) => picked.set(picked() === id ? null : id);
+  const active = () => graph().lines.some((line) => line.id === picked()) ? picked() : null;
+  const lineLabel = (line: PeerLine) => {
+    const to = machine(line.first.target);
+    const source = machineName(machine(line.first.source));
+    const target = to ? machineName(to) : line.first.link.label;
+    return line.reverse ? t("map.biLink", { source, target }) : t("peer.canAccess", { source, target });
+  };
   const chooseThrough = (id: string) => {
     const line = graph().lines.find((item) => item.first.target === id);
     if (line) picked.set(line.id);
@@ -264,8 +248,7 @@ export function MachineMap(props: {
   const runners = () => motionEnabled() ? wires().filter((wire) => wire.running) : [];
   const machine = (id: string | undefined | null) => visible().find((env) => env.envId === id);
   const writable = (id: string) => canLinkFrom(props.directory, id);
-  const batchSource = () => machine(props.selected) && props.selected && writable(props.selected)
-    ? machine(props.selected) : visible().find((env) => writable(env.envId));
+  const sources = () => visible().filter((env) => writable(env.envId));
   const selected = computed(() => new Set(visible().filter((env) => marked().has(env.envId)).map((env) => env.envId)));
   const destination = (src: string, to?: string) => {
     const source = machine(src);
@@ -287,7 +270,7 @@ export function MachineMap(props: {
     if (!choice) return t("map.notAvailable");
     if (choice.batch) return t("peer.batchConfirm", { count: choice.selection?.length ?? 0 });
     const target = machine(choice.target);
-    const name = target ? environmentName(target) : choice.indirect?.link.label ?? t("env.remote");
+    const name = target ? machineName(target) : choice.indirect?.link.label ?? t("env.remote");
     const renewal = props.directory.read(choice.source.envId)?.links.some((link) => peerKey(link) === choice.target);
     if (renewal) return t("map.renew", { name });
     return target?.connection === "online" || choice.indirect?.link.canPair ? t("map.drop", { name }) : t("map.dropCode", { name });
@@ -307,30 +290,56 @@ export function MachineMap(props: {
     if (!matches().length) return;
     index.update((value) => (value + by) % matches().length);
   };
+  const selectMachine = (id: string) => {
+    picked.set(null);
+    if (machine(id)) props.onSelect(id);
+    else chooseThrough(id);
+  };
+  const find = () => {
+    const id = hit();
+    if (!id) return;
+    selectMachine(id);
+    center(id);
+    refs.get(id)?.focus();
+  };
   const moveFocus = (id: string, offset: number) => {
     const all = linked();
     const next = all[all.findIndex((item) => item.env.envId === id) + offset]?.env.envId;
     if (next) { center(next); refs.get(next)?.focus(); }
   };
+  const lineAt = (position: Point) => {
+    const { x, y, zoom } = view();
+    return pathAt(layout().paths, edge(), { x: (position.x - x) / zoom, y: (position.y - y) / zoom }, 6 / zoom);
+  };
+  const chooseAt = (point: Point) => {
+    const id = lineAt(point);
+    if (id) choose(id);
+    else picked.set(null);
+  };
+  watch(computed(() => !!active() && !dialogShown()), (enabled) =>
+    enabled ? keymap.bind("escape", () => picked.set(null), { when: "notEditing", forFocus: true }) : undefined);
   let shift = false;
-  let pan: { start: Camera; x: number; y: number; origin: Point; box: boolean } | undefined;
+  let pan: { start: Camera; x: number; y: number; origin: Point; box: boolean; moved: boolean } | undefined;
   const rect = signal<{ left: number; top: number; width: number; height: number } | null>(null);
   const stopPan = () => { pan = undefined; shift = false; rect.set(null); };
   const beginPan = (event: GestureResponderEvent) => {
     if (pan) return false;
     const origin = { x: event.locationX, y: event.locationY };
-    pan = { start: view(), x: event.pageX, y: event.pageY, origin, box: event.modifiers?.shift ?? shift };
+    pan = { start: view(), x: event.pageX, y: event.pageY, origin, box: event.modifiers?.shift ?? shift, moved: false };
     return true;
   };
   const backgroundMove = (event: GestureResponderEvent) => {
     if (!pan) return;
     const dx = event.pageX - pan.x;
     const dy = event.pageY - pan.y;
+    if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+    pan.moved = true;
     if (pan.box) {
       rect.set({ left: pan.origin.x + Math.min(0, dx), top: pan.origin.y + Math.min(0, dy), width: Math.abs(dx), height: Math.abs(dy) });
     } else camera.set({ ...pan.start, x: pan.start.x + dx, y: pan.start.y + dy });
   };
   const endPan = () => {
+    if (pan && !pan.moved && !pan.box) chooseAt(pan.origin);
     const box = rect();
     if (box) {
       const { x, y, zoom } = view();
@@ -346,35 +355,45 @@ export function MachineMap(props: {
     return { height: box?.height ?? 0, top: box ? box.y - box.height / 2 : 0, left: edge(), right: margin() };
   };
   const clearPicked = () => marked.set(new Set());
-  const changeView = (map: boolean) => { drag.cancel(); stopPan(); diagram.set(map); fit(); };
-  const batch = () => {
-    const source = batchSource();
-    if (source) request.set({ source, batch: true, selection: [...selected()] });
-  };
+  watch(drawn, () => { drag.cancel(); stopPan(); fit(); hovering.set(null); });
+  watch(() => props.selected, () => picked.set(null));
+  watch(computed(() => items().map((item) => item.id).join("\n")), () => {
+    const id = hit();
+    if (id) center(id);
+    else fit();
+  });
+  watch(computed(() => graph().lines.map((line) => line.id).join("\n")), () => {
+    if (!active()) picked.set(null);
+    hovering.set(null);
+  });
+  const batch = (source: EnvironmentView) => request.set({ source, batch: true, selection: [...selected()] });
   const mode = () => view().zoom;
   const context = () => drag.preview();
-  const toolbar = () => props.machines.length > 1 || graph().unsaved.length > 0;
   return (
-    <View testID="env-map" class={`p-4 ${softCard}`}>
-      <If when={toolbar()}>
-        <MapToolbar wide={wide()} graph={drawn()} switchView={changeView} query={query()} change={(value) => { index.set(0); query.set(value); }}
-          find={() => jump(1)} matches={matches().length} found={index() % Math.max(1, matches().length)}
-          canBatch={!!batchSource() && props.machines.length > 2} batch={batch} selected={selected().size} clear={clearPicked} />
-      </If>
+    <View testID="env-map" class={`mt-5 overflow-hidden border border-line-2 bg-background ${corner.card}`}>
+      <MapToolbar query={query()} change={(value) => { index.set(0); query.set(value); }}
+        find={find} next={() => jump(1)} matches={matches().length} found={index() % Math.max(1, matches().length)}
+        sources={sources()} multiple={props.machines.length > 1} batch={batch} selected={selected().size} clear={clearPicked} />
       <View class="relative overflow-hidden" testID="env-map-viewport" style={{ height: height() }}
         captureKeys={drawn() ? ["plus", "=", "-", "0"] : "none"} onKeyDown={(event) => cameraKey(event, zoom, fit)}
         onPinch={drawn() ? (event) => zoom(1 + event.delta, event.position) : undefined}>
         <If when={drawn()}>
-          <View testID="env-map-background" class="absolute inset-0 cursor-grab"
-            onMouseMove={(event) => { shift = event.modifiers.shift; }}
+          <View testID="env-map-background" class={`absolute inset-0 ${focusRing}`} focusable={false} accessibilityElementsHidden
+            classList={{ "cursor-grab": !hovering() }}
+            onPress={(event) => chooseAt(event.position)}
+            onMouseMove={(event) => {
+              shift = event.modifiers.shift;
+              if (event.pressedButton === null) hovering.set(lineAt(event.position));
+            }} onMouseLeave={() => hovering.set(null)}
             onTouchStart={(event) => { if (event.modifiers) shift = event.modifiers.shift; }}
             onStartShouldSetResponder={(event) => (event.modifiers?.shift ?? shift) || mode() > initial() || content() * mode() > height()}
             onResponderGrant={beginPan}
             onResponderMove={backgroundMove} onResponderRelease={endPan} onResponderTerminate={stopPan}>
             <Canvas class="pointer-events-none absolute inset-0" draw={(cx) => {
               cx.fillStyle = token("line-2");
-              for (let x = 6; x < inner(); x += 16) {
-                for (let y = 6; y < height(); y += 16) cx.fillRect(x, y, 1, 1);
+              const step = 24 * mode();
+              for (let x = (view().x + step / 2) % step; x < inner(); x += step) {
+                for (let y = (view().y + step / 2) % step; y < height(); y += step) cx.fillRect(x, y, 1.5, 1.5);
               }
             }} />
           </View>
@@ -382,9 +401,9 @@ export function MachineMap(props: {
         <View class="absolute" style={{ pointerEvents: "box-none", width: inner(), height: content(), left: view().x, top: view().y, transformOrigin: "0px 0px", transform: [{ scale: mode() }] }}>
         <If when={drawn()}>
           <Canvas class="pointer-events-none absolute inset-0" draw={(cx) => {
-            const chosen = (wire: Wire) => !props.adding && wire.envId === props.selected;
+            const chosen = (wire: Wire) => !active() && wire.envId === props.selected;
             for (const wire of [...wires()].sort((a, b) => Number(chosen(a)) - Number(chosen(b)))) {
-              const { start, near, far, end } = curve(wire, bend());
+              const { start, near, far, end } = curve(wire, origin(), bend());
               const style = linkStyles[wire.state === "standby" ? "up" : wire.state];
               cx.strokeStyle = wire.state === "up" ? token("success") : style.stroke();
               cx.lineWidth = chosen(wire) && wire.state !== "standby" ? 2 : 1.25;
@@ -392,22 +411,26 @@ export function MachineMap(props: {
               cx.beginPath();
               cx.moveTo(start.x, start.y);
               cx.bezierCurveTo(near.x, near.y, far.x, far.y, end.x, end.y);
-              cx.lineTo(edge(), end.y);
+              cx.lineTo(edge() - 50, end.y);
+              cx.bezierCurveTo(edge() - 24, end.y, edge() - 36, wire.entry, edge() - 8, wire.entry);
+              cx.lineTo(edge(), wire.entry);
               cx.stroke();
             }
           }} />
-          <Each of={runners()} key={(wire) => wire.id}>{(wire) => <Runner wire={wire()} bend={bend()} edge={edge()} />}</Each>
-          <View class={`absolute left-0 flex-row items-center justify-center gap-2 border border-line-2 bg-raised px-3 ${corner.box}`}
-            style={{ width: appWidth, height: appHeight(), top: middle() - appHeight() / 2 }}>
-            <Icon name="code" size={16} tone="3" />
-            <Txt weight="medium" lines={1} shrink>{t("env.map.thisApp")}</Txt>
+          <Each of={runners()} key={(wire) => wire.id}>{(wire) => <Runner wire={wire()} origin={origin()} bend={bend()} edge={edge()} />}</Each>
+          <View class={`absolute flex-row items-center justify-center gap-2 border border-line-2 bg-raised px-3 ${corner.round}`}
+            style={{ left: margin(), width: appWidth, height: appHeight(), top: middle() - appHeight() / 2 }}>
+            <Icon name="web" size={16} tone="3" />
+            <Txt weight="medium" lines={1} shrink>{t("map.device")}</Txt>
           </View>
           <Each of={wires()} key={(wire) => wire.id}>
             {(wire) => (
               <If when={wire().network}>
                 {(network) => (
-                  <View class="pointer-events-none absolute h-5 items-end justify-center" style={{ top: wire().to - 10, left: bend() - 24, width: badgeRoom + 24 - 14 }}>
-                    <View class="max-w-full rounded-full border border-line-1 bg-raised px-1.5" testID={`env-map-wire-${wire().id}-${wire().state}`}>
+                  <View class="pointer-events-none absolute h-5 w-22 justify-center" style={{ top: wire().to - 10, left: bend() - 6 }}>
+                    <View class="items-center rounded-full border bg-background px-1.5"
+                      classList={{ "border-success": wire().state === "up", "border-line-2": wire().state !== "up" }}
+                      testID={`env-map-wire-${wire().id}-${wire().state}`}>
                       <Txt size="kbd" tone={routeTone(wire().state)} lines={1}>{network()}</Txt>
                     </View>
                   </View>
@@ -416,55 +439,20 @@ export function MachineMap(props: {
             )}
           </Each>
         </If>
-        <If when={drawn() && paths().length > 0}>
-          <Canvas class="pointer-events-none absolute inset-0" draw={(cx) => {
-            const x = right() + 1;
-            const arrow = (y: number) => {
-              cx.setLineDash([]);
-              cx.beginPath();
-              cx.moveTo(x + 19, y - 4);
-              cx.lineTo(x + 14, y);
-              cx.lineTo(x + 19, y + 4);
-              cx.stroke();
-            };
-            const all = paths();
-            const indexed = all.map((entry, index) => ({ ...entry, index, active: picked() === entry.line.id }));
-            for (const { line, start, end, index, active } of indexed.sort((a, b) => Number(a.active) - Number(b.active))) {
-              const outer = x + 23 + index * (margin() - 28) / Math.max(1, all.length - 1);
-              const half = (y: number, direction: PeerDirection, to: boolean) => {
-                const link = direction.link;
-                const radius = y === start ? Math.sign(end - start) * 8 : Math.sign(start - end) * 8;
-                cx.lineWidth = peerWidth[link.access] + Number(active) * 0.5;
-                cx.strokeStyle = props.directory.warning(link) ? token("warning") : token(active ? "fg-1" : "link");
-                cx.setLineDash(peerDash[link.status]);
-                cx.beginPath();
-                cx.moveTo(x, y);
-                cx.lineTo(outer - 8, y);
-                cx.bezierCurveTo(outer, y, outer, y, outer, y + radius);
-                cx.lineTo(outer, (start + end) / 2);
-                cx.stroke();
-                if (to) arrow(y);
-              };
-              half(start, line.reverse ?? line.first, !!line.reverse);
-              half(end, line.first, true);
-            }
-          }} />
-        </If>
           <If when={drawn()}>
-            <View class="pointer-events-none absolute left-0 top-0"><Txt tone="3" size="small">{t("map.client")}</Txt></View>
-            <View class="pointer-events-none absolute top-0" style={{ left: edge() }}><Txt tone="3" size="small">{t("map.environments")}</Txt></View>
+            <PeerPaths paths={layout().paths} edge={edge()} selected={active()} hover={hovering()} setHover={hovering.set}
+              choose={choose} label={lineLabel} directory={props.directory} />
+            <View class="pointer-events-none absolute top-2.5" style={{ left: margin() }}><Txt tone="3" size="small">{t("map.client")}</Txt></View>
+            <View class="pointer-events-none absolute top-2.5" style={{ left: edge() }}><Txt tone="3" size="small">{t("map.environments")}</Txt></View>
           </If>
           <Each of={items()} key={(item) => item.id}>
             {(item) => (
               <View class="absolute" style={card(item().id)}>
                 <If when={machineOf(item())} else={
                   <If when={viaItem(item())} else={
-                    <If when={groupItem(item())} else={
-                      <PlainCard icon="plus" label={t("machines.add")} selected={props.adding} testID="env-map-node-add"
-                        onPress={() => { picked.set(null); props.onAdd(); }} />
-                    }>
+                    <If when={groupItem(item())}>
                       {(fold) => (
-                        <PlainCard icon={fold().expanded ? "chevron-down" : "chevron-right"} label={groups[fold().group](fold().count)} expanded={fold().expanded}
+                        <FoldCard label={groups[fold().group](fold().count)} expanded={fold().expanded}
                           testID={`env-map-node-${fold().id}`} onPress={() => { opened.update((current) => toggled(current, fold().group, !fold().expanded)); fit(); }} />
                       )}
                     </If>
@@ -487,14 +475,14 @@ export function MachineMap(props: {
                 }>
                   {(env) => (
                     <>
-                      <MachineCard env={env()} port={drawn()} selected={!props.adding && props.selected === env().envId}
+                      <MachineCard env={env()} port={drawn()} selected={!active() && props.selected === env().envId}
                         target={over() === env().envId} checked={selected().has(env().envId)} match={hit() === env().envId}
-                        dimmed={!!needle() && !matches().includes(env().envId)} links={props.directory.read(env().envId)?.supported ? props.directory.read(env().envId)?.links.length : undefined}
+                        dimmed={!!needle() && !matches().includes(env().envId)} links={props.directory.read(env().envId)}
                         register={(ref) => refs.set(env().envId, ref)} focus={(offset) => moveFocus(env().envId, offset)}
                         toggle={() => marked.set(toggled(selected(), env().envId, !selected().has(env().envId)))}
-                        onPress={() => { picked.set(null); props.onSelect(env().envId); }} />
+                        onPress={() => selectMachine(env().envId)} />
                       <If when={writable(env().envId)}>
-                        <LinkHandle id={env().envId} name={environmentName(env())} top={card(env().envId).height / 2}
+                        <LinkHandle id={env().envId} name={machineName(env())} top={card(env().envId).height / 2}
                           drag={drag} open={() => open(env().envId)} />
                       </If>
                     </>
@@ -529,15 +517,12 @@ export function MachineMap(props: {
           )}
         </If>
       </View>
-      <If when={drawn() && toolbar()}>
-        <MapLegend zoom={mode()} adjust={zoom} fit={fit} links={!!graph().lines.length} />
+      <If when={drawn()}>
+        <MapLegend zoom={mode()} adjust={zoom} fit={fit} fitted={!camera()} twoWay={graph().lines.some((line) => !!line.reverse)} />
       </If>
-      <PeerDirections machines={props.machines} directory={props.directory} selected={props.adding ? null : props.selected}
-        picked={picked()} pick={picked.set} refresh={props.refresh} request={request()} open={(value) => {
-          if (value?.batch) request.set(value);
-          else if (value && !value.target) open(value.source.envId);
-          else request.set(value);
-        }} />
+      <PeerDirections machines={props.machines} directory={props.directory} listed={layout().listed} label={lineLabel}
+        picked={active()} choose={choose} selectMachine={selectMachine} refresh={props.refresh}
+        request={request()} open={request.set} />
     </View>
   );
 }

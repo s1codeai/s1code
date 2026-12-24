@@ -14,7 +14,7 @@ import { callout } from "../../ui/styles";
 import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { errorStatus, StatusLine } from "../../ui/Status";
+import { busyStatus, errorStatus, StatusLine } from "../../ui/Status";
 import { defaultDeviceName, includesPairingCode, pairRequest, receivePairingLinks, sshAvailable } from "./actions";
 import { finishComputerSetup } from "../welcome/visit";
 import { openMachine } from "../settings/navigation";
@@ -117,9 +117,11 @@ export function PairDialogHost() {
   const expected = () => route()?.envId ?? pairRequest()?.expected;
   const inspect = () =>
     read(ssh() ? previewSshPairing(address(), user(), port(), expected()) : previewPairing(address(), needsCode() ? code() : undefined, expected()));
+  const oneWay = signal(false);
   const connect = task(async (choice: ComputerAccess = "oneWay") => {
     const attempt = preview();
     if (!attempt) return;
+    oneWay.set(choice === "oneWay" && access() !== "oneWay");
     error.set(null);
     const result = await confirmPairing(attempt.attemptId, deviceName().trim() || defaultDeviceName(), choice).catch(() => null);
     if (attempt.computer) refreshAccess();
@@ -153,17 +155,22 @@ export function PairDialogHost() {
     error.set(null);
   };
   const hint = () => {
+    if (busy() && !computer()) return t("connection.connecting");
     if (computer()) {
-      if (busy()) return t("connection.connecting");
-      if (local.loading()) return t("machines.preparing");
       if (access() === "enableTailnet") return t("machines.shareToReturn");
       if (access() === "both") return t("machines.allowBoth", { name: preview()?.label ?? t("env.remote") });
       return localEnvironmentAvailable() ? t("machines.onlyHere") : t("machines.needDesktop");
     }
-    if (checking() && ssh()) return t("remote.pair.sshChecking");
     if (!reviewing() && ssh()) return t("remote.pair.sshHint");
     if (reviewing()) return t("remote.pair.deviceHint");
     return route() ? t("remote.route.hint") : t("remote.pair.linkHint");
+  };
+  const status = () => {
+    const issue = portError() ? t("remote.ssh.portError") : error();
+    if (issue) return errorStatus(issue, { testID: "pair-error" });
+    if (checking()) return busyStatus(ssh() ? t("remote.pair.sshChecking") : t("remote.pair.checking"), { testID: "pair-checking" });
+    if (canHost() && local.loading()) return busyStatus(t("machines.preparing"));
+    return null;
   };
   const title = () => {
     if (partial()) return t("machines.connectedOneWay");
@@ -171,6 +178,10 @@ export function PairDialogHost() {
     if (reviewing()) return route() ? t("remote.route.confirmTitle") : t("remote.pair.confirmTitle");
     const target = route();
     return target ? t("remote.route.title", { name: target.name }) : t("remote.pair.title");
+  };
+  const computerIcon = () => {
+    if (!computer()) return undefined;
+    return access() === "oneWay" ? "arrow-right" : "laptop";
   };
   const action = () => {
     if (access() !== "oneWay") return t("machines.connectBoth");
@@ -217,12 +228,15 @@ export function PairDialogHost() {
           }>
             <Button label={t("remote.pair.back")} disabled={busy()} onPress={back} testID="pair-back" />
             <If when={computer() && access() !== "oneWay"}>
-              <Button label={t("machines.justHere")} disabled={busy()} onPress={() => void connect()} testID="pair-just-here" />
+              <Button icon="arrow-right" label={t("machines.justHere")} busy={busy() && oneWay()} steady={busy() && oneWay()}
+                disabled={busy()} onPress={() => void connect()} testID="pair-just-here" />
             </If>
             <Button
               variant="solid"
               label={action()}
-              busy={busy()}
+              icon={computerIcon()}
+              busy={busy() && !oneWay()}
+              steady={busy() && !oneWay()}
               disabled={busy() || !preview() || (canHost() && local.loading())}
               onPress={() => void connect(access())}
               testID="pair-connect"
@@ -360,13 +374,14 @@ export function PairDialogHost() {
                 value={deviceName()}
                 width="full"
                 submitOnly
+                disabled={busy()}
                 onEdit={(value) => deviceName.set(value)}
                 onCommit={() => { if (preview() && !busy() && !computer()) void connect(); }}
               />
             </If>
           </>
         </If>
-        <StatusLine status={errorStatus(portError() ? t("remote.ssh.portError") : error(), { testID: "pair-error" })} hint={hint()} multiline />
+        <StatusLine status={status()} hint={hint()} multiline />
       </View>
     </Dialog>
   );

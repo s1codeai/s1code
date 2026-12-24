@@ -1,8 +1,9 @@
 import { computed, resource, signal } from "nsh";
+import { toggled } from "../../../lib/collections";
 import { watch } from "../../../lib/reactive";
 import { pending } from "../../../lib/timers";
 import { windowFocused } from "../../../lib/windowFocus";
-import { peerLinks } from "../../../store/environments";
+import { peerLinks, unlinkPeer } from "../../../store/environments";
 import { hasPermission, LOCAL } from "../../../store/session";
 import type { EnvironmentView, PeerAccess, PeerLinkView, PeerListView, PeerProblem, PeerStatus } from "../../../store/types";
 
@@ -74,6 +75,7 @@ export async function forMachines<T>(items: T[], run: (item: T) => Promise<void>
 
 export function usePeerLists(machines: () => EnvironmentView[], revision: () => number) {
   const shown = signal(0);
+  const pendingRemovals = signal(new Set<string>());
   const now = signal(Date.now());
   const tick = pending();
   const recovery = pending();
@@ -105,6 +107,21 @@ export function usePeerLists(machines: () => EnvironmentView[], revision: () => 
   };
   watch(windowFocused, (focused) => { if (focused && data()) refresh(); });
   const read = (id: string) => connected().split("\n").includes(id) ? data()?.lists.get(id) : undefined;
+  const removing = (source: string, link: PeerLinkView) => pendingRemovals().has(source + ":" + link.envId);
+  const remove = async (source: string, link: PeerLinkView) => {
+    const key = source + ":" + link.envId;
+    if (removing(source, link)) return;
+    const current = read(source)?.links.find((other) => other.envId === link.envId);
+    if (!hasPermission(source, "accessWrite") || !current || current.grantId !== link.grantId || current.linkedAt !== link.linkedAt || current.access !== link.access) {
+      return { changed: true } as const;
+    }
+    pendingRemovals.update((all) => toggled(all, key, true));
+    try {
+      return await unlinkPeer(source, link.envId, link.grantId);
+    } finally {
+      pendingRemovals.update((all) => toggled(all, key, false));
+    }
+  };
   const graph = computed(() => {
     const saved = new Set(machines().map((item) => item.envId));
     const lists = new Map<string, PeerListView>();
@@ -121,7 +138,7 @@ export function usePeerLists(machines: () => EnvironmentView[], revision: () => 
     return recovery.cancel;
   });
   const ordered = (links: PeerLinkView[]) => [...links].sort((a, b) => priority(a, now()) - priority(b, now()));
-  return { read, graph, loading: data.loading, now, warning, ordered, refresh, inspect };
+  return { read, graph, removing, remove, loading: data.loading, now, warning, ordered, refresh, inspect };
 }
 
 export type PeerLists = ReturnType<typeof usePeerLists>;

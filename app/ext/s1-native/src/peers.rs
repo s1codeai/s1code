@@ -71,6 +71,7 @@ impl From<LinkError> for PeerProblem {
 
 #[derive(Clone, JsObject)]
 pub struct PeerLinkView {
+    pub grant_id: String,
     pub local: bool,
     pub env_id: String,
     pub can_pair: bool,
@@ -78,6 +79,7 @@ pub struct PeerLinkView {
     pub access: PeerAccess,
     pub status: PeerStatus,
     pub urls: Vec<String>,
+    pub linked_at: f64,
     pub expires_at: f64,
     pub last_reached_at: Option<f64>,
     pub last_error: Option<PeerProblem>,
@@ -87,6 +89,7 @@ impl From<Summary> for PeerLinkView {
     fn from(link: Summary) -> Self {
         let local = crate::state::primary_id().map(|id| id.as_ref() == Some(&link.environment_id));
         Self {
+            grant_id: link.grant_id,
             local: local == Ok(true),
             can_pair: link.access == s1_protocol::peer::Access::FullAccess
                 && link.status == s1_protocol::peer::Status::Reachable
@@ -98,6 +101,7 @@ impl From<Summary> for PeerLinkView {
             access: link.access.into(),
             status: link.status.into(),
             urls: link.urls,
+            linked_at: link.linked_at.bridge(),
             expires_at: link.expires_at.bridge(),
             last_reached_at: link.last_reached_at.bridge(),
             last_error: link.last_error.map(Into::into),
@@ -137,6 +141,7 @@ pub struct PeerOutcome {
 
 #[derive(Clone, Default, JsObject)]
 pub struct PeerRemoval {
+    pub changed: bool,
     pub error: Option<FailureCode>,
     pub ended_there: bool,
 }
@@ -300,9 +305,18 @@ pub async fn manual(
     }
 }
 
-pub async fn remove(source: &str, id: String) -> PeerRemoval {
-    match rpc::call::<PeerRemove>(source, &Remove { environment_id: id }).await {
+pub async fn remove(source: &str, id: String, grant_id: String) -> PeerRemoval {
+    match rpc::call::<PeerRemove>(
+        source,
+        &Remove {
+            environment_id: id,
+            expected_grant_id: Some(grant_id),
+        },
+    )
+    .await
+    {
         Ok(reply) => PeerRemoval {
+            changed: reply.changed,
             ended_there: reply.ended_there || !reply.removed,
             error: None,
         },

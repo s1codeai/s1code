@@ -409,6 +409,14 @@ pub struct PendingLink {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AuthorizedClient {
     pub id: String,
+    #[serde(default)]
+    pub agent_link: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocable_sessions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_access: Option<crate::peer::Access>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
     pub name: String,
     pub paired_at: i64,
     pub last_seen_at: i64,
@@ -466,6 +474,13 @@ pub struct DeviceRef {
     pub id: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum SessionRevocation {
+    Session { session_id: String },
+    Device { id: String },
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PairOptions {
     pub label: Option<String>,
@@ -512,6 +527,28 @@ mod tests {
         assert!(snapshot.network_access.locked);
         assert!(!snapshot.network_access.enabled);
         assert!(!snapshot.network_access.active);
+    }
+
+    #[test]
+    fn a_session_only_revocation_cannot_be_read_as_a_device_revocation() {
+        let device = serde_json::json!({"id":"target"});
+        assert_eq!(
+            serde_json::from_value::<SessionRevocation>(device.clone()).unwrap(),
+            SessionRevocation::Device {
+                id: "target".into()
+            }
+        );
+        let single = serde_json::to_value(SessionRevocation::Session {
+            session_id: "target".into(),
+        })
+        .unwrap();
+        assert!(serde_json::from_value::<DeviceRef>(single).is_err());
+        assert!(
+            serde_json::from_value::<SessionRevocation>(
+                serde_json::json!({"id":"target","session_id":"other"})
+            )
+            .is_err()
+        );
     }
 
     #[test]

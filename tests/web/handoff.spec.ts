@@ -50,6 +50,11 @@ async function linkFromMove(page: Page, target: Peer, name = "Build machine") {
   const link = page.getByTestId("peer-dialog");
   await link.getByTestId("peer-target").click();
   await page.getByTestId("peer-target-manual").click();
+  await link.getByTestId("peer-access").click();
+  await expect(page.getByTestId("peer-access-approvalRequired")).toBeVisible();
+  await expect(page.getByTestId("peer-access-readOnly")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("peer-access-approvalRequired")).toHaveCount(0);
   const invitation = target.invitation("orchestration:read", "orchestration:operate");
   await link.getByTestId("peer-address").locator("input").fill(invitation.href);
   await link.getByTestId("peer-confirm").click();

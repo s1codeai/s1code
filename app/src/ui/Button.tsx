@@ -11,7 +11,7 @@ import { classes, focusRing, pressScale, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
-export type ButtonVariant = "solid" | "ghost" | "outline" | "danger" | "update";
+export type ButtonVariant = "solid" | "ghost" | "outline" | "dangerOutline" | "danger" | "update";
 
 export type ButtonProps = {
   label: string;
@@ -41,6 +41,7 @@ export type ButtonProps = {
 const looks: Record<ButtonVariant, string> = {
   solid: "bg-ink hover:opacity-90",
   update: "bg-update-fill hover:opacity-90",
+  dangerOutline: "border border-destructive/25 bg-raised hover:bg-destructive/10",
   danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95",
   ghost: "hover:bg-surface-2 selected:bg-surface-3",
   outline: "border border-line-2 bg-raised hover:bg-surface-2 selected:bg-surface-3",
@@ -61,7 +62,7 @@ export function Button(props: ButtonProps) {
   const locked = () => props.labels !== undefined;
   const icon = () => failed() && (props.icon !== undefined || !locked()) ? "alert-circle" : props.icon;
   const tone = (): Tone => {
-    if (failed()) return "destructive";
+    if (failed() || variant() === "dangerOutline") return "destructive";
     if (variant() === "update") return "on-material";
     return filled() ? "on-ink" : "2";
   };
@@ -70,7 +71,8 @@ export function Button(props: ButtonProps) {
     if (icon()) return spec.iconPad;
     return props.trailing ? spec.trailPad : spec.pad;
   };
-  const iconTone = (): Tone => failed() || filled() ? tone() : "3";
+  const colored = () => filled() || failed() || variant() === "dangerOutline";
+  const iconTone = (): Tone => colored() ? tone() : "3";
   const face = () => (
     <>
       <If when={icon()}>
@@ -78,7 +80,7 @@ export function Button(props: ButtonProps) {
           <Swap value={props.busy ? "busy" : name()}>
             <If when={!props.busy} else={<Spinner size={besideIcon[height()]} tone={iconTone()} />}>
               <View class={turn} classList={{ "rotate-90": props.turned === true }}>
-                <Icon name={name()} size={besideIcon[height()]} tone={iconTone()} hoverTone={filled() || failed() ? undefined : "1"} />
+                <Icon name={name()} size={besideIcon[height()]} tone={iconTone()} hoverTone={colored() ? undefined : "1"} />
               </View>
             </If>
           </Swap>
@@ -87,7 +89,7 @@ export function Button(props: ButtonProps) {
       <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
         <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
           <Txt shrink={props.wrap} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
-            tone={tone()} hoverTone={filled() || failed() ? undefined : "1"}>
+            tone={tone()} hoverTone={colored() ? undefined : "1"}>
             {props.label}
           </Txt>
         </View>

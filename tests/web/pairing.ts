@@ -3,7 +3,7 @@ import type { Peer } from "./daemon";
 import { chooseScenario } from "./scenarios";
 
 export async function pairFromMachines(page: Page, link: string) {
-  await page.getByTestId("env-map-node-add").click();
+  await page.getByTestId("machines-add").click();
   await page.getByTestId("add-machine-link").click();
   const dialog = page.getByTestId("pair-dialog");
   await dialog.getByTestId("pair-link").locator("input").fill(link);

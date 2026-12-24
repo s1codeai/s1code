@@ -33,7 +33,8 @@ export const hostAccess = (envId: string): Promise<HostAccessView> => Client.hos
 export const togglePairingScope = Client.togglePairingScope;
 export const createPairingLink = (envId: string, options: CreatePairingOptions): Promise<IssuedPairingLink> => Client.createPairingLink(envId, options);
 export const revokePairingLink = (envId: string, id: string): Promise<ActionResult> => Client.revokePairingLink(envId, id);
-export const revokeAuthorizedClient = (envId: string, id: string): Promise<ActionResult> => Client.revokeAuthorizedClient(envId, id);
+export const revokeAuthorizedClient = (envId: string, id: string, scope: "session" | "device"): Promise<ActionResult> =>
+  Client.revokeAuthorizedClient(envId, id, scope === "session");
 export const revokeOtherClients = (envId: string): Promise<ActionResult> => Client.revokeOtherClients(envId);
 export const setTailscaleServe = (envId: string, enabled: boolean, port?: number): Promise<ActionResult> =>
   Client.setTailscaleServe(envId, enabled, port ?? null);
@@ -48,7 +49,7 @@ export const peerLinks = (source: string) => Client.peerLinks(source);
 export const previewPeer = (source: string, targets: string[], access: PeerAccess, renew: boolean) => Client.previewPeer(source, targets, access, renew);
 export const linkPeer = (source: string, target: string, access: PeerAccess, back: boolean, via?: string | null, renew = false) => Client.linkPeer(source, target, access, back, via ?? null, renew);
 export const linkPeerWithCode = (source: string, url: string, code: string, access: PeerAccess, expected: string | null, renew: boolean) => Client.linkPeerWithCode(source, url, code, access, expected, renew);
-export const unlinkPeer = (source: string, target: string) => Client.unlinkPeer(source, target);
+export const unlinkPeer = (source: string, target: string, grantId: string) => Client.unlinkPeer(source, target, grantId);
 export const pairThroughPeer = (source: string, target: string, label: string) => Client.pairThroughPeer(source, target, label);
 
 export const moveOptions = (thread: ThreadRef, card?: string) => Client.moveOptions(thread.envId, thread.threadId, card ?? null);

@@ -485,6 +485,7 @@ impl Machine {
     async fn unlink(&self, id: &str) -> s1_protocol::peer::Removed {
         self.rpc
             .request::<PeerRemove>(&Remove {
+                expected_grant_id: None,
                 environment_id: id.to_owned(),
             })
             .await
@@ -550,12 +551,55 @@ async fn pairing_an_agent_is_directional_and_a_failed_return_link_preserves_it()
 }
 
 #[tokio::test]
+async fn an_old_unlink_confirmation_does_not_revoke_a_replacement_grant() {
+    let a = Machine::start().await;
+    let b = Machine::start().await;
+    let access = Access::ApprovalRequired;
+    let original = a.link(&b, b.issue(access).await, access).await.unwrap();
+    let replacement = a.link(&b, b.issue(access).await, access).await.unwrap();
+    assert_ne!(original.grant_id, replacement.grant_id);
+    let unlink = |grant_id| Remove {
+        environment_id: b.id.clone(),
+        expected_grant_id: Some(grant_id),
+    };
+    let reply = a
+        .rpc
+        .request::<PeerRemove>(&unlink(original.grant_id))
+        .await
+        .unwrap();
+    assert!(reply.changed && !reply.removed && !reply.ended_there);
+    let current = a.list().await;
+    assert_eq!(current[0].status, Status::Reachable);
+    assert_eq!(current[0].access, access);
+    assert_eq!(current[0].grant_id, replacement.grant_id);
+    let reply = a
+        .rpc
+        .request::<PeerRemove>(&unlink(replacement.grant_id))
+        .await
+        .unwrap();
+    assert!(reply.removed && reply.ended_there && !reply.changed);
+}
+
+#[tokio::test]
 async fn relinking_rotates_authorization_and_an_offline_unlink_discards_the_local_secret() {
     let a = Machine::start().await;
     let b = Machine::start().await;
-    for access in [Access::ReadOnly, Access::AutoAcceptEdits] {
+    for access in [
+        Access::ReadOnly,
+        Access::ApprovalRequired,
+        Access::Auto,
+        Access::FullAccess,
+        Access::AutoAcceptEdits,
+    ] {
         a.link(&b, b.issue(access).await, access).await.unwrap();
         assert_eq!(a.list().await[0].access, access);
+        let snapshot = b.rpc.request::<AccessGet>(&Empty {}).await.unwrap();
+        let active = snapshot
+            .clients
+            .iter()
+            .find(|s| s.revoked_at.is_none())
+            .unwrap();
+        assert_eq!(json!(active)["peer_access"], json!(access));
         let sessions = b.rpc.request::<DevicesList>(&Empty {}).await.unwrap();
         assert_eq!(
             sessions

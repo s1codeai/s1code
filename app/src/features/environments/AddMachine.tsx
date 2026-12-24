@@ -6,6 +6,7 @@ import { connectConfigured } from "../../shared/connectConfig";
 import { CopyButton } from "../../shared/CopyButton";
 import { localEnvironment, localOnline } from "../../store/session";
 import { Button } from "../../ui/Button";
+import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { SettingGroup, SettingRow, RowArrow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
@@ -61,7 +62,7 @@ export function AddMachine() {
           <If when={signedIn()} else={
             <SettingRow title={t("connect.title")} description={t("machines.addWithAccount")} leading={<Icon name="cloud" size={16} tone="3" />}
               disabled={signIn.busy()} onPress={() => void signIn()} testID="add-machine-sign-in">
-              <RowArrow />
+              <If when={signIn.busy()} else={<RowArrow />}><Glyph kind="spin" /></If>
             </SettingRow>
           }>
             <SettingRow title={t("machines.addComputer")} description={t("machines.addComputerHint")} leading={<Icon name="laptop" size={16} tone="3" />} testID="add-machine-computer">
@@ -75,7 +76,7 @@ export function AddMachine() {
         </If>
       </SettingGroup>
       </If>
-      <View class="px-3 pt-2"><Txt size="small" tone="3">{t("machines.addDirection")}</Txt></View>
+      <View class="px-3 pt-2"><Txt size="small" tone="3">{sshAvailable() ? t("machines.addDirection") : t("machines.webDirection")}</Txt></View>
       <View class="pt-4"><HostRequests /></View>
     </View>
   );

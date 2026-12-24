@@ -1,5 +1,4 @@
 import { cleanup, computed, openUrl, signal, untracked } from "nsh";
-import { toggled } from "../lib/collections";
 import { watch } from "../lib/reactive";
 import { logProblem } from "../lib/problems";
 import { environments, hasPermission } from "./session";
@@ -38,26 +37,31 @@ export const linkConnectHost = (envId: string): Promise<ConnectHostView> => chan
 export const unlinkConnectHost = (envId: string): Promise<ConnectHostView> => changedHost(envId, Client.unlinkConnectHost(envId));
 export const setConnectApproval = (envId: string, required: boolean): Promise<ConnectHostView> => changedHost(envId, Client.setConnectApproval(envId, required));
 
-const changing = signal(new Set<string>());
+type DeviceAction = "approve" | "deny" | "revoke";
+const changing = signal(new Map<string, DeviceAction>());
 const deviceId = (envId: string, key: string) => JSON.stringify([envId, key]);
-export const changingConnectDevice = (envId: string, key: string) => changing().has(deviceId(envId, key));
+export const changingConnectDevice = (envId: string, key: string) => changing().get(deviceId(envId, key));
 
-function deviceAction(run: (envId: string, key: string) => Promise<ConnectHostView>) {
+function deviceAction(action: DeviceAction, run: (envId: string, key: string) => Promise<ConnectHostView>) {
   return async (envId: string, key: string) => {
     const id = deviceId(envId, key);
     if (untracked(changing).has(id)) throw new Error("A decision for this device is already pending");
-    changing.update((keys) => toggled(keys, id, true));
+    changing.update((pending) => new Map(pending).set(id, action));
     try {
       return await changedHost(envId, run(envId, key));
     } finally {
-      changing.update((keys) => toggled(keys, id, false));
+      changing.update((pending) => {
+        const next = new Map(pending);
+        next.delete(id);
+        return next;
+      });
     }
   };
 }
 
-export const approveConnectDevice = deviceAction(Client.approveConnectDevice);
-export const denyConnectDevice = deviceAction(Client.denyConnectDevice);
-export const revokeConnectDevice = deviceAction(Client.revokeConnectDevice);
+export const approveConnectDevice = deviceAction("approve", Client.approveConnectDevice);
+export const denyConnectDevice = deviceAction("deny", Client.denyConnectDevice);
+export const revokeConnectDevice = deviceAction("revoke", Client.revokeConnectDevice);
 
 const hosts = signal<Record<string, ConnectHostView>>({});
 export const connectHosts = () => hosts();

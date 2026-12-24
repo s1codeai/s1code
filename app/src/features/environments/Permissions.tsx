@@ -24,6 +24,7 @@ export function ConnectionPermissions(props: { env: EnvironmentView }) {
       {(grants) => (
         <SettingDisclosure title={t("remote.permissions")} detail={accessNames[grants().level]()} showDetailWhenOpen testID={`env-permissions-${props.env.envId}`}>
           <View class="gap-1.5 px-3 pt-1.5 pb-3">
+            <Permission label={t("sharing.scope.filesRead")} allowed={grants().filesRead} />
             <Permission label={t("remote.runChats")} allowed={grants().operate} />
             <Permission label={t("browser.portForwarding")} allowed={grants().previewForward} />
             <Permission label={t("browser.accessGroup")} allowed={grants().browser} />
@@ -32,6 +33,9 @@ export function ConnectionPermissions(props: { env: EnvironmentView }) {
             <Permission label={t("remote.writeSettings")} allowed={grants().settingsWrite} />
             <Permission label={t("remote.manageProviders")} allowed={grants().providersManage} />
             <Permission label={t("remote.writeSource")} allowed={props.env.sourceControlWrite} />
+            <Permission label={t("sharing.scope.maintain")} allowed={grants().maintain} />
+            <Permission label={t("sharing.scope.relayRead")} allowed={grants().relayRead} />
+            <Permission label={t("sharing.scope.accessRead")} allowed={grants().accessRead} />
             <Permission label={t("remote.manageDevices")} allowed={grants().accessWrite} />
           </View>
         </SettingDisclosure>

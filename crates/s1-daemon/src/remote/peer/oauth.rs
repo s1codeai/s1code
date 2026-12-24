@@ -225,7 +225,7 @@ impl Authorizations {
             label: &registration.name,
             digest: &session_digest(&token),
             proof: None,
-            requested: Some(&approved.access.grants().encode()),
+            requested: Some(crate::store::remote::Requested::Peer(approved.access)),
             now,
             expires: now + super::SESSION_MS,
         })?;
@@ -260,7 +260,11 @@ pub(super) fn revoke(
 ) -> Result<Reply, AuthError> {
     match session(engine, &input.token, now) {
         Ok((_, id, _)) => {
-            engine.store().revoke_sessions(None, Some(&id), now)?;
+            engine.store().revoke_sessions(
+                None,
+                Some(&s1_protocol::remote::SessionRevocation::Session { session_id: id }),
+                now,
+            )?;
             origin.invalidation.send_replace(());
         }
         Err(AuthError::Invalid) => (),

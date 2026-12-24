@@ -18,7 +18,7 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { pairingPermissions, PermissionPicker } from "./PairingPermissions";
 
-const endpointStates: Record<EndpointState, () => string> = {
+export const endpointStates: Record<EndpointState, () => string> = {
   ready: () => t("sharing.endpoint.ready"),
   httpsPending: () => t("sharing.endpoint.httpsPending"),
   loopback: () => t("sharing.endpoint.loopback"),
@@ -154,7 +154,7 @@ export function CreateLinkDialog(props: { envId: string; name: string; choices: 
       testID="sharing-create-dialog"
       open
       busy={create.busy()}
-      title={t("sharing.createTitle")}
+      title={t("sharing.createTitle", { name: props.name })} titleLines={2}
       dismissLabel={link() === null ? t("common.cancel") : t("common.close")}
       dismissTestID={link() === null ? "sharing-create-cancel" : "sharing-create-close"}
       onOpenChange={(open) => {
@@ -163,13 +163,14 @@ export function CreateLinkDialog(props: { envId: string; name: string; choices: 
       status={<StatusLine status={errorStatus(error() ?? problem(), { testID: "sharing-create-error" })} />}
       actions={
         <If when={link() === null || retry()}>
-          <Button variant="solid" label={expired() ? t("sharing.createAgain") : t("sharing.create")} busy={create.busy()} disabled={create.busy() || !grant.selected().length}
+          <Button variant="solid" icon="plus" label={expired() ? t("sharing.createAgain") : t("sharing.create")} busy={create.busy()} disabled={create.busy() || !grant.selected().length}
             onPress={() => void create()} testID="sharing-create-link" />
         </If>
       }
     >
       <If when={link()} else={
         <View class="gap-3">
+          <Txt size="small" tone="2">{t("sharing.oneWay", { name: props.name })}</Txt>
           <View class="gap-1">
             <Txt size="small" tone="3">{t("sharing.label")}</Txt>
             <TextField

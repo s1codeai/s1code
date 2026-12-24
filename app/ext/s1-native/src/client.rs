@@ -665,8 +665,8 @@ impl Client {
     ) -> PeerOutcome {
         peers::manual(&source, &address, &code, access, expected, renew).await
     }
-    pub async fn unlink_peer(source: String, target: String) -> PeerRemoval {
-        peers::remove(&source, target).await
+    pub async fn unlink_peer(source: String, target: String, grant_id: String) -> PeerRemoval {
+        peers::remove(&source, target, grant_id).await
     }
 
     pub async fn host_access(env_id: String) -> HostAccessView {
@@ -707,12 +707,18 @@ impl Client {
         )
         .await
     }
-    pub async fn revoke_authorized_client(env_id: String, id: String) -> ActionResult {
-        actions::perform::<s1_protocol::ops::SessionRevoke>(
-            &env_id,
-            &s1_protocol::remote::DeviceRef { id },
-        )
-        .await
+    pub async fn revoke_authorized_client(
+        env_id: String,
+        id: String,
+        session_only: bool,
+    ) -> ActionResult {
+        use s1_protocol::remote::SessionRevocation;
+        let target = if session_only {
+            SessionRevocation::Session { session_id: id }
+        } else {
+            SessionRevocation::Device { id }
+        };
+        actions::perform::<s1_protocol::ops::SessionRevoke>(&env_id, &target).await
     }
     pub async fn revoke_other_clients(env_id: String) -> ActionResult {
         actions::perform::<s1_protocol::ops::OtherSessionsRevoke>(&env_id, &Empty {}).await

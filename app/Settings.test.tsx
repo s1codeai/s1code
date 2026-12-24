@@ -52,20 +52,22 @@ for (const [locale, reason] of [
 }
 
 for (const platform of desktops) {
-  test(`a desktop can start an invitation directly and open sharing settings on ${platform}`, async () => {
+  test(`a desktop can invite or join from the same heading and open sharing settings on ${platform}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale: "en" } });
     await app.waitFor("id:sidebar", { timeout: 10000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-machines");
-    await app.waitFor("id:machines-invite");
-    await app.press("id:machines-invite");
+    await app.waitFor("id:env-local-switch");
+    await app.press("id:machines-add");
+    await app.waitFor("id:add-machine-invite");
+    await app.press("id:add-machine-invite");
     await app.waitFor("id:computer-invite-dialog");
     await app.waitFor("id:computer-needs-sharing");
     expect(app.shows("id:sharing-copy-link")).toBe(false);
     await app.press("id:computer-open-sharing");
     await app.waitFor("id:computer-invite-dialog", { state: "gone" });
     await app.waitFor("id:sharing-network-row");
-    await app.press("id:env-map-node-add");
+    await app.press("id:machines-add");
     await app.waitFor("id:add-machine-invite");
     await app.press("id:add-machine-invite");
     await app.waitFor("id:computer-needs-sharing");
@@ -88,7 +90,7 @@ for (const platform of desktops) {
       await app.press("id:nav-settings");
       await app.press("id:settings-nav-machines");
       await app.waitFor("id:env-map");
-      await app.press("id:env-map-node-add");
+      await app.press("id:machines-add");
       await app.waitFor("id:add-machine-ssh");
       await app.press("id:add-machine-ssh");
       await app.waitFor("id:pair-dialog");
@@ -132,6 +134,9 @@ test("the machine map shows one link per machine and opens the chosen machine be
   await app.waitFor("id:env-map");
   for (const link of ["local-up", "studio-up", "build-trying", "unlinked-refused", "lab-off"]) await app.waitFor(`id:env-map-wire-${link}`);
   await app.waitFor("id:env-account-group >> id:connect-env-status-spare");
+  expect(app.shows("id:env-map-node-local >> text:Notebook")).toBe(true);
+  expect(app.shows("id:env-remote-local >> text:Notebook")).toBe(true);
+  expect(app.shows("id:env-remote-local >> text:Online")).toBe(true);
   await app.press("id:env-map-node-build");
   const details = "id:env-map-details";
   await app.waitFor(`${details} >> id:env-diagnosis-build`);
@@ -140,10 +145,13 @@ test("the machine map shows one link per machine and opens the chosen machine be
   expect(app.shows(`${details} >> id:env-remote-retry-build`)).toBe(true);
   expect(app.shows(`${details} >> id:env-route-add-build`)).toBe(true);
   expect(app.layout(details)!.y).toBeGreaterThan(app.layout("id:env-map")!.y);
-  await app.press("id:env-map-node-add");
+  await app.press("id:machines-add");
   await app.waitFor("id:add-machine");
   await app.waitFor(details, { state: "gone" });
   await app.press("id:env-map-node-studio");
+  await app.waitFor(`${details} >> id:env-connection-options-studio`);
+  expect(app.shows("id:env-ssh-studio")).toBe(false);
+  await app.press("id:env-connection-options-studio");
   await app.waitFor(`${details} >> id:env-route-tailnet`);
   await app.setViewport(480, 900);
   await app.waitFor("id:env-map-wire-studio-up", { state: "gone" });
@@ -164,6 +172,7 @@ test("a machine that left the account offers removal without a reconnect spinner
   await app.press("id:env-remote-forget-unlinked");
   await app.waitFor("id:confirm-dialog >> text:Remove Old workstation from this device?");
   expect(app.texts().some((text) => text.includes("It’s no longer on your S1 Connect account."))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Reverse access and agent links stay in place."))).toBe(true);
   await app.press("id:confirm-cancel");
   await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.shows(row)).toBe(true);

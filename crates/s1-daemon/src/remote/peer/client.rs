@@ -269,6 +269,7 @@ impl Peers {
         let issued = self.sign_in(&urls[0], &engine.name(), input).await?;
         let summary = Summary {
             environment_id: peer.environment_id,
+            grant_id: uuid::Uuid::new_v4().to_string(),
             label: peer.label,
             urls,
             access,
@@ -293,18 +294,32 @@ impl Peers {
         Ok(stored.summary)
     }
 
-    pub(crate) async fn remove(&self, engine: &Engine, id: &str) -> Result<Removed, Failure> {
+    pub(crate) async fn remove(
+        &self,
+        engine: &Engine,
+        id: &str,
+        expected: Option<&str>,
+    ) -> Result<Removed, Failure> {
         let _guard = engine.reserve_request(&format!("peer:{id}")).await;
         let Some(previous) = self.load(id)? else {
             return Ok(Removed {
+                changed: false,
                 removed: false,
                 ended_there: false,
             });
         };
+        if expected.is_some_and(|id| id != previous.summary.grant_id) {
+            return Ok(Removed {
+                changed: true,
+                removed: false,
+                ended_there: false,
+            });
+        }
         std::fs::remove_file(self.path(id)?).map_err(|_| Failure::Storage)?;
         self.changes.send_replace(());
         let ended_there = self.end(&previous).await;
         Ok(Removed {
+            changed: false,
             removed: true,
             ended_there,
         })
@@ -589,6 +604,7 @@ mod tests {
             .save(&Stored {
                 summary: Summary {
                     environment_id: id.clone(),
+                    grant_id: String::new(),
                     label: "Previous".into(),
                     urls: vec![format!("http://{}", listener.local_addr().unwrap())],
                     access: Access::ReadOnly,

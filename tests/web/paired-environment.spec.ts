@@ -126,6 +126,8 @@ test("an incoming pairing link opens and clears the URL before the host descript
   await expect(dialog).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   await expect(dialog.getByTestId("pair-connect")).toBeDisabled();
+  await expect(dialog.getByTestId("pair-checking")).toContainText("Checking the machine");
+  await expect(dialog.getByTestId("pair-cancel")).toBeEnabled();
   await expect(dialog.getByTestId("pair-device-name").locator("input")).toBeEditable();
   await dialog.getByTestId("pair-cancel").click();
   await expect(dialog).toBeHidden();

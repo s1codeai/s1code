@@ -7,6 +7,7 @@ export type MapRequest = {
   source: EnvironmentView;
   target?: string;
   batch?: boolean;
+  presetOnly?: boolean;
   selection?: string[];
   indirect?: PeerDirection;
 };
@@ -17,16 +18,16 @@ export type MapDrag = { from: Point; point: Point; source: string; target?: stri
 
 export function dropTarget(boxes: Box[], left: number, right: number, source: string, point: Point) {
   if (point.x < left || point.x > right + 12) return undefined;
-  return boxes.find((box) => box.id !== source && box.id !== "add" && Math.abs(point.y - box.y) <= box.height / 2)?.id;
+  return boxes.find((box) => box.id !== source && Math.abs(point.y - box.y) <= box.height / 2)?.id;
 }
 
 export function mapRequest(source: EnvironmentView, target: string | undefined, selected: ReadonlySet<string>,
   saved: EnvironmentView[], through: PeerDirection[], stack: string[] | undefined): MapRequest | null {
-  if (target === source.envId || target === "add") return null;
+  if (target === source.envId) return null;
   if (target && !stack && !saved.some((env) => env.envId === target) && !through.some((item) => item.target === target)) return null;
   const batch = stack ?? (!target || selected.has(target) ? [...selected] : []);
   const targets = saved.filter((env) => env.envId !== source.envId && batch.includes(env.envId)).map((env) => env.envId);
-  if (targets.length) return { source, batch: true, selection: targets };
+  if (targets.length) return { source, batch: true, selection: targets, presetOnly: true };
   if (!target) return { source };
   if (saved.some((env) => env.envId === target)) return { source, target };
   const indirect = through.find((item) => item.target === target);
