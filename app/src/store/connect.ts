@@ -1,6 +1,7 @@
 import { cleanup, computed, openUrl, signal, untracked } from "nsh";
 import { watch } from "../lib/reactive";
 import { logProblem } from "../lib/problems";
+import { wait } from "../lib/timers";
 import { environments, hasPermission } from "./session";
 import { Client } from "s1-native";
 import type { ActionResult, ConnectAccountView, ConnectHostRequestView, ConnectHostRequestsView, ConnectHostView, ConnectListView, ConnectSignInView } from "./types";
@@ -35,6 +36,8 @@ export const unlinkDiscoveredEnvironment = (envId: string): Promise<ActionResult
 export const connectHost = (envId: string): Promise<ConnectHostView> => Client.connectHost(envId);
 export const linkConnectHost = (envId: string): Promise<ConnectHostView> => changedHost(envId, Client.linkConnectHost(envId));
 export const unlinkConnectHost = (envId: string): Promise<ConnectHostView> => changedHost(envId, Client.unlinkConnectHost(envId));
+export const releaseConnectHost = (envId: string): Promise<void> => Client.releaseConnectHost(envId);
+export const leaveConnectRoute = (envId: string): Promise<ActionResult> => Client.leaveConnectRoute(envId);
 export const setConnectApproval = (envId: string, required: boolean): Promise<ConnectHostView> => changedHost(envId, Client.setConnectApproval(envId, required));
 
 type DeviceAction = "approve" | "deny" | "revoke";
@@ -66,6 +69,7 @@ export const revokeConnectDevice = deviceAction("revoke", Client.revokeConnectDe
 const hosts = signal<Record<string, ConnectHostView>>({});
 export const connectHosts = () => hosts();
 const observers = new Map<string, (view: ConnectHostView) => void>();
+const ROUTE_SWITCH = 500;
 
 async function changedHost(envId: string, reply: Promise<ConnectHostView>) {
   const observe = observers.get(envId);
@@ -76,16 +80,22 @@ async function changedHost(envId: string, reply: Promise<ConnectHostView>) {
 
 async function followHost(envId: string) {
   const update = (view: ConnectHostView) => hosts.update((before) => ({ ...before, [envId]: view }));
+  const following = () => observers.get(envId) === update;
   observers.set(envId, update);
   try {
     let view = await connectHost(envId);
-    while (observers.get(envId) === update) {
+    while (following()) {
+      if (view.error === "disconnected") {
+        await wait(ROUTE_SWITCH);
+        if (following()) view = await connectHost(envId);
+        continue;
+      }
       update(view);
       if (view.error || !view.revision) return;
       view = await Client.waitConnectHost(envId, view.revision);
     }
   } catch (error) {
-    if (observers.get(envId) === update) logProblem("Could not follow S1 Connect status", envId, error);
+    if (following()) logProblem("Could not follow S1 Connect status", envId, error);
   }
 }
 

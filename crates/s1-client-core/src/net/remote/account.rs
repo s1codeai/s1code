@@ -904,6 +904,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn approving_a_machine_brings_it_back_after_it_was_removed() {
+        const APPROVED: &str = r#"{"requestId":"hr_aaaaaaaaaaaaaaaa","status":"approved",
+            "environmentId":"00000000-0000-4000-a000-000000000001","environmentPublicKey":"AQ==",
+            "hostKeyThumbprint":"S_WGG4RZLgPxQJUiAu5xwUOvRPpjkUJ5BWGPyw3fjgQ","managedTunnelsEnabled":true,
+            "reported":{"hostName":"host","arch":"arm64","platform":"linux","version":"1"},
+            "observed":null,"createdAt":"now","expiresAt":"later","lastSeenAt":"now","decidedAt":"now"}"#;
+        let home = tempfile::tempdir().unwrap();
+        with_application_home(home.path().into(), async {
+            let account = signed_in("first");
+            Storage::local()
+                .unwrap()
+                .replace(None, Some(&account))
+                .await
+                .unwrap();
+            let id = "00000000-0000-4000-a000-000000000001";
+            let origin = "https://tunnel.invalid";
+            let env = ListedEnvironment {
+                environment_id: id.into(),
+                label: "Server".into(),
+                linked_at: String::new(),
+                endpoint: Endpoint {
+                    http_base_url: origin.into(),
+                    ws_base_url: "wss://tunnel.invalid".into(),
+                    provider_kind: "cloudflare_tunnel".into(),
+                },
+            };
+            account.adopt(&env, origin.into()).await.unwrap();
+            remote::remove(id).await.unwrap();
+            account.adopt(&env, origin.into()).await.unwrap();
+            assert!(remote::load().await.unwrap().is_empty());
+
+            let key = "AQ==";
+            let thumbprint = s1_protocol::connect::host_request::key_thumbprint(key).unwrap();
+            let request = "hr_aaaaaaaaaaaaaaaa".to_owned().try_into().ok().unwrap();
+            let relay = remote::tests::replying("200 OK", APPROVED).await;
+            let deciding = Account {
+                config: Config {
+                    relay: relay.as_str().trim_end_matches('/').into(),
+                    ..config()
+                },
+                ..account.clone()
+            };
+            deciding
+                .approve_host_request(&request, key, &thumbprint)
+                .await
+                .unwrap();
+            account.adopt(&env, origin.into()).await.unwrap();
+            assert_eq!(remote::load().await.unwrap().len(), 1);
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_paired_machine_joins_connect_until_that_way_is_removed() {
         let home = tempfile::tempdir().unwrap();
         with_application_home(home.path().into(), async {
@@ -943,6 +996,11 @@ mod tests {
                 origins(&moved),
                 ["http://100.64.0.9:4100", "ssh://dev@server.invalid", "https://moved.invalid"]
             );
+
+            let left = remote::edit(id, remote::CatalogEdit::LeaveConnect, true).await.unwrap();
+            assert_eq!(origins(&left), ["http://100.64.0.9:4100", "ssh://dev@server.invalid"]);
+            assert_eq!(left.connection_revision(), moved.connection_revision());
+            assert!(account.join(id, "https://moved.invalid").await.unwrap());
 
             let edit = remote::CatalogEdit::RemoveRoute("https://moved.invalid".into());
             remote::edit(id, edit, false).await.unwrap();

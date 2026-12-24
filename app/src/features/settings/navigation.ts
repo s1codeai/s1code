@@ -47,6 +47,7 @@ export function openSetting(page: SettingsPage, row?: string, from?: string, sub
 export function openSettingEntry(page: SettingsPage, entry: SettingEntry, from?: string) {
   if (entry.envId) setSettingsTarget(entry.envId);
   openSetting(page, entry.id, from, entry.subpage);
+  entry.run?.();
 }
 
 export function openSubpage(next: SettingsSubpage | null) {
@@ -71,11 +72,14 @@ export function leaveSubpage(): boolean {
   return true;
 }
 
-export function openMachine(envId: string) {
+function openFor(envId: string, page: SettingsPage) {
   setSettingsTarget(envId);
-  openSetting("machines");
+  openSetting(page);
   setSettingsOpen(true);
 }
+
+export const openMachine = (envId: string) => openFor(envId, "machines");
+export const openMachineAgents = (envId: string) => openFor(envId, "agents");
 
 export function openProjectSettings(envId: string, projectId: string) {
   setSettingsTarget(envId);
@@ -97,6 +101,8 @@ export function backToSettingsNav() {
 }
 
 export function closeSettings() {
+  const subpage = settingsSubpage();
+  if (subpage?.kind === "agent" && subpage.action) setSettingsSubpage({ kind: "agent", id: subpage.id });
   query.set("");
   searchCursor.set(null);
   origin = null;

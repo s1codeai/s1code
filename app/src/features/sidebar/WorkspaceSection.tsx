@@ -50,7 +50,7 @@ import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { glide, rowMotion, Spinner } from "../../ui/motion";
 import { setDrawerOpen } from "../../shared/dialogs";
-import { openPairDialog } from "../environments/actions";
+import { openAddMachine } from "../environments/actions";
 import { environmentStatus } from "../environments/presentation";
 import { addProjectIn, openAddProject } from "../newthread/actions";
 import { listedDrafts } from "../newthread/drafts";
@@ -520,8 +520,8 @@ function EmptyWorkspaces() {
       </Each>
       <If when={isLive()}>
         <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={() => openAddProject()} />
-        <ListItem testID="empty-join-computer" icon="laptop" label={t("machines.join")}
-          onPress={() => { setDrawerOpen(false); openPairDialog(); }} />
+        <ListItem testID="empty-add-machine" icon="cloud" label={t("machines.add")}
+          onPress={() => { setDrawerOpen(false); openAddMachine(); }} />
       </If>
     </View>
   );

@@ -47,7 +47,7 @@ export function machineUpdateStatus(machine: UpdateMachineView): Status | null {
   return warningStatus(machine.skip ? `${available} · ${skipText(machine)}` : available, { testID: `update-available-${machine.envId}` });
 }
 
-export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
+export function UpdateSubtitle(props: { envId: string; version?: boolean; stacked?: boolean }) {
   const machine = () => updateMachine(props.envId);
   const status = () => {
     const current = machine();
@@ -60,7 +60,7 @@ export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
   return (
     <If when={status() || hint()}>
       <View class="min-w-0 shrink flex-row items-center gap-1">
-        <Txt size="small" tone="4">{t("list.dot")}</Txt>
+        <If when={!props.stacked}><Txt size="small" tone="4">{t("list.dot")}</Txt></If>
         <StatusLine status={status()} hint={hint()} />
       </View>
     </If>

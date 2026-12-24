@@ -67,6 +67,7 @@ const reasonTexts = new Map<string, (result: GitActionView) => string>([
   ["host_key_unverified", () => t("git.action.error.hostKey")],
   ["remote_unreachable", () => t("git.action.error.remote")],
   ["index_locked", () => t("git.action.error.indexLocked")],
+  ["identity_missing", () => t("git.action.error.identity")],
   ["nothing_to_commit", () => t("git.action.error.noChanges")],
   ["branch_changed", () => t("git.action.error.branchChanged")],
   ["default_branch_unknown", () => t("git.action.error.defaultBranchUnknown")],

@@ -163,6 +163,7 @@ impl Account {
                 ("dpop".into(), proof),
             ],
             data.into_bytes(),
+            HTTP_LIMIT,
         )
         .await?;
         if token.token_type != remote::TokenType::Dpop

@@ -54,6 +54,10 @@ export function joinDots(parts: string[]): string {
   return parts.join(` ${t("list.dot")} `);
 }
 
+export function joinSentences(parts: string[]): string {
+  return parts.filter(Boolean).reduce((text, next) => !text || /[。！？]$/.test(text) ? text + next : `${text} ${next}`, "");
+}
+
 export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = Date.now(), dateStyle: "always" | "auto" = "auto"): string {
   const at = new Date(atMs);
   const now = new Date(nowMs);

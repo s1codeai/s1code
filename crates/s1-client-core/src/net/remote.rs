@@ -121,6 +121,8 @@ pub enum Failure {
     SshHostChanged,
     #[error("ssh_platform")]
     SshPlatform,
+    #[error("ssh_download")]
+    SshDownload,
     #[error("ssh_setup")]
     SshSetup,
 }
@@ -534,6 +536,21 @@ impl Saved {
         };
         *slot = next;
         Ok(())
+    }
+
+    fn sign_in_again(&mut self, route: &Route) -> Result<bool, Failure> {
+        let refused = self
+            .credential_for(route)
+            .filter(|held| held.connect.is_some() && !held.expiring());
+        let Some(refused) = refused.cloned() else {
+            return Ok(false);
+        };
+        let spent = Credential {
+            proof_expires_at: Some(0),
+            ..refused
+        };
+        self.replace_credential(route, spent)?;
+        Ok(true)
     }
 
     fn credential_for(&self, route: &Route) -> Option<&Credential> {
@@ -1153,11 +1170,17 @@ pub enum CatalogEdit {
     SshAlias(Option<String>),
     Order(Vec<String>),
     RemoveRoute(String),
+    LeaveConnect,
 }
 
 impl Saved {
     fn apply(&mut self, edit: &CatalogEdit) -> Result<(), EditFailure> {
         match edit {
+            CatalogEdit::LeaveConnect => {
+                if !self.remove_relay_routes().map_err(EditFailure::Storage)? {
+                    return Err(EditFailure::LastRoute);
+                }
+            }
             CatalogEdit::Pinned(pinned) => self.preferences.pinned = *pinned,
             CatalogEdit::Enabled(enabled) => self.preferences.enabled = *enabled,
             CatalogEdit::SshAlias(alias) => {
@@ -1328,7 +1351,10 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
 fn arrange(routes: &mut [Route], order: &[String]) {
     routes.sort_by_key(|r| {
         (
-            order.iter().position(|id| id == &r.id).unwrap_or(usize::MAX),
+            order
+                .iter()
+                .position(|id| id == &r.id)
+                .unwrap_or(usize::MAX),
             r.connect,
             match r.network {
                 RouteNetwork::Loopback => 0,
@@ -1993,7 +2019,10 @@ async fn open_route<A: Future<Output = Result<Option<Admitted>, Failure>>>(
     }
     *hop = Hop::Ticket;
     admission.as_mut().await;
-    let admitted = admission.as_mut().take_output().transpose()?.flatten();
+    let admitted = match admission.as_mut().take_output() {
+        Some(Err(Failure::Authentication)) if entry.sign_in_again(route)? => None,
+        output => output.transpose()?.flatten(),
+    };
     let ticket = match admitted {
         Some(Admitted { renewed, ticket }) => {
             if let Some(credential) = renewed {
@@ -2040,6 +2069,7 @@ pub struct Wake {
     pub revision: u64,
     pub restart: u64,
     pub catalog: u64,
+    pub survey: u64,
     pub online: bool,
 }
 impl Default for Wake {
@@ -2048,6 +2078,7 @@ impl Default for Wake {
             revision: 0,
             restart: 0,
             catalog: 0,
+            survey: 0,
             online: true,
         }
     }
@@ -2062,6 +2093,10 @@ impl Wake {
     }
     pub fn reread(&mut self) {
         self.catalog = self.catalog.wrapping_add(1);
+        self.nudge();
+    }
+    pub fn survey(&mut self) {
+        self.survey = self.survey.wrapping_add(1);
         self.nudge();
     }
 }
@@ -2579,7 +2614,7 @@ mod tests {
             ssh::retiring(&original.status(), Some(&kept)),
             ["ssh://build", "ssh://alias"]
         );
-        assert!(ssh::retiring(&kept.status(), None).is_empty());
+        assert_eq!(ssh::retiring(&kept.status(), None), ["ssh://build"]);
     }
 
     fn answer(request: &Request, result: serde_json::Value) -> ServerMessage {
@@ -2907,7 +2942,7 @@ mod tests {
         Url::parse(&origin).unwrap()
     }
 
-    async fn replying(status: &'static str, body: &'static str) -> Url {
+    pub(super) async fn replying(status: &'static str, body: &'static str) -> Url {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
@@ -2919,6 +2954,12 @@ mod tests {
                 while !asked.ends_with(b"\r\n\r\n") {
                     asked.push(stream.read_u8().await.unwrap());
                 }
+                let asked = String::from_utf8(asked).unwrap().to_ascii_lowercase();
+                let sent = asked
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .map_or(0, |length| length.parse().unwrap());
+                stream.read_exact(&mut vec![0; sent]).await.unwrap();
                 let length = body.len();
                 let reply = format!(
                     "HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"

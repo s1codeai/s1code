@@ -51,7 +51,7 @@ use crate::forge_list::{
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
-use crate::live::remote::{IncomingPairing, PairingPreview, SshPromptView};
+use crate::live::remote::{IncomingPairing, PairingPreview, SshPromptView, SshStage};
 use crate::peers::handoff::{MoveInput, MoveOptions, MoveResult};
 use crate::peers::reading::LinkedThreadView;
 use crate::peers::{
@@ -353,6 +353,12 @@ impl Client {
     pub async fn unlink_connect_host(env_id: String) -> ConnectHostView {
         connect::unlink_host(&env_id).await
     }
+    pub async fn release_connect_host(env_id: String) {
+        connect::release_host(&env_id).await;
+    }
+    pub async fn leave_connect_route(env_id: String) -> ActionResult {
+        connect::leave_route(&env_id).await
+    }
     pub async fn set_connect_approval(env_id: String, required: bool) -> ConnectHostView {
         connect::host(&env_id, HostAction::Policy { required }).await
     }
@@ -425,11 +431,18 @@ impl Client {
         live::remote::listen_ssh(listener)
     }
 
-    pub fn answer_ssh_prompt(id: String, answer: Option<String>) {
+    pub fn on_ssh_stage(#[args(stage)] listener: Callback<Option<SshStage>>) -> Stop {
+        live::remote::listen_ssh_stage(listener)
+    }
+
+    pub fn answer_ssh_prompt(id: String, answer: Option<String>, keep: bool) {
         #[cfg(not(target_arch = "wasm32"))]
-        s1_client_core::net::remote::ssh::answer(&id, answer);
+        {
+            use s1_client_core::net::remote::ssh;
+            ssh::answer(&id, answer.map(|value| ssh::Answer { value, keep }));
+        }
         #[cfg(target_arch = "wasm32")]
-        let _ = (id, answer);
+        let _ = (id, answer, keep);
     }
 
     pub fn cancel_ssh_preview() {
@@ -541,6 +554,9 @@ impl Client {
             return live::retry_local();
         }
         live::remote::retry(&env_id)
+    }
+    pub fn check_environment_routes(env_id: String) {
+        live::remote::survey(&env_id);
     }
     pub async fn forget_environment(env_id: String) -> ActionResult {
         live::remote::forget(env_id).await
@@ -678,12 +694,8 @@ impl Client {
     pub async fn wait_for_computer(id: String) -> ActionResult {
         crate::computers::wait(id).await
     }
-    pub async fn set_tailnet_access(enabled: bool) -> ActionResult {
-        actions::perform::<s1_protocol::ops::TailnetAccessConfigure>(
-            crate::state::LOCAL,
-            &s1_protocol::remote::NetworkAccessOptions { enabled },
-        )
-        .await
+    pub async fn set_tailnet_access(env_id: String, enabled: bool) -> ActionResult {
+        access::set_tailnet(&env_id, enabled).await
     }
     pub fn toggle_pairing_scope(
         held: Vec<PairingScope>,

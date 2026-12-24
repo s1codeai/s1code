@@ -1,16 +1,17 @@
 import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { formatDuration } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { activeRoute } from "../../shared/connection";
+import { activeRoute, isUnlinked } from "../../shared/connection";
 import type { EnvironmentView } from "../../store/types";
 import { Glyph } from "../../ui/Glyph";
 import { isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { environmentStatus, isUnlinked, routeNetworkName } from "./presentation";
+import { environmentStatus, routeNetworkName } from "./presentation";
 
-function RetryCountdown(props: { retryAt?: number | null; attempt: number; stacked?: boolean }) {
+function RetryCountdown(props: { retryAt?: number | null; stacked?: boolean }) {
   const seconds = () => Math.ceil(((props.retryAt ?? Date.now()) - Date.now()) / 1000);
   const remaining = signal(seconds());
   const ticker = pending();
@@ -24,11 +25,7 @@ function RetryCountdown(props: { retryAt?: number | null; attempt: number; stack
     tick();
     if (deadline != null && remaining() > 0) ticker.every(1000, tick);
   });
-  const countdown = () => remaining() > 0 ? t("env.status.retryIn", { seconds: remaining() }) : t("env.status.retrying");
-  const text = () => [
-    props.retryAt == null ? null : countdown(),
-    props.attempt > 0 ? t("env.status.attempt", { attempt: props.attempt }) : null,
-  ].filter((part) => part !== null).join(" · ");
+  const text = () => remaining() > 0 ? t("env.status.retryIn", { duration: formatDuration(remaining() * 1000) }) : t("env.status.retrying");
   return (
     <If when={props.stacked} else={
       <>
@@ -61,19 +58,16 @@ export function RemoteStatus(props: { env: EnvironmentView; trailing?: JSX.Eleme
   return (
     <If when={!isNarrow()} else={
       <View class="min-w-0 gap-0.5">
-        <View class="min-w-0 flex-row items-center gap-1">
-          {line()}
-          <If when={!retrying()}>{props.trailing}</If>
-        </View>
-        <If when={retrying()}>
-          <RetryCountdown retryAt={props.env.retryAt} attempt={props.env.attempt} stacked />
+        <View class="min-w-0 flex-row items-center gap-1">{line()}</View>
+        <If when={retrying()} else={props.trailing}>
+          <RetryCountdown retryAt={props.env.retryAt} stacked />
         </If>
       </View>
     }>
       <View class="h-4.5 min-w-0 flex-row items-center gap-1" tooltip={loud() ? <Tip label={text()} placement="top" /> : undefined}>
         {line()}
         <If when={retrying()} else={props.trailing}>
-          <RetryCountdown retryAt={props.env.retryAt} attempt={props.env.attempt} />
+          <RetryCountdown retryAt={props.env.retryAt} />
         </If>
       </View>
     </If>

@@ -31,9 +31,9 @@ test("the link names the route in use before any other", () => {
   expect(linkNetwork({ ...named("lab"), routes: [] })).toBeUndefined();
 });
 
-test("parallel routes keep separate active, standby and refused states", () => {
+test("parallel routes keep separate active, standby, failed and refused states", () => {
   const studio = named("studio");
-  expect(machineRoutes(studio).map((route) => route.state)).toEqual(["up", "standby", "refused"]);
+  expect(machineRoutes(studio).map((route) => route.state)).toEqual(["up", "standby", "standby", "down", "refused"]);
   expect(machineRoutes({ ...studio, enabled: false }).every((route) => route.state === "off")).toBe(true);
   expect(machineRoutes(local)[0]?.state).toBe("up");
 });

@@ -1,10 +1,13 @@
 import { computed, signal } from "nsh";
 import { daemonInfo, restartDaemon } from "../../store/settings";
 import { isLive, localOnline, onLocalConnectionChanged } from "../../store/session";
-import type { DaemonInfoView } from "../../store/types";
+import type { ActionResult, DaemonInfoView } from "../../store/types";
 import { persist } from "../../shared/feedback";
 import { latest, watch } from "../../lib/reactive";
 import { logProblem } from "../../lib/problems";
+import { later } from "../../lib/timers";
+
+const RESTART_LIMIT = 30_000;
 
 const info = signal<DaemonInfoView | null>(null);
 const restarting = signal(false);
@@ -24,20 +27,23 @@ export function watchDaemonInfo() {
   });
 }
 
-export function restartLocalDaemon() {
+export function duringRestart(pending: Promise<ActionResult>): Promise<ActionResult> {
   restarting.set(true);
   let dropped = false;
   const stop = onLocalConnectionChanged((connection) => {
     if (connection !== "online") dropped = true;
     else if (dropped) finish();
   });
+  const cancel = later(RESTART_LIMIT, finish);
   function finish() {
+    cancel();
     stop();
     restarting.set(false);
   }
-  const pending = restartDaemon();
   pending.then((result) => {
     if (!result.ok) finish();
   }, finish);
-  persist(pending);
+  return pending;
 }
+
+export const restartLocalDaemon = () => void persist(duringRestart(restartDaemon()));

@@ -1,4 +1,4 @@
-use super::{ActionResult, Failure, FailureCode, Fallible, Storage, code, perform, rpc};
+use super::{ActionResult, Failure, FailureCode, Fallible, Storage, account_code, perform, rpc};
 use nsh_core::prelude::*;
 use s1_client_core::net::remote::host_requests::Listed;
 use s1_protocol::connect::host_request::Status;
@@ -105,7 +105,7 @@ pub async fn list() -> ConnectHostRequestsView {
             requests,
             error: None,
         },
-        Err(error) => ConnectHostRequestsView::failed(code(error).into()),
+        Err(error) => ConnectHostRequestsView::failed(account_code(error).into()),
     }
 }
 
@@ -134,6 +134,6 @@ pub async fn decide(request: ConnectHostRequestView, approve: bool) -> ActionRes
     .await
     {
         Ok(()) => ActionResult::ok(),
-        Err(error) => ActionResult::failed(code(error)),
+        Err(error) => ActionResult::failed(account_code(error)),
     }
 }

@@ -11,6 +11,7 @@ export function SubpageHeader(props: {
   description?: string;
   lead?: JSX.Element;
   editor?: JSX.Element;
+  titleTrailing?: JSX.Element;
   trailing?: JSX.Element;
   back?: () => void;
   disabled?: boolean;
@@ -23,7 +24,7 @@ export function SubpageHeader(props: {
             onPress={() => { if (props.back) props.back(); else leaveSubpage(); }} />
         </ControlRow>
       </If>
-      <SettingsHeader title={props.title} description={props.description} lead={props.lead} editor={props.editor} trailing={props.trailing} />
+      <SettingsHeader title={props.title} description={props.description} lead={props.lead} editor={props.editor} titleTrailing={props.titleTrailing} trailing={props.trailing} />
     </View>
   );
 }

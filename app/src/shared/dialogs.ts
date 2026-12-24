@@ -19,7 +19,7 @@ export type SettingsPage =
 
 export type SettingsSubpage =
   | { kind: "addAgent"; driver?: AgentKind }
-  | { kind: "agent"; id: string; action?: "signIn" | "new" }
+  | { kind: "agent"; id: string; action?: "install" | "signIn" | "new" }
   | { kind: "agentCommand"; id: string }
   | { kind: "browserProfiles" }
   | { kind: "project"; envId: string; projectId: string }

@@ -21,6 +21,7 @@ root="$2"
 case "$3" in
   service) exit 1 ;;
   devices) [ -f "$root/up" ] || exit 1; [ ! -f "$root/devices" ] || cat "$root/devices" ;;
+  connect) [ ! -f "$root/connect" ] || cat "$root/connect" ;;
   environment) printf 'Host\n' ;;
   pair)
     [ -f "$root/up" ] || exit 1
@@ -34,7 +35,7 @@ case "$3" in
     echo "$$" >>"$root/starts"
     touch "$root/up"
     trap 'rm -f "$root/up"; exit 0' TERM
-    while :; do sleep 0.1; done
+    while [ -f "$root/up" ]; do sleep 0.1; done
     ;;
 esac
 "#;
@@ -58,7 +59,7 @@ impl Host {
         Self { dir, ssh }
     }
 
-    async fn release(&self) -> Result<(), Error> {
+    async fn release(&self) -> Result<Released, Error> {
         let farewell = Farewell::StopIfUnused;
         self.ssh.release(&target(), ENVIRONMENT, farewell).await
     }
@@ -77,12 +78,14 @@ impl Host {
     }
 
     async fn reboot(&self) {
-        let pid = self.pid().unwrap();
-        let killed = Command::new("kill").arg(pid.trim()).status().await.unwrap();
-        assert!(killed.success());
-        while self.path(".s1code/up").exists() {
-            tokio::time::sleep(FORWARD_PROBE).await;
-        }
+        let script = r#"kill "$1" && while [ -f "$2" ]; do sleep 0.05; done"#;
+        let stopped = Command::new("sh")
+            .args(["-c", script, "sh", self.pid().unwrap().trim()])
+            .arg(self.path(".s1code/up"))
+            .status()
+            .await
+            .unwrap();
+        assert!(stopped.success());
     }
 
     async fn attach(&self, purpose: Purpose) -> Result<Attached, Error> {
@@ -539,7 +542,7 @@ fn known_machines_and_configured_hosts_are_sorted_and_deduplicated() {
 
 #[tokio::test]
 #[ignore = "needs S1_SSH_TARGET, S1_SSH_TEST_HOME, and a machine that accepts key sign-in from the ssh on PATH"]
-async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
+async fn a_real_machine_is_set_up_released_and_set_up_again() {
     use crate::net::remote;
     let target = std::env::var("S1_SSH_TARGET").unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -555,45 +558,32 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         let invitation = remote::preview_ssh(&target).await.unwrap();
         took("prepared");
         assert_eq!(invitation.link.as_ref().unwrap().origin, previous);
-        let mut saved = remote::confirm(invitation, "SSH test".into())
-            .await
-            .unwrap();
-        saved.validate().unwrap();
+        let mut saved = signed_in(invitation).await;
         took("paired");
         let original = saved.routes[0].link.clone().unwrap();
-        let mut uploaded = false;
-        for step in ["connected", "connected again", "restarted and connected"] {
-            if step.starts_with("restarted") {
-                let farewell = Farewell::StopIfUnused;
-                ssh.release(&host, &saved.id, farewell).await.unwrap();
-                took("stopped");
-            }
-            let base = Default::default();
-            let approach = remote::Approach {
-                recovering: false,
-                eager: true,
-                catchup: remote::Catchup {
-                    base: &base,
-                    threads: Vec::new(),
-                },
-            };
-            let mut status = saved.status();
-            let lease = remote::open(&mut saved, &mut status, &mut None, &approach).await;
-            let lease = lease.unwrap_or_else(|failure| panic!("{step}: {failure} {status:?}"));
-            assert_eq!(lease.route.network, remote::RouteNetwork::Ssh);
-            remote::learn(&mut saved, &lease.descriptor, &lease.route);
-            assert!(saved.routes[0].link.is_some());
-            assert!(status.routes[0].link.is_none());
-            assert!(!serde_json::to_string(&saved).unwrap().contains("127.0.0.1"));
-            if !step.starts_with("restarted") {
-                assert!(Arc::ptr_eq(lease.route.link.as_ref().unwrap(), &original));
-            }
-            took(step);
-            if step == "connected" {
-                uploaded = upload_through_forward(lease, &mut saved).await;
-                took("uploaded");
-            }
-        }
+        let lease = connected(&mut saved).await;
+        assert!(Arc::ptr_eq(lease.route.link.as_ref().unwrap(), &original));
+        took("connected");
+        let uploaded = through_forward(lease, &mut saved, upload).await;
+        assert_eq!(uploaded, Some(true), "file chunks must use the SSH forward");
+        took("uploaded");
+        let lease = connected(&mut saved).await;
+        assert!(Arc::ptr_eq(lease.route.link.as_ref().unwrap(), &original));
+        took("connected again");
+
+        let release = || ssh.release(&host, &saved.id, Farewell::StopIfUnused);
+        assert_eq!(release().await.unwrap(), Released::Borrowed);
+        let mut leaving = saved.clone();
+        through_forward(lease, &mut leaving, leave).await;
+        assert_eq!(release().await.unwrap(), Released::Stopped);
+        took("left and stopped");
+        assert_eq!(release().await.unwrap(), Released::Borrowed);
+        let environment = saved.id.clone();
+        saved = signed_in(remote::preview_ssh(&target).await.unwrap()).await;
+        assert_eq!(saved.id, environment);
+        drop(connected(&mut saved).await);
+        took("set up again and connected");
+
         let saved = remote::save_pairing(&saved).await.unwrap();
         let disabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(false), false)
             .await
@@ -602,7 +592,6 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         assert_eq!(closing, [format!("ssh://{target}")]);
         retire(&saved.id, closing).await.unwrap();
         assert!(!saved.routes[0].link.as_ref().unwrap().running());
-        assert!(uploaded, "file chunks must go through the SSH forward");
         let enabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(true), false)
             .await
             .unwrap();
@@ -615,6 +604,9 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         let reattached = open(&enabled.routes[0].origin, &enabled.id).await.unwrap();
         took("reattached to the daemon that kept running");
         drop(reattached);
+        let mut leaving = enabled.clone();
+        let lease = connected(&mut leaving).await;
+        through_forward(lease, &mut leaving, leave).await;
         remote::remove(&enabled.id).await.unwrap();
         retire(&enabled.id, retiring(&enabled.status(), None))
             .await
@@ -624,17 +616,49 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
     .await;
 }
 
-async fn upload_through_forward(
+async fn signed_in(invitation: crate::net::remote::Invitation) -> crate::net::remote::Saved {
+    let label = "SSH test".into();
+    let saved = crate::net::remote::confirm(invitation, label)
+        .await
+        .unwrap();
+    saved.validate().unwrap();
+    saved
+}
+
+async fn connected(saved: &mut crate::net::remote::Saved) -> crate::net::remote::Lease {
+    use crate::net::remote;
+    let base = Default::default();
+    let approach = remote::Approach {
+        recovering: false,
+        eager: true,
+        catchup: remote::Catchup {
+            base: &base,
+            threads: Vec::new(),
+        },
+    };
+    let mut status = saved.status();
+    let lease = remote::open(saved, &mut status, &mut None, &approach)
+        .await
+        .unwrap_or_else(|failure| panic!("{failure} {status:?}"));
+    assert_eq!(lease.route.network, remote::RouteNetwork::Ssh);
+    remote::learn(saved, &lease.descriptor, &lease.route);
+    assert!(saved.routes[0].link.is_some());
+    assert!(status.routes[0].link.is_none());
+    assert!(!serde_json::to_string(saved).unwrap().contains("127.0.0.1"));
+    lease
+}
+
+async fn through_forward<T>(
     lease: crate::net::remote::Lease,
     saved: &mut crate::net::remote::Saved,
-) -> bool {
+    work: impl AsyncFnOnce(crate::net::SessionHandle) -> T,
+) -> Option<T> {
     use crate::net::{Update, remote};
-    use s1_protocol::attachment::{Attachment, AttachmentKind};
     let (handle, mut inbox) = crate::net::remote_channel();
     let (tx, mut updates) = tokio::sync::mpsc::channel(128);
     let (mut wire, _route) = lease.start(saved, &inbox, &mut saved.status());
     let mut watched = remote::Watched::new();
-    let transfer = async {
+    let done = async {
         loop {
             if let Update::Remote(state) = updates.recv().await.unwrap()
                 && state.phase == remote::Phase::Connected
@@ -643,41 +667,51 @@ async fn upload_through_forward(
                 break;
             }
         }
-        let source = crate::source::Source::from(vec![42; 1024 * 1024]);
-        let sending = remote::Sending {
-            file: Attachment {
-                kind: AttachmentKind::File,
-                id: "local-upload".into(),
-                name: "ssh-test.bin".into(),
-                mime_type: "application/octet-stream".into(),
-                size_bytes: source.size(),
-                source: None,
-            },
-            source,
-            partial: None,
-            urgent: Arc::default(),
-        };
-        let mut transferred = false;
-        let stored = handle
-            .upload(sending, |progress| {
-                transferred |= progress.covered.received() > 0;
-            })
-            .await
-            .unwrap();
-        handle
-            .request::<s1_protocol::ops::AttachmentDiscard>(
-                &s1_protocol::ops::AttachmentDiscardParams {
-                    attachment_ids: vec![stored.id],
-                },
-            )
-            .await
-            .unwrap();
-        transferred
+        work(handle).await
     };
     tokio::select! {
-        result = transfer => result,
-        _ = wire.serve(&mut inbox, &tx, &mut watched) => panic!("forward closed during upload"),
+        result = done => Some(result),
+        _ = wire.serve(&mut inbox, &tx, &mut watched) => None,
     }
+}
+
+async fn leave(handle: crate::net::SessionHandle) {
+    use s1_protocol::ops::{DeviceLeave, Empty};
+    handle.request::<DeviceLeave>(&Empty {}).await.unwrap();
+}
+
+async fn upload(handle: crate::net::SessionHandle) -> bool {
+    use s1_protocol::attachment::{Attachment, AttachmentKind};
+    let source = crate::source::Source::from(vec![42; 1024 * 1024]);
+    let sending = crate::net::remote::Sending {
+        file: Attachment {
+            kind: AttachmentKind::File,
+            id: "local-upload".into(),
+            name: "ssh-test.bin".into(),
+            mime_type: "application/octet-stream".into(),
+            size_bytes: source.size(),
+            source: None,
+        },
+        source,
+        partial: None,
+        urgent: Arc::default(),
+    };
+    let mut transferred = false;
+    let stored = handle
+        .upload(sending, |progress| {
+            transferred |= progress.covered.received() > 0;
+        })
+        .await
+        .unwrap();
+    handle
+        .request::<s1_protocol::ops::AttachmentDiscard>(
+            &s1_protocol::ops::AttachmentDiscardParams {
+                attachment_ids: vec![stored.id],
+            },
+        )
+        .await
+        .unwrap();
+    transferred
 }
 
 fn reply(value: &str, keep: bool) -> Option<Answer> {
@@ -694,7 +728,8 @@ fn asking(prompt: Option<&Arc<Prompt>>, target: &Target) -> Option<Question> {
 async fn asked(target: &Target, expected: impl Fn(Question) -> bool) -> Arc<Prompt> {
     let mut prompts = prompts();
     let ours = |p: &Option<Arc<Prompt>>| asking(p.as_ref(), target).is_some_and(&expected);
-    prompts.wait_for(ours).await.unwrap().clone().unwrap()
+    let shown = tokio::time::timeout(Duration::from_secs(20), prompts.wait_for(ours)).await;
+    shown.expect("nothing was asked").unwrap().clone().unwrap()
 }
 
 #[tokio::test]
@@ -1119,7 +1154,7 @@ async fn a_retained_remote_is_still_owned_when_the_last_forward_was_already_lost
     let farewell = Farewell::StopIfUnused;
     let result = slot.leave(&host.ssh, &remote, ENVIRONMENT, farewell).await;
     if result.is_err() {
-        host.release().await.unwrap()
+        host.release().await.unwrap();
     }
     assert_eq!(saved.as_deref(), Some(ENVIRONMENT));
     assert_eq!(result, Ok(()));
@@ -1165,18 +1200,33 @@ async fn a_closed_forward_is_never_probed_when_confirming_a_pending_invitation()
     }
 }
 
+fn waiting_child() -> Child {
+    Command::new("cat")
+        .stdin(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn closing_a_forward_leaves_no_process_behind() {
+    let invitation = invitation_with_forward("http://127.0.0.1:1".into(), waiting_child());
+    let tunnel = invitation.link.unwrap();
+    assert!(tunnel.running());
+    tunnel.close().await;
+    assert!(!tunnel.running());
+    tunnel.close().await;
+}
+
 #[tokio::test]
 async fn a_live_forward_recovers_a_truncated_descriptor_but_rejects_a_changed_identity() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     assert_ne!(free_port(Some(port)).await.unwrap(), port);
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let child = Command::new("cat")
-        .stdin(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
+    let tunnel = invitation_with_forward(origin, waiting_child())
+        .link
         .unwrap();
-    let tunnel = invitation_with_forward(origin, child).link.unwrap();
     let monitor = Forward::watch(&tunnel);
     let serve = async {
         for id in [
@@ -1229,14 +1279,18 @@ async fn a_new_host_is_trusted_only_by_the_fingerprint_a_person_accepted() {
 known='@known@'
 case "$*" in
   *" -G "*) printf 'hostname first.test\nuser dev\nport 2222\nuserknownhostsfile %s /none\n' "$known"; exit 0 ;;
-  *StrictHostKeyChecking=ask*)
-    question="The authenticity of host 'host.test' can't be established.
+esac
+checking=""
+for word in "$@"; do
+  case "$word" in StrictHostKeyChecking=*) checking="${checking:-${word#*=}}" ;; esac
+done
+if [ "$checking" = ask ]; then
+  question="The authenticity of host 'host.test' can't be established.
 ED25519 key fingerprint is SHA256:new+/9.
 Are you sure you want to continue connecting (yes/no/[fingerprint])? "
-    reply="$("$SSH_ASKPASS" "$question")"
-    if [ "$reply" = SHA256:new+/9 ] && ! grep -q '^\[first.test\]:2222' "$known"; then echo accepted; exit 0; fi
-    ;;
-esac
+  reply="$("$SSH_ASKPASS" "$question")"
+  if [ "$reply" = SHA256:new+/9 ] && ! grep -q '^\[first.test\]:2222' "$known"; then echo accepted; exit 0; fi
+fi
 if grep -q '^\[first.test\]:2222' "$known"; then echo 'REMOTE HOST IDENTIFICATION HAS CHANGED!' >&2; fi
 echo 'Host key verification failed.' >&2
 exit 255
@@ -1347,10 +1401,9 @@ exit 255
 #[tokio::test]
 async fn a_managed_service_outlives_the_app_and_goes_with_its_last_device() {
     let host = Host::new();
-    let managed = DAEMON
-        .replace(
-            "service) exit 1 ;;",
-            r#"service)
+    let managed = DAEMON.replace(
+        "service) exit 1 ;;",
+        r#"service)
     echo "$4" >>"$root/service"
     if [ "$4" = install ]; then
       mkdir -p "$root/runtime"
@@ -1361,21 +1414,21 @@ async fn a_managed_service_outlives_the_app_and_goes_with_its_last_device() {
       while [ -f "$root/up" ]; do sleep 0.05; done
     fi
     ;;"#,
-        )
-        .replace(
-            "  pair)\n",
-            "  pair)\n    [ \"${4:-}\" != --owner ] || { echo owner >>\"$root/refused\"; exit 2; }\n",
-        );
+    );
     host.install(&managed);
     let attached = host.attach(Purpose::Pair).await.unwrap();
     assert_eq!(attached.code.as_deref(), Some("ABCD"));
     assert_eq!(host.pid().unwrap().trim(), "service");
-    assert!(host.path(".s1code/refused").exists());
     let devices = host.path(".s1code/devices");
     std::fs::write(&devices, "a\trevoked\tMac\nb\tpaired\tPhone\n").unwrap();
     host.release().await.unwrap();
     assert!(host.path(".s1code/up").exists());
     std::fs::write(&devices, "a\trevoked\tMac\nb\trevoked\tPhone\n").unwrap();
+    let account = host.path(".s1code/connect");
+    std::fs::write(&account, r#"{"revision":"1","tunnel":"online"}"#).unwrap();
+    host.release().await.unwrap();
+    assert!(host.path(".s1code/up").exists());
+    std::fs::write(&account, r#"{"revision":"2","tunnel":"unlink_pending"}"#).unwrap();
     host.release().await.unwrap();
     assert!(!host.path(".s1code/up").exists());
     assert!(!host.path(".s1code/runtime").exists());

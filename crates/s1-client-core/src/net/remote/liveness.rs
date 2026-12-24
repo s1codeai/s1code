@@ -9,6 +9,7 @@ use super::*;
 const PROBE_INTERVAL: Duration = Duration::from_secs(20);
 const SLOW_LIMIT: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
+const SPARE_LIMIT: Duration = Duration::from_secs(5);
 const WAKE_LIMIT: Duration = Duration::from_secs(15);
 const RESUME_LIMIT: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_secs(1);
@@ -261,7 +262,10 @@ impl Monitor<'_> {
         describe: impl Fn(Route) -> C,
     ) -> Result<Option<Lease>, Failure> {
         let mut next_route_check = now() + BETTER_ROUTE_INTERVAL_MS;
-        let mut restarts = self.wake.borrow().restart;
+        let (mut restarts, mut surveyed) = {
+            let wake = self.wake.borrow();
+            (wake.restart, wake.survey)
+        };
         let mut outstanding: Option<Probe> = None;
         loop {
             let Some(wait) = self.persist().await? else {
@@ -276,6 +280,7 @@ impl Monitor<'_> {
                     if matches!(limit, WAKE_LIMIT | RESUME_LIMIT) {
                         next_route_check = now();
                     }
+                    let limit = self.patience(limit);
                     let Some(probe) = Probe::ask(&self.handle, limit, self.pulse.signs()) else {
                         continue;
                     };
@@ -285,8 +290,12 @@ impl Monitor<'_> {
             self.check_owner().await?;
             match self.settle(&mut probe, &mut restarts, &describe).await? {
                 Settled::Described(desc) => {
+                    let preferred = self.preferred();
                     if !self.learn(*desc).await? {
                         return Ok(None);
+                    }
+                    if self.preferred() != preferred {
+                        next_route_check = now();
                     }
                 }
                 Settled::Answered => (),
@@ -296,6 +305,10 @@ impl Monitor<'_> {
                     return Err(Failure::Timeout);
                 }
                 Settled::Closed => return Ok(None),
+            }
+            let survey = self.wake.borrow().survey;
+            if std::mem::replace(&mut surveyed, survey) != survey {
+                self.survey(&describe).await?;
             }
             let client = http()?;
             if now() >= next_route_check {
@@ -313,6 +326,43 @@ impl Monitor<'_> {
                 );
             }
         }
+    }
+
+    async fn survey<C: Future<Output = Result<Descriptor, Failure>>>(
+        &mut self,
+        describe: &impl Fn(Route) -> C,
+    ) -> Result<(), Failure> {
+        let spare = self
+            .entry
+            .routes
+            .iter()
+            .filter(|route| route.id != self.route.id && route.network != RouteNetwork::Ssh);
+        let checks = spare.map(|route| async {
+            let failure = self.same_host(describe(route.clone()).await).err();
+            (route.id.clone(), failure)
+        });
+        let checked = futures::future::join_all(checks).await;
+        if self.wake.borrow().catalog != *self.catalog {
+            return Ok(());
+        }
+        for (id, failure) in checked {
+            let known = self.status.outcomes.get(&id).and_then(|seen| seen.failure);
+            if known != Some(Failure::Authentication) {
+                let hop = Hop::Discovery;
+                self.status
+                    .outcomes
+                    .insert(id, RouteOutcome { hop, failure });
+            }
+        }
+        let update = Update::Remote(self.status.clone());
+        self.updates
+            .send(update)
+            .await
+            .map_err(|_| Failure::EndpointUnavailable)
+    }
+
+    fn preferred(&self) -> Option<String> {
+        self.entry.routes.first().map(|route| route.id.clone())
     }
 
     async fn persist(&mut self) -> Result<Option<Duration>, Failure> {
@@ -370,6 +420,14 @@ impl Monitor<'_> {
         }
     }
 
+    fn patience(&self, limit: Duration) -> Duration {
+        if self.entry.routes.len() > 1 {
+            limit.min(SPARE_LIMIT)
+        } else {
+            limit
+        }
+    }
+
     fn woken(&self, restarts: &mut u64) -> Duration {
         let seen = self.wake.borrow().restart;
         if std::mem::replace(restarts, seen) == seen {
@@ -420,11 +478,11 @@ impl Monitor<'_> {
                         return Ok(Settled::Closed);
                     }
                     let limit = self.woken(restarts);
-                    probe.vigil.tighten(limit);
+                    probe.vigil.tighten(self.patience(limit));
                     continue;
                 }
                 () = self.handle.slow_request() => {
-                    probe.vigil.tighten(SLOW_LIMIT);
+                    probe.vigil.tighten(self.patience(SLOW_LIMIT));
                     continue;
                 }
                 checked = &mut checking => probe.vigil.route_answered(self.same_host(checked)),
@@ -536,8 +594,10 @@ mod tests {
         passages: Passages,
         events: mpsc::UnboundedSender<ServerMessage>,
         wake: watch::Sender<Wake>,
-        routes: watch::Sender<Vec<String>>,
+        status: watch::Sender<Status>,
         reachable: Result<(), Failure>,
+        checks: Option<mpsc::UnboundedSender<oneshot::Sender<Result<(), Failure>>>>,
+        spare: bool,
     }
 
     fn described() -> Descriptor {
@@ -624,8 +684,10 @@ mod tests {
             passages,
             events,
             wake: watch::channel(Wake::default()).0,
-            routes: watch::channel(Vec::new()).0,
+            status: watch::channel(paired().status()).0,
             reachable: Ok(()),
+            checks: None,
+            spare: false,
         }
     }
 
@@ -642,13 +704,19 @@ mod tests {
         async fn until<T>(&mut self, work: impl Future<Output = T>) -> Result<T, Failure> {
             let home = tempfile::tempdir().unwrap();
             let mut entry = paired();
+            if self.spare {
+                let mut spare = entry.routes[0].clone();
+                spare.id = "https://spare.invalid".into();
+                spare.origin.clone_from(&spare.id);
+                entry.routes.push(spare);
+            }
             let mut persisted = entry.clone();
             let mut status = entry.status();
             let route = entry.routes[0].clone();
             let (updates, mut seen) = mpsc::channel(64);
             let mut wake = self.wake.subscribe();
             let mut watched = Watched::new();
-            let reachable = self.reachable;
+            let (reachable, checks) = (self.reachable, self.checks.clone());
             let monitor = Monitor {
                 base: &Base::default(),
                 handle: self.inbox.probe_handle().unwrap(),
@@ -671,12 +739,24 @@ mod tests {
                     () = async {
                         while let Some(update) = seen.recv().await {
                             if let Update::Remote(status) = update {
-                                let ids = status.routes.into_iter().map(|route| route.id);
-                                self.routes.send_replace(ids.collect());
+                                self.status.send_replace(status);
                             }
                         }
                     } => unreachable!(),
-                    lost = monitor.run(|_| async move { reachable.map(|()| described()) }) => {
+                    lost = monitor.run(|_| {
+                        let asked = checks.as_ref().map(|checks| {
+                            let (answer, answered) = oneshot::channel();
+                            checks.send(answer).unwrap();
+                            answered
+                        });
+                        async move {
+                            let reached = match asked {
+                                Some(answered) => answered.await.unwrap(),
+                                None => reachable,
+                            };
+                            reached.map(|()| described())
+                        }
+                    }) => {
                         Err(lost.err().expect("the monitor only ends on a failure"))
                     }
                     done = work => Ok(done),
@@ -736,31 +816,55 @@ mod tests {
     };
 
     #[tokio::test(start_paused = true)]
-    async fn a_live_connection_learns_a_route_saved_by_someone_else() {
+    async fn a_live_connection_learns_a_route_saved_by_someone_else_and_checks_it_on_request() {
         let mut rig = rig(MBIT);
+        let (asked, mut checks) = mpsc::unbounded_channel();
+        rig.checks = Some(asked);
         let (handle, wake) = (rig.handle.clone(), rig.wake.clone());
-        let mut routes = rig.routes.subscribe();
-        let learned = rig
-            .until(async move {
-                online(&handle).await;
-                let mut saved = paired();
-                let relay = "https://relay.invalid";
-                saved.routes.push(Route {
-                    connect: true,
-                    credential_origin: Some(relay.into()),
-                    id: relay.into(),
-                    origin: relay.into(),
-                    ..saved.routes[0].clone()
-                });
-                let credential = saved.credential.clone();
-                saved.alternates.insert(relay.into(), credential);
-                assert!(catalog::save(None, &mut saved, Some(0)).await.unwrap());
-                wake.send_modify(Wake::reread);
-                routes.wait_for(|ids| ids.len() == 2).await.unwrap().clone()
-            })
-            .await
-            .unwrap();
-        assert_eq!(learned, ["https://host.invalid", "https://relay.invalid"]);
+        let mut status = rig.status.subscribe();
+        let relay = "https://relay.invalid";
+        rig.until(async move {
+            online(&handle).await;
+            let mut saved = paired();
+            saved.routes.push(Route {
+                connect: true,
+                credential_origin: Some(relay.into()),
+                id: relay.into(),
+                origin: relay.into(),
+                ..saved.routes[0].clone()
+            });
+            let credential = saved.credential.clone();
+            saved.alternates.insert(relay.into(), credential);
+            assert!(catalog::save(None, &mut saved, Some(0)).await.unwrap());
+            wake.send_modify(Wake::reread);
+            let learned = status
+                .wait_for(|seen| seen.routes.len() == 2)
+                .await
+                .unwrap();
+            assert_eq!(learned.routes[1].id, relay);
+            drop(learned);
+            wake.send_modify(Wake::survey);
+            let answer = checks.recv().await.unwrap();
+            answer.send(Err(Failure::Refused)).unwrap();
+            let checked = status.wait_for(|seen| seen.outcomes.contains_key(relay));
+            let outcomes = checked.await.unwrap().outcomes.clone();
+            assert_eq!(outcomes.len(), 1);
+            assert_eq!(outcomes[relay].failure, Some(Failure::Refused));
+
+            wake.send_modify(Wake::survey);
+            let answer = checks.recv().await.unwrap();
+            saved.routes.pop();
+            let before = Some(saved.revision);
+            assert!(catalog::save(before, &mut saved, Some(0)).await.unwrap());
+            wake.send_modify(Wake::reread);
+            answer.send(Ok(())).unwrap();
+            while status.borrow_and_update().routes.len() == 2 {
+                assert_eq!(status.borrow().outcomes, outcomes);
+                status.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test(start_paused = true)]
@@ -1009,15 +1113,14 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_wake_or_a_waiting_request_shortens_the_wait_on_a_dead_connection() {
-        for (name, limit, woken) in [
-            ("resume", RESUME_LIMIT, true),
-            (
-                "waiting request",
-                SLOW_LIMIT + Duration::from_secs(6),
-                false,
-            ),
+        let noticed = Duration::from_secs(6);
+        for (name, limit, woken, spare) in [
+            ("resume", RESUME_LIMIT, true, false),
+            ("waiting request", SLOW_LIMIT + noticed, false, false),
+            ("with another route", SPARE_LIMIT + noticed, false, true),
         ] {
             let mut rig = rig(2 * MBIT);
+            rig.spare = spare;
             let handle = rig.handle.clone();
             rig.passages.strike(Fault::Frozen);
             let wake = rig.wake.clone();

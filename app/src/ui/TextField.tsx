@@ -4,7 +4,7 @@ import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import { control } from "./control";
 import { NavRows } from "./ListItem";
-import { fieldFocus, fieldFrame, textFrame } from "./styles";
+import { DialogSubmit, fieldFocus, fieldFrame, textFrame } from "./styles";
 import { Tip } from "./Tip";
 
 export type TextFieldProps = {
@@ -20,6 +20,7 @@ export type TextFieldProps = {
   testID?: string;
   submitOnly?: boolean;
   autoFocus?: boolean;
+  inputRef?: (ref: InputRef) => void;
   failure?: FailureSlot;
   onCommit?: (value: string) => void;
   onEdit?: (value: string) => void;
@@ -33,9 +34,10 @@ export function TextField(props: TextFieldProps) {
     props.onDraft?.(value);
   };
   const failure = props.failure ?? failureSlot();
+  const submitDialog = props.onCommit ? undefined : DialogSubmit();
   const submitBehavior = () => {
     if (props.multiline) return "newline";
-    return props.submitOnly ? "submit" : "blurAndSubmit";
+    return props.submitOnly || submitDialog ? "submit" : "blurAndSubmit";
   };
   const commit = (submit = false) => {
     const next = submit && props.submitOnly ? (draft() ?? props.value) : draft();
@@ -44,6 +46,7 @@ export function TextField(props: TextFieldProps) {
   };
   return (
     <BaseInput
+      ref={props.inputRef}
       testID={props.testID}
       value={draft() ?? props.value}
       placeholder={props.placeholder}
@@ -62,7 +65,7 @@ export function TextField(props: TextFieldProps) {
         if (props.onEdit) props.onEdit(value);
         else type(value);
       }}
-      onSubmit={() => commit(true)}
+      onSubmit={() => (submitDialog ? submitDialog() : commit(true))}
       onBlur={() => commit()}
       class="min-w-0 px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
       classList={{

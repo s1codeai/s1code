@@ -7,7 +7,7 @@ import { cancelPairing, confirmPairing, pairThroughPeer } from "../../store/envi
 import { currentThread, openThread } from "../../store/selection";
 import { allThreads, catalogReady, environmentOf, environments, hostKey, isOnline, LOCAL, threadKey } from "../../store/session";
 import type { PeerLinkView, ThreadView } from "../../store/types";
-import { defaultDeviceName, pairRequest } from "./actions";
+import { defaultDeviceName, openSignInAgain } from "./actions";
 
 export type LinkedTarget = { source: string; envId: string; threadId: string; follow?: boolean };
 export const linkedTarget = signal<LinkedTarget | null>(null);
@@ -60,7 +60,7 @@ export function useLinkedConnection(target: () => LinkedTarget, link: () => Peer
     const current = link();
     if (environmentOf(selected.envId)) return;
     if (manual || !current?.canPair) {
-      pairRequest.set({ expected: selected.envId, address: current?.urls[0] });
+      openSignInAgain(selected.envId, { address: current?.urls[0] });
       return;
     }
     problem.set(null);

@@ -14,6 +14,7 @@ import { MessageStatus } from "./MessageStatus";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export const ROUTINE_DELAY_MS = 800;
+const ROUTE_CHANGE_MS = 4_000;
 
 const behaviour: Record<Delivery, { stuck: boolean; retry: boolean; restore: boolean }> = {
   waiting: { stuck: false, retry: false, restore: true },
@@ -37,6 +38,7 @@ export function DeliveryLine(props: { item: ItemView & { delivery: Delivery } })
   const uploads = watchUploads(() => props.item.attachments.map((file) => file.id));
   const routine = sustained(() => !state().stuck, ROUTINE_DELAY_MS, () => props.item.updatedAt);
   const online = () => isOnline(scope.envId() ?? "");
+  const away = sustained(() => !online(), ROUTE_CHANGE_MS);
   const retryable = () => state().retry && (online() || props.item.delivery !== "unconfirmed");
   const progress = () => {
     const percent = uploadPercent(Object.values(uploads()));
@@ -69,7 +71,7 @@ export function DeliveryLine(props: { item: ItemView & { delivery: Delivery } })
     else report(result);
   };
   return (
-    <If when={online() ? state().stuck || routine() : state().stuck && state().restore}>
+    <If when={away() ? state().stuck && state().restore : state().stuck || routine()}>
       <MessageStatus actions={retryable() || state().restore} testID={scopedTestId(scope, `delivery-${props.item.itemId}`)}>
         <Txt size="small" shrink tabular tone={state().stuck ? "warning" : "3"}>{texts[props.item.delivery]()}</Txt>
         <If when={retryable()}>

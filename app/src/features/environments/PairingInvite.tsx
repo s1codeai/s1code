@@ -157,6 +157,7 @@ export function CreateLinkDialog(props: { envId: string; name: string; choices: 
       title={t("sharing.createTitle", { name: props.name })} titleLines={2}
       dismissLabel={link() === null ? t("common.cancel") : t("common.close")}
       dismissTestID={link() === null ? "sharing-create-cancel" : "sharing-create-close"}
+      onSubmit={() => void create()}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}

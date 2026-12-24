@@ -345,7 +345,6 @@ export function SettingsView() {
     if (focused) narrowNav.set(false);
   });
   keymap.bind(shortcuts.close, () => {
-    if (dialogShown()) return;
     if (query()) updateSearch("");
     else if (isNarrow() && !narrowNav()) backToSettingsNav();
     else if (!leaveSubpage()) closeSettings();

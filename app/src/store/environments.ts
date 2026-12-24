@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import type { ActionResult, ComputerAccess, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, SshPromptView } from "./types";
+import type { ActionResult, ComputerAccess, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, SshPromptView, SshStage } from "./types";
 
 const blankToNull = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -12,14 +12,16 @@ export const previewSshPairing = (host: string, user: string, port: string, expe
   Client.previewSshPairing(host.trim(), user.trim(), port.trim(), expectedEnvId ?? null);
 export const cancelSshPreview = () => Client.cancelSshPreview();
 export const onSshPrompts = (receive: (prompts: SshPromptView[]) => void) => Client.onSshPrompts(receive);
-export const answerSshPrompt = (id: string, answer: string | null) => Client.answerSshPrompt(id, answer);
+export const answerSshPrompt = (id: string, answer: string | null, keep: boolean) => Client.answerSshPrompt(id, answer, keep);
+export const onSshStage = (receive: (stage: SshStage | null | undefined) => void) => Client.onSshStage(receive);
 export const sshHosts = (): Promise<string[]> => Client.sshHosts();
 export const openPairingUrl = (raw: string) => Client.openPairingUrl(raw);
 export const confirmPairing = (attemptId: string, deviceName: string, access: ComputerAccess = "oneWay"): Promise<ActionResult> =>
   Client.confirmPairing(attemptId, deviceName.trim(), access);
 export const inviteComputer = (): Promise<IssuedPairingLink> => Client.inviteComputer();
 export const waitForComputer = (id: string): Promise<ActionResult> => Client.waitForComputer(id);
-export const setTailnetAccess = (enabled: boolean): Promise<ActionResult> => Client.setTailnetAccess(enabled);
+export const setTailnetAccess = (envId: string, enabled: boolean): Promise<ActionResult> => Client.setTailnetAccess(envId, enabled);
+export const checkEnvironmentRoutes = (envId: string) => Client.checkEnvironmentRoutes(envId);
 export const cancelPairing = (attemptId: string) => Client.cancelPairing(attemptId);
 export const retryEnvironment = (envId: string): ActionResult => Client.retryEnvironment(envId);
 export const forgetEnvironment = (envId: string): Promise<ActionResult> => Client.forgetEnvironment(envId);

@@ -66,6 +66,7 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   sshHostUnknown: () => t("remote.failure.sshHostUnknown"),
   sshHostChanged: () => t("remote.failure.sshHostChanged"),
   sshPlatform: () => t("remote.failure.sshPlatform"),
+  sshDownload: () => t("remote.failure.sshDownload"),
   sshSetup: () => t("remote.failure.sshSetup"),
   unknown: () => t("connection.offline"),
 };
@@ -98,9 +99,12 @@ const connectionStates: Record<Connection, () => string> = {
 export const needsReconnect = (env: EnvironmentView | undefined) =>
   env?.connection === "offline" || env?.connection === "reconnecting";
 
+export const isUnlinked = (env: EnvironmentView) => env.connection !== "online" && env.failure === "notLinked";
+
 export function connectionState(env: EnvironmentView | undefined): string {
   if (!env) return t("connection.offlineShort");
   if (env.kind === "remote" && !env.enabled) return t("remote.off");
+  if (isUnlinked(env)) return failureDetail("notLinked");
   return connectionStates[env.connection]();
 }
 
@@ -108,5 +112,6 @@ export function connectionDetail(env: EnvironmentView | undefined): string {
   if (!env) return t("transport.local");
   if (env.kind === "remote" && !env.enabled) return t("remote.off");
   if (env.restoreError && env.connection !== "online") return failureText(env.restoreError);
+  if (isUnlinked(env)) return failureDetail("notLinked");
   return connectionDetails[env.connection](env);
 }

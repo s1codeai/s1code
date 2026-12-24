@@ -1,10 +1,10 @@
-import { openUrl, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
 import { finishingWelcome } from "./visit";
 import { providerSummary } from "../settings/providers/status";
-import { agentSetup, browserSignIn, FIRST_CLASS, installGuides, SetupPanel } from "../settings/providers/Setup";
+import { agentSetup, browserSignIn, InstallButton, SetupPanel } from "../settings/providers/Setup";
 import { openProviderSettings } from "../settings/providers/selection";
 import { turnOnProvider } from "../../store/onboarding";
 import { hasPermission, LOCAL } from "../../store/session";
@@ -50,13 +50,10 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
         const testID = `welcome-install-${agentId}`;
         if (kind === "fake") return;
         if (kind === "acp" || agentSettings(agentId, LOCAL).binaryPath.trim()) {
-          return <Button variant="outline" label={t("settings.provider.locate")} testID={testID}
+          return <Button variant={variant} label={t("settings.provider.locate")} testID={testID}
             onPress={() => openProviderSettings({ envId: LOCAL, agentId, action: "locate" })} />;
         }
-        return FIRST_CLASS.includes(kind)
-          ? <Button variant={variant} label={t("welcome.agent.install")} onPress={() => void setup.runInstall()} testID={testID} />
-          : <Button variant="outline" icon="external" label={t("settings.provider.installGuide")} testID={testID}
-              onPress={() => void openUrl(installGuides[kind])} />;
+        return <InstallButton agent={props.agent} variant={variant} testID={testID} onPress={() => void setup.runInstall()} />;
       }
       case "unauthenticated":
         if (browserSignIn(kind)) return <Button variant={variant} label={t("welcome.agent.signInAction")} onPress={() => void setup.runAuth()} testID={`welcome-sign-in-${props.agent.agentId}`} />;
@@ -82,7 +79,7 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
           />
         </View>
         <If when={setup.busy()} else={action()}>
-          <Button label={t("common.cancel")} onPress={setup.cancel} testID={`welcome-cancel-${props.agent.agentId}`} />
+          <Button label={setup.cancelLabel()} onPress={setup.cancel} testID={`welcome-cancel-${props.agent.agentId}`} />
         </If>
       </View>
       <SetupPanel envId={LOCAL} agent={props.agent} setup={setup} testID="welcome" />

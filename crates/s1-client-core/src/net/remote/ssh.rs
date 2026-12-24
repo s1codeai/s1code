@@ -1,6 +1,8 @@
 use std::fmt;
+use std::future::poll_fn;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::Stdio;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -265,6 +267,13 @@ enum Farewell {
     StopIfUnused,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Released {
+    Stopped,
+    Borrowed,
+    Kept,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Attached {
     environment: String,
@@ -284,7 +293,8 @@ impl From<Error> for Failure {
             Error::Unreachable => Self::EndpointUnavailable,
             Error::Timeout => Self::Timeout,
             Error::Platform => Self::SshPlatform,
-            Error::Download | Error::Start => Self::SshSetup,
+            Error::Download => Self::SshDownload,
+            Error::Start => Self::SshSetup,
             Error::Failed(_) => Self::EndpointUnavailable,
         }
     }
@@ -653,7 +663,7 @@ impl Ssh {
         target: &Target,
         expected: &str,
         farewell: Farewell,
-    ) -> Result<(), Error> {
+    ) -> Result<Released, Error> {
         let key = auth::Key::existing(&self.keys, target);
         let public = key.as_ref().and_then(|key| key.public().ok());
         let mode = match farewell {
@@ -667,20 +677,19 @@ impl Ssh {
             public.as_deref().unwrap_or_default(),
         ];
         let output = self.run(target, &RELEASE, &args, COMMAND_TIMEOUT).await?;
-        if !output.lines().any(|line| {
-            matches!(
-                line.trim_end(),
-                "s1-attach release stopped"
-                    | "s1-attach release borrowed"
-                    | "s1-attach release kept"
-            )
-        }) || output
+        if output
             .lines()
             .any(|line| line.starts_with("s1-attach error "))
         {
             return Err(Error::Start);
         }
-        Ok(())
+        let released = output.lines().find_map(|line| match line.trim_end() {
+            "s1-attach release stopped" => Some(Released::Stopped),
+            "s1-attach release borrowed" => Some(Released::Borrowed),
+            "s1-attach release kept" => Some(Released::Kept),
+            _ => None,
+        });
+        released.ok_or(Error::Start)
     }
 
     async fn forward(
@@ -875,17 +884,14 @@ impl Tunnel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
-        {
-            let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
-            if matches!(child.try_wait(), Ok(None)) {
-                let _ = child.start_kill();
-            }
-        }
+        let child = || self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = child().start_kill();
         if let Some(mut borrowed) = borrowed
             && let Some(wait) = borrowed.cancel()
         {
             let _ = wait.await;
         }
+        let _ = poll_fn(|cx| pin!(child().wait()).poll(cx)).await;
     }
 
     pub(super) async fn describe(

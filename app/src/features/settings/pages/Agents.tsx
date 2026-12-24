@@ -24,8 +24,9 @@ import { AddAgentPage } from "../providers/AddAgent";
 import { CommandPage } from "../providers/CommandPage";
 import { recheckAgents } from "../providers/recheck";
 import { locateAgent } from "../providers/selection";
-import { accountProblem, checkedLabel, missing, providerSummary, signedOut } from "../providers/status";
+import { accountProblem, checkedLabel, missing, notInstalled, providerSummary, signedOut } from "../providers/status";
 import { supportsLogin } from "../providers/Login";
+import { InstallButton } from "../providers/Setup";
 import { LinkRow, SelectRow, settingText, SwitchRow } from "../rows";
 import { ControlRow } from "../../../ui/ControlRow";
 import { settingsMachineChoice, SettingsScope } from "../SettingsScope";
@@ -43,13 +44,14 @@ const open = (agent: AgentView) => openSubpage({ kind: "agent", id: agent.agentI
 
 function AccountRow(props: { agent: AgentView; nested: boolean; now: number }) {
   const id = () => props.agent.agentId;
-  const problem = () => accountProblem(props.agent);
+  const problem = () => accountProblem(props.agent, env());
+  const absent = () => notInstalled(props.agent, env());
   return (
     <SettingRow
       testID={`provider-row-${id()}`}
       title={props.nested ? accountTitle(props.agent) : props.agent.name}
       status={problem()}
-      description={providerSummary(props.agent, false)}
+      description={absent() ? t("settings.status.missing") : providerSummary(props.agent, false)}
       nested={props.nested}
       leading={
         <If when={props.nested} else={<AgentLogo kind={props.agent.kind} size={18} />}>
@@ -66,8 +68,13 @@ function AccountRow(props: { agent: AgentView; nested: boolean; now: number }) {
           onPress={() => openSubpage({ kind: "agent", id: id(), action: "signIn" })} />
       </If>
       <If when={missing(props.agent)}>
-        <Button variant="outline" label={t("settings.provider.locate")} disabled={!writable()} testID={`provider-fix-${id()}`}
-          onPress={() => locateAgent(id(), env())} />
+        <If when={absent()} else={
+          <Button variant="outline" label={t("settings.provider.locate")} disabled={!writable()} testID={`provider-fix-${id()}`}
+            onPress={() => locateAgent(id(), env())} />
+        }>
+          <InstallButton agent={props.agent} variant="outline" disabled={!writable()} testID={`provider-fix-${id()}`}
+            onPress={() => openSubpage({ kind: "agent", id: id(), action: "install" })} />
+        </If>
       </If>
       <Switch
         testID={`provider-toggle-${id()}`}

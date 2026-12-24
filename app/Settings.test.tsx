@@ -37,83 +37,77 @@ for (const platform of desktops) {
 }
 
 for (const [locale, reason] of [
-  ["en", "This daemon was started by hand, so restart it where you started it"],
-  ["zh-CN", "这个 Daemon 是手动启动的，请在启动它的地方重启"],
+  ["en", "s1code was started by hand here, so restart it where you started it"],
+  ["zh-CN", "这里的 s1code 是手动启动的，请在启动它的地方重启"],
 ] as const) {
   test(`a daemon that cannot restart itself disables Restart and says why in ${locale}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 10000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-machines");
-    await app.waitFor("id:env-map");
+    await app.waitFor("id:env-map-details");
     await app.waitFor(`text:${reason}`);
+    await app.press("id:env-remote-menu-local");
+    await app.waitFor("id:env-restart");
     expect(app.enabled("id:env-restart")).toBe(false);
   });
 }
 
 for (const platform of desktops) {
-  test(`a desktop can invite or join from the same heading and open sharing settings on ${platform}`, async () => {
+  test(`a desktop explains what to turn on before it can make a link for another computer on ${platform}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale: "en" } });
     await app.waitFor("id:sidebar", { timeout: 10000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-machines");
     await app.waitFor("id:env-local-switch");
     await app.press("id:machines-add");
-    await app.waitFor("id:add-machine-invite");
-    await app.press("id:add-machine-invite");
-    await app.waitFor("id:computer-invite-dialog");
-    await app.waitFor("id:computer-needs-sharing");
-    expect(app.shows("id:sharing-copy-link")).toBe(false);
-    await app.press("id:computer-open-sharing");
-    await app.waitFor("id:computer-invite-dialog", { state: "gone" });
-    await app.waitFor("id:sharing-network-row");
-    await app.press("id:machines-add");
-    await app.waitFor("id:add-machine-invite");
-    await app.press("id:add-machine-invite");
-    await app.waitFor("id:computer-needs-sharing");
-    await app.press("id:computer-invite-close");
-    await app.waitFor("id:computer-invite-dialog", { state: "gone" });
-    await app.press("id:add-machine-link");
-    await app.waitFor("id:pair-link");
-    await app.press("id:pair-cancel");
-    await app.waitFor("id:pair-dialog", { state: "gone" });
+    await app.waitFor("id:add-machine");
+    await app.press("id:add-machine-way-link");
+    await app.press("id:add-machine-make-link");
+    await app.waitFor("id:add-machine-unreachable");
+    expect(app.shows("id:add-machine-invite-copy")).toBe(false);
+    await app.press("id:add-machine-dismiss");
+    await app.waitFor("id:add-machine-link-form");
+    await app.press("id:add-machine-dismiss");
+    await app.waitFor("id:add-machine", { state: "gone" });
+    await app.waitFor("id:way-lan >> id:sharing-network");
     expect(missingKeys(app.texts())).toEqual([]);
   });
 
-  for (const [locale, reason] of [
-    ["en", "Enter a host like me@server"],
-    ["zh-CN", "请输入主机，例如 me@server"],
+  for (const [locale, portReason, hostReason] of [
+    ["en", "Enter a port between 1 and 65535.", "Check the address. It looks like 203.0.113.10 or server.example.com."],
+    ["zh-CN", "请输入 1 到 65535 之间的端口号。", "地址格式不对，应类似 203.0.113.10 或 server.example.com。"],
   ] as const) {
-    test(`adding an SSH host validates optional overrides and switches back to a pairing link in ${locale} on ${platform}`, async () => {
+    test(`the SSH form checks what was typed and keeps it while another way is open in ${locale} on ${platform}`, async () => {
       const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
       await app.waitFor("id:sidebar", { timeout: 10000 });
       await app.press("id:nav-settings");
       await app.press("id:settings-nav-machines");
-      await app.waitFor("id:env-map");
       await app.press("id:machines-add");
       await app.waitFor("id:add-machine-ssh");
-      await app.press("id:add-machine-ssh");
-      await app.waitFor("id:pair-dialog");
       expect(missingKeys(app.texts())).toEqual([]);
-      expect(app.enabled("id:pair-continue")).toBe(false);
-      await app.waitFor("id:pair-ssh-user");
-      await app.type("id:pair-link", "me@server");
-      await app.type("id:pair-ssh-port", "65536");
-      await app.waitFor("id:pair-error");
-      expect(app.enabled("id:pair-continue")).toBe(false);
-      await app.press("id:pair-method-link");
-      await app.waitFor("id:pair-ssh-user", { state: "gone" });
-      await app.type("id:pair-link", "example.test");
-      await app.waitFor("id:pair-code");
-      await app.press("id:pair-method-ssh");
-      await app.waitFor("id:pair-ssh-port");
-      expect(app.enabled("id:pair-continue")).toBe(false);
-      await app.type("id:pair-link", "me@-server");
-      expect(app.shows("id:pair-code")).toBe(false);
-      await app.press("id:pair-continue");
-      await app.waitFor(`id:pair-dialog >> text:${reason}`);
-      await app.press("id:pair-cancel");
-      await app.waitFor("id:pair-dialog", { state: "gone" });
+      expect(app.enabled("id:add-machine-submit")).toBe(false);
+      const height = app.layout("id:add-machine-ssh")!.y;
+      await app.type("id:add-machine-host", "me@-server");
+      expect(app.enabled("id:add-machine-submit")).toBe(true);
+      await app.type("id:add-machine-port", "65536");
+      await app.waitFor(`id:add-machine >> text:${portReason}`);
+      expect(app.enabled("id:add-machine-submit")).toBe(false);
+      await app.press("id:add-machine-way-link");
+      await app.waitFor("id:add-machine-ssh", { state: "gone" });
+      await app.type("id:add-machine-link", "example.test");
+      await app.waitFor("id:add-machine-code");
+      expect(app.enabled("id:add-machine-submit")).toBe(false);
+      await app.press("id:add-machine-way-ssh");
+      await app.waitFor(`id:add-machine >> text:${portReason}`);
+      expect(app.shows("id:add-machine-code")).toBe(false);
+      await app.clear("id:add-machine-port");
+      await app.waitFor("id:add-machine-error", { state: "gone" });
+      expect(app.layout("id:add-machine-ssh")!.y).toBe(height);
+      await app.press("id:add-machine-submit");
+      await app.waitFor(`id:add-machine >> text:${hostReason}`);
+      await app.press("id:add-machine-dismiss");
+      await app.waitFor("id:add-machine", { state: "gone" });
     });
   }
 }
@@ -126,7 +120,7 @@ test("without this computer the map lists only remote machines and the empty sta
   await app.waitFor("id:computer-off >> text:This computer is off");
   expect(app.shows("id:computer-off-settings")).toBe(true);
   expect(app.shows("id:computer-off-add")).toBe(true);
-  expect(app.shows("id:add-machine")).toBe(true);
+  expect(app.shows("id:machines-add")).toBe(true);
 });
 
 test("the machine map shows one link per machine and opens the chosen machine below it", async () => {
@@ -140,19 +134,13 @@ test("the machine map shows one link per machine and opens the chosen machine be
   await app.press("id:env-map-node-build");
   const details = "id:env-map-details";
   await app.waitFor(`${details} >> id:env-diagnosis-build`);
-  await app.waitFor(`${details} >> id:env-route-build-lan`);
-  await app.waitFor(`${details} >> text:/retrying in \\d+s · attempt 3/`);
+  await app.waitFor(`${details} >> id:env-ways-build >> id:way-lan`);
+  await app.waitFor(`${details} >> text:/trying again in \\d+/`);
   expect(app.shows(`${details} >> id:env-remote-retry-build`)).toBe(true);
-  expect(app.shows(`${details} >> id:env-route-add-build`)).toBe(true);
+  expect(app.shows(`${details} >> id:way-ssh-set-up`)).toBe(true);
   expect(app.layout(details)!.y).toBeGreaterThan(app.layout("id:env-map")!.y);
-  await app.press("id:machines-add");
-  await app.waitFor("id:add-machine");
-  await app.waitFor(details, { state: "gone" });
   await app.press("id:env-map-node-studio");
-  await app.waitFor(`${details} >> id:env-connection-options-studio`);
-  expect(app.shows("id:env-ssh-studio")).toBe(false);
-  await app.press("id:env-connection-options-studio");
-  await app.waitFor(`${details} >> id:env-route-tailnet`);
+  await app.waitFor(`${details} >> id:env-ways-studio >> id:way-tailnet >> text:In use`);
   await app.setViewport(480, 900);
   await app.waitFor("id:env-map-wire-studio-up", { state: "gone" });
   await app.waitFor("id:env-map-node-studio");
@@ -160,19 +148,53 @@ test("the machine map shows one link per machine and opens the chosen machine be
   await app.waitFor("id:env-map-wire-studio-up");
 });
 
-test("a machine that left the account offers removal without a reconnect spinner", async () => {
+test("a crowded map can be searched and Escape clears the search first", async () => {
+  const app = await open("./CrowdedMapHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await app.type("id:env-map-search", "render");
+  await app.waitFor("id:env-map >> text:1/1");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:env-map-details >> id:env-remote-crowd-0");
+  await app.clear("id:env-map-search");
+  await app.type("id:env-map-search", "missing");
+  await app.waitFor("id:env-map >> text:No match");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:env-map-count", { state: "gone" });
+  expect(app.shows("id:env-remote-crowd-0")).toBe(true);
+});
+
+test("a machine reached in several ways lists each way with its own state and keeps the last one", async () => {
+  const app = await open("./EnvironmentHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await app.press("id:env-map-node-studio");
+  const ways = "id:env-ways-studio";
+  await app.waitFor(`${ways} >> id:way-tailnet >> text:In use`);
+  for (const [way, state] of [["way-ssh", "Ready"], ["way-connect", "Ready"], ["way-lan", "Not working now: Connection timed out"], ["way-public", "Sign-in expired"]] as const) {
+    await app.waitFor(`${ways} >> id:${way} >> text:${state}`);
+  }
+  await app.press("id:way-ssh-menu");
+  await app.waitFor("id:way-ssh-first");
+  expect(app.enabled("id:way-ssh-remove")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("id:env-map-node-build");
+  await app.press("id:env-ways-build >> id:way-lan-menu");
+  await app.waitFor("id:way-lan-remove");
+  expect(app.enabled("id:way-lan-remove")).toBe(false);
+});
+
+test("a machine that left the account can be added again or removed, without a reconnect spinner", async () => {
   const app = await open("./EnvironmentHarness.tsx", { reducedMotion: true, platform: "macos", width: 480, height: 900, storage: { locale: "en" } });
   await app.press("id:env-map-node-unlinked");
   const row = "id:env-remote-unlinked";
   await app.waitFor(`${row} >> id:env-remote-status-unlinked`);
-  expect(app.texts()).toContain("This machine is no longer linked to the account");
+  expect(app.texts()).toContain("No longer in your account");
   expect(app.shows(`${row} >> id:env-status-glyph-spin`)).toBe(false);
-  expect(app.shows(`${row} >> id:env-status-glyph-destructive`)).toBe(true);
+  expect(app.shows(`${row} >> id:env-status-glyph-warning`)).toBe(true);
+  expect(app.shows(`${row} >> text:Add it again, or remove it from this list`)).toBe(true);
+  expect(app.shows("id:env-remote-add-again-unlinked")).toBe(true);
+  expect(app.shows("id:env-remote-retry-unlinked")).toBe(false);
   await app.press("id:env-remote-menu-unlinked");
   await app.press("id:env-remote-forget-unlinked");
-  await app.waitFor("id:confirm-dialog >> text:Remove Old workstation from this device?");
-  expect(app.texts().some((text) => text.includes("It’s no longer on your S1 Connect account."))).toBe(true);
-  expect(app.texts().some((text) => text.includes("Reverse access and agent links stay in place."))).toBe(true);
+  await app.waitFor("id:confirm-dialog >> text:Remove Old workstation?");
+  expect(app.shows("id:env-ways-unlinked >> id:way-connect >> text:No longer in your account")).toBe(true);
   await app.press("id:confirm-cancel");
   await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.shows(row)).toBe(true);
@@ -212,6 +234,9 @@ test("client preferences persist and search jumps to a specific row", async () =
   await app.press("id:settings-result-settings.env.keepAwake");
   await app.waitFor("id:settings-page-machines");
   expect(app.shows("id:setting-keep-awake")).toBe(true);
+  await app.type("id:settings-search", "local network");
+  await app.press("id:settings-result-route.lan");
+  await app.waitFor("id:way-lan >> id:sharing-network");
   await app.type("id:settings-search", "侧聊");
   await app.press("id:settings-result-settings.key.newSideChat");
   await app.waitFor("id:settings-row-settings.key.newSideChat");

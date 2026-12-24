@@ -1,6 +1,6 @@
 import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatClock, joinDots } from "../../i18n/format";
+import { formatClock, joinDots, joinSentences } from "../../i18n/format";
 import { toggled } from "../../lib/collections";
 import { task, watch } from "../../lib/reactive";
 import { forMachines, peerHealth, peerKey, type PeerDirection, type PeerLists } from "./map/peerLines";
@@ -25,7 +25,7 @@ import { busyStatus, errorStatus, StatusLine, warningStatus } from "../../ui/Sta
 import { rowHover, settingCell } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { pairRequest, defaultDeviceName, includesPairingCode, retry, toggleEnabled } from "./actions";
+import { addRequest, defaultDeviceName, includesPairingCode, retry, toggleEnabled } from "./actions";
 import { corner } from "../../ui/control";
 import { Target, settingText } from "../settings/rows";
 
@@ -427,10 +427,10 @@ export function BatchDialog(props: {
     const linked = outcomes.filter((outcome) => !outcome.error).length;
     const partial = outcomes.filter((outcome) => !!outcome.returnError).length;
     const failed = outcomes.length - linked;
-    const text = [
+    const text = joinSentences([
       failed ? t("peer.batchSummary", { linked, total: outcomes.length }) : t("peer.batchDone"),
       partial ? t("peer.batchReverseFailed", { count: partial }) : "",
-    ].filter(Boolean).join(" ");
+    ]);
     return failed || partial ? warningStatus(text) : { tone: "neutral" as const, text };
   };
   const status = () => {
@@ -521,7 +521,7 @@ export function UnlinkButton(props: {
 }
 
 export function addLinkedMachine(source: string, target: string) {
-  pairRequest.set({ incoming: pairThroughPeer(source, target, defaultDeviceName()) });
+  addRequest.set({ incoming: pairThroughPeer(source, target, defaultDeviceName()) });
 }
 
 export function LinkedMachines(props: { env: EnvironmentView; directory: PeerLists; refresh: () => void }) {

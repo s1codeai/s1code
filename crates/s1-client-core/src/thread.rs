@@ -907,6 +907,7 @@ mod tests {
                 text: text.into(),
                 client_msg_id: Some(ClientMsgId::from_raw(text)),
                 delegated_from: None,
+                moved_from: None,
                 attachments: Vec::new(),
                 context: None,
             },

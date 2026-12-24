@@ -5,7 +5,7 @@ use super::{
     *,
 };
 pub(super) use grants::forget;
-use s1_protocol::connect::{Endpoint, Link, ListedEnvironment};
+use s1_protocol::connect::{Endpoint, Link, ListedEnvironment, PROVISIONING_LIMIT};
 use s1_transport::ConnectTransport;
 use serde_json::{Value, json};
 
@@ -64,8 +64,9 @@ async fn request<T: serde::de::DeserializeOwned>(
     url: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    limit: Duration,
 ) -> Result<T, Failure> {
-    let (status, data) = fetch(&http()?, method, url, headers, body, HTTP_LIMIT).await?;
+    let (status, data) = fetch(&http()?, method, url, headers, body, limit).await?;
     decode(status, &data)
 }
 
@@ -104,6 +105,17 @@ impl Account {
         path: &str,
         body: Vec<u8>,
     ) -> Result<T, Failure> {
+        self.account_request_within(HTTP_LIMIT, method, path, body)
+            .await
+    }
+
+    async fn account_request_within<T: serde::de::DeserializeOwned>(
+        &self,
+        limit: Duration,
+        method: &str,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<T, Failure> {
         request(
             method,
             format!("{}{path}", self.config.relay),
@@ -112,6 +124,7 @@ impl Account {
                 ("content-type".into(), "application/json".into()),
             ],
             body,
+            limit,
         )
         .await
     }
@@ -204,7 +217,8 @@ impl Discovery {
                     account.adopt(env, origin).await?;
                     return Ok(Some(DiscoveryUpdate::Saved));
                 };
-                if account.join(&saved.id, &origin).await? {
+                let missing = saved.over_relay(account.transport(), &origin)?.is_some();
+                if missing && account.join(&saved.id, &origin).await? {
                     return Ok(Some(DiscoveryUpdate::Saved));
                 }
                 Ok::<_, Failure>((online && saved.uses_relay(account, &origin)).then(|| {
@@ -336,7 +350,8 @@ impl Account {
     }
     pub async fn register(&self, proof: &str) -> Result<Link, Failure> {
         let link: Link = self
-            .account_request(
+            .account_request_within(
+                PROVISIONING_LIMIT,
                 "POST",
                 "/v1/client/environment-links",
                 json_body(json!({"managedTunnelsEnabled":true,"proof":proof}))?,
@@ -347,17 +362,15 @@ impl Account {
         }
         Ok(link)
     }
-    pub async fn remove_link(&self, id: &str, expected_user: Option<&str>) -> Result<(), Failure> {
-        let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
-        let mut path = format!("/v1/client/environment-links/{id}");
-        if let Some(user) = expected_user {
-            let query = serde_urlencoded::to_string([("cloudUserId", user)])
-                .map_err(|_| Failure::InvalidLink)?;
-            path.push('?');
-            path.push_str(&query);
+    pub async fn remove_link(&self, id: &str) -> Result<bool, Failure> {
+        #[derive(Deserialize)]
+        struct Removal {
+            ok: bool,
         }
-        let _: Value = self.account_request("DELETE", &path, vec![]).await?;
-        Ok(())
+        let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
+        let path = format!("/v1/client/environment-links/{id}");
+        let removal: Removal = self.account_request("DELETE", &path, vec![]).await?;
+        Ok(removal.ok)
     }
 
     async fn status(

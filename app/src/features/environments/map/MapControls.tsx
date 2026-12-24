@@ -10,11 +10,10 @@ import { Popover } from "../../../ui/Popover";
 import { watch } from "../../../lib/reactive";
 import { machineName } from "../../../shared/names";
 import type { EnvironmentView } from "../../../store/types";
-import { focusRing } from "../../../ui/styles";
+import { floating, focusRing } from "../../../ui/styles";
 import { SearchField } from "../../../ui/TextField";
 import { Tip } from "../../../ui/Tip";
 import { Txt } from "../../../ui/Txt";
-import { TwoWayArrows } from "./PeerPaths";
 import type { LinkGesture } from "./linkGesture";
 
 export function LinkHandle(props: {
@@ -30,19 +29,19 @@ export function LinkHandle(props: {
     <View testID={`env-map-handle-${props.id}`} role="button" accessibilityLabel={label()} accessibilityDescription={t("peer.drag")}
       focusable class={`group absolute -right-3.5 ${control[28].square} items-center justify-center ${corner.round} cursor-grab ${focusRing}`}
       style={{ top: props.top - 14 }}
-      tooltip={<Tip label={label()} detail={t("peer.drag")} suppressed={!!props.drag.preview()} />}
+      tooltip={<Tip label={label()} detail={t("map.handleHint")} suppressed={!!props.drag.preview()} />}
       onStartShouldSetResponder={() => !props.drag.active()}
       onResponderGrant={grant} onResponderMove={props.drag.move}
       onResponderRelease={props.drag.release} onResponderTerminate={props.drag.cancel} onResponderTerminationRequest={() => false}
       onPress={(event) => { if (!event.clickCount) props.open(); }}>
-      <View class="pointer-events-none size-5 items-center justify-center rounded-full bg-link border border-raised transition-transform group-hover:scale-110 motion-reduce:scale-100">
-        <Icon name="plus" size={14} tone="on-ink" />
+      <View class="pointer-events-none size-5 items-center justify-center rounded-full bg-raised border border-line-2 transition-transform group-hover:scale-110 group-hover:border-fg-4 motion-reduce:scale-100">
+        <Icon name="plus" size={14} tone="3" hoverTone="1" />
       </View>
     </View>
   );
 }
 
-function MapHelp() {
+export function MapHelp() {
   const open = signal(false);
   return (
     <Popover open={open()} onOpenChange={open.set} align="end" size="large"
@@ -57,28 +56,20 @@ function MapHelp() {
   );
 }
 
-export function MapToolbar(props: {
+export function MapSearch(props: {
   query: string;
   change: (value: string) => void;
   find: () => void;
   next: () => void;
   matches: number;
   found: number;
-  selected: number;
-  sources: EnvironmentView[];
-  batch: (source: EnvironmentView) => void;
-  clear: () => void;
-  multiple: boolean;
 }) {
   const focused = signal(false);
   const composing = signal(false);
   const capture = computed(() => focused() && !composing() && !!props.query);
   watch(capture, (active) => active ? keymap.bind("escape", () => props.change(""), { when: "always", forFocus: true }) : undefined);
-  const single = () => props.sources.length === 1 ? props.sources[0] : undefined;
-  const multi = () => t("map.batch");
-  const tip = () => <Tip label={multi()} detail={t("map.multipleHint")} />;
   return (
-    <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line-1 px-3 py-1.5">
+    <View class="flex-row border-b border-line-1 px-3 py-1.5">
       <View class="min-w-40 max-w-60 flex-1 flex-row">
         <SearchField placeholder={t("map.find")} testID="env-map-search" value={props.query} onChange={props.change}
           onFocusChange={focused.set} onCompositionChange={composing.set} onSubmit={() => { if (!composing()) props.find(); }}
@@ -92,48 +83,43 @@ export function MapToolbar(props: {
             </View>
           </If>} />
       </View>
-      <View class="ml-auto flex-row flex-wrap items-center justify-end gap-1">
-        <If when={props.selected > 0}>
-          <Button size="small" label={t("map.clearSelected", { count: props.selected })} onPress={props.clear} testID="env-map-deselect" />
-        </If>
-        <If when={props.multiple && props.sources.length > 0}>
-          <If when={single()} else={
-            <Menu align="end" label={multi()} trigger={
-              <Button size="small" variant="outline" opensPopup tooltip={tip()} label={multi()} testID="env-map-batch" />
-            }>
-              <Each of={props.sources} key={(source) => source.envId}>
-                {(source) => <MenuItem icon="laptop" label={t("map.from", { name: machineName(source()) })}
-                  testID={`env-map-from-${source().envId}`} onSelect={() => props.batch(source())} />}
-              </Each>
-            </Menu>
-          }>
-            {(source) => <Button size="small" variant="outline" tooltip={tip()} label={multi()}
-              testID="env-map-batch" onPress={() => props.batch(source())} />}
-          </If>
-        </If>
-        <MapHelp />
-      </View>
     </View>
   );
 }
 
-export function MapLegend(props: { zoom: number; adjust: (factor: number) => void; fit: () => void; fitted: boolean; twoWay: boolean }) {
+export function MapBatch(props: { selected: number; clear: () => void; sources: EnvironmentView[]; batch: (source: EnvironmentView) => void }) {
+  const single = () => props.sources.length === 1 ? props.sources[0] : undefined;
+  const label = () => t("map.batch");
+  const tip = () => <Tip label={label()} detail={t("map.multipleHint")} />;
   return (
-    <View class="flex-row items-center gap-2 px-3 py-1">
-      <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3 gap-y-1">
-        <View class="flex-row items-center gap-1"><View class="w-4 h-0.5 bg-success" /><Txt size="kbd" tone="3">{t("remote.route.inUse")}</Txt></View>
-        <View class="flex-row items-center gap-1"><View class="w-4 h-px bg-fg-4" /><Txt size="kbd" tone="3">{t("env.map.standby")}</Txt></View>
-        <View class="flex-row items-center gap-1"><View class="w-4 border-t border-dashed border-fg-4" /><Txt size="kbd" tone="3">{t("connection.offlineShort")}</Txt></View>
-        <View class="flex-row items-center gap-1"><Icon name="arrow-right" size={14} tone="link" /><Txt size="kbd" tone="3">{t("map.grant")}</Txt></View>
-        <If when={props.twoWay}><View class="flex-row items-center gap-1"><TwoWayArrows /><Txt size="kbd" tone="3">{t("map.twoWay")}</Txt></View></If>
-      </View>
-      <View class={`flex-row items-center gap-0.5 border border-line-1 bg-raised p-0.5 ${corner.row}`}>
-        <Pressable label={t("browser.zoomOut")} shape="rowMark" testID="env-map-minus" disabled={props.zoom <= 0.5}
-          onPress={() => props.adjust(0.8)}><View class="h-px w-2.5 bg-fg-2" /></Pressable>
-        <Txt size="kbd" tabular tone="3" testID="env-map-fit">{t("map.percent", { value: Math.round(props.zoom * 100) })}</Txt>
-        <IconButton icon="plus" size="small" testID="env-map-plus" label={t("browser.zoomIn")} disabled={props.zoom >= 2} onPress={() => props.adjust(1.25)} />
-        <IconButton icon="maximize" size="small" testID="env-map-center" label={t("map.fit")} disabled={props.fitted} onPress={props.fit} />
-      </View>
+    <>
+      <If when={props.selected > 0}>
+        <Button size="small" label={t("map.clearSelected", { count: props.selected })} onPress={props.clear} testID="env-map-deselect" />
+      </If>
+      <If when={props.sources.length > 0}>
+        <If when={single()} else={
+          <Menu align="end" label={label()} trigger={<Button size="small" opensPopup tooltip={tip()} label={label()} testID="env-map-batch" />}>
+            <Each of={props.sources} key={(source) => source.envId}>
+              {(source) => <MenuItem icon="laptop" label={t("map.from", { name: machineName(source()) })}
+                testID={`env-map-from-${source().envId}`} onSelect={() => props.batch(source())} />}
+            </Each>
+          </Menu>
+        }>
+          {(source) => <Button size="small" tooltip={tip()} label={label()} testID="env-map-batch" onPress={() => props.batch(source())} />}
+        </If>
+      </If>
+    </>
+  );
+}
+
+export function MapZoom(props: { zoom: number; adjust: (factor: number) => void; fit: () => void; fitted: boolean }) {
+  return (
+    <View class={`absolute bottom-2 left-2 flex-row items-center gap-0.5 p-0.5 ${floating} ${corner.row}`}>
+      <Pressable label={t("browser.zoomOut")} shape="rowMark" testID="env-map-minus" disabled={props.zoom <= 0.5}
+        onPress={() => props.adjust(0.8)}><View class="h-px w-2.5 bg-fg-2" /></Pressable>
+      <Txt size="kbd" tabular tone="3" testID="env-map-fit">{t("map.percent", { value: Math.round(props.zoom * 100) })}</Txt>
+      <IconButton icon="plus" size="small" testID="env-map-plus" label={t("browser.zoomIn")} disabled={props.zoom >= 2} onPress={() => props.adjust(1.25)} />
+      <IconButton icon="maximize" size="small" testID="env-map-center" label={t("map.fit")} disabled={props.fitted} onPress={props.fit} />
     </View>
   );
 }

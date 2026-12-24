@@ -125,7 +125,8 @@ impl Slot {
             login: self.login.take(),
             ..ssh.clone()
         };
-        signed_in.release(target, expected, farewell).await?;
+        let released = signed_in.release(target, expected, farewell).await?;
+        journal::note(expected, format_args!("ssh release outcome={released:?}"));
         if let Some(key) = key {
             key.discard();
         }

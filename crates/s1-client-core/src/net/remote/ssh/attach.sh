@@ -71,10 +71,7 @@ install_daemon() {
 
 answer() {
   case "$purpose" in
-    pair)
-      "$daemon" --home "$root" pair --owner 2>/dev/null ||
-        "$daemon" --home "$root" pair 2>/dev/null
-      ;;
+    pair) "$daemon" --home "$root" pair 2>/dev/null ;;
     *) "$daemon" --home "$root" devices list >/dev/null 2>&1 ;;
   esac
 }

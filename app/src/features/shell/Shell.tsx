@@ -41,10 +41,8 @@ import { HandoffDialogHost } from "../thread/HandoffDialog";
 import { trackMoves } from "../environments/linkedView";
 import { LinkedThreadHost } from "../environments/LinkedConversation";
 import { SshVerificationHost } from "../environments/SshVerification";
-import { PairDialogHost } from "../environments/PairDialog";
-import { ComputerInviteHost } from "../environments/ComputerInvite";
+import { AddMachineHost } from "../environments/add/AddMachineDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
-import { ConnectSetupDialog } from "../environments/ConnectSetup";
 import { RenameDialog } from "../environments/RenameDialog";
 import { FirstRun, WelcomePage } from "../welcome/Welcome";
 import { checkingFirstRun, finishingWelcome, trackFirstRun, welcomeVisible, welcomeVisit } from "../welcome/visit";
@@ -52,7 +50,7 @@ import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { AddProjectHost } from "../newthread/AddProject";
 import { MainTitleBar } from "./Chrome";
-import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
+import { goBack, goForward, toggleSidebar, trackPlace, trackRemovedMachines } from "./navigation";
 import {
   activeSideChat,
   activeWorkbenchPane,
@@ -144,6 +142,7 @@ export function Shell() {
   trackMoves();
   trackSettling();
   trackPlace();
+  trackRemovedMachines();
   trackDone();
   trackGit();
   trackAutoPull();
@@ -216,14 +215,12 @@ export function Shell() {
       <PullRequestThreadHost />
       <PullRequestDialogHost />
       <IssueDialogHost />
-      <PairDialogHost />
-      <ComputerInviteHost />
+      <AddMachineHost />
       <SshVerificationHost />
       <HandoffDialogHost />
       <LinkedThreadHost />
       <SignInDialog />
       <AccountDialog />
-      <ConnectSetupDialog />
       <RenameDialog />
       <DeviceApprovalHost />
       <AddProjectHost />

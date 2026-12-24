@@ -20,7 +20,7 @@ function Test-UsedElsewhere {
   if ($LASTEXITCODE -ne 0) { return $false }
   if (@($devices | ForEach-Object { ($_ -split "`t")[1] }) -contains 'paired') { return $true }
   $connect = [string](& $daemon --home $root connect status 2>$null)
-  $connect -and !$connect.Contains('"tunnel":"unlinked"')
+  $connect -and !$connect.Contains('"tunnel":"unlink')
 }
 
 try {

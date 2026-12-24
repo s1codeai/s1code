@@ -404,6 +404,17 @@ pub(super) async fn persist(previous: Option<&Saved>, entry: &mut Saved) -> Resu
     save(previous.map(Saved::revision), entry, None).await
 }
 
+pub(super) async fn readmit(id: &str) -> Result<(), Failure> {
+    loop {
+        let Some(revision) = load_report().await?.removed.get(id).copied() else {
+            return Ok(());
+        };
+        if change(id, Some(revision), None, None).await? {
+            return Ok(());
+        }
+    }
+}
+
 pub async fn remove(id: &str) -> Result<(), Failure> {
     loop {
         let report = load_report().await?;

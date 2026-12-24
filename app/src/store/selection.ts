@@ -4,7 +4,7 @@ import { mainFeed, sideFeed } from "./feed";
 import { launchHolding, launchOf } from "./launches";
 import { newDrafts } from "./newDrafts";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, isDone, hostKey, LOCAL, movedCopy, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
+import { agentsIn, allThreads, connect, environmentOf, isDone, hostKey, LOCAL, movedCopy, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workEnvId, workspacesIn } from "./session";
 import type { ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ReviewScope, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ReviewScope | null>(null);
@@ -42,7 +42,7 @@ export const item = mainFeed.item;
 export const isComposingNew = () => composingNew();
 export function newThreadEnv(): string {
   const envId = newThreadTarget().envId;
-  return environmentOf(envId) ? envId : defaultEnvId();
+  return environmentOf(envId) ? envId : workEnvId();
 }
 export const preferredProject = () => (newThreadTarget().envId === newThreadEnv() ? newThreadTarget().projectId : null);
 export const setPreferredProject = (projectId: string | null) => newThreadTarget.set({ envId: newThreadEnv(), projectId });

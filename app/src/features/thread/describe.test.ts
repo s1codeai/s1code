@@ -300,8 +300,8 @@ test("only running subagents count as active", () => {
 
 test("a restart continuation is a localized system step", () => {
   const item = { kind: "system", systemCode: "restartContinuation" } as ItemView;
-  withLocale("en", () => expect(describeItem(item, undefined).verb).toBe("Resumed after the daemon restarted"));
-  withLocale("zh-CN", () => expect(describeItem(item, undefined).verb).toBe("守护进程重启后已继续对话"));
+  withLocale("en", () => expect(describeItem(item, undefined).verb).toBe("Resumed after s1code restarted"));
+  withLocale("zh-CN", () => expect(describeItem(item, undefined).verb).toBe("s1code 重启后已继续对话"));
 });
 
 test("system failures disclose persisted detail in both locales", () => {

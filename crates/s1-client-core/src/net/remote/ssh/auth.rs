@@ -22,6 +22,7 @@ pub struct Prompt {
     pub id: String,
     pub destination: String,
     pub question: Question,
+    pub adding: bool,
     answer: Mutex<Option<oneshot::Sender<Option<Answer>>>>,
 }
 
@@ -55,13 +56,14 @@ impl Drop for Showing {
     }
 }
 
-async fn request(target: &Target, question: Question) -> Option<Answer> {
+async fn request(target: &Target, adding: bool, question: Question) -> Option<Answer> {
     let _lock = PRESENT.lock().await;
     let (tx, rx) = oneshot::channel();
     let prompt = Prompt {
         id: NEXT.fetch_add(1, Ordering::Relaxed).to_string(),
         destination: target.to_string(),
         question,
+        adding,
         answer: Mutex::new(Some(tx)),
     };
     PROMPTS.send(Some(Arc::new(prompt))).ok()?;
@@ -148,6 +150,10 @@ impl Login {
 
     pub(super) fn configure(&self, command: &mut Command) {
         let checking = if self.trusted.is_some() { "ask" } else { "yes" };
+        self.answer_with(command, checking);
+    }
+
+    fn answer_with(&self, command: &mut Command, checking: &str) {
         let prompts = u8::from(self.password.is_some());
         command
             .args(["-o", "BatchMode=no"])
@@ -338,10 +344,6 @@ impl Ssh {
         let mut options = vec![
             "-T",
             "-o",
-            "BatchMode=no",
-            "-o",
-            "StrictHostKeyChecking=ask",
-            "-o",
             "PreferredAuthentications=none",
             "-o",
             "ControlPath=none",
@@ -355,7 +357,7 @@ impl Ssh {
             options.extend(["-o", &user, "-o", &global]);
         }
         let mut command = Command::new(&self.program);
-        witness.configure(&mut command);
+        witness.answer_with(&mut command, "ask");
         let mut command = self.address(command, target, &options);
         command
             .arg("exit")
@@ -401,7 +403,9 @@ impl Ssh {
             fingerprint: fingerprint.clone(),
             changed,
         };
-        request(target, question).await.ok_or(refused)?;
+        request(target, self.adding, question)
+            .await
+            .ok_or(refused)?;
         if changed {
             self.forget_identity(slot.resolved.as_ref()).await?;
         }
@@ -421,11 +425,9 @@ impl Ssh {
         attempt: u8,
     ) -> Result<(), Error> {
         let trusted = slot.login.take().and_then(|login| login.trusted.clone());
-        let reply = request(target, Question::Password { attempt })
+        let reply = request(target, self.adding, Question::Password { attempt })
             .await
-            .filter(|reply| {
-                !reply.value.is_empty() && !reply.value.contains(['\r', '\n', '\0'])
-            })
+            .filter(|reply| !reply.value.is_empty() && !reply.value.contains(['\r', '\n', '\0']))
             .ok_or(Error::Authentication)?;
         slot.offer = self.offer_key(target, reply.keep).await;
         slot.login = Some(Arc::new(Login::new(

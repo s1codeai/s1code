@@ -26,6 +26,10 @@ export function machineName(env: EnvironmentView | undefined): string {
   return environmentName(env);
 }
 
+const systems: Record<string, string> = { darwin: "macOS", linux: "Linux", windows: "Windows", unknown: "" };
+
+export const systemName = (os: string) => systems[os] ?? os;
+
 export function workspaceName(project: ProjectView | undefined): string {
   if (isScratch(project)) return t("new.noWorkspace");
   return project?.name ?? "";

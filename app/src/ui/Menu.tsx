@@ -280,6 +280,7 @@ export type MenuTriggerProps = {
   hideChevron?: boolean;
   testID?: string;
   truncate?: boolean;
+  bare?: boolean;
   compactLabel?: string;
   iconTone?: "2" | "success" | "merged";
   ref?: (view: ViewRef) => void;
@@ -343,7 +344,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
         <Icon name="alert-circle" size={besideIcon[height()]} tone="destructive" />
       </If>
       {props.leading}
-      <If when={props.label}>
+      <If when={!props.bare && props.label}>
         <View class="min-w-0 shrink" classList={{ "hidden @[450px]:flex": props.compactLabel !== undefined }}>
           <Txt size={look().quiet && height() === 24 ? "small" : "ui"} tone={look().quiet ? "3" : "2"}
             weight={picker() && props.detail ? "medium" : "normal"} lines={clipped() ? 1 : undefined}

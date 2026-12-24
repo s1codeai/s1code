@@ -17,14 +17,16 @@ import {
 } from "../../../store/onboarding";
 import { agentOf, isOnline, LOCAL } from "../../../store/session";
 import { refreshProvider } from "../../../store/settings";
-import type { AgentKind, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure } from "../../../store/types";
+import type {
+  AgentKind, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure, TerminalStep,
+} from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { busyStatus } from "../../../ui/Status";
 import { valueFrame } from "../../../ui/styles";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { LoginTerminal } from "./Login";
-import type { BuiltIn } from "./runtime";
+import { LoginTerminal, supportsLogin } from "./Login";
+import { drivers, type BuiltIn } from "./runtime";
 
 export const installGuides: Record<BuiltIn, string> = {
   claude: "https://code.claude.com/docs/en/overview",
@@ -35,6 +37,21 @@ export const installGuides: Record<BuiltIn, string> = {
   pi: "https://docs.pi.dev/latest/quickstart",
   opencode: "https://www.open-code.ai/en/docs",
 };
+
+const openGuide = (kind: AgentKind) => {
+  const driver = drivers.find((each) => each === kind);
+  if (driver) void openUrl(installGuides[driver]);
+};
+
+export function InstallButton(props: { agent: AgentView; variant: "outline" | "ghost"; disabled?: boolean; testID: string; onPress: () => void }) {
+  return (
+    <If when={supportsLogin(props.agent.kind)} else={
+      <Button variant={props.variant} icon="external" label={t("settings.provider.installGuide")} testID={props.testID} onPress={() => openGuide(props.agent.kind)} />
+    }>
+      <Button variant={props.variant} label={t("settings.provider.install")} disabled={props.disabled} testID={props.testID} onPress={props.onPress} />
+    </If>
+  );
+}
 
 export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy", "grok"];
 
@@ -132,14 +149,15 @@ const runningAuth = (view: AuthView) => !!view.flowId && view.phase !== "idle" &
 export function agentSetup(target: () => { envId: string; agentId: string }) {
   const install = signal<InstallView | null>(null);
   const auth = signal<AuthView | null>(null);
-  const terminal = signal(false);
+  const terminal = signal<TerminalStep | null>(null);
   const failure = signal<string | null>(null);
   const succeeded = signal<"install" | "auth" | null>(null);
   const unmounted = new AbortController();
   const run = latest();
   cleanup(() => unmounted.abort());
-  const health = () => agentOf(target().agentId, target().envId)?.health;
-  const busy = () => install() !== null || auth() !== null || terminal();
+  const agent = () => agentOf(target().agentId, target().envId);
+  const health = () => agent()?.health;
+  const busy = () => install() !== null || auth() !== null || terminal() !== null;
   const settle = (message: string | null = null) => batch(() => {
     failure.set(message);
     succeeded.set(null);
@@ -153,10 +171,19 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
   };
   const followInstall = async (first: Promise<InstallView>, live: () => boolean) => {
     const { envId, agentId } = target();
+    const kind = agent()?.kind;
     let view = await first;
     while (live()) {
+      if (view.error === "invalidParams" && kind) {
+        openGuide(kind);
+        return settle();
+      }
       if (view.error) return settle(failureText(view.error));
       if (view.phase === "succeeded") return succeeded.set("install");
+      if (view.failure === "installFailed" && kind === "pi") {
+        settle();
+        return terminal.set("terminalInstall");
+      }
       if (finishedInstall(view.phase)) return settle(view.failure ? setupFailures[view.failure]() : null);
       install.set(view);
       view = await providerInstallState(envId, agentId, view.revision);
@@ -205,7 +232,7 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
   });
   const runTerminal = () => {
     failure.set(null);
-    terminal.set(true);
+    terminal.set("terminalSignIn");
   };
   const cancel = () => {
     const { envId, agentId } = target();
@@ -213,9 +240,10 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
     const signing = auth();
     if (installing?.operationId) void reportSetup(cancelProviderInstall(envId, agentId, installing.operationId));
     if (signing?.flowId) void reportSetup(cancelProviderAuth(envId, agentId, signing.flowId));
+    if (terminal()) void refreshProvider(agentId, envId);
     run();
     settle();
-    terminal.set(false);
+    terminal.set(null);
   };
   return {
     failure,
@@ -225,6 +253,7 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
     runAuth,
     runTerminal,
     cancel,
+    cancelLabel: () => terminal() ? t("common.close") : t("common.cancel"),
     busy,
     progress: () => {
       const phase = install()?.phase;
@@ -235,22 +264,32 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
 
 export type AgentSetup = ReturnType<typeof agentSetup>;
 
+const terminalHints: Record<TerminalStep, () => string> = {
+  terminalInstall: () => t("settings.provider.terminalInstall"),
+  terminalSignIn: () => t("settings.provider.terminalSignIn"),
+};
+
 export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; testID: string }) {
   return (
     <>
       <If when={props.setup.auth()}>{(view) => <AuthPanel envId={props.envId} agent={props.agent} view={view()} testID={props.testID} />}</If>
-      <If when={props.setup.terminal()}>
-        <If when={props.agent.kind === "pi"}><Txt size="small" tone="3">{t("settings.provider.piAuth")}</Txt></If>
-        <LoginTerminal envId={props.envId} open={() => providerSetupTerminal(props.envId, props.agent.agentId, "terminalSignIn")}
-          onError={(code) => {
-            props.setup.failure.set(failureText(code));
-            props.setup.terminal.set(false);
-          }} onExit={(code) => {
-            props.setup.terminal.set(false);
-            if (code) props.setup.failure.set(setupFailures.signInFailed());
-            void refreshProvider(props.agent.agentId, props.envId);
-          }} />
-      </If>
+      <Each of={[props.setup.terminal()].filter((step) => step !== null)} key={(step) => step}>
+        {(step) => (
+          <>
+            <Txt size="small" tone="3">{terminalHints[step()]()}</Txt>
+            <LoginTerminal envId={props.envId} open={() => providerSetupTerminal(props.envId, props.agent.agentId, step())}
+              onError={(code) => {
+                props.setup.failure.set(failureText(code));
+                props.setup.terminal.set(null);
+              }} onExit={(code) => {
+                const failed = step() === "terminalInstall" ? setupFailures.installFailed : setupFailures.signInFailed;
+                props.setup.terminal.set(null);
+                if (code) props.setup.failure.set(failed());
+                void refreshProvider(props.agent.agentId, props.envId);
+              }} />
+          </>
+        )}
+      </Each>
     </>
   );
 }

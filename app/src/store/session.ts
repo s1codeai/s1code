@@ -92,10 +92,10 @@ export const isInterrupted = (envId: string) => recovery.interrupted(envId, envi
 export const localEnvironment = () => environmentOf(LOCAL);
 export const hostKey = (envId: string) => localEnvironment()?.machineId === envId ? LOCAL : envId;
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
-export function hasPermission(envId: string, permission: Exclude<keyof ConnectionPermissionsView, "level" | "hostBrowser">): boolean {
-  const env = environmentOf(envId);
-  return env?.connection === "online" && (env.kind === "local" || env.permissions?.[permission] === true);
-}
+type Permission = Exclude<keyof ConnectionPermissionsView, "level" | "hostBrowser">;
+export const allows = (env: EnvironmentView | undefined, permission: Permission): boolean =>
+  env?.connection === "online" && (env.kind === "local" || env.permissions?.[permission] === true);
+export const hasPermission = (envId: string, permission: Permission) => allows(environmentOf(envId), permission);
 export function canSend(envId: string): boolean {
   const connection = environmentOf(envId)?.connection;
   return connection === "online" || (connection !== undefined && recovering[connection]);
@@ -119,6 +119,19 @@ export const agentsIn = agentsByEnv.of;
 export const agents = () => agentsIn(LOCAL);
 export function agentOf(agentId: string | null | undefined, envId: string) {
   return agentsIn(envId).find((agent) => agent.agentId === agentId);
+}
+
+export const lacksAgent = (envId: string) => {
+  const agents = agentsIn(envId);
+  return agents.length > 0 && !agents.some((agent) => agent.available || agent.status === "checking");
+};
+
+export function workEnvId(): string {
+  const usual = defaultEnvId();
+  if (!lacksAgent(usual)) return usual;
+  const capable = remoteEnvironments().find(({ envId }) =>
+    isOnline(envId) && hasPermission(envId, "operate") && agentsIn(envId).some((agent) => agent.available));
+  return capable?.envId ?? usual;
 }
 
 export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";

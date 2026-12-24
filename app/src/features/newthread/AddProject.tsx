@@ -1,4 +1,4 @@
-import { computed, resource, signal, View, type JSX } from "nsh";
+import { computed, resource, signal, View, type InputRef, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { later, pending } from "../../lib/timers";
@@ -24,7 +24,8 @@ import { CapsuleControls, focusRing, contextFill } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { openPairDialog } from "../environments/actions";
+import { openAddMachine } from "../environments/actions";
+import { closeSettings } from "../settings/navigation";
 import { newChat } from "../sidebar/actions";
 import { addProjectTarget, folderFailure, type ProjectSource, type ProjectTarget } from "./actions";
 import { checkAppAccess, watchAppAccess, type AccessCheck } from "./appAccess";
@@ -304,6 +305,7 @@ function AddProject(props: ProjectTarget) {
     const envId = env();
     const onReady = props.onReady;
     addProjectTarget.set(null);
+    if (props.startsWork) closeSettings();
     if (onReady) onReady(projectId);
     else newChat({ envId, projectId });
   };
@@ -489,13 +491,14 @@ function AddProject(props: ProjectTarget) {
     ),
     blank: () => placeField(t("addProject.location"), "add-project-location"),
   };
+  let nameField: InputRef | undefined;
   const form = () => (
     <>
       <Segmented fill label={t("addProject.source")} testID="add-project-source" value={source()} options={sources()}
-        onChange={(value) => source.set(value)} />
+        onChange={(value) => { source.set(value); nameField?.focus(); }} />
       <DialogField label={t("addProject.name")} testID="add-project-name-field">
         <TextField testID="add-project-name" label={t("addProject.name")} placeholder={t("addProject.namePlaceholder")} value={shownName()} width="full"
-          autoFocus onEdit={(value) => { name.set(value); error.set(null); }} />
+          autoFocus inputRef={(ref) => { nameField = ref; }} onEdit={(value) => { name.set(value); error.set(null); }} />
       </DialogField>
       {sourceRows[source()]()}
       <DialogField label={t("addProject.extra")} testID="add-project-extra-field">
@@ -521,7 +524,7 @@ function AddProject(props: ProjectTarget) {
     if (error()) return <StatusLine status={errorStatus(error(), { testID: "add-project-error" })} />;
     return undefined;
   };
-  const machine = () => props.onReady ? <Txt tone="3" shrink lines={1}>{placeName(env())}</Txt> : <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openPairDialog(); }} />;
+  const machine = () => props.onReady ? <Txt tone="3" shrink lines={1}>{placeName(env())}</Txt> : <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openAddMachine(); }} />;
   const formActions = () => (
     <Button testID="add-project-submit" variant="solid" label={primary().label} disabled={!primary().run || !writable() || run.busy()} busy={run.busy()}
       onPress={() => void run()} />

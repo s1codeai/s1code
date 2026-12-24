@@ -1,11 +1,12 @@
 import { token } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
+import { isUnlinked } from "../../../shared/connection";
 import { agentsIn, LOCAL, threads } from "../../../store/session";
 import type { EnvironmentView, RouteView } from "../../../store/types";
 import type { Tone } from "../../../ui/styles";
 import { rowState } from "../../sidebar/view";
-import { environmentStatus, isUnlinked, routeNetworkName } from "../presentation";
+import { agentsText, environmentStatus, routeNetworkName } from "../presentation";
 
 export type LinkState = "up" | "trying" | "refused" | "down" | "off";
 
@@ -80,7 +81,7 @@ const quiet = (text: string): { text: string; tone: Tone } => ({ text, tone: "3"
 function workNote(work: MachineWork): { text: string; tone: Tone } {
   if (work.waiting) return { text: tn("machines.needYou", work.waiting), tone: "warning" };
   if (work.running) return { text: tn("machines.running", work.running), tone: "2" };
-  return quiet(tn("machines.agents", work.agents));
+  return quiet(agentsText(work.agents));
 }
 
 const linkNotes: Record<LinkState, (env: EnvironmentView, work: MachineWork) => { text: string; tone: Tone }> = {

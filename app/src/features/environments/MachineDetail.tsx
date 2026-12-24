@@ -1,73 +1,59 @@
-import { View } from "nsh";
+import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
-import { activeRoute, connectionDetail, failureDetail, needsReconnect } from "../../shared/connection";
-import { copyText } from "../../shared/feedback";
+import { bridged } from "../../lib/reactive";
+import { isUnlinked, needsReconnect } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
 import { machineName } from "../../shared/names";
-import { agentsIn, hasPermission, isLive, localEnvironment, localOnline, LOCAL, settings, workspacesIn } from "../../store/session";
+import { agentsIn, environments, hasPermission, isLive, localEnvironment, localOnline, LOCAL, settings, workspacesIn } from "../../store/session";
 import { saveMaintenance } from "../../store/settings";
-import type { ConnectionHop, EnvironmentView, RecoveryStep, RouteView } from "../../store/types";
+import type { EnvironmentView, RecoveryStep } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
+import { isNarrow } from "../../ui/layout";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { AddRow, HeadEnd, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
+import { HeadEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import type { Tone } from "../../ui/styles";
-import { addProjectIn } from "../newthread/actions";
+import { startProjectIn } from "../newthread/actions";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../settings/daemon";
-import { openSetting, targetRow } from "../settings/navigation";
-import { SettingDisclosure } from "../settings/SettingDisclosure";
-import { LinkRow, settingText, SwitchRow, Target } from "../settings/rows";
+import { openSetting } from "../settings/navigation";
+import { LinkRow, Row, settingText, type SettingsLocale, SwitchRow, Target } from "../settings/rows";
 import { UpdateSubtitle } from "../updates/SettingsUpdates";
 import type { PeerLists } from "./map/peerLines";
-import { MachineAccess } from "./Access";
-import { copyDiagnostics, forget, moveRoute, openAddRoute, pairRequest, removeRoute, retry, saveSshAlias, sshAvailable, toggleEnabled, togglePinned } from "./actions";
-import { LocalConnectionIssue } from "./LocalEnvironment";
+import { DeviceAccess, useHostAccess } from "./Access";
+import { refreshAccess } from "./accessRevision";
+import { copyDiagnostics, forget, openSignInAgain, retry, saveSshAlias, sshAvailable, toggleEnabled, togglePinned } from "./actions";
+import { restartingHere } from "./connectHost";
+import { Connections } from "./Connections";
+import { LinkedMachines } from "./LinkedMachines";
+import { LocalConnectionIssue, LocalEnvironmentRow } from "./LocalEnvironment";
 import { machineIcon } from "./map/machineLink";
 import { ConnectionPermissions } from "./Permissions";
-import { routeNetworkName, signInRecovery } from "./presentation";
+import { agentsText, signInRecovery } from "./presentation";
 import { RemoteStatus } from "./RemoteStatus";
 import { openRenameDialog } from "./RenameDialog";
 
 const rows = {
-  restart: settingText("settings.env.restart", { envId: LOCAL, aliases: [(locale) => desktopText("settings.env.thisMac", locale)] }),
   keepAwake: settingText("settings.env.keepAwake", { envId: LOCAL }),
+  editor: settingText("remote.ssh.title", { keywords: ["vscode", "cursor", "zed", "ssh"] }),
 };
 
 export const machineRows = (env?: EnvironmentView) => [
-  ...(localEnvironment() ? Object.values(rows) : []),
-  ...(env?.kind === "remote" ? [routeEntry(env)] : []),
+  ...(localEnvironment() ? [rows.keepAwake] : []),
+  ...(env?.kind === "remote" && sshAvailable() ? [rows.editor] : []),
 ];
-
-const routeEntry = (env: EnvironmentView) => settingText("machines.routes", {
-  scope: env.envId, envId: env.envId, aliases: ["remote.route.add", "machines.reach", ...(sshAvailable() ? ["remote.ssh.title"] : [])],
-});
 
 export const machineEntry = (env: EnvironmentView) => settingText("settings.page.machines", {
   scope: env.envId, envId: env.envId, label: machineName(env),
-  aliases: ["env.rename.action"],
+  aliases: ["env.rename.action", ...(env.envId === LOCAL ? ["settings.env.restart", (locale: SettingsLocale) => desktopText("settings.env.thisMac", locale)] : [])],
 });
 
 const links = { agents: settingText("machines.agentsHere"), worktrees: settingText("machines.worktreesHere") };
 
-const hopNames: Record<ConnectionHop, () => string> = {
-  discovery: () => t("remote.hop.discovery"),
-  ticket: () => t("remote.hop.ticket"),
-  socket: () => t("remote.hop.socket"),
-  hello: () => t("remote.hop.hello"),
-  snapshot: () => t("remote.hop.snapshot"),
-  live: () => t("remote.hop.live"),
-  storage: () => t("remote.hop.storage"),
-};
-
 const stepTexts: Record<RecoveryStep, () => string> = {
-  retry: () => t("remote.step.retry"),
   checkHost: () => t("remote.step.checkHost"),
-  checkNetwork: () => t("remote.step.checkNetwork"),
   pairAgain: () => t("remote.step.pairAgain"),
   checkPermissions: () => t("remote.step.checkPermissions"),
   updateClient: () => t("remote.step.updateClient"),
@@ -75,126 +61,39 @@ const stepTexts: Record<RecoveryStep, () => string> = {
   checkStorage: () => t("remote.step.checkStorage"),
 };
 
-function routeFlags(route: RouteView): string {
-  const cause = route.signInRefused ? "authentication" : route.lastOutcome?.cause;
-  const flags = [
-    route.inUse ? t("remote.route.inUse") : null,
-    route.learned ? t("remote.route.learned") : null,
-    cause && !route.inUse ? failureDetail(cause) : null,
-  ];
-  return flags.filter((flag) => flag !== null).join(" · ");
-}
-
-function removeHint(env: EnvironmentView, route: RouteView): string | undefined {
-  if (route.learned) return t("remote.route.learnedHint");
-  return env.routes.length <= 1 ? t("remote.route.lastHint") : undefined;
-}
-
-function RouteRow(props: { env: EnvironmentView; route: RouteView; index: number }) {
-  const state = () => routeFlags(props.route) || (props.env.enabled ? t("env.map.standby") : "");
-  const removable = () => !props.route.learned && props.env.routes.length > 1;
-  return (
-    <SettingRow dense title={routeNetworkName(props.route)} testID={`env-route-${props.route.id}`}>
-      <View class="max-w-80"><Txt size="small" tone={routeTone(props.route)} lines={1}>{state()}</Txt></View>
-      <RowEnd><Menu label={t("remote.route.menu")} align="end"
-        trigger={<MenuIconTrigger icon="more" label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
-        <MenuItem label={t("remote.route.moveUp")} disabled={props.index === 0} onSelect={() => moveRoute(props.env, props.route, -1)} />
-        <MenuItem label={t("remote.route.moveDown")} disabled={props.index === props.env.routes.length - 1} onSelect={() => moveRoute(props.env, props.route, 1)} />
-        <MenuItem label={t("remote.route.copy")} icon="copy" onSelect={() => copyText(props.route.origin, "address")} testID={`env-route-copy-${props.route.id}`} />
-        <MenuSeparator />
-        <MenuItem
-          label={t("remote.route.remove")}
-          icon="trash"
-          disabled={!removable()}
-          description={removeHint(props.env, props.route)}
-          testID={`env-route-remove-${props.route.id}`}
-          onSelect={() => void removeRoute(props.env, props.route)}
-        />
-      </Menu></RowEnd>
-    </SettingRow>
-  );
-}
-
-function routeTone(route: RouteView): Tone {
-  if (route.signInRefused) return "warning";
-  return route.inUse ? "success" : "3";
+function signInWay(env: EnvironmentView): { way: "ssh" | "link"; host?: string } {
+  const refused = env.routes.find((route) => route.signInRefused && !route.connect);
+  return refused?.network === "ssh" && sshAvailable() ? { way: "ssh", host: refused.origin } : { way: "link" };
 }
 
 function SignInHelp(props: { env: EnvironmentView; pair: boolean }) {
+  const hint = () => {
+    if (!props.pair) return t("remote.connectSignInHint");
+    return signInWay(props.env).way === "ssh" ? t("remote.ssh.againHint") : t("remote.pair.againHint", { name: machineName(props.env) });
+  };
   return (
     <SettingRow
       title={t("remote.signInHelp")}
-      detail={<Txt size="small" tone="3">
-        {props.pair ? t("remote.pair.againHint", { name: machineName(props.env) }) : t("remote.connectSignInHint")}
-      </Txt>}
+      detail={<Txt size="small" tone="3">{hint()}</Txt>}
       testID={`env-diagnosis-${props.env.envId}`}
     >
       <If when={props.pair}>
-        <Button variant="outline" label={t("remote.pair.again")} testID={`env-pair-again-${props.env.envId}`}
-          onPress={() => pairRequest.set({ expected: props.env.envId })} />
+        <Button variant="outline" label={t("ways.signIn")} testID={`env-pair-again-${props.env.envId}`}
+          onPress={() => openSignInAgain(props.env.envId, signInWay(props.env))} />
       </If>
     </SettingRow>
   );
 }
 
-function Diagnosis(props: { env: EnvironmentView }) {
-  const diagnosis = () => (props.env.enabled && props.env.connection !== "online" ? props.env.diagnosis ?? undefined : undefined);
-  return (
-    <If when={signInRecovery(props.env)} else={
-      <If when={diagnosis()}>
-        {(found) => <SettingGroup><SettingBlock>
-          <View testID={`env-diagnosis-${props.env.envId}`} class="gap-0.5">
-            <Txt size="small" tone="3">{t("remote.diagnosis")}</Txt>
-            <Txt size="small" tone="2">
-              {[
-                found().cause ? failureDetail(found().cause ?? "unknown") : connectionDetail(props.env),
-                found().failedHop ? t("remote.diag.hop", { hop: hopNames[found().failedHop ?? "socket"]() }) : null,
-              ].filter((part) => part !== null).join(" · ")}
-            </Txt>
-            <Each of={found().steps} key={(step) => step}>
-              {(step) => <Txt size="small" tone="3">{t("remote.diag.step", { step: stepTexts[step()]() })}</Txt>}
-            </Each>
-          </View>
-        </SettingBlock></SettingGroup>}
-      </If>
-    }>
-      {(recovery) => <SettingGroup><SignInHelp env={props.env} pair={recovery() === "pair"} /></SettingGroup>}
-    </If>
-  );
-}
+const recoveryHint = (env: EnvironmentView) => {
+  if (isUnlinked(env)) return t("remote.step.addAgain");
+  const step = env.enabled && env.connection !== "online" && !signInRecovery(env) ? env.diagnosis?.step : undefined;
+  return step ? stepTexts[step]() : undefined;
+};
 
 function sshText(target: { host: string; username?: string | null } | undefined): string {
   if (!target) return "";
   return target.username ? `${target.username}@${target.host}` : target.host;
-}
-
-function Routes(props: { env: EnvironmentView }) {
-  const advertised = () => props.env.sshTargets[0];
-  const entry = () => routeEntry(props.env);
-  const summary = () => {
-    const selected = activeRoute(props.env);
-    return selected ? [routeNetworkName(selected), t("remote.route.inUse")].join(" · ") : t("machines.routesHint");
-  };
-  const offline = () => props.env.enabled && !!props.env.failure && props.env.connection !== "online";
-  return (
-    <SettingGroup label={t("machines.reach")} testID={`env-remote-body-${props.env.envId}`}>
-      <If when={props.env.connection === "online" || props.env.permissions}><ConnectionPermissions env={props.env} /></If>
-      <Target entry={entry()}>
-        <SettingDisclosure title={entry().label()} detail={summary()} testID={`env-connection-options-${props.env.envId}`}
-          targeted={targetRow() === entry().id || offline()}>
-          <Each of={props.env.routes} key={(route) => route.id}>
-            {(route, index) => <RouteRow env={props.env} route={route()} index={index()} />}
-          </Each>
-          <SettingRow dense title={t("remote.ssh.title")}>
-            <TextField testID={`env-ssh-${props.env.envId}`} label={t("remote.ssh.title")}
-              placeholder={advertised() ? sshText(advertised()) : t("remote.ssh.placeholder")}
-              value={props.env.sshAlias ?? ""} mono onCommit={(value) => saveSshAlias(props.env, value)} />
-          </SettingRow>
-          <AddRow label={t("remote.route.add")} onPress={() => openAddRoute(props.env)} testID={`env-route-add-${props.env.envId}`} />
-        </SettingDisclosure>
-      </Target>
-    </SettingGroup>
-  );
 }
 
 function LocalStatus(props: { env: EnvironmentView }) {
@@ -220,16 +119,20 @@ function LocalStatus(props: { env: EnvironmentView }) {
 
 function MachineMenu(props: { env: EnvironmentView }) {
   const local = () => props.env.envId === LOCAL;
+  const blocked = () => !isLive() || !localOnline() || restartingDaemon() || Boolean(currentDaemonInfo()?.restartUnavailable);
   return (
     <Menu label={t("remote.more")} align="end"
       trigger={<MenuIconTrigger icon="more" label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
+      <MenuItem icon="rename" label={t("env.rename.action")} disabled={props.env.renameBlocked != null} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
       <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} testID={`env-remote-pin-${props.env.envId}`} />
-      <If when={!local()}>
-        <If when={props.env.enabled}>
-          <MenuItem label={t("machines.turnOff")} onSelect={() => toggleEnabled(props.env)} testID={`env-remote-switch-${props.env.envId}`} />
-        </If>
+      <If when={!local()} else={
+        <MenuItem icon="refresh" label={t("settings.env.restart")} disabled={blocked()} onSelect={restartLocalDaemon} testID="env-restart" />
+      }>
         <MenuItem icon="copy" label={t("remote.copyDiagnostics")} onSelect={() => copyDiagnostics(props.env)} />
         <MenuSeparator />
+        <If when={props.env.enabled}>
+          <MenuItem label={t("machines.turnOff")} description={t("machines.turnOffHint")} onSelect={() => toggleEnabled(props.env)} testID={`env-remote-switch-${props.env.envId}`} />
+        </If>
         <MenuItem icon="trash" label={t("remote.forget.menu")} onSelect={() => void forget(props.env)} testID={`env-remote-forget-${props.env.envId}`} />
       </If>
     </Menu>
@@ -237,35 +140,29 @@ function MachineMenu(props: { env: EnvironmentView }) {
 }
 
 function Actions(props: { env: EnvironmentView }) {
-  const retryable = () => props.env.enabled && props.env.connection !== "online";
-  const blocked = () => currentDaemonInfo()?.restartUnavailable;
+  const remote = () => props.env.envId !== LOCAL;
+  const connecting = () => props.env.connection === "connecting";
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
-      <If when={props.env.envId === LOCAL} else={
-        <>
-          <If when={hasPermission(props.env.envId, "operate") && workspacesIn(props.env.envId).length === 0}>
-            <Button variant="outline" label={t("new.addProject")} onPress={() => addProjectIn(props.env.envId)} testID="machine-add-project" />
-          </If>
-          <If when={retryable()}>
-            <Button variant="outline" label={t("remote.retry")} busy={props.env.connection === "connecting"} disabled={props.env.connection === "connecting"} onPress={() => retry(props.env)} testID={`env-remote-retry-${props.env.envId}`} />
-          </If>
-          <If when={!props.env.enabled}>
-            <Button variant="outline" label={t("machines.turnOn")} onPress={() => toggleEnabled(props.env)} testID={`env-remote-switch-${props.env.envId}`} />
-          </If>
-        </>
-      }>
-        <Target entry={rows.restart}>
-          <Button variant="outline" label={rows.restart.label()} testID="env-restart" onPress={restartLocalDaemon} busy={restartingDaemon()}
-            disabled={!isLive() || !localOnline() || restartingDaemon() || Boolean(blocked())} />
-        </Target>
+      <If when={remote() && hasPermission(props.env.envId, "operate") && workspacesIn(props.env.envId).length === 0}>
+        <Button variant="outline" label={t("new.addProject")} onPress={() => startProjectIn(props.env.envId)} testID="machine-add-project" />
       </If>
-      <Button variant="outline" label={t("env.rename.action")} disabled={props.env.renameBlocked != null} onPress={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
+      <If when={remote() && props.env.enabled && props.env.connection !== "online"}>
+        <If when={isUnlinked(props.env)} else={
+          <Button variant="outline" label={t("remote.retry")} busy={connecting()} disabled={connecting()} onPress={() => retry(props.env)} testID={`env-remote-retry-${props.env.envId}`} />
+        }>
+          <Button variant="outline" label={t("remote.addAgain")} onPress={() => openSignInAgain(props.env.envId, { way: "connect" })} testID={`env-remote-add-again-${props.env.envId}`} />
+        </If>
+      </If>
+      <If when={remote() && !props.env.enabled}>
+        <Button variant="solid" label={t("machines.turnOn")} onPress={() => toggleEnabled(props.env)} testID={`env-remote-switch-${props.env.envId}`} />
+      </If>
       <HeadEnd><MachineMenu env={props.env} /></HeadEnd>
     </View>
   );
 }
 
-function OnThisMachine(props: { env: EnvironmentView }) {
+function OnThisMachine(props: { env: EnvironmentView; children?: JSX.Element }) {
   const local = () => props.env.envId === LOCAL;
   const online = () => props.env.connection === "online";
   const ready = () => agentsIn(props.env.envId).filter((agent) => agent.available).length;
@@ -273,10 +170,19 @@ function OnThisMachine(props: { env: EnvironmentView }) {
     <If when={local() || online()}>
       <SettingGroup label={t("machines.onIt")}>
         <If when={online()}>
-          <LinkRow entry={links.agents} detail={tn("machines.agents", ready())} onPress={() => openSetting("agents")} testID="machine-agents" />
+          <LinkRow entry={links.agents} detail={agentsText(ready())} onPress={() => openSetting("agents")} testID="machine-agents" />
           <LinkRow entry={links.worktrees} onPress={() => openSetting("worktrees", undefined, undefined, { kind: "worktreeList" })} testID="machine-worktrees" />
         </If>
+        <If when={!local() && online() && sshAvailable()}>
+          <Row entry={rows.editor} description={t("remote.ssh.hint")}>
+            <TextField testID={`env-ssh-${props.env.envId}`} label={rows.editor.label()} width="small"
+              placeholder={sshText(props.env.sshTargets[0]) || t("remote.ssh.placeholder")}
+              value={props.env.sshAlias ?? ""} mono onCommit={(value) => saveSshAlias(props.env, value)} />
+          </Row>
+        </If>
+        {props.children}
         <If when={local()}>
+          <LocalEnvironmentRow />
           <SwitchRow
             entry={rows.keepAwake}
             description={t("settings.env.keepAwakeHint")}
@@ -292,30 +198,45 @@ function OnThisMachine(props: { env: EnvironmentView }) {
 }
 
 export function MachineDetail(props: { env: EnvironmentView; directory: PeerLists }) {
-  const remote = () => props.env.envId !== LOCAL;
+  const env = bridged(() => props.env, () => restartingHere(props.env.envId));
+  const envId = () => env().envId;
+  const remote = () => envId() !== LOCAL;
   const stopped = () => remote() ? undefined : currentDaemonInfo()?.restartUnavailable;
+  const access = useHostAccess(env);
+  const linkable = () => environments().length > 1 || (props.directory.read(envId())?.links.length ?? 0) > 0;
   return (
     <View testID="env-map-details">
-      <Target entry={machineEntry(props.env)}>
-        <View class="flex-row flex-wrap items-center gap-x-3 gap-y-2 pt-6" testID={`env-remote-${props.env.envId}`}>
-          <Icon name={machineIcon(props.env)} size={18} tone="3" />
+      <Target entry={machineEntry(env())}>
+        <View class="flex-row flex-wrap items-center gap-x-3 gap-y-2 pt-6" testID={`env-remote-${envId()}`}>
+          <Icon name={machineIcon(env())} size={18} tone="3" />
           <View class="min-w-40 flex-1 gap-0.5">
-            <Txt size="title" weight="medium" lines={1}>{machineName(props.env)}</Txt>
-            <If when={remote()} else={<LocalStatus env={props.env} />}>
-              <RemoteStatus env={props.env} trailing={<UpdateSubtitle envId={props.env.envId} version />} />
+            <Txt size="title" weight="medium" lines={1}>{machineName(env())}</Txt>
+            <If when={remote()} else={<LocalStatus env={env()} />}>
+              <RemoteStatus env={env()} trailing={<UpdateSubtitle envId={envId()} version stacked={isNarrow()} />} />
+            </If>
+            <If when={recoveryHint(env())}>
+              {(hint) => <Txt size="small" tone="3" testID={`env-diagnosis-${envId()}`}>{hint()}</Txt>}
             </If>
           </View>
-          <Actions env={props.env} />
+          <Actions env={env()} />
         </View>
       </Target>
-      <Diagnosis env={props.env} />
-      <If when={!remote() && needsReconnect(props.env)}>
+      <If when={signInRecovery(env())}>
+        {(recovery) => <SettingGroup><SignInHelp env={env()} pair={recovery() === "pair"} /></SettingGroup>}
+      </If>
+      <If when={!remote() && needsReconnect(env())}>
         <SettingGroup><SettingBlock><LocalConnectionIssue /></SettingBlock></SettingGroup>
       </If>
       <If when={stopped()}>{(reason) => <View class="px-3 pt-2"><Txt size="small" tone="4">{failureText(reason())}</Txt></View>}</If>
-      <If when={remote()}><Routes env={props.env} /></If>
-      <MachineAccess env={props.env} directory={props.directory} />
-      <OnThisMachine env={props.env} />
+      <Connections env={env()} access={access.view()} />
+      <If when={remote() && env().permissions?.level && env().permissions?.level !== "standard"}>
+        <SettingGroup><ConnectionPermissions env={env()} /></SettingGroup>
+      </If>
+      <If when={!remote()}><DeviceAccess env={env()} access={access} /></If>
+      <OnThisMachine env={env()}>
+        <If when={remote()}><DeviceAccess env={env()} access={access} /></If>
+      </OnThisMachine>
+      <If when={linkable()}><LinkedMachines env={env()} directory={props.directory} refresh={refreshAccess} /></If>
     </View>
   );
 }

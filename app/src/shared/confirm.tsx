@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { logShownFailure } from "../lib/problems";
 import type { ActionResult } from "../store/types";
 import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Checkbox";
 import { Dialog } from "../ui/Dialog";
 import { pressedSlot } from "../ui/failure";
 import { Icon } from "../ui/Icon";
@@ -13,10 +14,11 @@ import { report, type FailureWording } from "./feedback";
 
 export type ConfirmRequest = {
   title: string;
-  target: { icon: "branch" | "chat" | "cloud" | "folder" | "laptop" | "terminal" | "web"; name: string };
+  target?: { icon: "branch" | "chat" | "cloud" | "folder" | "laptop" | "terminal" | "web"; name: string };
   body: string;
   action: string;
   secondary?: string;
+  option?: { label: string; checked: boolean };
   destructive?: boolean;
 };
 
@@ -24,11 +26,12 @@ export type ConfirmChoice = "accept" | "secondary" | "cancel";
 
 type Decision = Exclude<ConfirmChoice, "cancel">;
 
-export type ConfirmedRun = (choice: Decision) => Promise<ActionResult>;
+export type ConfirmedRun = (choice: Decision, option: boolean) => Promise<ActionResult>;
 
 type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void; run?: ConfirmedRun; wording: FailureWording };
 
 const pending = signal<Pending | null>(null);
+const option = signal(false);
 const running = signal<Decision | null>(null);
 const refusal = signal<{ text: () => string } | null>(null);
 
@@ -43,7 +46,7 @@ export function confirmAndRun(request: ConfirmRequest, run: ConfirmedRun, wordin
 export async function confirmAndRunIf(enabled: boolean, request: ConfirmRequest, run: ConfirmedRun, wording: FailureWording = failureText): Promise<ConfirmChoice> {
   if (enabled) return confirmAndRun(request, run, wording);
   const slot = pressedSlot();
-  const result = await run("accept").catch((error: unknown): ActionResult => {
+  const result = await run("accept", request.option?.checked ?? false).catch((error: unknown): ActionResult => {
     logShownFailure("Action failed", error);
     return { ok: false };
   });
@@ -53,6 +56,7 @@ export async function confirmAndRunIf(enabled: boolean, request: ConfirmRequest,
 
 function ask(request: ConfirmRequest, run?: ConfirmedRun, wording: FailureWording = failureText): Promise<ConfirmChoice> {
   cancelPendingConfirmation();
+  option.set(request.option?.checked ?? false);
   return new Promise((resolve) => pending.set({ ...request, resolve, run, wording }));
 }
 
@@ -82,7 +86,7 @@ async function decide(choice: Decision) {
   if (!current.run) return settle(choice);
   refusal.set(null);
   running.set(choice);
-  const result = await current.run(choice).catch((error: unknown): ActionResult => {
+  const result = await current.run(choice, option()).catch((error: unknown): ActionResult => {
     logShownFailure("Confirmed action failed", error);
     return { ok: false };
   });
@@ -138,15 +142,28 @@ export function ConfirmHost() {
       <If when={pending()}>
         {(request) => (
           <View class="min-w-0 gap-1.5">
-            <View class="min-w-0 flex-row items-center gap-1.5">
-              <Icon name={request().target.icon} size={14} tone="3" />
-              <If when={request().target.icon === "folder"} else={
-                <Txt testID="confirm-target" weight="medium" lines={2} shrink>{request().target.name}</Txt>
-              }>
-                <Txt testID="confirm-target" weight="medium" grow lines={1} middle>{request().target.name}</Txt>
-              </If>
-            </View>
+            <If when={request().target}>
+              {(target) => (
+                <View class="min-w-0 flex-row items-center gap-1.5">
+                  <Icon name={target().icon} size={14} tone="3" />
+                  <If when={target().icon === "folder"} else={
+                    <Txt testID="confirm-target" weight="medium" lines={2} shrink>{target().name}</Txt>
+                  }>
+                    <Txt testID="confirm-target" weight="medium" grow lines={1} middle>{target().name}</Txt>
+                  </If>
+                </View>
+              )}
+            </If>
             <Txt testID="confirm-consequence" tone="2">{request().body}</Txt>
+            <If when={request().option}>
+              {(offered) => (
+                <View class="pt-1.5">
+                  <Checkbox testID="confirm-option" checked={option()} disabled={running() !== null} label={offered().label} onChange={option.set}>
+                    <Txt tone="2" shrink>{offered().label}</Txt>
+                  </Checkbox>
+                </View>
+              )}
+            </If>
           </View>
         )}
       </If>

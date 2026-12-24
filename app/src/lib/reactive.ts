@@ -57,6 +57,13 @@ export function sustained(source: () => boolean, ms: number, since: () => number
   return () => shown();
 }
 
+export function bridged<T>(source: () => T, gap: () => boolean): Accessor<T> {
+  return computed<T>((before: T | undefined) => {
+    const value = source();
+    return gap() && before !== undefined ? before : value;
+  });
+}
+
 export type Moment<T> = { value: Accessor<T | undefined>; show: (value: T) => void; clear: () => void };
 
 export function moment<T>(ms: number): Moment<T> {

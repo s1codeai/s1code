@@ -25,8 +25,7 @@ import { NoticeHost } from "../../ui/TopNotice";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { settingCell } from "../../ui/styles";
 import { LocalConnectionIssue } from "../environments/LocalEnvironment";
-import { openAddMachine } from "../environments/AddMachine";
-import { openPairDialog } from "../environments/actions";
+import { openAddMachine } from "../environments/actions";
 import { recheckAgents } from "../settings/providers/recheck";
 import { FIRST_CLASS } from "../settings/providers/Setup";
 import { AgentSetupRow } from "./AgentSetup";
@@ -171,10 +170,6 @@ export function WelcomePage(props: { visit: Visit }) {
             </View>
           </View>
           <If when={!reviewing}>
-            <View class="flex-row items-center justify-between gap-3">
-              <Txt tone="2" shrink>{t("machines.haveLink")}</Txt>
-              <Button variant="outline" icon="laptop" label={t("machines.join")} onPress={openPairDialog} disabled={finish.busy()} testID="welcome-join-computer" />
-            </View>
             <Agents />
           </If>
           <If when={projects()}><Projects history={history} busy={finish.busy()} /></If>
@@ -188,7 +183,7 @@ export function WelcomePage(props: { visit: Visit }) {
           <View class="flex-row flex-wrap items-center justify-end gap-2">
             <If when={history.failed().size > 0} else={
               <If when={!reviewing}>
-                <Button icon="laptop" label={t("machines.add")} disabled={finish.busy()} testID="welcome-add-machine" onPress={openAddMachine} />
+                <Button icon="cloud" label={t("welcome.useAnother")} disabled={finish.busy()} testID="welcome-add-machine" onPress={openAddMachine} />
               </If>
             }>
               <Button label={t("welcome.later")} disabled={finish.busy()} testID="welcome-later" onPress={() => void finish(true)} />

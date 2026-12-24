@@ -4,6 +4,7 @@ import { isCompact } from "./layout";
 
 export const CapsuleControls = context(false);
 export const InPopover = context(false);
+export const DialogSubmit = context<(() => void) | undefined>(undefined);
 
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "on-material" | "warning" | "success" | "destructive" | "focus" | "link" | "reference" | "merged" | "diff-blue" | "diff-orange";
 

@@ -18,11 +18,13 @@ import { canLinkFrom, peerKey, type PeerLine, type PeerDirection, type PeerLists
 import { linkState, linkStyles, machineIcon, machineNote, machineRoutes, machineWork, type LinkState, type RouteState } from "./machineLink";
 
 import { boundCamera, defaultCamera, draggingLinks, mapRequest, zoomAt, type Camera, type MapRequest, type Point } from "./linkGesture";
-import { cameraKey, LinkHandle, MapLegend, MapToolbar } from "./MapControls";
+import { cameraKey, LinkHandle, MapBatch, MapSearch, MapZoom } from "./MapControls";
 
 const appWidth = 136;
 const badgeRoom = 134;
+const wirePitch = 22;
 const foldAfter = 12;
+const searchAfter = 6;
 
 type FoldGroup = "offline" | "off";
 type Item =
@@ -110,7 +112,7 @@ function MachineCard(props: {
     if (!props.port) return routes() || note().text;
     if (!props.links?.supported || work().waiting || work().running) return note().text;
     const count = props.links.links.length;
-    return count ? t("map.outgoing", { count }) : t("map.noOutgoing");
+    return count ? t("map.outgoing", { count }) : note().text;
   };
   const strong = () => props.target || props.checked || props.match;
   return (
@@ -199,7 +201,7 @@ export function MachineMap(props: {
   const layout = computed(() => peerLayout(items().map((item) => {
     if (item.kind !== "machine") return { id: item.id, height: 44 };
     const card = drawn() && machineName(item.env).length > 16 ? 68 : 56;
-    return { id: item.id, height: Math.max(card, drawn() ? item.env.routes.length * 22 + 6 : 0) };
+    return { id: item.id, height: Math.max(card, drawn() ? item.env.routes.length * wirePitch - 16 : 0) };
   }), graph().lines, edge(), drawn()));
   const boxes = () => layout().boxes;
   const content = () => {
@@ -227,7 +229,7 @@ export function MachineMap(props: {
       const pitch = Math.min(4, 10 / Math.max(1, rails.length - 1));
       return rails.map((route, i) => ({
         ...route, envId: env.envId, running: route.state === "up" && running,
-        to: y + (i - (rails.length - 1) / 2) * 22, entry: y + (i - (rails.length - 1) / 2) * pitch,
+        to: y + (i - (rails.length - 1) / 2) * wirePitch, entry: y + (i - (rails.length - 1) / 2) * pitch,
       }));
     });
     const gap = Math.min(8, (appHeight() - 16) / Math.max(1, all.length - 1));
@@ -265,7 +267,7 @@ export function MachineMap(props: {
   const over = () => drag.preview()?.target;
   const dragHint = () => {
     const preview = drag.preview();
-    if (!preview?.target) return t("peer.drag");
+    if (!preview?.target) return t("map.dropHint");
     const choice = destination(preview.source, preview.target);
     if (!choice) return t("map.notAvailable");
     if (choice.batch) return t("peer.batchConfirm", { count: choice.selection?.length ?? 0 });
@@ -371,9 +373,10 @@ export function MachineMap(props: {
   const context = () => drag.preview();
   return (
     <View testID="env-map" class={`mt-5 overflow-hidden border border-line-2 bg-background ${corner.card}`}>
-      <MapToolbar query={query()} change={(value) => { index.set(0); query.set(value); }}
-        find={find} next={() => jump(1)} matches={matches().length} found={index() % Math.max(1, matches().length)}
-        sources={sources()} multiple={props.machines.length > 1} batch={batch} selected={selected().size} clear={clearPicked} />
+      <If when={props.machines.length > searchAfter}>
+        <MapSearch query={query()} change={(value) => { index.set(0); query.set(value); }}
+          find={find} next={() => jump(1)} matches={matches().length} found={index() % Math.max(1, matches().length)} />
+      </If>
       <View class="relative overflow-hidden" testID="env-map-viewport" style={{ height: height() }}
         captureKeys={drawn() ? ["plus", "=", "-", "0"] : "none"} onKeyDown={(event) => cameraKey(event, zoom, fit)}
         onPinch={drawn() ? (event) => zoom(1 + event.delta, event.position) : undefined}>
@@ -506,6 +509,9 @@ export function MachineMap(props: {
             )}
           </If>
         </View>
+        <If when={drawn() && (camera() || content() > height() + 1)}>
+          <MapZoom zoom={mode()} adjust={zoom} fit={fit} fitted={!camera()} />
+        </If>
         <If when={rect()}>{(box) => <View testID="env-map-selection" class="pointer-events-none absolute border border-link bg-link/10" style={box()} />}</If>
         <If when={context()}>
           {(moving) => (
@@ -517,12 +523,12 @@ export function MachineMap(props: {
           )}
         </If>
       </View>
-      <If when={drawn()}>
-        <MapLegend zoom={mode()} adjust={zoom} fit={fit} fitted={!camera()} twoWay={graph().lines.some((line) => !!line.reverse)} />
-      </If>
       <PeerDirections machines={props.machines} directory={props.directory} listed={layout().listed} label={lineLabel}
         picked={active()} choose={choose} selectMachine={selectMachine} refresh={props.refresh}
-        request={request()} open={request.set} />
+        request={request()} open={request.set}
+        tools={<If when={props.machines.length > 2}>
+          <MapBatch selected={selected().size} clear={clearPicked} sources={sources()} batch={batch} />
+        </If>} />
     </View>
   );
 }

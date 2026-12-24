@@ -5,6 +5,7 @@ import { ControlRow } from "../../ui/ControlRow";
 import { isNarrow } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
+import { sidebarNow } from "../sidebar/view";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 
@@ -43,7 +44,7 @@ export function Footer(props: { itemId: string; endedAt: number }) {
         testID={scopedTestId(scope, "copy-answer")}
       />
       <Txt tone="4" tabular>
-        {formatStamp(props.endedAt, prefs().timeFormat)}
+        {formatStamp(props.endedAt, prefs().timeFormat, sidebarNow())}
       </Txt>
       </ControlRow>
     </View>

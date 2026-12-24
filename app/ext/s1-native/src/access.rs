@@ -1,6 +1,8 @@
 use crate::{
-    bridge::Bridge,
+    actions,
+    bridge::{ActionResult, Bridge},
     codes::{AccessLevel, FailureCode, PairingScope, PeerAccess},
+    live::remote,
     rpc::{self, Fallible},
     view::env::RouteNetwork,
 };
@@ -8,8 +10,10 @@ use nsh_core::prelude::*;
 use qrcode::{QrCode, render::svg};
 use s1_client_core::net::remote::pairing;
 use s1_protocol::{
-    ops::{AccessGet, ComputerInvite, Empty, PairIssue},
-    remote::{AuthorizedClient, Grants, PairOptions, PendingLink, Scope, ShareState},
+    ops::{AccessGet, ComputerInvite, Empty, PairIssue, TailnetAccessConfigure},
+    remote::{
+        AuthorizedClient, Grants, NetworkAccessOptions, PairOptions, PendingLink, Scope, ShareState,
+    },
 };
 
 #[derive(Clone, Default, PartialEq, JsObject)]
@@ -224,6 +228,20 @@ pub async fn snapshot(env: &str) -> HostAccessView {
     }
 }
 
+pub async fn set_tailnet(env: &str, enabled: bool) -> ActionResult {
+    let cuts_itself_off = !enabled
+        && remote::route_in_use(env, |route| {
+            route.network == s1_client_core::net::remote::RouteNetwork::Tailnet && !route.connect
+        }) == Some(true);
+    let options = NetworkAccessOptions { enabled };
+    let result = actions::perform::<TailnetAccessConfigure>(env, &options).await;
+    remote::survey(env);
+    if cuts_itself_off && result.code == Some(FailureCode::Disconnected) {
+        return ActionResult::ok();
+    }
+    result
+}
+
 pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLink {
     let scopes = match options.scopes {
         Some(items)
@@ -240,6 +258,7 @@ pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLin
         label: options.label,
         scopes,
         read_only: options.read_only,
+        owner: false,
         ttl_seconds: options.ttl_seconds,
         tailscale: options.tailscale,
         serve_port: None,

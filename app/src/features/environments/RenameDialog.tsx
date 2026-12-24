@@ -46,7 +46,7 @@ export function RenameDialog() {
   };
   const save = task(async () => {
     const id = target();
-    if (!id) return;
+    if (!id || blocked() !== null || tooLong()) return;
     failure.set(null);
     const result = await renameEnvironment(id, value()).catch(() => null);
     if (result?.ok) close();
@@ -59,7 +59,7 @@ export function RenameDialog() {
       title={t("env.rename.title")}
       dismissLabel={t("common.cancel")}
       busy={save.busy()}
-      onOpen={() => {}}
+      onSubmit={() => void save()}
       onOpenChange={(open) => {
         if (!open) close();
       }}

@@ -24,13 +24,14 @@ export type SettingEntry = {
   context?: string;
   terms: (locale: SettingsLocale) => string[];
   subpage?: SettingsSubpage;
+  run?: () => void;
 };
 
 type SettingAlias = string | ((locale: SettingsLocale) => string);
 
 export function settingText(
   key: string,
-  options: { scope?: string; envId?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage } = {},
+  options: { scope?: string; envId?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage; run?: () => void } = {},
 ): SettingEntry {
   return {
     id: options.scope ? `${key}-${options.scope}` : key,
@@ -38,6 +39,7 @@ export function settingText(
     label: (locale) => options.label ?? translate(key, locale ? { ...options.args, locale } : options.args),
     context: options.context,
     subpage: options.subpage,
+    run: options.run,
     terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => typeof alias === "string" ? translate(alias, { locale }) : alias(locale)), ...(options.keywords ?? [])],
   };
 }

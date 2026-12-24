@@ -1,6 +1,7 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { isWide } from "./layout";
 import { StatusLine, type Status } from "./Status";
 import type { RowHeight } from "./control";
@@ -155,7 +156,7 @@ export function HeadEnd(props: { height?: RowHeight; children: JSX.Element }) {
   return <ControlRow height={props.height ?? 28} place="headEnd">{props.children}</ControlRow>;
 }
 
-export function AddRow(props: { label: string; testID?: string; disabled?: boolean; onPress?: () => void }) {
+export function AddRow(props: { label: string; icon?: IconName; testID?: string; disabled?: boolean; onPress?: () => void }) {
   return (
     <BaseButton
       testID={props.testID}
@@ -165,7 +166,7 @@ export function AddRow(props: { label: string; testID?: string; disabled?: boole
       class={`group w-full hover:bg-surface-2 selected:bg-surface-2 disabled:opacity-40 ${focusRing}`}
     >
       <View class={`min-h-11 flex-row items-center gap-3 ${settingCell}`}>
-        <View class="min-w-5 shrink-0 items-center"><Icon name="plus" size={16} tone="3" hoverTone="1" /></View>
+        <View class="min-w-5 shrink-0 items-center"><Icon name={props.icon ?? "plus"} size={16} tone="3" hoverTone="1" /></View>
         <Txt lines={1} shrink>{props.label}</Txt>
       </View>
     </BaseButton>

@@ -43,10 +43,8 @@ function Answer {
     & $daemon --home $root devices list *> $null
     return ($LASTEXITCODE -eq 0)
   }
-  foreach ($options in @('--owner'), @()) {
-    $lines = & $daemon --home $root pair @options 2>$null
-    if ($LASTEXITCODE -eq 0) { return , @($lines) }
-  }
+  $lines = & $daemon --home $root pair 2>$null
+  if ($LASTEXITCODE -eq 0) { return , @($lines) }
   $null
 }
 

@@ -17,8 +17,8 @@ import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openAddProject } from "../newthread/actions";
-import { openPairDialog } from "../environments/actions";
-import { addMachineEntry, openAddMachine } from "../environments/AddMachine";
+import { openAddMachine } from "../environments/actions";
+import { addMachineEntry } from "../environments/MachinesSection";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { draftGitTarget } from "../newthread/git";
@@ -178,7 +178,6 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("blank") },
     { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openAddMachine,
       keywords: [...addMachineEntry.terms("en"), ...addMachineEntry.terms("zh-CN")] },
-    ...(hasQuery() ? [{ id: "action:pair-code", label: t("machines.addLink"), group, icon: "code" as const, run: openPairDialog }] : []),
     ...(localEnvironmentAvailable() ? [{
       id: "action:local-environment",
       label: localEnvironmentEntry.label(),

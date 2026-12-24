@@ -93,6 +93,7 @@ async fn send_return(remote: &Session, access: ComputerAccess) -> Result<(), Fai
         .map_err(|e| FailureCode::from(e.code))?;
     let grant = local
         .request::<PairIssue>(&PairOptions {
+            owner: true,
             ttl_seconds: Some(60),
             ..Default::default()
         })

@@ -125,9 +125,7 @@ impl From<s1_client_core::net::remote::Hop> for ConnectionHop {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum RecoveryStep {
-    Retry,
     CheckHost,
-    CheckNetwork,
     PairAgain,
     CheckPermissions,
     UpdateClient,
@@ -140,7 +138,7 @@ pub struct ConnectionDiagnosis {
     pub failed_hop: Option<ConnectionHop>,
     pub cause: Option<RemoteFailure>,
     pub retry_at: Option<f64>,
-    pub steps: Vec<RecoveryStep>,
+    pub step: Option<RecoveryStep>,
 }
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SshTargetView {
@@ -216,19 +214,20 @@ pub enum RemoteFailure {
     SshHostUnknown,
     SshHostChanged,
     SshPlatform,
+    SshDownload,
     SshSetup,
 }
 
-fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<RecoveryStep> {
+fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Option<RecoveryStep> {
     use s1_client_core::net::remote::Failure;
     match failure {
         Some(Failure::Authentication | Failure::IdentityMismatch | Failure::InvalidLink) => {
-            vec![RecoveryStep::PairAgain]
+            Some(RecoveryStep::PairAgain)
         }
-        Some(Failure::Permission | Failure::TunnelLimit) => vec![RecoveryStep::CheckPermissions],
-        Some(Failure::Unsupported) => vec![RecoveryStep::UpdateClient],
-        Some(Failure::ClockSkew) => vec![RecoveryStep::CheckClock],
-        Some(Failure::Storage) => vec![RecoveryStep::CheckStorage, RecoveryStep::Retry],
+        Some(Failure::Permission | Failure::TunnelLimit) => Some(RecoveryStep::CheckPermissions),
+        Some(Failure::Unsupported) => Some(RecoveryStep::UpdateClient),
+        Some(Failure::ClockSkew) => Some(RecoveryStep::CheckClock),
+        Some(Failure::Storage) => Some(RecoveryStep::CheckStorage),
         Some(
             Failure::Dns
             | Failure::Tls
@@ -236,27 +235,28 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
             | Failure::EndpointUnavailable
             | Failure::OriginUnreachable
             | Failure::TunnelDown
-            | Failure::TunnelNotEnabled
-            | Failure::RelayError
             | Failure::Refused
+            | Failure::Unknown
+            | Failure::InvalidResponse,
+        ) => Some(RecoveryStep::CheckHost),
+        None
+        | Some(
+            Failure::DaemonUpdateRequired
+            | Failure::ClientUpdateRequired
             | Failure::ApprovalPending
             | Failure::TunnelPending
+            | Failure::TunnelNotEnabled
             | Failure::NotLinked
-            | Failure::Unknown
-            | Failure::InvalidResponse
+            | Failure::RelayError
             | Failure::SshTarget
             | Failure::SshMissing
             | Failure::SshAuthentication
             | Failure::SshHostUnknown
             | Failure::SshHostChanged
             | Failure::SshPlatform
+            | Failure::SshDownload
             | Failure::SshSetup,
-        ) => vec![
-            RecoveryStep::CheckHost,
-            RecoveryStep::CheckNetwork,
-            RecoveryStep::Retry,
-        ],
-        None | Some(Failure::DaemonUpdateRequired | Failure::ClientUpdateRequired) => vec![],
+        ) => None,
     }
 }
 fn connection_permissions(
@@ -296,6 +296,9 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
         Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
         Phase::Connecting => (EnvironmentPhase::Connecting, Connection::Connecting),
         Phase::Connected => (EnvironmentPhase::Connected, Connection::Online),
+        Phase::Backoff if status.server_version.is_none() => {
+            (EnvironmentPhase::Backoff, Connection::Connecting)
+        }
         Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
         Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
     };
@@ -309,7 +312,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             failed_hop: status.failed_hop.map(Into::into),
             cause: failure,
             retry_at: status.retry_at.map(|v| v as f64),
-            steps: recovery(status.failure),
+            step: recovery(status.failure),
         }),
         env_id: id.into(),
         rename_blocked: rename_blocked(status.rename_access()),
@@ -1158,6 +1161,7 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::SshHostUnknown => RemoteFailure::SshHostUnknown,
         Failure::SshHostChanged => RemoteFailure::SshHostChanged,
         Failure::SshPlatform => RemoteFailure::SshPlatform,
+        Failure::SshDownload => RemoteFailure::SshDownload,
         Failure::SshSetup => RemoteFailure::SshSetup,
     }
 }

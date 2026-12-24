@@ -105,7 +105,7 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows(`${toggle}-failed`)).toBe(false);
     await app.press(toggle);
     await app.waitFor(`${toggle}-failed`);
-    expect(app.accessibility(`${toggle}-failed`)?.label).toBe(locale === "en" ? "Not connected to the daemon" : "未连接到 Daemon");
+    expect(app.accessibility(`${toggle}-failed`)?.label).toBe(locale === "en" ? "Not connected. Try again in a moment." : "没有连接上，请稍后再试。");
     expect(app.accessibility(toggle)?.checked).toBe(value);
     const row = app.layout("id:settings-row-settings.autoPull")!;
     refuse = false;
@@ -126,7 +126,7 @@ test("a refused confirmed command keeps its dialog open with the reason", async 
   await app.waitFor("id:confirm-dialog");
   expect(app.shows("id:confirm-refusal")).toBe(false);
   await app.press("id:confirm-accept");
-  await app.waitUntil(() => app.accessibility("id:confirm-refusal")?.name === "Not connected to the daemon");
+  await app.waitUntil(() => app.accessibility("id:confirm-refusal")?.name === "Not connected. Try again in a moment.");
   expect(app.enabled("id:confirm-accept")).toBe(true);
   await app.press("id:confirm-cancel");
   await app.waitFor("id:confirm-dialog", { state: "gone" });
@@ -159,7 +159,7 @@ test("a refused send marks the send button until the draft changes", async () =>
   await app.waitFor("id:copy-answer", { timeout: 10000 });
   await app.type("id:composer-input", "Keep this");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => app.accessibility("id:send")?.description === "Not connected to the daemon");
+  await app.waitUntil(() => app.accessibility("id:send")?.description === "Not connected. Try again in a moment.");
   await app.waitFor("id:composer-input >> text:Keep this");
   await app.type("id:composer-input", "!");
   await app.waitUntil(() => !app.accessibility("id:send")?.description);

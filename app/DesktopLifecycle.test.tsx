@@ -64,9 +64,9 @@ for (const connection of ["connecting", "offline", "reconnecting"] as const) {
     await app.waitFor("id:welcome-agents");
     expect(app.shows("id:local-connection-issue")).toBe(connection !== "connecting");
     if (connection === "connecting") return;
-    if (connection === "offline") await app.waitFor("text:Cannot connect to the local daemon.");
+    if (connection === "offline") await app.waitFor("text:Cannot connect to s1code's background service.");
     await app.press("id:local-retry");
-    await app.waitUntil(() => app.accessibility("id:local-retry")?.description === "Not connected to the daemon");
+    await app.waitUntil(() => app.accessibility("id:local-retry")?.description === "Not connected. Try again in a moment.");
   });
 }
 
@@ -84,7 +84,7 @@ for (const platform of ["windows", "macos", "web"] as const) {
     expect(app.accessibility("id:env-notice")?.role === "button").toBe(platform !== "web");
     if (platform === "web") return;
     await app.press("id:env-notice");
-    await app.waitUntil(() => app.accessibility("id:env-notice")?.description === "Not connected to the daemon");
+    await app.waitUntil(() => app.accessibility("id:env-notice")?.description === "Not connected. Try again in a moment.");
   });
 }
 

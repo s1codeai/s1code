@@ -43,6 +43,7 @@ import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { formatStamp } from "../../i18n/format";
 import { prefs } from "../settings/prefs";
+import { sidebarNow } from "../sidebar/view";
 import { draftsChanged } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
@@ -271,7 +272,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
             </MessageSlot>
           }>
             <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
-              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt>
+              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat, sidebarNow())}</Txt>
               <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
                 testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
               <If when={editable()}>

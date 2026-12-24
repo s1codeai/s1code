@@ -17,7 +17,7 @@ used_elsewhere() {
   each_daemon || return 1
   if printf '%s\n' "$reply" | cut -f 2 | grep -qx paired; then return 0; fi
   case "$("$daemon" --home "$root" connect status 2>/dev/null || true)" in
-    "" | *'"tunnel":"unlinked"'*) return 1 ;;
+    "" | *'"tunnel":"unlink'*) return 1 ;;
     *) return 0 ;;
   esac
 }
@@ -37,8 +37,8 @@ stop_process() {
       sleep 0.1
     done
   elif kill -0 "$pid" 2>/dev/null; then
-    case "$(LC_ALL=C ps -p "$pid" -o state= 2>/dev/null || true)" in
-      *Z*) ;;
+    case "$(process "$pid" | awk '{ print $3 }')" in
+      Z*) ;;
       *) fail stop ;;
     esac
   fi

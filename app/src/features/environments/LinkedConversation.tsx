@@ -15,7 +15,7 @@ import { panel } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { MoveDivider } from "../thread/MoveDivider";
 import { describeItem } from "../thread/describe";
-import { pairRequest } from "./actions";
+import { addRequest } from "./actions";
 import { problems } from "./LinkedMachines";
 import { linkedTarget, type LinkedTarget, useLinkedConnection } from "./linkedView";
 
@@ -99,7 +99,7 @@ function LinkedConversation(props: { target: LinkedTarget }) {
       .filter((value): value is string => !!value));
   };
   return (
-    <Dialog open={!pairRequest()} size="wide" testID="linked-thread" title={page()?.title || t("peer.conversation")}
+    <Dialog open={!addRequest()} size="wide" testID="linked-thread" title={page()?.title || t("peer.conversation")}
       meta={<Txt size="small" tone="3">{t("sharing.access.readOnly")}</Txt>}
       dismissLabel={t("common.close")} dismissTestID="linked-thread-close"
       onOpenChange={(open) => { if (!open) linkedTarget.set(null); }}

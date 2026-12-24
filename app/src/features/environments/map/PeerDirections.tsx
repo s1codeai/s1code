@@ -16,6 +16,7 @@ import { prefs } from "../../settings/prefs";
 import { accessHint, accessLabels, addLinkedMachine, BatchDialog, LinkDialog, peerStatus, UnlinkButton } from "../LinkedMachines";
 import { canLinkFrom, type PeerDirection, type PeerLine, type PeerLists } from "./peerLines";
 import type { MapRequest } from "./linkGesture";
+import { MapHelp } from "./MapControls";
 import { AccessMeter } from "./PeerPaths";
 
 function Field(props: { label: string; children: JSX.Element }) {
@@ -48,6 +49,7 @@ type DirectionsProps = {
   refresh: () => void;
   request: MapRequest | null;
   open: (request: MapRequest | null) => void;
+  tools: JSX.Element;
 };
 
 function Direction(props: Pick<DirectionsProps, "directory" | "selectMachine" | "open" | "refresh"> & {
@@ -132,10 +134,9 @@ export function PeerDirections(props: DirectionsProps) {
     if (!count && props.directory.loading()) return t("peer.checking");
     if (current()?.reverse) return t("map.bothDirections");
     if (current()) return t("map.grant");
+    if (!count) return machines;
     const limited = props.machines.some((env) => !hasPermission(env.envId, "accessRead"));
-    const empty = limited ? "" : t("map.noLinks");
-    const links = count ? tn("map.links", count) : empty;
-    return joinDots([machines, links, limited ? t("map.partial") : ""].filter(Boolean));
+    return joinDots([machines, tn("map.links", count), limited ? t("map.partial") : ""].filter(Boolean));
   };
   const refresh = (message: string | null) => {
     props.open(null);
@@ -160,6 +161,8 @@ export function PeerDirections(props: DirectionsProps) {
       <View class={`${settingCell} gap-1.5 py-2.5`} testID="env-map-peers">
         <View class="flex-row items-center gap-1.5">
           <Txt testID="env-map-summary" size="small" tone={incomplete() ? "warning" : summaryTone()} shrink grow>{summary()}</Txt>
+          <If when={!props.picked}>{props.tools}</If>
+          <MapHelp />
           <IconButton icon="refresh" size="small" label={t("connect.refresh")} testID="env-map-refresh"
             busy={props.directory.loading()} disabled={props.directory.loading()} onPress={props.directory.refresh} />
           <If when={props.picked}>
