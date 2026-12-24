@@ -178,6 +178,10 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                                         &sse_tx_c,
                                         &json!({"type": "permission.asked", "data": {"id": "perm-1", "sessionID": "child-1", "action": "shell", "resources": ["cargo test"], "save": ["cargo test *"]}}),
                                     );
+                                    push_sse(
+                                        &sse_tx_c,
+                                        &json!({"type": "permission.asked", "data": {"id": "perm-waiting", "sessionID": "child-1", "action": "shell", "resources": ["cargo test --all"], "save": ["cargo test *"]}}),
+                                    );
                                 } else if body["text"] == "Replay decline" {
                                     for event in decline_replay()
                                         .take_while(|event| event["type"] != "permission.replied")
@@ -209,6 +213,10 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                                 full_json(StatusCode::OK, json!({"data": {"id": "in-1"}}))
                             }
                             ("POST", "/api/session/child-1/permission/perm-1/reply") => {
+                                push_sse(
+                                    &sse_tx_c,
+                                    &json!({"type": "permission.asked", "data": {"id": "perm-late", "sessionID": "child-1", "action": "shell", "resources": ["cargo test -p next"], "save": ["cargo test *"]}}),
+                                );
                                 push_sse(
                                     &sse_tx_c,
                                     &json!({"type": "session.tool.input.started", "data": {"sessionID": "sess-oc-1", "assistantMessageID": "m1", "id": "t1", "name": "bash"}}),
@@ -294,6 +302,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     let mut saw_thought = false;
     let mut saw_cmd = false;
     let mut reply = String::new();
+    let mut asked = Vec::new();
     loop {
         match next(&mut handle).await {
             DriverEvent::Text {
@@ -308,11 +317,13 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
             } => reply.push_str(&delta),
             DriverEvent::Approval(req) => {
                 assert_eq!(req.action, ActionCode::Execute);
-                assert_eq!(req.command.as_deref(), Some("cargo test"));
-                handle.send(DriverCommand::Answer {
-                    request_key: req.request_key,
-                    decision: Decision::AllowSession,
-                });
+                asked.push(req.command.unwrap());
+                if asked.len() == 2 {
+                    handle.send(DriverCommand::Answer {
+                        request_key: "perm-1".into(),
+                        decision: Decision::AllowSession,
+                    });
+                }
             }
             DriverEvent::Tool {
                 status: ItemStatus::Completed,
@@ -337,6 +348,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     assert!(saw_thought);
     assert!(saw_cmd);
     assert_eq!(reply, "Build passed");
+    assert_eq!(asked, ["cargo test", "cargo test --all"]);
 
     handle.send(DriverCommand::prompt("Replay decline"));
     let mut response = String::new();
@@ -446,6 +458,15 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                     )
             })
     }));
+
+    for covered in ["perm-waiting", "perm-late"] {
+        let path = format!("/api/session/child-1/permission/{covered}/reply");
+        assert!(
+            recorded
+                .iter()
+                .any(|(_, to, body)| *to == path && body["decision"] == "once")
+        );
+    }
 
     let grant = recorded
         .iter()
@@ -995,6 +1016,86 @@ fn question_replay(fixture: &str) -> Vec<Value> {
             event
         })
         .collect()
+}
+
+fn said(events: &[DriverEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::TextDone {
+                channel: DeltaChannel::Message,
+                text: Some(text),
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_finished_background_task_continues_the_chat_unless_the_user_stopped_it() {
+    use s1_provider::testing::ready;
+    let recorded = question_replay(include_str!("fixtures/opencode-2.6.7-background.jsonl"));
+    let ends: Vec<_> = (0..recorded.len())
+        .filter(|at| recorded[*at]["type"] == "session.execution.succeeded")
+        .map(|at| at + 1)
+        .collect();
+    let (sse, rx) = mpsc::unbounded_channel();
+    let rx = Arc::new(Mutex::new(Some(rx)));
+    let (posted, mut posts) = mpsc::unbounded_channel();
+    let (port, server_task) = serve(move |req: Request<Incoming>| {
+        let (rx, posted) = (rx.clone(), posted.clone());
+        async move {
+            let path = req.uri().path().to_owned();
+            if path == "/api/event" {
+                let stream = futures_sse(rx.lock().unwrap().take());
+                return Response::new(StreamBody::new(stream).boxed());
+            }
+            if path.ends_with("/prompt") || path.ends_with("/interrupt") {
+                posted.send(path.clone()).unwrap();
+            }
+            full_json(StatusCode::OK, json!({"data": {"id": "root"}}))
+        }
+    })
+    .await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.6.7".into());
+    let mut handle = session::start_with_server(server.clone(), base_config())
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    let play = |range: std::ops::Range<usize>| {
+        recorded[range]
+            .iter()
+            .for_each(|event| push_sse(&sse, event));
+    };
+
+    handle.send(DriverCommand::prompt("Run it in the background"));
+    assert_eq!(posts.recv().await.unwrap(), "/api/session/root/prompt");
+    play(0..ends[1]);
+    let asked = until(&mut handle, turn_ended).await;
+    assert!(!asked.contains(&DriverEvent::WakeStarted), "{asked:?}");
+    let woken = until(&mut handle, turn_ended).await;
+    let started = woken
+        .iter()
+        .position(|event| *event == DriverEvent::WakeStarted)
+        .expect("the finished task continues the chat");
+    assert_eq!(
+        said(&woken[started..]),
+        ["It finished — the command printed `finished`."]
+    );
+
+    handle.send(DriverCommand::Interrupt);
+    assert_eq!(posts.recv().await.unwrap(), "/api/session/root/interrupt");
+    play(ends[1]..ends[2]);
+    assert_eq!(posts.recv().await.unwrap(), "/api/session/root/interrupt");
+    handle.send(DriverCommand::prompt("Again"));
+    assert_eq!(posts.recv().await.unwrap(), "/api/session/root/prompt");
+    play(0..ends[0]);
+    let again = until(&mut handle, turn_ended).await;
+    assert!(!again.contains(&DriverEvent::WakeStarted), "{again:?}");
+    handle.send(DriverCommand::Shutdown);
+    server.shutdown().await;
+    server_task.abort();
 }
 
 fn context_of(events: &[DriverEvent]) -> Vec<(u64, u64)> {

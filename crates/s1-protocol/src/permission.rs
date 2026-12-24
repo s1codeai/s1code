@@ -69,6 +69,10 @@ impl SessionScope {
                 key: format!("execute:{prefix}"),
                 label: Some(prefix),
             }),
+            ActionCode::Edit | ActionCode::Create | ActionCode::Move => Some(SessionScope {
+                key: ActionCode::Edit.as_str().to_owned(),
+                label: None,
+            }),
             other => Some(SessionScope {
                 key: other.as_str().to_owned(),
                 label: None,
@@ -219,6 +223,9 @@ mod tests {
         let edit = SessionScope::for_request(ActionCode::Edit, None).unwrap();
         assert_eq!(edit.key, "edit");
         assert_eq!(edit.label, None);
+        for change in [ActionCode::Create, ActionCode::Move] {
+            assert_eq!(SessionScope::for_request(change, None).unwrap(), edit);
+        }
         assert!(SessionScope::for_request(ActionCode::Delete, None).is_none());
     }
 

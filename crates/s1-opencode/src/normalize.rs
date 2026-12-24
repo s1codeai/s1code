@@ -162,15 +162,11 @@ pub fn extract_content_text(value: &Value) -> Option<String> {
 pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
     let id = data["id"].as_str()?.to_owned();
     let act_name = data["action"].as_str().unwrap_or("call");
-    let first_resource = data["resources"]
-        .as_array()
-        .and_then(|arr| arr.first())
-        .and_then(|v| v.as_str())
-        .map(str::to_owned);
+    let shell = matches!(act_name, "bash" | "shell");
+    let resources = texts(&data["resources"]);
+    let save = texts(&data["save"]);
     let action = match act_name {
-        "bash" | "shell" => first_resource
-            .as_deref()
-            .map_or(ActionCode::Execute, shell_action),
+        "bash" | "shell" => shell_actions(&resources),
         "edit" | "patch" => ActionCode::Edit,
         "write" => ActionCode::Create,
         "delete" | "remove" => ActionCode::Delete,
@@ -180,16 +176,17 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
         "webfetch" | "websearch" => ActionCode::Fetch,
         _ => ActionCode::Call,
     };
-    let command = if matches!(act_name, "bash" | "shell") {
-        first_resource.clone()
+    let subject = (!resources.is_empty()).then(|| resources.join("\n"));
+    let (command, path) = if shell {
+        (subject, None)
     } else {
-        None
+        (None, subject)
     };
-    let path = if !matches!(act_name, "bash" | "shell") {
-        first_resource
-    } else {
-        None
-    };
+    let granted: Vec<&str> = save
+        .iter()
+        .map(|pattern| pattern.strip_suffix(" *").unwrap_or(pattern))
+        .filter(|pattern| *pattern != "*")
+        .collect();
     Some(ApprovalRequest {
         tool_key: data["source"]["id"].as_str().map(str::to_owned),
         title: data["message"]
@@ -198,16 +195,81 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
             .or_else(|| Some(act_name.to_owned())),
         command,
         path,
-        offers_session: action != ActionCode::Delete
-            && data["save"].as_array().is_some_and(|save| !save.is_empty()),
+        offers_session: action != ActionCode::Delete && !save.is_empty(),
+        session_label: (!granted.is_empty()).then(|| granted.join(", ")),
         always_ask: true,
         ..ApprovalRequest::new(id, action)
+    })
+}
+
+fn texts(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+fn shell_actions(commands: &[&str]) -> ActionCode {
+    let mut actions = commands.iter().map(|command| shell_action(command));
+    let Some(first) = actions.next() else {
+        return ActionCode::Execute;
+    };
+    actions.fold(first, |known, next| {
+        if known == ActionCode::Delete || next == ActionCode::Delete {
+            ActionCode::Delete
+        } else if known == next {
+            known
+        } else {
+            ActionCode::Execute
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn asked(action: &str, resources: &[&str], save: &[&str]) -> ApprovalRequest {
+        parse_permission(&json!({
+            "id": "perm", "sessionID": "s", "action": action,
+            "resources": resources, "save": save,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn approvals_show_every_part_of_a_compound_command_and_what_the_session_grants() {
+        let listing = asked(
+            "shell",
+            &["ls -la a.js b.js", "wc -l a.js"],
+            &["ls *", "wc *"],
+        );
+        assert_eq!(listing.action, ActionCode::List);
+        assert_eq!(
+            listing.command.as_deref(),
+            Some("ls -la a.js b.js\nwc -l a.js")
+        );
+        assert!(listing.offers_session);
+        assert_eq!(listing.session_label.as_deref(), Some("ls, wc"));
+
+        let removal = asked("shell", &["ls build", "rm -rf build"], &["ls *", "rm *"]);
+        assert_eq!(removal.action, ActionCode::Delete);
+        assert_eq!(removal.command.as_deref(), Some("ls build\nrm -rf build"));
+        assert!(!removal.offers_session);
+
+        let build = asked(
+            "shell",
+            &["ls build", "cargo build"],
+            &["ls *", "cargo build *"],
+        );
+        assert_eq!(build.action, ActionCode::Execute);
+
+        let edit = asked("edit", &["a.rs", "b.rs"], &["*"]);
+        assert_eq!((edit.action, edit.command), (ActionCode::Edit, None));
+        assert_eq!(edit.path.as_deref(), Some("a.rs\nb.rs"));
+        assert!(edit.offers_session && edit.session_label.is_none());
+    }
 
     #[test]
     fn catalog_preserves_variant_names_and_sends_the_original_id() {

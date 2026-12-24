@@ -17,6 +17,70 @@ use tokio::sync::{mpsc, watch};
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SetupShell {
+    Posix,
+    PowerShell,
+}
+
+const SHELL: SetupShell = if cfg!(windows) {
+    SetupShell::PowerShell
+} else {
+    SetupShell::Posix
+};
+
+impl SetupShell {
+    fn command(self, words: impl Iterator<Item = String>) -> Result<String, RpcError> {
+        let words = words
+            .map(|word| self.quoted(word))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(" ");
+        Ok(match self {
+            Self::Posix => words,
+            Self::PowerShell => format!("& {words}"),
+        })
+    }
+
+    fn quoted(self, word: String) -> Result<String, RpcError> {
+        if word.contains(char::is_control) {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let plain = |c: u8| c.is_ascii_alphanumeric() || b"/-_.".contains(&c);
+        if !word.is_empty() && word.bytes().all(plain) {
+            return Ok(word);
+        }
+        let escaped = match self {
+            Self::Posix => word.replace('\'', "'\"'\"'"),
+            Self::PowerShell => word.replace('\'', "''"),
+        };
+        Ok(format!("'{escaped}'"))
+    }
+
+    fn leaving_after(self, command: &str) -> String {
+        match self {
+            Self::Posix => format!("{command} && exit\r"),
+            Self::PowerShell => format!("{command}; if ($?) {{ exit }}\r"),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn downloaded_first(script: &str) -> String {
+    match script.split_once(" | ") {
+        Some((download, run)) => {
+            format!(r#"script="$({download})" && printf "%s\n" "$script" | {run}"#)
+        }
+        None => script.to_owned(),
+    }
+}
+
+#[cfg(windows)]
+fn git_bash(env: &Env) -> Option<String> {
+    let git = s1_provider::shell_env::resolve_executable("git", env)?;
+    let bash = git.parent()?.parent()?.join(r"bin\bash.exe");
+    bash.is_file().then(|| bash.to_string_lossy().into_owned())
+}
+
 struct Driver {
     kind: AgentKind,
     launch: LaunchCommand,
@@ -53,26 +117,36 @@ impl Driver {
                 Some(s1_acp::grok_setup::INSTALL),
                 s1_acp::grok_setup::METHODS,
             ),
-            AgentKind::Acp
-            | AgentKind::Dsh
-            | AgentKind::Fake
-            | AgentKind::Pi
-            | AgentKind::Opencode => (None, &[][..]),
+            AgentKind::Pi => (Some(s1_pi::setup::INSTALL), &[][..]),
+            AgentKind::Opencode => (Some(s1_opencode::setup::INSTALL), &[][..]),
+            AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake => (None, &[][..]),
         }
     }
 
     fn installer(&self) -> Result<LaunchCommand, RpcError> {
         let script = self.script.ok_or(ErrorCode::InvalidParams)?;
         #[cfg(unix)]
-        let (program, args) = ("/bin/sh".into(), vec!["-c".into(), script.into()]);
+        let (program, args) = (
+            "/bin/sh".into(),
+            vec!["-c".into(), downloaded_first(script)],
+        );
         #[cfg(windows)]
-        let (program, args) = if self.kind == AgentKind::Codex {
-            ("cmd.exe".into(), vec!["/C".into(), script.into()])
-        } else {
-            (
+        let (program, args) = match self.kind {
+            AgentKind::Codex => ("cmd.exe".into(), vec!["/C".into(), script.into()]),
+            AgentKind::Opencode => (
+                git_bash(&self.launch.env).ok_or(ErrorCode::InvalidParams)?,
+                vec!["-c".into(), script.into()],
+            ),
+            AgentKind::Claude
+            | AgentKind::Agy
+            | AgentKind::Grok
+            | AgentKind::Dsh
+            | AgentKind::Pi
+            | AgentKind::Acp
+            | AgentKind::Fake => (
                 "powershell.exe".into(),
                 vec!["-NoProfile".into(), "-Command".into(), script.into()],
-            )
+            ),
         };
         Ok(LaunchCommand {
             program,
@@ -82,12 +156,9 @@ impl Driver {
     }
 
     fn install_command(&self) -> Option<String> {
-        let script = self.script?;
-        #[cfg(windows)]
-        if self.kind != AgentKind::Codex {
-            return Some(format!(r#"powershell.exe -NoProfile -Command "{script}""#));
-        }
-        Some(script.to_owned())
+        let launch = self.installer().ok()?;
+        let words = std::iter::once(launch.program).chain(launch.args);
+        SHELL.command(words).ok()
     }
 
     async fn installed(&self) -> Option<(String, String)> {
@@ -353,35 +424,23 @@ impl Engine {
         p: SetupTerminal,
     ) -> Result<TerminalSummary, RpcError> {
         let id = &p.terminal.instance_id;
+        let driver = Driver::get(self, id)?;
         let (env, input) = match p.step {
             TerminalStep::TerminalInstall => {
-                let driver = Driver::get(self, id)?;
                 let input = driver.install_command().ok_or(ErrorCode::InvalidParams)?;
                 (driver.launch.env, input)
             }
             TerminalStep::TerminalSignIn => {
-                let launch = self.launcher().login(id).await?;
-                let input = std::iter::once(launch.program)
-                    .chain(launch.args)
-                    .map(|arg| {
-                        if arg.contains(char::is_control) {
-                            return Err(ErrorCode::InvalidParams);
-                        }
-                        Ok(
-                            if !arg.is_empty()
-                                && arg
-                                    .bytes()
-                                    .all(|c| c.is_ascii_alphanumeric() || b"/-_.".contains(&c))
-                            {
-                                arg
-                            } else {
-                                format!("'{}'", arg.replace('\'', "'\"'\"'"))
-                            },
-                        )
-                    })
-                    .collect::<Result<Vec<_>, _>>()?
-                    .join(" ");
-                (launch.env, input)
+                let mut launch = self.launcher().login(id).await?;
+                let home = self.home();
+                if driver.kind == AgentKind::Pi
+                    && let Some(dir) = super::configured_home(&home)
+                {
+                    let menu = s1_pi::setup::sign_in_args(dir).map_err(RpcError::internal)?;
+                    launch.args.extend(menu);
+                }
+                let words = std::iter::once(launch.program).chain(launch.args);
+                (launch.env, SHELL.command(words)?)
             }
         };
         let cwd = s1_provider::shell_env::home_from_env(&env)
@@ -397,6 +456,7 @@ impl Engine {
                 p.terminal.cols,
                 p.terminal.rows,
             )?;
+            let input = SHELL.leaving_after(&input);
             if let Err(err) = terminals.write(&term.terminal_id, &input) {
                 terminals.close(&term.terminal_id)?;
                 return Err(err);
@@ -683,10 +743,53 @@ fn submit(
     Ok(state.borrow().clone())
 }
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_setup_command_runs_and_leaves_in_each_shell() {
+        let words = |program: &str| {
+            [program, "auth", "login", "it's here"]
+                .map(str::to_owned)
+                .into_iter()
+        };
+        for (shell, program, expected) in [
+            (
+                SetupShell::Posix,
+                "/home/a b/bin/opencode",
+                r#"'/home/a b/bin/opencode' auth login 'it'"'"'s here' && exit"#,
+            ),
+            (
+                SetupShell::PowerShell,
+                r"C:\Users\A B\.opencode\bin\opencode.exe",
+                r"& 'C:\Users\A B\.opencode\bin\opencode.exe' auth login 'it''s here'; if ($?) { exit }",
+            ),
+        ] {
+            let command = shell.command(words(program)).unwrap();
+            assert_eq!(shell.leaving_after(&command), format!("{expected}\r"));
+            assert!(shell.command(words("bad\nname")).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_installer_that_could_not_be_downloaded_fails_instead_of_doing_nothing() {
+        for (script, expected) in [
+            ("false | sh", 1),
+            ("echo 'exit 3' | sh", 3),
+            ("echo true | sh", 0),
+            ("echo 'exit $CODE' | CODE=4 sh", 4),
+        ] {
+            let status = std::process::Command::new("/bin/sh")
+                .args(["-c", &downloaded_first(script)])
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(expected), "{script}");
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn windows_provider_installers_pass_unescaped_commands() {
         for (kind, expected) in [
@@ -706,8 +809,7 @@ mod tests {
             (AgentKind::Acp, None),
             (AgentKind::Dsh, None),
             (AgentKind::Fake, None),
-            (AgentKind::Pi, None),
-            (AgentKind::Opencode, None),
+            (AgentKind::Pi, Some("irm https://pi.dev/install.ps1 | iex")),
         ] {
             let (script, methods) = Driver::setup(kind);
             let driver = Driver {

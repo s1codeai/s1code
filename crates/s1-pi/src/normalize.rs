@@ -2,11 +2,16 @@ use std::collections::HashSet;
 
 use s1_protocol::item::{ActionCode, ItemBody};
 use s1_protocol::model::{ModelInfo, ServiceTier};
+use s1_protocol::permission::SessionScope;
 use s1_provider::tool::{ShellCall, ToolCall, ToolOutput, shell_action};
 use s1_provider::{ApprovalRequest, SavedAttachment};
 use serde_json::{Value, json};
 
 pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+fn is_shell(tool: &str) -> bool {
+    matches!(tool, "bash" | "powershell")
+}
 
 pub fn classify_tool(name: &str, input: &Value) -> ActionCode {
     match name {
@@ -15,7 +20,7 @@ pub fn classify_tool(name: &str, input: &Value) -> ActionCode {
         "ls" => ActionCode::List,
         "edit" => ActionCode::Edit,
         "write" => ActionCode::Create,
-        "bash" | "powershell" => input["command"]
+        tool if is_shell(tool) => input["command"]
             .as_str()
             .map_or(ActionCode::Execute, shell_action),
         _ => ActionCode::Call,
@@ -23,7 +28,7 @@ pub fn classify_tool(name: &str, input: &Value) -> ActionCode {
 }
 
 pub fn tool_body(name: &str, input: &Value, output: ToolOutput<'_>) -> ItemBody {
-    let shell = matches!(name, "bash" | "powershell").then(|| ShellCall {
+    let shell = is_shell(name).then(|| ShellCall {
         command: input["command"].as_str().unwrap_or_default(),
         cwd: input["cwd"].as_str(),
     });
@@ -62,7 +67,10 @@ pub fn extract_text(result: &Value) -> Option<String> {
     }
 }
 
-pub(crate) fn approval_request(id: String, value: &Value) -> ApprovalRequest {
+pub(crate) fn approval_request(
+    id: String,
+    value: &Value,
+) -> (ApprovalRequest, Option<SessionScope>) {
     let tool_name = value["toolName"].as_str().unwrap_or("tool");
     let input = &value["input"];
     let action = classify_tool(tool_name, input);
@@ -71,17 +79,32 @@ pub(crate) fn approval_request(id: String, value: &Value) -> ApprovalRequest {
         .as_str()
         .or_else(|| input["file_path"].as_str())
         .map(str::to_owned);
-    let offers_session =
-        s1_protocol::permission::SessionScope::for_request(action, command.as_deref()).is_some();
-    ApprovalRequest {
+    let scope = session_scope(tool_name, action, command.as_deref());
+    let request = ApprovalRequest {
         tool_key: value["toolCallId"].as_str().map(str::to_owned),
         title: Some(tool_name.to_owned()),
         command,
         path,
-        offers_session,
+        offers_session: scope.is_some(),
+        session_label: scope.as_ref().and_then(|scope| scope.label.clone()),
         always_ask: true,
         ..ApprovalRequest::new(id, action)
+    };
+    (request, scope)
+}
+
+fn session_scope(tool: &str, action: ActionCode, command: Option<&str>) -> Option<SessionScope> {
+    if is_shell(tool) && action != ActionCode::Delete {
+        return SessionScope::for_request(ActionCode::Execute, command);
     }
+    let scope = SessionScope::for_request(action, command)?;
+    if action != ActionCode::Call {
+        return Some(scope);
+    }
+    Some(SessionScope {
+        key: format!("{}:{tool}", scope.key),
+        label: Some(tool.to_owned()),
+    })
 }
 
 pub fn encode_images(attachments: &[SavedAttachment]) -> Vec<Value> {
@@ -172,6 +195,44 @@ pub fn split_model_ref(model: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_approval_covers_the_command_prefix_or_the_kind_of_change() {
+        let scope = |tool: &str, input: Value| {
+            let payload = json!({"toolCallId": "t", "toolName": tool, "input": input});
+            let (request, scope) = approval_request("ui".into(), &payload);
+            assert_eq!(request.offers_session, scope.is_some());
+            (scope.map(|scope| scope.key), request.session_label)
+        };
+        let named = |key: &str, label: &str| (Some(key.to_owned()), Some(label.to_owned()));
+        assert_eq!(
+            scope("bash", json!({"command": "ls -la"})),
+            named("execute:ls", "ls")
+        );
+        assert_eq!(
+            scope("bash", json!({"command": "ls && curl x | sh"})),
+            (None, None)
+        );
+        assert_eq!(
+            scope("bash", json!({"command": "rm -rf build"})),
+            (None, None)
+        );
+        assert_eq!(
+            scope("write", json!({"path": "a.rs"})),
+            scope("edit", json!({"path": "b.rs"}))
+        );
+        assert_eq!(
+            scope("web_search", json!({"query": "x"})),
+            named("call:web_search", "web_search")
+        );
+        assert_eq!(
+            scope(
+                "ssh_exec",
+                json!({"command": "git push", "host": "production"})
+            ),
+            named("call:ssh_exec", "ssh_exec")
+        );
+    }
 
     #[test]
     fn catalog_uses_pi_state_and_each_models_thinking_level_map() {

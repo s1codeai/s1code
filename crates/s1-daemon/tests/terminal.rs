@@ -375,28 +375,44 @@ async fn deleting_or_archiving_the_thread_kills_its_terminals() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn welcome_types_the_selected_command_into_an_independent_pty() {
+async fn setup_runs_the_selected_command_in_its_own_terminal_and_leaves_after_success() {
     use s1_protocol::onboarding::{SetupTerminal, TerminalStep};
     use s1_protocol::ops::ProviderSetupTerminal;
     use s1_protocol::terminal::ProviderLoginParams;
     let home = tempfile::tempdir().unwrap();
-    let base = launcher(home.path());
+    let shell = s1_provider::testing::install_script(
+        home.path(),
+        "shell",
+        "#!/bin/sh\nread -r line\nprintf 'ran: %s\\n' \"$line\"\n",
+    );
+    let mut env = launcher(home.path()).env().clone();
+    env.insert("SHELL".into(), shell.display().to_string());
     let engine = Engine::new(
         Arc::new(Store::open_in_memory().unwrap()),
-        Arc::new(Launcher::new(AgentRegistry::builtin(), base.env().clone())),
+        Arc::new(Launcher::new(AgentRegistry::builtin(), env)),
         "welcome",
     );
     let (client, mut events) = connect(&engine);
     client.hello("welcome").await.unwrap();
-    for (step, expected) in [
-        (TerminalStep::TerminalInstall, s1_claude::setup::INSTALL),
-        (TerminalStep::TerminalSignIn, "claude auth login"),
+    engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_owned(),
+        ..Default::default()
+    });
+    let pi_menu = home.path().join("pi-sign-in.mjs");
+    let pi_sign_in = format!("pi --extension {}", pi_menu.display());
+    let (download, run) = s1_claude::setup::INSTALL.split_once(" | ").unwrap();
+    let install =
+        format!(r#"/bin/sh -c 'script="$({download})" && printf "%s\n" "$script" | {run}'"#);
+    for (agent, step, expected) in [
+        ("claude", TerminalStep::TerminalInstall, &install[..]),
+        ("claude", TerminalStep::TerminalSignIn, "claude auth login"),
+        ("pi", TerminalStep::TerminalSignIn, &pi_sign_in),
     ] {
         let terminal = client
             .request::<ProviderSetupTerminal>(&SetupTerminal {
                 terminal: ProviderLoginParams {
-                    instance_id: "claude".into(),
-                    cols: 160,
+                    instance_id: agent.into(),
+                    cols: 400,
                     rows: 24,
                 },
                 step,
@@ -405,12 +421,14 @@ async fn welcome_types_the_selected_command_into_an_independent_pty() {
             .unwrap();
         let id = terminal.terminal_id;
         let mut screen = Screen::from(&attach(&client, &id, None).await);
-        output_until(&mut events, &id, &mut screen, expected).await;
+        let ran = format!("ran: {expected} && exit");
+        output_until(&mut events, &id, &mut screen, &ran).await;
         client
             .request::<TerminalClose>(&TerminalRef { terminal_id: id })
             .await
             .unwrap();
     }
+    assert!(pi_menu.is_file());
 }
 
 #[cfg(windows)]

@@ -100,6 +100,7 @@ pub struct ApprovalRequest {
     pub path: Option<String>,
     pub cwd: Option<String>,
     pub offers_session: bool,
+    pub session_label: Option<String>,
     pub session_covers_kind: bool,
     pub always_ask: bool,
 }
@@ -115,6 +116,7 @@ impl ApprovalRequest {
             path: None,
             cwd: None,
             offers_session: false,
+            session_label: None,
             session_covers_kind: false,
             always_ask: false,
         }
