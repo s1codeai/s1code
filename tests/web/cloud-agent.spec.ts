@@ -1,5 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { Snapshot } from "./checkout";
+import { call } from "./daemon";
 import { chooseScenario } from "./scenarios";
+
+const prompt = "Test every connection in the cloud";
+
+test.afterEach(async ({ baseURL }) => {
+  const threads = (await call<Snapshot>(baseURL!, "env.subscribe")).result?.threads ?? [];
+  const chats = threads.filter((thread) => thread.title === prompt);
+  const tasks = threads.filter((thread) => chats.some((chat) => chat.thread_id === thread.parent_thread_id));
+  for (const { thread_id } of [...tasks, ...chats]) {
+    expect((await call(baseURL!, "thread.delete", { thread_id })).ok).toBe(true);
+  }
+});
 
 async function delegate(page: Page, scenario: string) {
   await page.goto("/");
@@ -12,7 +25,7 @@ async function delegate(page: Page, scenario: string) {
   await expect(page.getByTestId("permission-fullAccess")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("picker-panel")).toBeHidden();
-  await page.getByTestId("new-input").locator("textarea").fill("Test every connection in the cloud");
+  await page.getByTestId("new-input").locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
   await expect(page.getByTestId("conversation")).toBeVisible({ timeout: 20000 });
   return (title: string) => page.getByTestId("conversation").getByRole("link", { name: title });

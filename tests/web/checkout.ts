@@ -26,7 +26,7 @@ export function git(root: string, ...args: string[]) {
 
 export type Snapshot = {
   projects: { project_id: string; workspace_root: string }[];
-  threads: { thread_id: string; project_id: string; title: string; status: string; archived?: boolean; worktree_path?: string | null }[];
+  threads: { thread_id: string; project_id: string; title: string; status: string; archived?: boolean; worktree_path?: string | null; parent_thread_id?: string | null }[];
 };
 
 export async function activeThread(page: Page, origin: string) {
