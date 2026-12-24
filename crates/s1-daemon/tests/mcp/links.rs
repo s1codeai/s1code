@@ -71,6 +71,81 @@ impl Linked {
 }
 
 #[tokio::test]
+async fn mounted_agents_can_discover_and_use_links_without_restarting_the_session() {
+    let a = Linked::new(PermissionMode::ApprovalRequired).await;
+    let b = Linked::new(PermissionMode::ApprovalRequired).await;
+    let mount =
+        a.h.engine
+            .mcp()
+            .mount(&a.h.thread, s1_protocol::model::AgentKind::Acp)
+            .unwrap();
+    let session = |header| Exposed {
+        h: &a.h,
+        token: mount
+            .server
+            .authorization
+            .strip_prefix("Bearer ")
+            .unwrap()
+            .to_owned(),
+        header,
+    };
+    let direct = session("");
+    let deferred = session("s1code-tool-exposure: deferred\r\n");
+    let proxy = session("s1code-tool-exposure: deferred-proxy\r\n");
+    let tools = direct.listed().await;
+    for name in [
+        "s1_environment_links",
+        "s1_environment_link",
+        "s1_environment_unlink",
+        "s1_thread_handoff",
+    ] {
+        assert!(tools.iter().any(|tool| tool == name), "{name}");
+        for session in [&deferred, &proxy] {
+            let result = session.call("tool_search", json!({"query":name})).await;
+            assert!(found(&result).contains(&name), "{result}");
+        }
+    }
+    let list = |result: Value| result["result"]["structuredContent"]["links"].clone();
+    let proxy_list = || {
+        proxy.call(
+            "tool_call",
+            json!({"name":"s1_environment_links","arguments":{}}),
+        )
+    };
+    assert_eq!(list(proxy_list().await), json!([]));
+    a.add(&b, Access::ReadOnly).await;
+    for result in [
+        direct.call("s1_environment_links", json!({})).await,
+        deferred.call("s1_environment_links", json!({})).await,
+        proxy_list().await,
+    ] {
+        assert_eq!(list(result)[0]["environmentId"], b.id);
+    }
+    let remote = || {
+        proxy.call(
+            "tool_call",
+            json!({
+                "name":"s1_thread_read",
+                "arguments":{"environmentId":b.id,"threadId":b.h.thread.thread_id}
+            }),
+        )
+    };
+    assert_eq!(
+        remote().await["result"]["structuredContent"]["thread"]["threadId"],
+        b.h.thread.thread_id.as_str()
+    );
+    a.rpc
+        .request::<s1_protocol::ops::PeerRemove>(&s1_protocol::peer::Remove {
+            expected_grant_id: None,
+            environment_id: b.id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(list(proxy_list().await), json!([]));
+    assert_eq!(remote().await["result"]["isError"], true);
+}
+
+#[tokio::test]
 async fn another_machine_can_read_but_not_mutate_an_unrelated_thread_through_a_limited_link() {
     let a = Linked::new(PermissionMode::FullAccess).await;
     let b = Linked::new(PermissionMode::ApprovalRequired).await;

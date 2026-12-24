@@ -230,6 +230,8 @@ Pick the lowest layer that reproduces the issue.
 
 ### Device and machine access
 
+After building the daemon with `dev-ws,fake-agent`, run `node --test tests/connect/agent-access.test.mjs` to launch a scripted ACP agent through the normal chat command. Two isolated daemons verify discovery, read-only project access, and revocation using the injected MCP server. The test uses no model account.
+
 `machine-access.spec.ts` creates disposable daemons on ephemeral ports. On loopback it advertises test addresses for peer discovery and maps those addresses back to the fixtures for linking. Pairing, authorization, revocation, and the device lists use the running daemons. To exercise direct discovery on a private test network, set `S1_WEB_TEST_PEER_IP` to the test host’s own Tailscale IPv4 address for that run. This binds the disposable listeners to that address. The Connect suite uses a local relay and connector fixtures.
 
 ### SSH lifecycle
