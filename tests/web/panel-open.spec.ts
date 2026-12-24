@@ -465,6 +465,7 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
   await expect(id("provider-row-grok")).toContainText("Not found");
   await expect.poll(() => checks).toBe(1);
   await comeBackWith(grok(true, "unauthenticated"));
+  await expect(id("provider-fix-grok")).toHaveAccessibleName("Sign in");
   await id("provider-fix-grok").click();
   await expect(id("provider-account")).toContainText("Sign-in didn't finish");
   await comeBackWith(grok(true, "authenticated"));
