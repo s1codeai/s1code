@@ -63,6 +63,7 @@ impl Engine {
             return Err(ErrorCode::ThreadBusy.into());
         }
         for side in self.store().side_chats(thread_id)? {
+            self.discard_queue(&side.thread_id)?;
             self.stop_runtime(&side.thread_id).await;
             self.terminals.close_thread(&side.thread_id);
             self.browsers.close_thread(&side.thread_id);
@@ -72,6 +73,7 @@ impl Engine {
                 thread_id: side.thread_id,
             });
         }
+        self.discard_queue(thread_id)?;
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
         self.browsers.close_thread(thread_id);

@@ -753,7 +753,9 @@ impl Client {
             request.op.as_str(),
             s1_protocol::ops::MessageSend::NAME
                 | s1_protocol::ops::MessageDispatch::NAME
+                | s1_protocol::ops::QueueUpdate::NAME
                 | s1_protocol::ops::ThreadUpdate::NAME
+                | s1_protocol::ops::ThreadDelete::NAME
                 | s1_protocol::ops::TerminalList::NAME
                 | s1_protocol::ops::TerminalOpen::NAME
                 | s1_protocol::ops::TerminalWrite::NAME
@@ -1759,6 +1761,39 @@ mod admission_tests {
         .unwrap()
         .unwrap();
         assert!(matches!(reply, ServerMessage::Response(reply) if reply.id == ThreadHistory::NAME));
+        writer.abort();
+    }
+
+    #[tokio::test]
+    async fn chat_commands_do_not_queue_behind_slow_operations() {
+        use s1_protocol::ops::{QueueUpdate, ThreadDelete};
+        let (engine, thread) = engine_with_a_thread();
+        let (io, peer) = tokio::io::duplex(65536);
+        let (writer, _reader) = Connection::new(io).split();
+        let (mut client, writer) = start_client(engine, Principal::LocalOwner, false, writer);
+        client.greeted = true;
+        let _slow = client
+            .operations
+            .clone()
+            .acquire_many_owned(16)
+            .await
+            .unwrap();
+        let mut peer = Connection::new(peer);
+        for op in [QueueUpdate::NAME, ThreadDelete::NAME] {
+            let params = serde_json::json!({
+                "thread_id":thread.thread_id, "item_id":"gone", "action":"remove"
+            });
+            client.on_request(request(op, params)).await;
+            let reply = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                peer.recv_json::<ServerMessage>(),
+            )
+            .await
+            .expect(op)
+            .unwrap()
+            .unwrap();
+            assert!(matches!(reply, ServerMessage::Response(reply) if reply.id == op));
+        }
         writer.abort();
     }
 

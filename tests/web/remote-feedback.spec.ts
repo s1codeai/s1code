@@ -222,9 +222,6 @@ test("a blocked send shows exactly once and a second draft stays editable", asyn
   const stop = page.getByTestId("stop");
   for (const [index, message] of sent.entries()) {
     await stop.click();
-    await expect(stop).toBeHidden();
-    await expect(queue).toHaveCount(sent.length - index);
-    await queue.filter({ hasText: message }).getByTestId("queue-send").click();
     await expect(queue).toHaveCount(sent.length - index - 1);
     await expect(stop).toBeVisible();
     await expect(chat.getByText(message, { exact: true }).filter({ visible: true })).toHaveCount(1);

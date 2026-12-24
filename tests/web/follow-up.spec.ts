@@ -80,12 +80,10 @@ test("steering by default still allows individual queued messages with a modifie
   await expect(queue).toContainText("Check this last");
   await expect(chat).toContainText("Check this later");
   await id("stop").click();
-  await expect(id("stop")).toHaveCount(0);
-  await expect(queue).toContainText("Check this last");
-  await expect(queue).toContainText("pending");
-  await queue.getByTestId("queue-send").click();
-  await expect(chat).toContainText("Check this last");
   await expect(queue).toHaveCount(0);
+  await expect(chat).toContainText("Stopped");
+  await expect(chat).toContainText("Check this last");
+  await expect(id("stop")).toBeVisible();
   await id("stop").click();
   await expect(id("stop")).toBeHidden();
   await markDone(page, prompt);
@@ -94,6 +92,54 @@ test("steering by default still allows individual queued messages with a modifie
   await row.click();
   await id("setting-follow-up-queue").click();
   await expect(row).toContainText("Queue");
+});
+
+test("a removed queued bubble leaves at once and comes back only when the host refuses", async ({ page }) => {
+  const removals: { id: string; forward: () => void; refuse: () => void }[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op !== "message.queue.update" || params.action !== "remove") return server.send(data);
+      removals.push({
+        id,
+        forward: () => server.send(data),
+        refuse: () => route.send(JSON.stringify({ id, ok: false, error: { code: "server_busy" } })),
+      });
+    });
+  });
+  const prompt = "Remove without waiting";
+  await startScenario(page, "steer", prompt);
+  const queue = page.getByTestId("queued-message").filter({ visible: true });
+  await expect(page.getByTestId("conversation")).toContainText("Send a follow-up prompt");
+  for (const text of ["Going away", "Staying here"]) {
+    await page.getByTestId("composer-input").locator("textarea").fill(text);
+    await expect(page.getByTestId("send")).toHaveAccessibleName("Queue message");
+    await page.getByTestId("send").click();
+    await expect(queue.filter({ hasText: text })).toHaveCount(1);
+  }
+  const remove = () => queue.filter({ hasText: "Going away" }).getByTestId("queue-remove").click();
+  await remove();
+  await expect(queue).toHaveText([/Staying here/]);
+  expect(removals).toHaveLength(1);
+  removals[0]!.refuse();
+  await expect(queue).toHaveCount(2);
+  const top = async (text: string) => (await queue.filter({ hasText: text }).boundingBox())!.y;
+  await expect.poll(async () => await top("Going away") < await top("Staying here")).toBe(true);
+  await remove();
+  await expect(queue).toHaveText([/Staying here/]);
+  await expect.poll(() => removals.length).toBe(2);
+  removals[1]!.forward();
+  await expect(page.getByTestId("notice-action")).toBeVisible();
+  await page.reload();
+  await expect(queue).toHaveText([/Staying here/]);
+  await queue.getByTestId("queue-remove").click();
+  await expect.poll(() => removals.length).toBe(3);
+  removals[2]!.forward();
+  await expect(page.getByTestId("notice-action")).toBeVisible();
+  await page.getByTestId("stop").click();
+  await expect(page.getByTestId("stop")).toBeHidden();
+  await markDone(page, prompt);
 });
 
 test("a model preview stays local until Send replaces the running turn", async ({ page }) => {

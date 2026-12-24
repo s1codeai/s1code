@@ -33,7 +33,7 @@ use s1_provider::{
     StartError, SubagentUpdate, TurnOptions,
 };
 use serde_json::{Map, Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::agent::launcher::Launcher;
@@ -194,7 +194,7 @@ pub enum Command {
         by: Option<String>,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
-    UpdateQueued {
+    SteerInto {
         update: s1_protocol::ops::QueueUpdateParams,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
@@ -257,11 +257,16 @@ pub enum Command {
 #[derive(Clone)]
 pub struct RuntimeHandle {
     tx: mpsc::UnboundedSender<Command>,
+    abandon: Arc<watch::Sender<bool>>,
 }
 
 impl RuntimeHandle {
     pub fn send(&self, command: Command) -> bool {
         self.tx.send(command).is_ok()
+    }
+
+    pub(crate) fn abandon_start(&self) {
+        self.abandon.send_replace(true);
     }
 
     async fn ask<T>(
@@ -309,12 +314,11 @@ impl RuntimeHandle {
             .await
     }
 
-    pub async fn update_queued(
+    pub async fn steer_into(
         &self,
         update: s1_protocol::ops::QueueUpdateParams,
     ) -> Result<(), RpcError> {
-        self.ask(|reply| Command::UpdateQueued { update, reply })
-            .await
+        self.ask(|reply| Command::SteerInto { update, reply }).await
     }
 
     pub async fn switch_agent(&self, patch: ThreadUpdateParams) -> Result<ThreadSummary, RpcError> {
@@ -374,10 +378,12 @@ impl RuntimeHandle {
 
 pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
     let (tx, rx) = mpsc::unbounded_channel();
+    let (abandon, abandoned) = watch::channel(false);
     let runtime = Runtime {
         shared,
         thread_id,
         rx,
+        abandoned,
         conn: None,
         turn: None,
         background_note: None,
@@ -399,7 +405,6 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         generated: None,
         interrupting: false,
         rejected: Vec::new(),
-        removed: std::collections::VecDeque::new(),
         subagents: HashMap::new(),
         proxy: None,
         mirroring: false,
@@ -407,7 +412,10 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         last_message: None,
     };
     tokio::spawn(runtime.run());
-    RuntimeHandle { tx }
+    RuntimeHandle {
+        tx,
+        abandon: Arc::new(abandon),
+    }
 }
 
 pub struct Proxy {
@@ -474,6 +482,7 @@ struct Runtime {
     shared: Shared,
     thread_id: ThreadId,
     rx: mpsc::UnboundedReceiver<Command>,
+    abandoned: watch::Receiver<bool>,
     conn: Option<Conn>,
     turn: Option<TurnId>,
     background_note: Option<BackgroundNote>,
@@ -495,7 +504,6 @@ struct Runtime {
     generated: Option<(u64, u64)>,
     interrupting: bool,
     rejected: Vec<Prompt>,
-    removed: std::collections::VecDeque<crate::store::RemovedMessage>,
     subagents: HashMap<String, ThreadId>,
     proxy: Option<Proxy>,
     mirroring: bool,
@@ -669,9 +677,8 @@ impl Runtime {
                 let result = self.resolve(&request_id, decision, by.as_deref());
                 let _ = reply.send(result);
             }
-            Command::UpdateQueued { update, reply } => {
-                let result = self.update_queued(update);
-                let _ = reply.send(result);
+            Command::SteerInto { update, reply } => {
+                let _ = reply.send(self.steer_into(&update));
             }
             Command::SwitchAgent { patch, reply } => {
                 let result = self.switch_agent(&patch);

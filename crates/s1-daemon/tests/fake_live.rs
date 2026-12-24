@@ -2331,7 +2331,17 @@ async fn a_chat_with_unfinished_work_refuses_done_with_a_typed_reason() {
     store
         .enqueue_message(&idle, &ClientMsgId::new(), "later", now_ms())
         .unwrap();
-    refused(idle.clone(), "queued_message").await;
+    let done = h
+        .engine
+        .update_thread(&done_params(&idle, true))
+        .await
+        .unwrap();
+    assert!(done.organization.settled());
+    assert!(store.queued(&idle).unwrap().is_empty());
+    h.engine
+        .update_thread(&done_params(&idle, false))
+        .await
+        .unwrap();
     let archived = h
         .engine
         .update_thread(&archive_params(&idle))

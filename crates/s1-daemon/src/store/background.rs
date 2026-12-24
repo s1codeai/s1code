@@ -148,15 +148,11 @@ impl Store {
         thread: &ThreadId,
         turn: &s1_protocol::TurnId,
     ) -> StoreResult<bool> {
-        let mut conn = self.conn.locked();
-        let tx = conn.transaction()?;
-        let current = tx.execute("UPDATE turns SET stop_requested=1 WHERE thread_id=?1 AND turn_id=?2 AND ended_at IS NULL AND rolled_back_at IS NULL",
-            params![thread.as_str(), turn.as_str()])? != 0;
-        if current {
-            Self::hold_follow_ups(&tx, thread)?;
-        }
-        tx.commit()?;
-        Ok(current)
+        let stopped = self.conn.locked().execute(
+            "UPDATE turns SET stop_requested=1 WHERE thread_id=?1 AND turn_id=?2 AND ended_at IS NULL AND rolled_back_at IS NULL",
+            params![thread.as_str(), turn.as_str()],
+        )?;
+        Ok(stopped != 0)
     }
 
     pub(crate) fn request_stop(&self, thread: &ThreadId) -> StoreResult<()> {

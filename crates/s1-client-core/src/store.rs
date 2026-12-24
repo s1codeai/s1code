@@ -16,7 +16,7 @@ use crate::draft::Draft;
 use crate::env::{EnvChange, EnvState};
 use crate::outbox::Outbox;
 use crate::side::SideLaunches;
-use crate::thread::{ThreadChange, ThreadState};
+use crate::thread::{ThreadChange, ThreadState, WithdrawnMessage};
 use crate::thread_cache::CachedThread;
 use crate::upload::Held;
 use crate::workspace::{WorktreeOptions, worktree_options};
@@ -69,6 +69,16 @@ impl ClientStore {
 
     pub fn pending(&mut self, id: &ThreadId) -> Option<&mut Outbox> {
         self.threads.get_mut(id).map(|state| &mut state.outbox)
+    }
+
+    pub fn withdraw_queued(&mut self, id: &ThreadId, item: &ItemId) -> Option<WithdrawnMessage> {
+        self.threads.get_mut(id)?.withdraw_queued(item)
+    }
+
+    pub fn return_queued(&mut self, id: &ThreadId, message: WithdrawnMessage) -> bool {
+        self.threads
+            .get_mut(id)
+            .is_some_and(|state| state.return_queued(message))
     }
 
     pub fn outboxes(&self) -> impl Iterator<Item = (&ThreadId, &Outbox)> {

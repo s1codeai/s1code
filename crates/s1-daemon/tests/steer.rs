@@ -261,6 +261,29 @@ impl Harness {
             .unwrap();
     }
 
+    fn queued(&self) -> Vec<s1_daemon::store::QueuedMessage> {
+        self.engine.store().queued(&self.thread).unwrap()
+    }
+
+    fn queue_change(&self, item: &s1_protocol::ids::ItemId, action: &str) -> Request {
+        request::<s1_protocol::ops::QueueUpdate>(
+            action,
+            serde_json::json!({
+                "thread_id":self.thread, "item_id":item, "action":action, "text":"revised"
+            }),
+        )
+    }
+
+    async fn cancel(&self, turn: &TurnId) {
+        self.client
+            .request::<s1_protocol::ops::CancelTurn>(&s1_protocol::ops::CancelTurnParams {
+                thread_id: self.thread.clone(),
+                turn_id: turn.clone(),
+            })
+            .await
+            .unwrap();
+    }
+
     async fn driver(&mut self) -> Driver {
         tokio::time::timeout(Duration::from_secs(10), self.drivers.recv())
             .await
@@ -370,6 +393,12 @@ fn request<O: Op>(id: impl Into<String>, params: serde_json::Value) -> Request {
         op: O::NAME.into(),
         params,
     }
+}
+
+async fn prompt_reply<T>(reply: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), reply)
+        .await
+        .expect("the reply waits for the agent to start")
 }
 
 async fn answer(conn: &mut Connection) -> serde_json::Value {
@@ -911,40 +940,116 @@ async fn selected_send_interrupts_only_its_observed_turn_and_replays_once() {
 }
 
 #[tokio::test]
-async fn a_user_can_edit_and_deliver_a_paused_follow_up_without_resending_it() {
+async fn stopping_a_turn_sends_the_queued_messages_in_order() {
     let mut h = harness(true).await;
     h.send("first").await;
     let mut driver = h.driver().await;
     driver.prompted("first").await;
     let first = h.turn_started().await;
-    h.send_with("held", Some(FollowUp::Queue)).await;
-    let entry = h.engine.store().next_queued(&h.thread).unwrap().unwrap();
-    let thread_id = h.thread.clone();
-    let change = |action: &str| Request {
-        op: "message.queue.update".into(),
-        id: action.into(),
-        params: serde_json::json!({"thread_id":thread_id,"item_id":entry.item_id,"action":action,"text":"revised"}),
-    };
-    h.engine.handle(&change("edit")).await.unwrap();
-    h.client
-        .request::<s1_protocol::ops::CancelTurn>(&s1_protocol::ops::CancelTurnParams {
-            thread_id: h.thread.clone(),
-            turn_id: first,
-        })
-        .await
-        .unwrap();
+    h.send_with("second", Some(FollowUp::Queue)).await;
+    h.send_with("third", Some(FollowUp::Queue)).await;
+    let entry = h.queued().remove(0);
+    let edit = h.queue_change(&entry.item_id, "edit");
+    h.engine.handle(&edit).await.unwrap();
+    h.cancel(&first).await;
     assert_eq!(driver.next().await, DriverCommand::Interrupt);
     driver.end_turn(StopReason::Cancelled);
-    h.event(|event| matches!(event, ThreadEvent::TurnEnded { .. }))
-        .await;
-    assert!(h.engine.store().next_queued(&h.thread).unwrap().is_none());
-    h.engine.handle(&change("send")).await.unwrap();
     driver.prompted("revised").await;
     assert_eq!(h.user_msg_turn("revised").await, entry.turn_id);
+    let send = h.queue_change(&entry.item_id, "send");
     assert_eq!(
-        h.engine.handle(&change("send")).await.unwrap_err().code,
+        h.engine.handle(&send).await.unwrap_err().code,
         ErrorCode::AlreadyResolved
     );
+    h.cancel(&entry.turn_id).await;
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    driver.end_turn(StopReason::Cancelled);
+    driver.prompted("third").await;
+    assert!(h.queued().is_empty());
+}
+
+#[tokio::test]
+async fn a_model_change_keeps_the_queue_going_after_its_own_message() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    let first = h.turn_started().await;
+    h.send_with("later", Some(FollowUp::Queue)).await;
+    let switch = request::<MessageDispatch>(
+        "switch",
+        serde_json::json!({
+            "thread_id":h.thread, "client_msg_id":"cm_switch", "configuration":0, "text":"next",
+            "transition":{"selection":{"agent_id":"man","model_id":"second"},"replace_turn": first}
+        }),
+    );
+    h.engine.handle(&switch).await.unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    driver.end_turn(StopReason::Cancelled);
+    assert!(matches!(driver.next().await, DriverCommand::Configure(_)));
+    driver.prompted("next").await;
+    driver.end_turn(StopReason::EndTurn);
+    driver.prompted("later").await;
+}
+
+#[tokio::test]
+async fn queued_messages_can_be_changed_while_the_agent_is_still_starting() {
+    let mut h = harness(true).await;
+    let starting = h.starts.clone().acquire_owned().await.unwrap();
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    let first = h.turn_started().await;
+    h.send_with("second", Some(FollowUp::Queue)).await;
+    h.send_with("third", Some(FollowUp::Queue)).await;
+    let entry = h.queued().remove(0);
+    let remove = h.queue_change(&entry.item_id, "remove");
+    prompt_reply(h.engine.handle(&remove)).await.unwrap();
+    assert_eq!(h.queued().len(), 1);
+    h.cancel(&first).await;
+    drop(starting);
+    driver.prompted("first").await;
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    driver.end_turn(StopReason::Cancelled);
+    driver.prompted("third").await;
+}
+
+#[tokio::test]
+async fn a_chat_with_queued_messages_can_be_deleted_while_its_agent_starts() {
+    let mut h = harness(true).await;
+    let _starting = h.starts.clone().acquire_owned().await.unwrap();
+    h.send("first").await;
+    let _driver = h.driver().await;
+    h.turn_started().await;
+    h.send_with("second", Some(FollowUp::Queue)).await;
+    let delete = request::<s1_protocol::ops::ThreadDelete>(
+        "delete",
+        serde_json::json!({"thread_id":h.thread}),
+    );
+    prompt_reply(h.engine.handle(&delete)).await.unwrap();
+    assert!(h.engine.store().thread(&h.thread).is_err());
+    assert!(h.drivers.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn the_next_message_takes_a_waiting_one_along() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.send_with("waiting", Some(FollowUp::Queue)).await;
+    let entry = h.queued().remove(0);
+    let remove = h.queue_change(&entry.item_id, "remove");
+    h.engine.handle(&remove).await.unwrap();
+    driver.end_turn(StopReason::EndTurn);
+    h.event(|event| matches!(event, ThreadEvent::TurnEnded { .. }))
+        .await;
+    let restore = h.queue_change(&entry.item_id, "restore");
+    h.engine.handle(&restore).await.unwrap();
+    assert!(h.engine.store().next_queued(&h.thread).unwrap().is_none());
+    h.send("new").await;
+    driver.prompted("waiting").await;
+    driver.end_turn(StopReason::EndTurn);
+    driver.prompted("new").await;
 }
 
 #[tokio::test]

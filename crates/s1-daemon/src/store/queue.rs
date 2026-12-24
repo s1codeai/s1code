@@ -202,6 +202,8 @@ impl NewMessage {
 }
 
 const COLUMNS: &str = "queue_id, thread_id, client_msg_id, payload_json, created_at";
+const UNSTARTED: &str = "NOT EXISTS (SELECT 1 FROM turns t WHERE t.ended_at IS NULL
+     AND t.turn_id = COALESCE(json_extract(thread_queue.payload_json,'$.turn_id'), thread_queue.queue_id))";
 
 struct QueueRow {
     queue_id: String,
@@ -209,6 +211,22 @@ struct QueueRow {
     client_msg_id: Option<ClientMsgId>,
     payload_json: String,
     created_at: Timestamp,
+}
+
+fn next_position(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &ThreadId,
+    placement: Placement,
+) -> StoreResult<i64> {
+    let next = match placement {
+        Placement::Back => {
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM thread_queue WHERE thread_id = ?1"
+        }
+        Placement::Front => {
+            "SELECT COALESCE(MIN(position), 0) - 1 FROM thread_queue WHERE thread_id = ?1"
+        }
+    };
+    Ok(tx.query_row(next, [thread.as_str()], |r| r.get(0))?)
 }
 
 impl QueueRow {
@@ -309,6 +327,15 @@ fn dispatch_current(
              FROM threads t WHERE thread_id=?1",
         )?
         .query_row(params![thread.as_str(), item.as_str()], |r| r.get(0))?)
+}
+
+fn queued_text(conn: &rusqlite::Connection, entry: &QueuedMessage) -> StoreResult<String> {
+    conn.prepare_cached(
+        "SELECT json_extract(payload_json,'$.text') FROM thread_queue WHERE thread_id=?1 AND queue_id=?2",
+    )?
+    .query_row(params![entry.thread_id.as_str(), entry.queue_id], |r| r.get(0))
+    .optional()?
+    .ok_or(super::StoreError::ThreadChanged)
 }
 
 fn move_in(
@@ -474,18 +501,6 @@ impl Store {
         accepted_item(&self.conn.locked(), thread, client_msg_id)
     }
 
-    pub(super) fn hold_follow_ups(
-        tx: &rusqlite::Transaction<'_>,
-        thread: &ThreadId,
-    ) -> StoreResult<()> {
-        tx.execute(
-            "UPDATE thread_queue SET kind='held' WHERE thread_id=?1 AND kind='follow_up'
-             AND json_type(payload_json, '$.transition') IS NULL AND json_type(payload_json, '$.delegated_from') IS NULL AND json_type(payload_json, '$.moved_from') IS NULL",
-            [thread.as_str()],
-        )?;
-        Ok(())
-    }
-
     fn reserve_transition(
         tx: &rusqlite::Transaction<'_>,
         thread: &ThreadId,
@@ -500,7 +515,6 @@ impl Store {
         if !change.changes_model() {
             return Ok(());
         }
-        Self::hold_follow_ups(tx, thread)?;
         if let Some(open) = super::recovery::open_turn(tx, thread)? {
             if Some(&open.id) != change.replace_turn.as_ref() {
                 return Err(super::StoreError::ThreadChanged);
@@ -513,24 +527,33 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn start_queued_turn(
+        &self,
+        entry: &mut QueuedMessage,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        use s1_protocol::event::TurnTrigger;
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let text = queued_text(&tx, entry)?;
+        let (thread, turn) = (&entry.thread_id, &entry.turn_id);
+        Self::insert_turn(&tx, thread, turn, TurnTrigger::User, at, 0)?;
+        tx.commit()?;
+        entry.text = text;
+        Ok(())
+    }
+
     pub(crate) fn start_selected_turn(
         &self,
-        entry: &QueuedMessage,
+        entry: &mut QueuedMessage,
         change: &QueuedTransition,
         at: Timestamp,
     ) -> StoreResult<Option<ThreadSummary>> {
         use s1_protocol::ops::ThreadUpdateParams;
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        entry.text = queued_text(&tx, entry)?;
         let id = &entry.thread_id;
-        let queued: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM thread_queue WHERE thread_id=?1 AND queue_id=?2)",
-            params![id.as_str(), entry.queue_id],
-            |r| r.get(0),
-        )?;
-        if !queued {
-            return Err(super::StoreError::ThreadChanged);
-        }
         let current = super::threads::read_thread(&tx, id)?;
         let config = current.organization.configuration;
         let selected = &change.handoff.to;
@@ -663,19 +686,12 @@ impl Store {
                 "UPDATE threads SET latest_user_message_at = ?2 WHERE thread_id = ?1",
                 params![thread.as_str(), at],
             )?;
+            tx.execute(
+                "UPDATE thread_queue SET kind='follow_up' WHERE thread_id=?1 AND kind='held'",
+                [thread.as_str()],
+            )?;
         }
-        let position: i64 = match message.placement {
-            Placement::Back => tx.query_row(
-                "SELECT COALESCE(MAX(position), 0) + 1 FROM thread_queue WHERE thread_id = ?1",
-                [thread.as_str()],
-                |r| r.get(0),
-            )?,
-            Placement::Front => tx.query_row(
-                "SELECT COALESCE(MIN(position), 0) - 1 FROM thread_queue WHERE thread_id = ?1",
-                [thread.as_str()],
-                |r| r.get(0),
-            )?,
-        };
+        let position = next_position(tx, thread, message.placement)?;
         tx.execute(
             "INSERT INTO thread_queue (queue_id, thread_id, kind, client_msg_id, payload_json,
                  created_at, position)
@@ -748,7 +764,9 @@ impl Store {
                 let mut payload = payload_of(entry);
                 payload.text = text.to_owned();
                 tx.execute(
-                    "UPDATE thread_queue SET payload_json=?3 WHERE thread_id=?1 AND queue_id=?2",
+                    &format!(
+                        "UPDATE thread_queue SET payload_json=?3 WHERE thread_id=?1 AND queue_id=?2 AND {UNSTARTED}"
+                    ),
                     params![
                         thread.as_str(),
                         entry.queue_id,
@@ -757,17 +775,19 @@ impl Store {
                 )?
             }
             QueueMutation::Resume(id) => tx.execute(
-                "UPDATE thread_queue SET kind='follow_up' WHERE thread_id=?1 AND queue_id=?2 AND kind='held'",
+                "UPDATE thread_queue SET kind='follow_up' WHERE thread_id=?1 AND queue_id=?2 AND kind IN ('follow_up','held')",
                 params![thread.as_str(), id],
             )?,
             QueueMutation::Remove(id) => tx.execute(
-                "DELETE FROM thread_queue WHERE thread_id=?1 AND queue_id=?2",
+                &format!(
+                    "DELETE FROM thread_queue WHERE thread_id=?1 AND queue_id=?2 AND {UNSTARTED}"
+                ),
                 params![thread.as_str(), id],
             )?,
             QueueMutation::Move(id, before) => move_in(&tx, thread, id, before)?,
             QueueMutation::Restore(removed) => restore_in(&tx, thread, removed)?,
             QueueMutation::Clear => tx.execute(
-                "DELETE FROM thread_queue WHERE thread_id=?1",
+                &format!("DELETE FROM thread_queue WHERE thread_id=?1 AND {UNSTARTED}"),
                 [thread.as_str()],
             )?,
         };
@@ -870,6 +890,9 @@ impl Store {
         let item = entry.user_item(turn, ItemStatus::Completed, at);
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        if queued_text(&tx, entry)? != entry.text {
+            return Err(super::StoreError::ThreadChanged);
+        }
         let thread = entry.thread_id.as_str();
         let changed_agent: bool = tx.query_row(
             "SELECT context_agent_id IS NOT NULL AND context_agent_id != agent_id
@@ -931,7 +954,7 @@ mod tests {
     use s1_protocol::permission::PermissionMode;
 
     use super::*;
-    use crate::store::NewThread;
+    use crate::store::{NewThread, StoreError};
 
     fn thread(store: &Store) -> ThreadId {
         let project = store.create_project("/tmp/q", "q", None, 0).unwrap();
@@ -1328,6 +1351,31 @@ mod tests {
         store.clear_queue(&id).unwrap();
         replay(&mut live);
         assert!(live.queued_messages().is_empty());
+    }
+
+    #[test]
+    fn a_message_leaves_the_queue_for_either_its_turn_or_the_person_removing_it() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let mut removed = push(&store, &id, "removed", Placement::Back);
+        let mut started = push(&store, &id, "started", Placement::Back);
+        assert!(store.remove_queued(&removed.queue_id).unwrap());
+        assert!(matches!(
+            store.start_queued_turn(&mut removed, 1),
+            Err(StoreError::ThreadChanged)
+        ));
+        store.edit_queued(&started.clone(), "edited").unwrap();
+        store.start_queued_turn(&mut started, 1).unwrap();
+        assert_eq!(started.text, "edited");
+        assert!(!store.remove_queued(&started.queue_id).unwrap());
+        assert_eq!(store.clear_queue(&id).unwrap(), 0);
+        store.edit_queued(&started, "too late").unwrap();
+        store.deliver_queued(&started, &started.turn_id, 2).unwrap();
+        assert_eq!(store.queue_len(&id).unwrap(), 0);
+        assert!(matches!(
+            store.deliver_queued(&started, &started.turn_id, 2),
+            Err(StoreError::ThreadChanged)
+        ));
     }
 
     #[test]
