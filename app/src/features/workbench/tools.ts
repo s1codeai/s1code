@@ -1,7 +1,7 @@
 import {
   detailsRowVisible, setSectionOpen, toolPanel, toolsCovering, toolsExpanded, toolsPreference, type SummaryKind, type ToolPanel,
 } from "../../shared/layout";
-import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
+import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchCoversChat, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { chatColumn } from "../../ui/appearance";
@@ -10,7 +10,8 @@ import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
 import { TOOLS_WIDTH } from "./ToolsPanel";
 
-export const detailsOpen = () => !workbenchOpen() && toolsPreference();
+export const toolsOffered = () => !workbenchCoversChat();
+export const detailsOpen = () => toolsOffered() && toolsPreference();
 
 const RAIL_RESERVE = 36;
 const PANEL_RESERVE = TOOLS_WIDTH + 20;
@@ -27,7 +28,7 @@ export function toolsClearance(width: number) {
 }
 
 export function toggleDetails() {
-  if (workbenchOpen()) return;
+  if (!toolsOffered()) return;
   toolPanel.set(null);
   toolsCovering.set(false);
   toolsPreference.update((shown) => !shown);

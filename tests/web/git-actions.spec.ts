@@ -97,7 +97,7 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     await expect(id("diff-panel")).toBeHidden();
     await id(path ? `changes-summary-file-${path}` : "toggle-workbench").click();
     await expect(id("diff-panel")).toBeVisible();
-    await expect(id("details-card")).toBeHidden();
+    await expect(id("changes-summary")).toBeHidden();
     if (path) await expect(id(`diff-file-${path}`)).toBeVisible();
   };
   await openChanges();
@@ -105,7 +105,6 @@ test("Git actions wait for the selected thread, worktree and reconnected session
   await select("Actions dirty fixture");
   await openChanges("dirty.txt");
   await waitForActions("Commit & push");
-  await id("close-workbench").click();
   await id("details-changes").click();
   await id("tools-git-action-menu").click();
   await id("tools-git-action-commit-only").click();
@@ -113,8 +112,6 @@ test("Git actions wait for the selected thread, worktree and reconnected session
   await id("dialog-close").click();
   await expect(id("git-commit-dialog")).toBeHidden();
   await expect(id("changes-summary")).toBeVisible();
-  await id("toggle-workbench").click();
-  await waitForActions("Commit & push");
   try {
     pause();
     await select("Actions clean fixture");

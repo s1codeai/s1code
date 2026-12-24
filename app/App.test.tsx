@@ -31,7 +31,7 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
   expect(app.shows("id:details-card")).toBe(true);
-  expect(app.shows("id:toggle-details")).toBe(false);
+  expect(app.shows("id:toggle-details")).toBe(true);
   expect(app.shows("id:toggle-workbench")).toBe(true);
   expect(missingKeys(texts)).toEqual([]);
 });
@@ -464,7 +464,7 @@ test("a two-line subagent summary opens the full graph and a single approval doc
   expect(app.shows("id:crew-lead")).toBe(true);
   await app.waitFor("id:crew-tree >> text:Approval", { timeout: 15000 });
   await app.waitFor("id:crew-tree >> text:Needs reply", { timeout: 15000 });
-  expect(app.shows("id:details-card")).toBe(false);
+  expect(app.shows("id:crew-summary")).toBe(false);
   await app.press("id:crew-tree >> text:Sandbox approvals");
   await app.waitFor("id:side-review-in-main");
   expect(app.shows("id:approval-dock")).toBe(true);

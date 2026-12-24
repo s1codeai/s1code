@@ -7,5 +7,5 @@ export async function showGitActions(app: Awaited<ReturnType<typeof open>>, scop
   if (scope) await app.waitUntil(() => app.texts().some((line) => line.startsWith(`${scope} · `)));
   await app.press("id:toggle-workbench");
   await app.waitFor("id:diff-panel");
-  await app.waitFor("id:details-card", { state: "gone" });
+  await app.waitFor("id:changes-summary", { state: "gone" });
 }

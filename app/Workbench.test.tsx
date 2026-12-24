@@ -307,7 +307,7 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.waitFor("id:details-card");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("id:workbench-launcher");
-  expect(app.shows("id:details-card")).toBe(false);
+  expect(app.shows("id:details-card")).toBe(true);
   expect(app.storage()["details-card"]).toBe("1");
   expect(app.enabled("id:launch-pr")).toBe(false);
   await app.keyboard.press("d");
@@ -458,7 +458,6 @@ test("the new side chat shortcut carries selected file lines and closing the uns
   await app.press("id:details-side");
   await app.waitFor("id:side-composer-input >> text:parser.rs L1 to L4");
   expect(app.shows("id:side-chat >> id:selection-context-chip")).toBe(false);
-  expect(app.shows("id:details-card")).toBe(false);
   await app.hover(`id:tab-chat-${sideId}`);
   await app.press(`id:tab-chat-${sideId}-close`);
   await app.waitFor("id:side-chat", { state: "gone" });
@@ -592,8 +591,9 @@ test("a tall composer neither clips a summary card nor meets the rail", async ()
   expect(box("composer-bar").x + box("composer-bar").width).toBeLessThanOrEqual(box("details-card").x);
 });
 
-test("one summary at a time, and the right panel takes the place of the thread tools", async () => {
+test("one summary at a time, and only their button or a full-screen right panel hides the thread tools", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  const on = ["details-card", "toggle-details"];
   const tools = () => ["details-card", "details-panel", "tools-surface", "toggle-details"].filter((id) => app.shows(`id:${id}`));
   const offered = async () => {
     await app.keyboard.press("mod+k");
@@ -609,8 +609,7 @@ test("one summary at a time, and the right panel takes the place of the thread t
   };
   await app.waitFor("id:details-changes", { timeout: 10000 });
   expect(app.layout("id:details-card")?.width).toBe(28);
-  expect(tools()).toEqual(["details-card"]);
-  expect(await offered()).toBe(true);
+  expect(tools()).toEqual(on);
   await app.press("id:details-changes");
   await app.waitFor("id:changes-summary");
   expect(app.shows("id:workbench")).toBe(false);
@@ -619,36 +618,39 @@ test("one summary at a time, and the right panel takes the place of the thread t
   expect(app.shows("id:changes-summary")).toBe(false);
   await app.press("id:thread-title");
   await app.waitFor("id:environment-summary", { state: "gone" });
-  expect(tools()).toEqual(["details-card"]);
+  expect(tools()).toEqual(on);
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary");
 
   await app.press("id:toggle-workbench");
   await app.waitFor("id:linked-items");
+  expect(tools()).toEqual(on);
+  await app.press("id:thread-title");
+  await app.press("id:tab-linked");
+  expect(tools()).toEqual(on);
+  expect(await offered()).toBe(true);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:thread-title", { state: "gone" });
   expect(tools()).toEqual([]);
   expect(await offered()).toBe(false);
   await app.keyboard.press("mod+shift+b");
   await app.press("id:maximize-workbench");
-  await app.waitFor("id:thread-title", { state: "gone" });
-  expect(tools()).toEqual([]);
-  await app.keyboard.press("mod+shift+b");
-  await app.press("id:maximize-workbench");
   await app.waitFor("id:thread-title");
-  expect(tools()).toEqual([]);
+  expect(tools()).toEqual(on);
 
-  await app.press("id:close-workbench");
-  await app.waitFor("id:details-card");
-  expect(tools()).toEqual(["details-card"]);
-  await app.keyboard.press("mod+shift+b");
-  await app.waitFor("id:toggle-details");
+  await app.press("id:toggle-details");
+  await app.waitFor("id:details-card", { state: "gone" });
   expect(tools()).toEqual(["toggle-details"]);
-  await app.keyboard.press("mod+alt+b");
-  await app.waitFor("id:linked-items");
-  expect(tools()).toEqual([]);
   await app.press("id:close-workbench");
-  await app.waitFor("id:toggle-details");
+  await app.waitFor("id:workbench", { state: "gone" });
   expect(tools()).toEqual(["toggle-details"]);
   expect(app.storage()["details-card"]).toBe("0");
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:linked-items");
+  expect(tools()).toEqual(["toggle-details"]);
+  await app.press("id:toggle-details");
+  await app.waitFor("id:details-card");
+  expect(app.storage()["details-card"]).toBe("1");
 });
 
 test("the rail expands in place into one panel that stays open where it fits", async () => {
@@ -671,15 +673,16 @@ test("the rail expands in place into one panel that stays open where it fits", a
   expect(app.storage()["tools-expanded"]).toBe("1");
   await app.press("id:tools-row-files");
   await app.waitFor("id:files-panel");
-  expect(app.shows("id:tools-panel")).toBe(false);
+  expect(app.shows("id:tools-panel")).toBe(true);
   await app.press("id:close-workbench");
-  await app.waitFor("id:tools-panel");
+  await app.waitFor("id:files-panel", { state: "gone" });
+  expect(app.shows("id:tools-panel")).toBe(true);
   await app.press("id:tools-collapse");
   await app.waitFor("id:details-card");
   expect(app.storage()["tools-expanded"]).toBe("0");
 });
 
-test("a panel that covers the chat stays until it is collapsed and docks once it fits", async () => {
+test("a panel that covers the chat stays until it is collapsed, docks once it fits, and makes way for the right panel", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 800, storage: {} });
   const right = (id: string) => app.layout(`id:${id}`)!.x + app.layout(`id:${id}`)!.width;
   const covers = () => right("composer-bar") > app.layout("id:tools-surface")!.x;
@@ -697,6 +700,17 @@ test("a panel that covers the chat stays until it is collapsed and docks once it
   await app.keyboard.press("escape");
   await app.waitFor("id:tools-panel", { state: "gone" });
   expect(app.shows("id:details-card")).toBe(true);
+
+  await app.press("id:tools-expand");
+  await app.press("id:tools-row-files");
+  await app.waitFor("id:files-panel");
+  await app.waitFor("id:details-card");
+  await app.press("id:tools-expand");
+  await app.waitFor("id:tools-panel");
+  await app.press("id:tab-files");
+  expect(app.shows("id:tools-panel")).toBe(true);
+  await app.press("id:close-workbench");
+  await app.waitFor("id:details-card");
 });
 
 test("collapsing a panel that covers the chat keeps the choice to dock it", async () => {

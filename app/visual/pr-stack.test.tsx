@@ -76,12 +76,10 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await watch(1, "watch");
   await watch(1, "unwatch");
   await app.waitFor("id:linked-watching");
-  await app.press("id:close-workbench");
-  await app.waitFor("id:details-links");
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary");
   await app.press("id:details-all-links");
-  await app.waitFor("id:details-card", { state: "gone" });
+  await app.waitFor("id:details-linked-summary", { state: "gone" });
   await app.waitFor(`id:linked-items >> text:${second}`);
   await app.press(`id:linked-items >> text:${second}`);
   await app.waitFor(`id:pr-panel >> text:${second}`);

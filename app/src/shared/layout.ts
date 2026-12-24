@@ -1,6 +1,7 @@
 import { signal, windowSize } from "nsh";
 import { clamp } from "../lib/collections";
 import { flag, json, number, persisted } from "../lib/persisted";
+import { isWide } from "../ui/layout";
 
 export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "tasks" | "context";
 
@@ -41,6 +42,10 @@ export function setSectionOpen(kind: ToolPanel, open: boolean) {
 
 export const workbenchWidthValue = (browser = false) => workbenchWidth() || (browser ? Math.max(DEFAULT_WORKBENCH_WIDTH, Math.round(windowSize().width * 0.492)) : DEFAULT_WORKBENCH_WIDTH);
 export const workbenchMinWidth = MIN_WORKBENCH_WIDTH;
+
+export const splitWidth = signal(0);
+export const besideWorkbench = () => splitWidth() - MIN_CONVERSATION_WIDTH - 1;
+export const splitFits = () => isWide() && (!splitWidth() || besideWorkbench() >= MIN_WORKBENCH_WIDTH);
 
 export const workbenchMaxWidth = () =>
   Math.max(MIN_WORKBENCH_WIDTH, Math.min(Math.round(windowSize().width * 0.7), windowSize().width - MIN_CONVERSATION_WIDTH));

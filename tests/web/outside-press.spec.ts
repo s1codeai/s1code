@@ -3,7 +3,7 @@ import { openSeededThread } from "./checkout";
 import { scenarioTest, sendImages } from "./scenarios";
 
 for (const { form, width } of [{ form: "docked", width: 1440 }, { form: "covering", width: 900 }]) {
-  test(`a ${form} tools panel ignores presses elsewhere and returns when the right panel closes`, async ({ page }) => {
+  test(`a ${form} tools panel ignores presses elsewhere and makes way for the right panel`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await openSeededThread(page);
     const id = (name: string) => page.getByTestId(name).filter({ visible: true });
@@ -21,12 +21,11 @@ for (const { form, width } of [{ form: "docked", width: 1440 }, { form: "coverin
 
     await id("tools-row-files").click();
     await expect(id("files-panel")).toBeVisible();
-    await expect(panel.or(id("details-card")).or(id("toggle-details"))).toHaveCount(0);
-    await id("close-workbench").click();
-    await expect(panel).toBeVisible();
-    await id("tools-collapse").click();
-    await expect(id("details-card")).toBeVisible();
     await expect(panel).toHaveCount(0);
+    await expect(id("details-card")).toHaveCount(form === "docked" ? 1 : 0);
+    await expect(id("toggle-details")).toHaveCount(form === "docked" ? 1 : 0);
+    await id("close-workbench").click();
+    await expect(form === "docked" ? panel : id("details-card")).toBeVisible();
   });
 }
 

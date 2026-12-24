@@ -161,7 +161,7 @@ test("the title opens the thread menu on right click and the topbar shows icon-o
   await app.waitFor("id:thread-menu-rename", { state: "gone" });
   expect(app.shows("id:toggle-workbench")).toBe(true);
   expect(app.shows("id:details-card")).toBe(true);
-  expect(app.shows("id:toggle-details")).toBe(false);
+  expect(app.shows("id:toggle-details")).toBe(true);
 });
 
 test("marking the open chat unread lasts after leaving it", async () => {
@@ -219,7 +219,6 @@ test("the title shows a static environment icon and thread tools show a read-onl
   expect(app.accessibility("id:thread-env")?.role).toBe("image");
   await app.press("id:toggle-details");
   await app.waitFor("id:details-card");
-  expect(app.shows("id:toggle-details")).toBe(false);
   await app.press("id:details-location");
   await app.waitFor("id:details-panel >> text:This Mac");
   expect(app.shows("id:environment-summary")).toBe(true);

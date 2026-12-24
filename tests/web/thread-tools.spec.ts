@@ -42,12 +42,12 @@ test("the subagent summary fits two lines and opens the full task from either su
   await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
 });
 
-test("thread tools separate summaries from the right panel, which takes their place", async ({ page }) => {
+test("thread tools stay beside the right panel until their button is pressed or it fills the screen", async ({ page }) => {
   await page.goto("/");
   const id = (name: string) => page.getByTestId(name);
   await expect(id("details-card")).toBeVisible();
   await expect(id("details-card")).toHaveCSS("width", "28px");
-  await expect(id("toggle-details")).toHaveCount(0);
+  await expect(id("toggle-details")).toHaveAccessibleName("Hide thread tools");
   await id("details-changes").hover();
   await expect(page.getByTestId("hint-text")).toHaveText(/^Changes( · .+)?$/);
   await expect(id("details-panel")).toHaveCount(0);
@@ -69,15 +69,28 @@ test("thread tools separate summaries from the right panel, which takes their pl
   await expect(id("environment-summary")).toHaveCount(0);
   await id("details-files").click();
   await expect(id("files-panel")).toBeVisible();
-  await expect(id("details-card").or(id("toggle-details"))).toHaveCount(0);
+  await expect(id("details-card")).toBeVisible();
+  const bounds = await id("workbench").boundingBox();
+  await id("details-changes").click();
+  await expect(id("changes-summary")).toBeVisible();
+  expect(await id("workbench").boundingBox()).toEqual(bounds);
+  await id("tab-files").click();
+  await expect(id("changes-summary")).toHaveCount(0);
+  await expect(id("details-card")).toBeVisible();
   await id("maximize-workbench").click();
   await expect(id("thread-title")).toBeHidden();
-  await expect(id("details-card").or(id("toggle-details"))).toHaveCount(0);
-  await id("maximize-workbench").click();
+  await expect(id("details-card").or(id("toggle-details").filter({ visible: true }))).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+Shift+KeyB");
-  await id("close-workbench").click();
+  await id("maximize-workbench").click();
   await expect(id("details-card")).toBeVisible();
-  await expect(id("toggle-details").or(id("details-panel"))).toHaveCount(0);
+  await id("toggle-details").click();
+  await expect(id("details-card")).toHaveCount(0);
+  await expect(id("toggle-details")).toHaveAccessibleName("Show thread tools");
+  await id("close-workbench").click();
+  await expect(id("workbench")).toHaveCount(0);
+  await expect(id("details-card")).toHaveCount(0);
+  await id("toggle-details").click();
+  await expect(id("details-card")).toBeVisible();
 });
 
 test("the rail expands in place and lines up with the workbench toggle", async ({ page }) => {
@@ -216,7 +229,7 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
   }
 });
 
-test("a hidden rail leaves its button only while the right panel is closed", async ({ page }) => {
+test("on a narrow screen the right panel covers the thread tools and gives them back as they were", async ({ page }) => {
   await page.setViewportSize({ width: 414, height: 810 });
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
   await page.goto("/");
@@ -226,10 +239,8 @@ test("a hidden rail leaves its button only while the right panel is closed", asy
   expect((await id("details-panel").boundingBox())?.y).toBeGreaterThan(200);
   await page.keyboard.press("Escape");
   await expect(id("details-panel")).toHaveCount(0);
-  await expect(id("toggle-details")).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+Shift+KeyB");
+  await id("toggle-details").click();
   await expect(id("details-card")).toHaveCount(0);
-  await expect(id("toggle-details")).toBeVisible();
   await id("toggle-workbench").click();
   await expect(id("workbench-launcher")).toBeVisible();
   await expect(id("toggle-details")).toHaveCount(0);
