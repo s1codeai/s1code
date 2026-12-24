@@ -1,16 +1,16 @@
 import { Client } from "s1-native";
-import { completeOnboarding, prefs, prefsHydration } from "../features/settings/prefs";
+import { completeOnboarding, prefs, prefsHydration, startOnboarding } from "../features/settings/prefs";
 import { allThreads, catalogReady, environments, scratchProjects, workspaces } from "./session";
 import type { ActionResult, AgentKind, CallbackMode, TerminalStep, FirstRunView } from "./types";
 
-export { completeOnboarding };
+export { completeOnboarding, startOnboarding };
 
 export function firstRunWorkspace() {
   environments();
   workspaces();
   scratchProjects();
   allThreads();
-  return Client.firstRunWorkspace(catalogReady());
+  return Client.firstRunWorkspace(catalogReady(), prefs().onboarding_started_at !== null);
 }
 
 export const providerInstallState = (envId: string, instanceId: string, afterRevision?: number) =>

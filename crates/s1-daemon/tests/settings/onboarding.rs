@@ -438,6 +438,22 @@ async fn welcome_scans_three_histories_and_atomically_imports_visible_resumable_
             json!({"type":"message","id":"3","parentId":"1","message":{"role":"assistant","content":"Answer"}}),
         ],
     );
+    let stale = ".claude/projects/project/stale.jsonl";
+    transcript(
+        dir.path(),
+        stale,
+        &[
+            json!({"type":"user","cwd":root,"sessionId":"stale-id","message":{"content":"Question"}}),
+            json!({"type":"assistant","message":{"content":[{"type":"text","text":"Answer"}]}}),
+        ],
+    );
+    let forty_days = std::time::Duration::from_secs(40 * 24 * 60 * 60);
+    std::fs::File::options()
+        .write(true)
+        .open(dir.path().join(stale))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - forty_days)
+        .unwrap();
     let CatalogResult::History(scan) = h
         .client
         .request::<AgentCatalog>(&CatalogQuery::History {
@@ -454,7 +470,8 @@ async fn welcome_scans_three_histories_and_atomically_imports_visible_resumable_
         scan.candidates[0].project_id.as_ref(),
         Some(&h.project.project_id)
     );
-    assert_eq!(scan.candidates[0].thread_count, 3);
+    assert_eq!(scan.candidates[0].thread_count, 4);
+    assert_eq!(scan.candidates[0].recent_thread_count, Some(3));
     let mut p = ImportParams {
         project_id: h.project.project_id.clone(),
         expected_workspace_root: "changed".into(),

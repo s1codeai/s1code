@@ -14,6 +14,7 @@ import {
   readImportSelection,
   restoreImportPaths,
   saveImportSelection,
+  startOnboarding,
 } from "../../store/onboarding";
 import { agents, LOCAL, localEnvironment, localOnline } from "../../store/session";
 import { LocalConnectionIssue } from "../environments/LocalEnvironment";
@@ -45,8 +46,9 @@ export const openWelcome = () => {
 export const welcomeVisible = () => !dismissed() && (reopened() || firstRunDecision().decision === "wizard");
 
 export function trackFirstRun() {
-  watch(() => firstRunDecision().persistCompletion, (shouldPersist) => {
-    if (shouldPersist) persist(completeOnboarding());
+  watch(firstRunDecision, (gate) => {
+    if (gate.persistCompletion) persist(completeOnboarding());
+    else if (gate.decision === "wizard") void startOnboarding().catch((error: unknown) => logProblem("Could not save that setup has started", error));
   });
 }
 
