@@ -728,6 +728,17 @@ mod tests {
         }
     }
 
+    fn signed_in(generation: &str) -> Account {
+        Account {
+            config: config(),
+            generation: generation.into(),
+            identity: None,
+            expires_at: i64::MAX,
+            access: "access".into(),
+            refresh: "refresh".into(),
+        }
+    }
+
     #[tokio::test]
     async fn desktop_callback_waits_for_commit_and_never_forwards_credentials() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -847,14 +858,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         with_application_home(home.path().into(), async {
             let storage = Storage::local().unwrap();
-            let account = Account { config: config(), generation: "first".into(), identity: None, expires_at: i64::MAX, access: "access".into(), refresh: "refresh".into() };
+            let account = signed_in("first");
             storage.replace(None, Some(&account)).await.unwrap();
             let id = "00000000-0000-4000-a000-000000000001";
             let origin = "https://tunnel.invalid";
             let env = ListedEnvironment { environment_id: id.into(), label: "Relay".into(), linked_at: String::new(), endpoint: Endpoint { http_base_url: origin.into(), ws_base_url: "wss://tunnel.invalid".into(), provider_kind: "cloudflare_tunnel".into() } };
             account.adopt(&env, origin.into()).await.unwrap();
             let issued = remote::load().await.unwrap().remove(0);
-            let pinned = remote::edit(id, remote::CatalogEdit::Pinned(true)).await.unwrap();
+            let pinned = remote::edit(id, remote::CatalogEdit::Pinned(true), true).await.unwrap();
             assert_eq!(pinned.connection_revision(), issued.connection_revision());
             remote::remove(id).await.unwrap();
             account.adopt(&env, origin.into()).await.unwrap();
@@ -890,5 +901,65 @@ mod tests {
             next.adopt(&second, origin.into()).await.unwrap();
             assert_eq!(remote::load().await.unwrap().len(), 2);
         }).await;
+    }
+
+    #[tokio::test]
+    async fn a_paired_machine_joins_connect_until_that_way_is_removed() {
+        let home = tempfile::tempdir().unwrap();
+        with_application_home(home.path().into(), async {
+            let storage = Storage::local().unwrap();
+            let account = signed_in("first");
+            storage.replace(None, Some(&account)).await.unwrap();
+            let id = "00000000-0000-4000-a000-000000000001";
+            let relay = "https://tunnel.invalid";
+            let direct: remote::Saved = serde_json::from_value(serde_json::json!({
+                "id": id, "label": "Server", "paired_origin": "ssh://dev@server.invalid", "token": "direct",
+                "routes": [
+                    { "id": "ssh://dev@server.invalid", "origin": "ssh://dev@server.invalid", "network": "ssh" },
+                    { "id": "http://100.64.0.9:4100", "origin": "http://100.64.0.9:4100", "network": "tailnet",
+                      "learned": true, "credential_origin": "ssh://dev@server.invalid" }
+                ]
+            }))
+            .unwrap();
+            let paired = remote::save_pairing(&direct).await.unwrap();
+            let origins = |saved: &remote::Saved| {
+                saved.routes.iter().map(|r| r.origin.clone()).collect::<Vec<_>>()
+            };
+
+            assert!(account.join(id, relay).await.unwrap());
+            let joined = remote::load().await.unwrap().remove(0);
+            assert_eq!(
+                origins(&joined),
+                ["http://100.64.0.9:4100", "ssh://dev@server.invalid", relay]
+            );
+            joined.validate().unwrap();
+            assert!(joined.routes[2].connect);
+            assert_eq!(joined.connection_revision(), paired.connection_revision());
+            assert!(!account.join(id, relay).await.unwrap());
+
+            assert!(account.join(id, "https://moved.invalid").await.unwrap());
+            let moved = remote::load().await.unwrap().remove(0);
+            assert_eq!(
+                origins(&moved),
+                ["http://100.64.0.9:4100", "ssh://dev@server.invalid", "https://moved.invalid"]
+            );
+
+            let edit = remote::CatalogEdit::RemoveRoute("https://moved.invalid".into());
+            remote::edit(id, edit, false).await.unwrap();
+            assert!(!account.join(id, relay).await.unwrap());
+
+            storage.replace(Some(&account), None).await.unwrap();
+            let next = signed_in("second");
+            storage.replace(None, Some(&next)).await.unwrap();
+            assert!(next.join(id, relay).await.unwrap());
+
+            remote::edit(id, remote::CatalogEdit::Enabled(false), false).await.unwrap();
+            let paused = remote::load().await.unwrap().remove(0);
+            assert!(next.join(id, "https://moved.invalid").await.unwrap());
+            let still_paused = remote::load().await.unwrap().remove(0);
+            assert!(!still_paused.preferences.enabled);
+            assert_ne!(still_paused.connection_revision(), paused.connection_revision());
+        })
+        .await;
     }
 }

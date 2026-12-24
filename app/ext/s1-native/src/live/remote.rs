@@ -34,6 +34,27 @@ impl Entry {
     fn interrupted(&self) -> bool {
         self.status.preferences.enabled && self.updates.upgrade().is_none_or(|tx| tx.is_closed())
     }
+
+    fn follow(&mut self, row: &Saved) -> bool {
+        let pinned = std::mem::replace(&mut self.pinned, row.preferences.pinned);
+        let mut changed = pinned != row.preferences.pinned;
+        if self.status.revision == row.connection_revision()
+            && (!chosen(&self.status.routes).eq(chosen(&row.routes))
+                || self.status.preferences != row.preferences)
+        {
+            self.status.follow(row);
+            self.wake.send_modify(remote::Wake::reread);
+            changed = true;
+        }
+        changed
+    }
+}
+
+fn chosen(routes: &[remote::Route]) -> impl Iterator<Item = &str> {
+    routes
+        .iter()
+        .filter(|route| !route.learned)
+        .map(|route| route.id.as_str())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -254,7 +275,7 @@ async fn reconcile_with(
                 Err(code) => return ActionResult::failed(code),
             };
             let pinned = report.local_pin.is_some_and(|(value, _)| value);
-            let mut pins_changed =
+            let mut changed =
                 STATE.with_borrow_mut(|s| std::mem::replace(&mut s.local_pinned, pinned) != pinned);
             let mut invalid = report.invalid;
             let mut present = std::collections::HashSet::new();
@@ -267,10 +288,9 @@ async fn reconcile_with(
                     live.remote
                         .as_mut()
                         .filter(|entry| !entry.interrupted())
-                        .map(|e| {
-                            pins_changed |= e.pinned != row.preferences.pinned;
-                            e.pinned = row.preferences.pinned;
-                            e.status.revision
+                        .map(|entry| {
+                            changed |= entry.follow(&row);
+                            entry.status.revision
                         })
                 })
                 .flatten();
@@ -281,7 +301,7 @@ async fn reconcile_with(
                     invalid = true
                 }
             }
-            if pins_changed {
+            if changed {
                 topics::post_environments();
             }
             if force && !invalid {
@@ -685,8 +705,8 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     }
     let lock = EDIT.with(Clone::clone);
     let _guard = lock.lock().await;
-    let pin_only = matches!(edit, remote::CatalogEdit::Pinned(_));
-    let result = perform(async move { Ok(remote::edit(&env, edit).await) }).await;
+    let live = keeps_connection(&env, &edit);
+    let result = perform(async move { Ok(remote::edit(&env, edit, live).await) }).await;
     let saved = match result {
         Ok(Ok(saved)) => saved,
         Ok(Err(remote::EditFailure::Storage(e))) | Err(e) => return ActionResult::failed(code(e)),
@@ -703,19 +723,19 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
             return ActionResult::failed(FailureCode::LastEnvironmentRoute);
         }
     };
-    if pin_only {
-        super::with_live(&saved.id, |live| {
-            if let Some(entry) = &mut live.remote {
-                entry.pinned = saved.preferences.pinned;
-            }
-        });
-        topics::post_environments();
-        return ActionResult::ok();
-    }
     #[cfg(not(target_arch = "wasm32"))]
     let retiring = retiring_ssh(&saved.id, Some(&saved));
-    match start(saved) {
-        Ok(_) => {
+    let applied = if live {
+        super::with_live(&saved.id, |live| {
+            live.remote.as_mut().is_some_and(|entry| entry.follow(&saved))
+        });
+        topics::post_environments();
+        Ok(())
+    } else {
+        start(saved).map(|_| ())
+    };
+    match applied {
+        Ok(()) => {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 drop(_guard);
@@ -726,6 +746,26 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
             ActionResult::ok()
         }
         Err(e) => ActionResult::failed(code(e)),
+    }
+}
+
+fn keeps_connection(id: &str, edit: &remote::CatalogEdit) -> bool {
+    let active = super::with_live(id, |live| {
+        let entry = live.remote.as_ref()?;
+        let active = entry.status.active_route.clone()?;
+        let route = entry.status.routes.iter().find(|route| route.id == active)?;
+        Some((active, route.network))
+    })
+    .flatten();
+    match edit {
+        remote::CatalogEdit::Pinned(_) | remote::CatalogEdit::SshAlias(_) => true,
+        remote::CatalogEdit::Enabled(_) => false,
+        remote::CatalogEdit::RemoveRoute(id) => active.is_some_and(|(route, _)| &route != id),
+        remote::CatalogEdit::Order(order) => active.is_some_and(|(route, _)| {
+            order.first().is_some_and(|first| {
+                *first == route || remote::network(first) != remote::RouteNetwork::Ssh
+            })
+        }),
     }
 }
 
@@ -1075,6 +1115,66 @@ mod tests {
             ONLINE.set(true);
             RESTORED.set(false);
         }).await;
+    }
+
+    #[tokio::test]
+    async fn another_way_to_reach_a_machine_joins_its_live_session() {
+        let id = "7d2c8c5e-3f0b-4c39-9a57-5b8f2a6c1d10";
+        let (ssh, relay) = ("ssh://dev@office.invalid", "https://relay.invalid");
+        let row = |routes: &[&str]| -> Saved {
+            let routes: Vec<_> = routes
+                .iter()
+                .map(|origin| {
+                    let network = if *origin == ssh { "ssh" } else { "public" };
+                    serde_json::json!({ "id": origin, "origin": origin, "network": network })
+                })
+                .collect();
+            serde_json::from_value(serde_json::json!({
+                "id": id, "label": "Office", "paired_origin": ssh, "token": "test",
+                "connection_revision": 3, "revision": 3 + routes.len(), "routes": routes
+            }))
+            .unwrap()
+        };
+        let mut status = row(&[ssh]).status();
+        status.phase = Phase::Connected;
+        status.active_route = Some(ssh.into());
+        let (wake, seen) = watch::channel(remote::Wake::default());
+        let (updates, _open) = mpsc::channel(1);
+        let generation = install(id, ClientStore::default());
+        STATE.with_borrow_mut(|s| {
+            s.slots.get_mut(id).unwrap().remote = Some(Entry {
+                label: "Office".into(),
+                status,
+                pinned: false,
+                wake,
+                updates: updates.downgrade(),
+                ready: watch::channel(None).0,
+            })
+        });
+        let catalog = remote::Catalog {
+            entries: vec![row(&[ssh, relay])],
+            ..Default::default()
+        };
+        assert!(reconcile_with(true, std::future::ready(Ok(catalog))).await.ok);
+        let (routes, current) = super::super::with_live(id, |live| {
+            let status = &live.remote.as_ref().unwrap().status;
+            (status.routes.len(), live.generation)
+        })
+        .unwrap();
+        assert_eq!((routes, current), (2, generation));
+        assert_eq!(seen.borrow().catalog, 1);
+
+        let keeps = |edit| keeps_connection(id, &edit);
+        assert!(keeps(remote::CatalogEdit::RemoveRoute(relay.into())));
+        assert!(!keeps(remote::CatalogEdit::RemoveRoute(ssh.into())));
+        assert!(keeps(remote::CatalogEdit::Order(vec![relay.into(), ssh.into()])));
+        assert!(keeps(remote::CatalogEdit::Order(vec![ssh.into(), relay.into()])));
+        super::super::with_live(id, |live| {
+            live.remote.as_mut().unwrap().status.active_route = Some(relay.into());
+        });
+        assert!(!keeps(remote::CatalogEdit::Order(vec![ssh.into(), relay.into()])));
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+        RESTORED.set(false);
     }
 
     #[test]

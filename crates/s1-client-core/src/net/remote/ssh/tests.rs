@@ -565,7 +565,7 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
             }
         }
         let saved = remote::save_pairing(&saved).await.unwrap();
-        let disabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(false))
+        let disabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(false), false)
             .await
             .unwrap();
         let closing = retiring(&saved.status(), Some(&disabled));
@@ -573,7 +573,7 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         retire(&saved.id, closing).await.unwrap();
         assert!(!saved.routes[0].link.as_ref().unwrap().running());
         assert!(uploaded, "file chunks must go through the SSH forward");
-        let enabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(true))
+        let enabled = remote::edit(&saved.id, remote::CatalogEdit::Enabled(true), false)
             .await
             .unwrap();
         let reopened = open(&enabled.routes[0].origin, &enabled.id).await.unwrap();

@@ -310,6 +310,17 @@ impl Status {
             .insert(route.id.clone(), RouteOutcome { hop, failure });
     }
 
+    pub fn follow(&mut self, entry: &Saved) {
+        let base = entry.status();
+        self.revision = base.revision;
+        self.routes = base.routes;
+        self.label = base.label;
+        self.advertised_label = base.advertised_label;
+        self.preferences = base.preferences;
+        self.server_version = base.server_version;
+        self.ssh_targets = base.ssh_targets;
+    }
+
     fn connecting(&mut self) {
         self.attempt = self.attempt.saturating_add(1);
         self.phase = Phase::Connecting;
@@ -349,6 +360,7 @@ impl Status {
 pub struct Preferences {
     pub pinned: bool,
     pub enabled: bool,
+    pub connect_declined: bool,
     pub ssh_alias: Option<String>,
     pub route_order: Vec<String>,
 }
@@ -357,6 +369,7 @@ impl Default for Preferences {
         Self {
             pinned: false,
             enabled: true,
+            connect_declined: false,
             ssh_alias: None,
             route_order: Vec::new(),
         }
@@ -467,6 +480,7 @@ impl Saved {
         }
         self.preferences = previous.preferences;
         self.preferences.enabled = true;
+        self.preferences.connect_declined &= self.credential.connect.is_none();
         self.routes.retain(|r| {
             !r.learned
                 || !previous
@@ -1180,6 +1194,7 @@ impl Saved {
                 if route.learned {
                     return Err(EditFailure::LearnedRoute);
                 }
+                let declined = route.connect;
                 let next = self
                     .routes
                     .iter()
@@ -1202,6 +1217,7 @@ impl Saved {
                     self.paired_origin = issuer.into();
                 }
                 self.alternates.remove(id);
+                self.preferences.connect_declined |= declined;
                 self.preferences
                     .route_order
                     .retain(|s| self.routes.iter().any(|r| &r.id == s));
@@ -1210,7 +1226,7 @@ impl Saved {
         Ok(())
     }
 }
-pub async fn edit(id: &str, edit: CatalogEdit) -> Result<Saved, EditFailure> {
+pub async fn edit(id: &str, edit: CatalogEdit, live: bool) -> Result<Saved, EditFailure> {
     loop {
         let previous = load_report()
             .await?
@@ -1220,15 +1236,8 @@ pub async fn edit(id: &str, edit: CatalogEdit) -> Result<Saved, EditFailure> {
             .ok_or(EditFailure::UnknownEnvironment)?;
         let mut next = previous.clone();
         next.apply(&edit)?;
-        let same_connection = if matches!(edit, CatalogEdit::Pinned(_)) {
-            if next.preferences.pinned == previous.preferences.pinned {
-                return Ok(previous);
-            }
-            Some(previous.connection_revision())
-        } else {
-            None
-        };
-        if catalog::save(Some(previous.revision), &mut next, same_connection).await? {
+        let connection = live.then(|| previous.connection_revision());
+        if catalog::save(Some(previous.revision), &mut next, connection).await? {
             return Ok(next);
         }
     }
@@ -1312,14 +1321,14 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
             list.push(route)
         }
     }
-    list.sort_by_key(|r| {
+    arrange(&mut list, &entry.preferences.route_order);
+    list
+}
+
+fn arrange(routes: &mut [Route], order: &[String]) {
+    routes.sort_by_key(|r| {
         (
-            entry
-                .preferences
-                .route_order
-                .iter()
-                .position(|id| id == &r.id)
-                .unwrap_or(usize::MAX),
+            order.iter().position(|id| id == &r.id).unwrap_or(usize::MAX),
             r.connect,
             match r.network {
                 RouteNetwork::Loopback => 0,
@@ -1330,7 +1339,6 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
             },
         )
     });
-    list
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2031,6 +2039,7 @@ fn backoff(failures: u32, random: u32) -> Duration {
 pub struct Wake {
     pub revision: u64,
     pub restart: u64,
+    pub catalog: u64,
     pub online: bool,
 }
 impl Default for Wake {
@@ -2038,6 +2047,7 @@ impl Default for Wake {
         Self {
             revision: 0,
             restart: 0,
+            catalog: 0,
             online: true,
         }
     }
@@ -2048,6 +2058,10 @@ impl Wake {
     }
     pub fn restart(&mut self) {
         self.restart = self.restart.wrapping_add(1);
+        self.nudge();
+    }
+    pub fn reread(&mut self) {
+        self.catalog = self.catalog.wrapping_add(1);
         self.nudge();
     }
 }
@@ -2069,14 +2083,7 @@ fn learn(entry: &mut Saved, desc: &Descriptor, route: &Route) {
     }
 }
 fn connected(status: &mut Status, entry: &Saved, route: &Route) {
-    status.revision = entry.connection_revision();
-    let base = entry.status();
-    status.routes = base.routes;
-    status.label = base.label;
-    status.advertised_label = base.advertised_label;
-    status.preferences = base.preferences;
-    status.server_version = base.server_version;
-    status.ssh_targets = base.ssh_targets;
+    status.follow(entry);
     status.phase = Phase::Connected;
     status.attempt = 0;
     status.retry_at = None;
@@ -2240,8 +2247,26 @@ fn live_failure(result: Outcome, status: &mut Status, route: &Route) -> Option<F
     );
     Some(failure)
 }
+async fn reread(entry: &mut Saved, persisted: &mut Saved) -> Result<bool, Failure> {
+    let current = load_report()
+        .await?
+        .entries
+        .into_iter()
+        .find(|saved| saved.id == entry.id);
+    let Some(current) = current else {
+        return Ok(persisted.revision == 0);
+    };
+    if !current.preferences.enabled {
+        return Ok(false);
+    }
+    *persisted = current.clone();
+    *entry = current;
+    Ok(true)
+}
+
 struct Supervised {
     base: Base,
+    catalog: u64,
     entry: Saved,
     persisted: Saved,
     status: Status,
@@ -2278,6 +2303,17 @@ impl Supervised {
         .await
         {
             return Attempt::Closed;
+        }
+        let catalog = self.wake.borrow().catalog;
+        if catalog != self.catalog {
+            match reread(&mut self.entry, &mut self.persisted).await {
+                Ok(true) => {
+                    self.catalog = catalog;
+                    self.status.follow(&self.entry);
+                }
+                Ok(false) => return Attempt::Closed,
+                Err(failure) => return Attempt::Failed(failure),
+            }
         }
         self.status.connecting();
         if self
@@ -2348,6 +2384,7 @@ impl Supervised {
             descriptor_changed: wire.descriptor_changed.clone(),
             pulse: wire.pulse.clone(),
             wake: &mut self.wake,
+            catalog: &mut self.catalog,
             entry: &mut self.entry,
             persisted: &mut self.persisted,
             route: &route,
@@ -2427,8 +2464,10 @@ pub async fn supervise(
     updates: mpsc::Sender<Update>,
     wake: watch::Receiver<Wake>,
 ) {
+    let catalog = wake.borrow().catalog;
     let mut link = Supervised {
         base: Base::default(),
+        catalog,
         status: entry.status(),
         persisted: entry.clone(),
         entry,
@@ -2989,8 +3028,7 @@ mod tests {
 
         let (network, mut offline) = watch::channel(Wake {
             online: false,
-            revision: 1,
-            restart: 0,
+            ..Wake::default()
         });
         let (_session, mut inbox) = super::super::remote_channel();
         let (updates, mut rx) = mpsc::channel(1);

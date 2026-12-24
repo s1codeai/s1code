@@ -146,7 +146,7 @@ impl Account {
 }
 
 pub enum DiscoveryUpdate {
-    Added,
+    Saved,
     Online {
         environment_id: String,
         revision: u64,
@@ -202,8 +202,11 @@ impl Discovery {
                 }
                 let Some(saved) = current else {
                     account.adopt(env, origin).await?;
-                    return Ok(Some(DiscoveryUpdate::Added));
+                    return Ok(Some(DiscoveryUpdate::Saved));
                 };
+                if account.join(&saved.id, &origin).await? {
+                    return Ok(Some(DiscoveryUpdate::Saved));
+                }
                 Ok::<_, Failure>((online && saved.uses_relay(account, &origin)).then(|| {
                     DiscoveryUpdate::Online {
                         environment_id: saved.id.clone(),
@@ -223,6 +226,37 @@ impl Discovery {
 }
 
 impl Saved {
+    fn over_relay(
+        &self,
+        transport: ConnectTransport,
+        origin: &str,
+    ) -> Result<Option<Self>, Failure> {
+        let known = self.routes.iter().any(|r| !r.learned && r.origin == origin);
+        if known || self.preferences.connect_declined {
+            return Ok(None);
+        }
+        let mut next = self.clone();
+        next.routes.retain(|route| route.origin != origin);
+        next.routes.push(Route {
+            connect: true,
+            learned: false,
+            credential_origin: Some(origin.into()),
+            link: None,
+            id: origin.into(),
+            origin: origin.into(),
+            network: network(origin),
+        });
+        next.alternates
+            .insert(origin.into(), unused(transport, origin));
+        for old in self.routes.iter().filter(|route| route.connect) {
+            next.apply(&CatalogEdit::RemoveRoute(old.id.clone()))
+                .map_err(|_| Failure::Storage)?;
+        }
+        next.preferences.connect_declined = false;
+        arrange(&mut next.routes, &next.preferences.route_order);
+        Ok(Some(next))
+    }
+
     fn uses_relay(&self, account: &Account, origin: &str) -> bool {
         self.preferences.enabled
             && self
@@ -231,6 +265,15 @@ impl Saved {
                 .filter(|route| route.connect && route.origin == origin)
                 .filter_map(|route| self.credential_for(route)?.connect.as_ref())
                 .any(|transport| transport.belongs_to(&account.config.relay, &account.generation))
+    }
+}
+
+fn unused(transport: ConnectTransport, origin: &str) -> Credential {
+    Credential {
+        connect: Some(transport),
+        proof_expires_at: Some(0),
+        token: String::new(),
+        issuing_network: Some(network(origin)),
     }
 }
 
@@ -251,17 +294,29 @@ impl Account {
             paired_origin: origin.clone(),
             routes: vec![],
             alternates: Default::default(),
-            credential: Credential {
-                connect: Some(self.transport()),
-                proof_expires_at: Some(0),
-                token: String::new(),
-                issuing_network: Some(network(&origin)),
-            },
+            credential: unused(self.transport(), &origin),
         };
         row.routes = routes(&row, &[], &origin);
         catalog::save(None, &mut row, None).await?;
         Ok(())
     }
+
+    pub(super) async fn join(&self, id: &str, origin: &str) -> Result<bool, Failure> {
+        loop {
+            let Some(saved) = load().await?.into_iter().find(|saved| saved.id == id) else {
+                return Ok(false);
+            };
+            let Some(mut next) = saved.over_relay(self.transport(), origin)? else {
+                return Ok(false);
+            };
+            let live = saved.preferences.enabled;
+            let connection = live.then(|| saved.connection_revision());
+            if catalog::save(Some(saved.revision()), &mut next, connection).await? {
+                return Ok(true);
+            }
+        }
+    }
+
     pub async fn challenge(&self) -> Result<s1_protocol::connect::LinkChallenge, Failure> {
         #[derive(Deserialize)]
         struct Challenge {
@@ -447,6 +502,7 @@ impl Saved {
                 Err(_) => return Err(Failure::Storage),
             }
         }
+        self.preferences.connect_declined = false;
         Ok(true)
     }
 }

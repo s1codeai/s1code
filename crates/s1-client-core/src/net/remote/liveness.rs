@@ -247,6 +247,7 @@ pub(super) struct Monitor<'a> {
     pub(super) descriptor_changed: Arc<Notify>,
     pub(super) pulse: Pulse,
     pub(super) wake: &'a mut watch::Receiver<Wake>,
+    pub(super) catalog: &'a mut u64,
     pub(super) entry: &'a mut Saved,
     pub(super) persisted: &'a mut Saved,
     pub(super) route: &'a Route,
@@ -315,7 +316,13 @@ impl Monitor<'_> {
     }
 
     async fn persist(&mut self) -> Result<Option<Duration>, Failure> {
+        let catalog = self.wake.borrow().catalog;
         let (entry, persisted) = (&mut *self.entry, &mut *self.persisted);
+        if catalog != *self.catalog {
+            let current = reread(entry, persisted).await?;
+            *self.catalog = catalog;
+            return Ok(current.then_some(Duration::ZERO));
+        }
         let dirty = entry.routes != persisted.routes
             || entry.label != persisted.label
             || entry.ssh_targets != persisted.ssh_targets
@@ -329,20 +336,14 @@ impl Monitor<'_> {
             Ok(true) => {
                 *persisted = candidate.clone();
                 *entry = candidate;
+                self.status.follow(entry);
+                let update = Update::Remote(self.status.clone());
+                if self.updates.send(update).await.is_err() {
+                    return Ok(None);
+                }
             }
             Ok(false) => {
-                let current = load_report()
-                    .await?
-                    .entries
-                    .into_iter()
-                    .find(|saved| saved.id == entry.id);
-                if let Some(current) = current {
-                    if !current.preferences.enabled {
-                        return Ok(None);
-                    }
-                    *persisted = current.clone();
-                    *entry = current;
-                } else if persisted.revision > 0 {
+                if !reread(entry, persisted).await? {
                     return Ok(None);
                 }
             }
@@ -535,6 +536,7 @@ mod tests {
         passages: Passages,
         events: mpsc::UnboundedSender<ServerMessage>,
         wake: watch::Sender<Wake>,
+        routes: watch::Sender<Vec<String>>,
         reachable: Result<(), Failure>,
     }
 
@@ -622,6 +624,7 @@ mod tests {
             passages,
             events,
             wake: watch::channel(Wake::default()).0,
+            routes: watch::channel(Vec::new()).0,
             reachable: Ok(()),
         }
     }
@@ -638,12 +641,7 @@ mod tests {
 
         async fn until<T>(&mut self, work: impl Future<Output = T>) -> Result<T, Failure> {
             let home = tempfile::tempdir().unwrap();
-            let mut entry: Saved = serde_json::from_value(serde_json::json!({
-                "id": ENVIRONMENT, "label": "Host", "paired_origin": "https://host.invalid",
-                "token": "unit",
-                "routes": [{ "id": "https://host.invalid", "origin": "https://host.invalid", "network": "public" }]
-            }))
-            .unwrap();
+            let mut entry = paired();
             let mut persisted = entry.clone();
             let mut status = entry.status();
             let route = entry.routes[0].clone();
@@ -657,6 +655,7 @@ mod tests {
                 descriptor_changed: self.wire.descriptor_changed.clone(),
                 pulse: self.wire.pulse.clone(),
                 wake: &mut wake,
+                catalog: &mut 0,
                 entry: &mut entry,
                 persisted: &mut persisted,
                 route: &route,
@@ -669,7 +668,14 @@ mod tests {
                     _ = self.wire.serve(&mut self.inbox, &updates, &mut watched) => {
                         panic!("the connection closed by itself")
                     }
-                    _ = async { while seen.recv().await.is_some() {} } => unreachable!(),
+                    () = async {
+                        while let Some(update) = seen.recv().await {
+                            if let Update::Remote(status) = update {
+                                let ids = status.routes.into_iter().map(|route| route.id);
+                                self.routes.send_replace(ids.collect());
+                            }
+                        }
+                    } => unreachable!(),
                     lost = monitor.run(|_| async move { reachable.map(|()| described()) }) => {
                         Err(lost.err().expect("the monitor only ends on a failure"))
                     }
@@ -678,6 +684,15 @@ mod tests {
             };
             super::super::super::with_application_home(home.path().to_owned(), running).await
         }
+    }
+
+    fn paired() -> Saved {
+        serde_json::from_value(serde_json::json!({
+            "id": ENVIRONMENT, "label": "Host", "paired_origin": "https://host.invalid",
+            "token": "unit",
+            "routes": [{ "id": "https://host.invalid", "origin": "https://host.invalid", "network": "public" }]
+        }))
+        .unwrap()
     }
 
     async fn online(handle: &SessionHandle) {
@@ -719,6 +734,34 @@ mod tests {
         stirred: &[],
         woken: false,
     };
+
+    #[tokio::test(start_paused = true)]
+    async fn a_live_connection_learns_a_route_saved_by_someone_else() {
+        let mut rig = rig(MBIT);
+        let (handle, wake) = (rig.handle.clone(), rig.wake.clone());
+        let mut routes = rig.routes.subscribe();
+        let learned = rig
+            .until(async move {
+                online(&handle).await;
+                let mut saved = paired();
+                let relay = "https://relay.invalid";
+                saved.routes.push(Route {
+                    connect: true,
+                    credential_origin: Some(relay.into()),
+                    id: relay.into(),
+                    origin: relay.into(),
+                    ..saved.routes[0].clone()
+                });
+                let credential = saved.credential.clone();
+                saved.alternates.insert(relay.into(), credential);
+                assert!(catalog::save(None, &mut saved, Some(0)).await.unwrap());
+                wake.send_modify(Wake::reread);
+                routes.wait_for(|ids| ids.len() == 2).await.unwrap().clone()
+            })
+            .await
+            .unwrap();
+        assert_eq!(learned, ["https://host.invalid", "https://relay.invalid"]);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_moving_upload_is_never_taken_for_a_dead_connection() {

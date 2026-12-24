@@ -117,7 +117,7 @@ async fn adopt(mut listing: Discovery, primary: Option<String>) {
     let apply = async {
         while let Some(update) = rx.recv().await {
             match update {
-                DiscoveryUpdate::Added => reconcile().await,
+                DiscoveryUpdate::Saved => reconcile().await,
                 DiscoveryUpdate::Online {
                     environment_id,
                     revision,

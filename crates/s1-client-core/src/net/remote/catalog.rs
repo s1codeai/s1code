@@ -320,7 +320,7 @@ impl Catalog {
         }
         for mut row in self.entries {
             expected.insert(row.id.clone(), row.revision);
-            if !row.routes.iter().any(|r| r.connect) {
+            if !row.preferences.connect_declined && !row.routes.iter().any(|r| r.connect) {
                 continue;
             }
             let id = row.id.clone();
