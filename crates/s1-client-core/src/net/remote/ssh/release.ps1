@@ -1,16 +1,36 @@
-try {
-  if ((Get-Content "$state\launcher" -ErrorAction SilentlyContinue) -cne $launcher) { Say 'release' 'borrowed'; exit 0 }
-  if ($version -and (Get-Content "$root\environment-id") -ne $version) { Fail 'stop' }
-  $id = [int](Get-Content "$state\pid")
-  $child = Get-Process -Id $id -ErrorAction SilentlyContinue
-  if ($child) {
-    if ($child.StartTime.ToUniversalTime().Ticks -ne [long](Get-Content "$state\born")) { Fail 'stop' }
-    $process = Get-CimInstance Win32_Process -Filter "ProcessId = $id"
-    if (!$process.CommandLine.EndsWith(('s1-daemon.exe" --home "{0}" serve' -f $root))) { Fail 'stop' }
-    $child.Kill()
-    if (!$child.WaitForExit(2000)) { Fail 'stop' }
+$mode = $releases
+$key = $applications
+
+function Remove-Key {
+  $file = Get-KeyFile
+  $lines = @(Get-Content $file -ErrorAction SilentlyContinue)
+  if ($lines -ccontains $key) {
+    [IO.File]::WriteAllLines($file, [string[]]@($lines | Where-Object { $_ -cne $key }))
   }
-  Remove-Item "$state\pid", "$state\launcher", "$state\born"
+}
+
+function Test-UsedElsewhere {
+  $ErrorActionPreference = 'Continue'
+  $daemon = @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\s1code\s1-daemon.exe'),
+    (Get-Item "$state\versions\*\s1-daemon.exe" -ErrorAction SilentlyContinue).FullName
+  ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+  if (!$daemon) { return $false }
+  $devices = & $daemon --home $root devices list 2>$null
+  if ($LASTEXITCODE -ne 0) { return $false }
+  if (@($devices | ForEach-Object { ($_ -split "`t")[1] }) -contains 'paired') { return $true }
+  $connect = [string](& $daemon --home $root connect status 2>$null)
+  $connect -and !$connect.Contains('"tunnel":"unlinked"')
+}
+
+try {
+  if ($key) { Remove-Key }
+  if ($mode -eq 'keep') { Say 'release' 'kept'; exit 0 }
+  if (!(Test-Ours)) { Say 'release' 'borrowed'; exit 0 }
+  if ($version -and (Get-Content "$root\environment-id") -ne $version) { Fail 'stop' }
+  if (Test-UsedElsewhere) { Say 'release' 'borrowed'; exit 0 }
+  Stop-Started
+  Remove-Item -Recurse -Force "$state\versions" -ErrorAction SilentlyContinue
   Say 'release' 'stopped'
 } catch { Fail 'stop' }
 finally { $lock.Dispose() }

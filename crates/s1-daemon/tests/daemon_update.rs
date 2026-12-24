@@ -225,6 +225,36 @@ async fn stop_launcher(mut launcher: Child) {
 }
 
 #[tokio::test]
+async fn a_host_without_a_service_manager_still_runs_under_the_launcher() {
+    let home = tempfile::Builder::new()
+        .prefix("s1detach")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let socket = home.path().join("d.sock");
+    for _ in 0..2 {
+        let args = &["service-launcher", "--detached"];
+        let launcher = start_ready(home.path(), &socket, args).await;
+        let mut connection = s1_transport::connect_local(&socket).await.unwrap();
+        let greeted = request::<Hello>(&mut connection, hello(PROTOCOL_VERSION)).await;
+        let greeted = greeted.decode::<Hello>().unwrap();
+        assert_eq!(
+            greeted.update.installation,
+            Some(DaemonInstallation::Service)
+        );
+        let shown = std::process::Command::new("ps")
+            .args(["-ww", "-o", "command=", "-p"])
+            .arg(launcher.id().unwrap().to_string())
+            .output()
+            .unwrap();
+        let shown = String::from_utf8(shown.stdout).unwrap();
+        assert!(shown.contains("runtime/s1-launcher --home "), "{shown}");
+        assert!(shown.trim_end().ends_with("service-launcher"), "{shown}");
+        drop(connection);
+        stop_launcher(launcher).await;
+    }
+}
+
+#[tokio::test]
 async fn service_update_commits_then_reports_the_launcher_outcome_after_reconnect() {
     let temp = tempfile::Builder::new()
         .prefix("s1u")

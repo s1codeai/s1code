@@ -4,6 +4,7 @@ launcher="$1"
 shift
 root="${S1_HOME:-$HOME/.s1code}"
 state="$root/ssh"
+kept="$root/runtime/s1-launcher"
 say() { printf 's1-attach %s %s\n' "$1" "$2"; }
 fail() { say error "$1"; exit 0; }
 case "$(uname -s)" in
@@ -31,7 +32,21 @@ identity() {
   [ "$1" = "$(id -u)" ] && [ "$2" = "$1" ] || return 1
   case "$3" in Z*) return 1 ;; esac
   case "$record" in
-    *"s1-daemon --home $root serve") printf '%s\n' "${record#*"$3"}" ;;
+    *"s1-daemon --home $root serve" | *"s1-daemon --home $root serve --supervised" | \
+      *"s1-launcher --home $root service-launcher")
+      printf '%s\n' "${record#*"$3"}"
+      ;;
     *) return 1 ;;
   esac
+}
+
+ours() {
+  [ "$(cat "$state/launcher" 2>/dev/null || true)" = "$launcher" ]
+}
+
+each_daemon() {
+  for daemon in "$@" "$root"/runtime/versions/*/s1-daemon "$kept" "$state"/versions/*/s1-daemon; do
+    if [ -n "$daemon" ] && [ -x "$daemon" ] && reply="$(answer)"; then return 0; fi
+  done
+  return 1
 }

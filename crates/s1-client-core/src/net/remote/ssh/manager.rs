@@ -12,7 +12,8 @@ pub(super) struct Slot {
     pub(super) tunnel: Weak<Tunnel>,
     pub(super) retained: Option<String>,
     pub(super) login: Option<Arc<auth::Login>>,
-    resolved: Option<auth::Resolved>,
+    pub(super) offer: Option<auth::Key>,
+    pub(super) resolved: Option<auth::Resolved>,
     preferred_port: Option<u16>,
 }
 
@@ -29,6 +30,26 @@ impl Slot {
             };
         }
         Ok(())
+    }
+
+    pub(super) async fn attach(
+        &mut self,
+        ssh: &Ssh,
+        target: &Target,
+        purpose: Purpose,
+    ) -> Result<Attached, Error> {
+        let attached = ssh
+            .authorized(target, self, |cmd, target| async move {
+                cmd.attach(&target, VERSION, purpose).await
+            })
+            .await;
+        if let Some(key) = self.offer.take() {
+            match &attached {
+                Ok(done) if done.key_saved => ssh.keep_key(target, &key)?,
+                Ok(_) | Err(_) => key.discard(),
+            }
+        }
+        attached
     }
 
     pub(super) async fn forward(
@@ -66,31 +87,30 @@ impl Slot {
         }
     }
 
-    fn release(&mut self) {
+    pub(super) async fn close(&mut self, expected: &str) {
+        if self.retained.as_deref().is_some_and(|id| id != expected) {
+            return;
+        }
+        if let Some(tunnel) = self.tunnel.upgrade() {
+            if tunnel.environment != expected {
+                return;
+            }
+            tunnel.close().await;
+        }
         self.tunnel = Weak::new();
         self.preferred_port = None;
         self.retained = None;
     }
 
-    pub(super) async fn shutdown(
+    pub(super) async fn leave(
         &mut self,
         ssh: &Ssh,
         target: &Target,
         expected: &str,
-        quitting: bool,
-        stop_remote: bool,
+        farewell: Farewell,
     ) -> Result<(), Failure> {
-        if self.retained.as_deref().is_some_and(|id| id != expected) {
-            return Ok(());
-        }
-        if let Some(tunnel) = self.tunnel.upgrade() {
-            if tunnel.environment != expected {
-                return Ok(());
-            }
-            tunnel.close().await;
-        }
-        self.release();
-        if !stop_remote {
+        let key = auth::Key::existing(&ssh.keys, target);
+        if farewell == Farewell::KeepRunning && key.is_none() {
             return Ok(());
         }
         let resolved = ssh.resolve(target).await?;
@@ -101,20 +121,15 @@ impl Slot {
         {
             return Err(Failure::IdentityMismatch);
         }
-        if quitting {
-            return Ssh {
-                login: self.login.take(),
-                ..ssh.clone()
-            }
-            .release(target, expected)
-            .await
-            .map_err(Into::into);
+        let signed_in = Ssh {
+            login: self.login.take(),
+            ..ssh.clone()
+        };
+        signed_in.release(target, expected, farewell).await?;
+        if let Some(key) = key {
+            key.discard();
         }
-        ssh.authorized(target, self, |cmd, target| async move {
-            cmd.release(&target, expected).await
-        })
-        .await
-        .map_err(Into::into)
+        Ok(())
     }
 }
 
@@ -190,9 +205,6 @@ fn ssh_routes(routes: &[Route]) -> impl Iterator<Item = &str> {
 }
 
 pub fn retiring(previous: &Status, next: Option<&Saved>) -> Vec<String> {
-    if !previous.preferences.enabled {
-        return Vec::new();
-    }
     ssh_routes(&previous.routes)
         .filter(|origin| {
             !next.is_some_and(|saved| {
@@ -219,42 +231,44 @@ async fn stop(origin: &str, expected: &str) -> Result<(), Failure> {
     let ssh = Ssh::client().await?;
     let mut slot = acquire(&ssh, &target).await;
     let report = super::super::load_report().await?;
-    let enabled = report
-        .entries
-        .iter()
-        .find(|entry| entry.id == expected && entry.preferences.enabled);
-    if enabled.is_some_and(|entry| ssh_routes(&entry.routes).any(|current| current == origin)) {
+    let saved = report.entries.iter().find(|entry| entry.id == expected);
+    let known = saved.is_some_and(|entry| ssh_routes(&entry.routes).any(|url| url == origin));
+    if known && saved.is_some_and(|entry| entry.preferences.enabled) {
         return Ok(());
     }
-    let last = !enabled.is_some_and(|entry| ssh_routes(&entry.routes).next().is_some());
-    slot.shutdown(&ssh, &target, expected, false, last).await
+    slot.close(expected).await;
+    if known {
+        return Ok(());
+    }
+    let farewell = if saved.is_some() {
+        Farewell::KeepRunning
+    } else {
+        Farewell::StopIfUnused
+    };
+    slot.leave(&ssh, &target, expected, farewell).await
 }
 
-async fn close(ssh: Ssh, target: Target, slot: Arc<AsyncMutex<Slot>>) {
+async fn close(slot: Arc<AsyncMutex<Slot>>) {
     let mut slot = Lease(slot.lock_owned().await);
     if let Some(id) = slot.retained.clone() {
-        if let Err(error) = slot.shutdown(&ssh, &target, &id, true, true).await {
-            journal::note(&id, format_args!("ssh close failed failure={error}"));
-        }
+        slot.close(&id).await;
     } else if let Some(tunnel) = slot.tunnel.upgrade() {
         tunnel.close().await;
     }
 }
 
 pub async fn close_all() {
-    let active = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    futures::future::join_all(
-        active
-            .into_iter()
-            .map(|((launcher, target), slot)| async move {
-                let shutdown = close(Ssh::new(launcher), target, slot);
-                if tokio::time::timeout(Duration::from_secs(10), shutdown)
-                    .await
-                    .is_err()
-                {
-                    journal::note("ssh", format_args!("ssh close timed out"));
-                }
-            }),
-    )
-    .await;
+    let active: Vec<_> = SLOTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect();
+    let closing = futures::future::join_all(active.into_iter().map(close));
+    if tokio::time::timeout(Duration::from_secs(5), closing)
+        .await
+        .is_err()
+    {
+        journal::note("ssh", format_args!("ssh close timed out"));
+    }
 }

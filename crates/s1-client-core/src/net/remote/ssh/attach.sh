@@ -2,10 +2,12 @@ version="$1"
 releases="$2"
 applications="$3"
 purpose="$4"
+key="$5"
 installed="$state/versions/$version/s1-daemon"
 work=""
 trap '[ -z "$work" ] || rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT PIPE TERM
+say step check
 
 first_runnable() {
   for candidate in "$@"; do
@@ -69,9 +71,16 @@ install_daemon() {
 
 answer() {
   case "$purpose" in
-    pair) "$daemon" --home "$root" pair 2>/dev/null ;;
+    pair)
+      "$daemon" --home "$root" pair --owner 2>/dev/null ||
+        "$daemon" --home "$root" pair 2>/dev/null
+      ;;
     *) "$daemon" --home "$root" devices list >/dev/null 2>&1 ;;
   esac
+}
+
+running() {
+  each_daemon "$bundled" "$onpath" "$installed"
 }
 
 try_launch_lock() {
@@ -96,7 +105,7 @@ resume_daemon() {
   tries=0
   deadline=$(($(date +%s) + 60))
   while { [ -n "$saved" ] && [ "$(identity "$existing" || true)" = "$saved" ]; } || ! can_launch; do
-    if grant="$(answer)"; then return 0; fi
+    if running; then return 0; fi
     tries=$((tries + 1))
     [ "$tries" -lt 300 ] && [ "$(date +%s)" -lt "$deadline" ] || fail start
     sleep 0.2
@@ -104,42 +113,85 @@ resume_daemon() {
   return 1
 }
 
+launch() {
+  if [ -n "$bundled" ]; then
+    set -- serve --supervised
+  elif "$daemon" --home "$root" service install 8>&- 9>&- >"$state/service.log" 2>&1; then
+    pid=service
+    return
+  elif "$daemon" service-launcher --help 2>/dev/null | grep -q -e --detached; then
+    set -- service-launcher --detached
+  else
+    set -- serve
+  fi
+  mkdir -p "$root/logs"
+  nohup "$daemon" --home "$root" "$@" 8>&- 9>&- >>"$root/logs/daemon.log" 2>&1 </dev/null &
+  pid=$!
+}
+
+started() {
+  if [ "$pid" = service ]; then
+    printf 'service\n' >"$state/identity"
+  elif process="$(identity "$pid")"; then
+    printf '%s\n' "$process" >"$state/identity"
+  else
+    return 0
+  fi
+  printf '%s\n' "$pid" >"$state/pid"
+  printf '%s\n' "$launcher" >"$state/launcher"
+}
+
 start_daemon() {
   say step start
-  rm -f "$state/legacy-listener"
-  nohup "$daemon" --home "$root" serve 8>&- 9>&- >"$state/daemon.log" 2>&1 </dev/null &
-  pid=$!
+  owned=""
+  if [ ! -e "$kept" ] || ours; then owned=yes; fi
+  rm -f "$state/legacy-listener" "$state/pid" "$state/identity"
+  launch
   waited=0
   while [ "$waited" -lt 300 ]; do
-    if grant="$(answer)"; then
-      if process="$(identity "$pid")"; then
-        printf '%s\n' "$process" >"$state/identity"
-        printf '%s\n' "$pid" >"$state/pid"
-        printf '%s\n' "$launcher" >"$state/launcher"
-      fi
+    if running; then
+      [ -z "$owned" ] || started
       return
     fi
-    kill -0 "$pid" 2>/dev/null || fail start
+    [ "$pid" = service ] || kill -0 "$pid" 2>/dev/null || fail start
     waited=$((waited + 1))
     sleep 0.2
   done
   fail start
 }
 
-daemon="$(first_runnable "$applications/s1code.app/Contents/MacOS/s1-daemon" \
-  "$HOME/Applications/s1code.app/Contents/MacOS/s1-daemon" \
-  "$(command -v s1-daemon || true)" "$installed")"
-if [ -z "$daemon" ]; then
-  released_for_this_machine
-  install_daemon "$releases/download/v$version" "$version" ||
-    daemon="$(first_runnable "$state"/versions/*/s1-daemon)"
-  [ -n "$daemon" ] || install_daemon "$releases/latest/download" latest || fail download
+keep_key() {
+  keys="$HOME/.ssh/authorized_keys"
+  mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || return 0
+  if ! grep -qxF "$key" "$keys" 2>/dev/null; then
+    (
+      umask 077
+      if [ -s "$keys" ] && [ -n "$(tail -c 1 "$keys")" ]; then echo >>"$keys"; fi
+      printf '%s\n' "$key" >>"$keys"
+    ) || return 0
+    chmod 600 "$keys"
+  fi
+  say key saved
+}
+
+bundled="$(first_runnable "$applications/s1code.app/Contents/MacOS/s1-daemon" \
+  "$HOME/Applications/s1code.app/Contents/MacOS/s1-daemon")"
+onpath="$(command -v s1-daemon || true)"
+if ! running; then
+  daemon="$(first_runnable "$bundled" "$kept" "$onpath" "$installed")"
+  if [ -z "$daemon" ]; then
+    released_for_this_machine
+    install_daemon "$releases/download/v$version" "$version" ||
+      daemon="$(first_runnable "$state"/versions/*/s1-daemon)"
+    [ -n "$daemon" ] || install_daemon "$releases/latest/download" latest || fail download
+  fi
+  resume_daemon || start_daemon
 fi
-grant="$(answer)" || resume_daemon || start_daemon
+[ -z "$key" ] || keep_key
 listener="$(cat "$root/remote-listener" 2>/dev/null || true)"
 if [ -z "$listener" ]; then
   if [ "$purpose" = pair ]; then
-    printf '%s\n' "$grant" | sed -n 's|^Origin: http://\([^/]*\).*|\1|p' >"$state/legacy-listener"
+    printf '%s\n' "$reply" | sed -n 's|^Origin: http://\([^/]*\).*|\1|p' >"$state/legacy-listener"
   fi
   listener="$(cat "$state/legacy-listener" 2>/dev/null || true)"
 fi
@@ -149,6 +201,6 @@ else
   say port "$(cat "$root/remote-port" 2>/dev/null || true)"
 fi
 say environment "$(cat "$root/environment-id" 2>/dev/null || true)"
-[ "$purpose" != pair ] || say code "$(printf '%s\n' "$grant" | sed -n 's/^Token: //p')"
+[ "$purpose" != pair ] || say code "$(printf '%s\n' "$reply" | sed -n 's/^Token: //p')"
 exit 0
 }

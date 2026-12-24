@@ -19,7 +19,8 @@ exec env -i HOME="$FAKE_HOME" SHELL=/bin/sh PATH="$FAKE_HOME/bin:/usr/bin:/bin" 
 const DAEMON: &str = r#"#!/bin/sh
 root="$2"
 case "$3" in
-  devices) [ -f "$root/up" ] || exit 1 ;;
+  service) exit 1 ;;
+  devices) [ -f "$root/up" ] || exit 1; [ ! -f "$root/devices" ] || cat "$root/devices" ;;
   environment) printf 'Host\n' ;;
   pair)
     [ -f "$root/up" ] || exit 1
@@ -50,12 +51,16 @@ impl Host {
         let program = install_script(dir.path(), "ssh", &SSH.replace("$FAKE_HOME", home));
         let ssh = Ssh {
             program,
-            launcher: LAUNCHER.into(),
-            login: None,
             releases: format!("file://{home}/releases"),
             applications: format!("{home}/Applications-of-this-test"),
+            ..client(&dir)
         };
         Self { dir, ssh }
+    }
+
+    async fn release(&self) -> Result<(), Error> {
+        let farewell = Farewell::StopIfUnused;
+        self.ssh.release(&target(), ENVIRONMENT, farewell).await
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -69,6 +74,15 @@ impl Host {
 
     fn pid(&self) -> Option<String> {
         std::fs::read_to_string(self.path(".s1code/ssh/pid")).ok()
+    }
+
+    async fn reboot(&self) {
+        let pid = self.pid().unwrap();
+        let killed = Command::new("kill").arg(pid.trim()).status().await.unwrap();
+        assert!(killed.success());
+        while self.path(".s1code/up").exists() {
+            tokio::time::sleep(FORWARD_PROBE).await;
+        }
     }
 
     async fn attach(&self, purpose: Purpose) -> Result<Attached, Error> {
@@ -112,6 +126,10 @@ fn target() -> Target {
     "dev@host.test:2222".parse().unwrap()
 }
 
+fn client(home: &tempfile::TempDir) -> Ssh {
+    Ssh::new(LAUNCHER.into(), &home.path().join("this-computer"))
+}
+
 #[tokio::test]
 async fn attaching_starts_a_daemon_once_and_release_stops_only_that_one() {
     let host = Host::new();
@@ -129,6 +147,7 @@ async fn attaching_starts_a_daemon_once_and_release_stops_only_that_one() {
         environment: ENVIRONMENT.into(),
         listener: "192.168.1.9:4100".parse().unwrap(),
         code: Some("ABCD".into()),
+        key_saved: false,
     };
     assert_eq!(host.attach(Purpose::Pair).await, Ok(expected.clone()));
     let started = host.pid().unwrap();
@@ -136,7 +155,7 @@ async fn attaching_starts_a_daemon_once_and_release_stops_only_that_one() {
     drop(client);
     assert_eq!(host.attach(Purpose::Pair).await, Ok(expected.clone()));
     assert_eq!(host.pid().unwrap(), started);
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     released.unwrap();
     assert_eq!(host.pid(), None);
     assert!(!host.path(".s1code/up").exists());
@@ -144,7 +163,7 @@ async fn attaching_starts_a_daemon_once_and_release_stops_only_that_one() {
     std::fs::write(host.path(".s1code/up"), "").unwrap();
     assert_eq!(host.attach(Purpose::Pair).await, Ok(expected));
     assert_eq!(host.pid(), None);
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert!(host.path(".s1code/up").exists());
 }
 
@@ -155,7 +174,7 @@ async fn reconnect_does_not_mint_or_discard_pairing_grants() {
     host.attach(Purpose::Open).await.unwrap();
     host.attach(Purpose::Open).await.unwrap();
     let grants = host.path(".s1code/grants").exists();
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert!(!grants);
 }
 
@@ -165,7 +184,7 @@ async fn simultaneous_launches_share_one_server_in_the_same_home() {
     host.install(DAEMON);
     let (a, b) = tokio::join!(host.attach(Purpose::Open), host.attach(Purpose::Open));
     let starts = std::fs::read_to_string(host.path(".s1code/starts")).unwrap();
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert!(!host.path(".s1code/up").exists());
     assert_eq!(a.unwrap(), b.unwrap());
     assert_eq!(starts.lines().count(), 1);
@@ -185,9 +204,12 @@ async fn another_desktop_cannot_release_a_borrowed_server() {
         .attach(&target(), "1.2.3", Purpose::Open)
         .await
         .unwrap();
-    borrower.release(&target(), ENVIRONMENT).await.unwrap();
+    borrower
+        .release(&target(), ENVIRONMENT, Farewell::StopIfUnused)
+        .await
+        .unwrap();
     let kept = host.pid();
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert!(!host.path(".s1code/up").exists());
     assert_eq!(kept.as_ref(), Some(&pid));
 }
@@ -211,7 +233,7 @@ async fn a_host_without_the_daemon_installs_the_verified_release() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(kept, ["1.2.3"]);
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
 }
 
 #[tokio::test]
@@ -222,14 +244,16 @@ async fn an_unpublished_version_uses_the_installed_daemon_or_the_latest_release(
         environment: ENVIRONMENT.into(),
         listener: (Ipv4Addr::LOCALHOST, 4100).into(),
         code: None,
+        key_saved: false,
     };
     assert_eq!(host.attach(Purpose::Open).await, Ok(running.clone()));
     assert!(host.path(".s1code/ssh/versions/latest/s1-daemon").exists());
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
-    assert!(!host.path(".s1code/up").exists());
+    host.reboot().await;
     std::fs::remove_dir_all(host.path("releases")).unwrap();
     assert_eq!(host.attach(Purpose::Open).await, Ok(running));
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
+    assert!(!host.path(".s1code/up").exists());
+    assert!(!host.path(".s1code/ssh/versions").exists());
 }
 
 #[tokio::test]
@@ -316,7 +340,7 @@ async fn ssh_failures_are_named() {
         );
         let ssh = Ssh {
             program,
-            ..Ssh::new(LAUNCHER.into())
+            ..client(&dir)
         };
         assert_eq!(
             ssh.attach(&target(), "1.2.3", Purpose::Open).await,
@@ -334,12 +358,13 @@ async fn ssh_failures_are_named() {
             Some(expected)
         );
     }
+    let host = Host::new();
     let missing = Ssh {
         program: "/nonexistent/ssh".into(),
-        ..Ssh::new(LAUNCHER.into())
+        ..host.ssh.clone()
     };
     assert_eq!(
-        missing.release(&target(), ENVIRONMENT).await,
+        missing.attach(&target(), "1.2.3", Purpose::Open).await,
         Err(Error::ClientMissing)
     );
 }
@@ -355,14 +380,15 @@ esac
 "#;
     let ssh = Ssh {
         program: install_script(dir.path(), "ssh", script),
-        ..Ssh::new(LAUNCHER.into())
+        ..client(&dir)
     };
     assert_eq!(
         ssh.attach(&target(), "1.2.3", Purpose::Pair).await,
         Ok(Attached {
             environment: ENVIRONMENT.into(),
             listener: (Ipv4Addr::LOCALHOST, 4100).into(),
-            code: Some("ABCD".into())
+            code: Some("ABCD".into()),
+            key_saved: false,
         })
     );
     let longest = powershell(
@@ -373,10 +399,12 @@ esac
             RELEASES,
             APPLICATIONS,
             "pair",
+            &format!("ssh-ed25519 {} s1code", "A".repeat(68)),
         ],
     )
     .unwrap();
-    assert!(longest.len() < 8191 && !longest.contains(['$', '`', '%']));
+    assert!(longest.len() < 8191, "{}", longest.len());
+    assert!(!longest.contains(['$', '`', '%']));
 }
 
 #[test]
@@ -415,14 +443,15 @@ if [ "$3" = pair ]; then echo 'Token: ABCD'; fi
             assert!(result.status.success(), "{result:?}");
             String::from_utf8(result.stdout).unwrap()
         };
-        let result = run(&ATTACH, &[LAUNCHER, "1.2.3", "", "", "pair"]);
+        let result = run(&ATTACH, &[LAUNCHER, "1.2.3", "", "", "pair", ""]);
         assert!(!result.contains("step start"), "{owner}: {result}");
         assert_eq!(
             attached(&result).map(|v| v.code),
             Ok(Some("ABCD".to_owned())),
             "{owner}: {result:?}"
         );
-        assert!(run(&RELEASE, &[LAUNCHER, ENVIRONMENT]).contains("release borrowed"));
+        let release = [LAUNCHER, ENVIRONMENT, "stop", ""];
+        assert!(run(&RELEASE, &release).contains("release borrowed"));
     }
 }
 
@@ -535,7 +564,8 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         let mut uploaded = false;
         for step in ["connected", "connected again", "restarted and connected"] {
             if step.starts_with("restarted") {
-                ssh.release(&host, &saved.id).await.unwrap();
+                let farewell = Farewell::StopIfUnused;
+                ssh.release(&host, &saved.id, farewell).await.unwrap();
                 took("stopped");
             }
             let base = Default::default();
@@ -582,6 +612,14 @@ async fn a_real_machine_pairs_and_comes_back_after_its_daemon_stopped() {
         assert!(only_forward.upgrade().is_none());
         close_all().await;
         took("application quit after losing the last forward");
+        let reattached = open(&enabled.routes[0].origin, &enabled.id).await.unwrap();
+        took("reattached to the daemon that kept running");
+        drop(reattached);
+        remote::remove(&enabled.id).await.unwrap();
+        retire(&enabled.id, retiring(&enabled.status(), None))
+            .await
+            .unwrap();
+        took("removed");
     })
     .await;
 }
@@ -642,6 +680,23 @@ async fn upload_through_forward(
     }
 }
 
+fn reply(value: &str, keep: bool) -> Option<Answer> {
+    let value = value.into();
+    Some(Answer { value, keep })
+}
+
+fn asking(prompt: Option<&Arc<Prompt>>, target: &Target) -> Option<Question> {
+    prompt
+        .filter(|prompt| prompt.destination == target.to_string())
+        .map(|prompt| prompt.question.clone())
+}
+
+async fn asked(target: &Target, expected: impl Fn(Question) -> bool) -> Arc<Prompt> {
+    let mut prompts = prompts();
+    let ours = |p: &Option<Arc<Prompt>>| asking(p.as_ref(), target).is_some_and(&expected);
+    prompts.wait_for(ours).await.unwrap().clone().unwrap()
+}
+
 #[tokio::test]
 async fn passwords_are_prompted_twice_at_most_and_never_appear_in_helper_or_arguments() {
     let dir = tempfile::tempdir().unwrap();
@@ -660,30 +715,25 @@ exit 255
 "#;
     let ssh = Ssh {
         program: install_script(dir.path(), "ssh", script),
-        ..Ssh::new(LAUNCHER.into())
+        ..client(&dir)
     };
-    let target = target();
+    let _window = prompts();
+    let target: Target = "dev@prompted.test".parse().unwrap();
     let mut slot = manager::Slot::default();
-    let mut prompts = prompts();
+    let quiet = || asking(prompts().borrow().as_ref(), &target).is_none();
     let sign_in = |cmd: Ssh, target: Target| async move {
         cmd.say(&target, "check", "", COMMAND_TIMEOUT).await
     };
     let respond = async {
         for (attempt, value) in [(1, "wrong"), (2, "correct")] {
-            let prompt = prompts
-                .wait_for(|p| p.as_ref().is_some_and(|p| p.attempt == attempt))
-                .await
-                .unwrap()
-                .clone()
-                .unwrap();
-            assert_eq!(prompt.destination, target.to_string());
+            let prompt = asked(&target, |q| q == Question::Password { attempt }).await;
             answer("obsolete", None);
-            answer(&prompt.id, Some(value.into()));
+            answer(&prompt.id, reply(value, false));
         }
     };
     let (result, ()) = tokio::join!(ssh.authorized(&target, &mut slot, sign_in), respond);
     assert_eq!(result.unwrap().stdout.trim(), "accepted");
-    assert!(prompts.borrow().is_none());
+    assert!(quiet());
     assert!(
         ssh.authorized(&target, &mut slot, sign_in)
             .await
@@ -692,17 +742,11 @@ exit 255
     );
     slot.login = None;
     let cancel = async {
-        let prompt = prompts
-            .wait_for(Option::is_some)
-            .await
-            .unwrap()
-            .clone()
-            .unwrap();
-        answer(&prompt.id, None);
+        answer(&asked(&target, |_| true).await.id, None);
     };
     let (result, ()) = tokio::join!(ssh.authorized(&target, &mut slot, sign_in), cancel);
     assert!(matches!(result, Err(Error::Authentication)));
-    assert!(prompts.borrow().is_none());
+    assert!(quiet());
 }
 
 #[tokio::test]
@@ -743,11 +787,9 @@ async fn an_interactive_machine_reuses_the_response_until_it_is_switched_off() {
                     .clone()
                     .unwrap();
                 attempts += 1;
-                assert_eq!(prompt.attempt, 1);
-                answer(
-                    &prompt.id,
-                    Some(std::env::var("S1_SSH_TEST_ANSWER").unwrap()),
-                );
+                assert_eq!(prompt.question, Question::Password { attempt: 1 });
+                let password = std::env::var("S1_SSH_TEST_ANSWER").unwrap();
+                answer(&prompt.id, reply(&password, false));
                 prompts.wait_for(Option::is_none).await.unwrap();
             }
         };
@@ -857,7 +899,7 @@ async fn explicit_listeners_override_stale_default_ports_and_legacy_origins() {
         std::fs::write(&record, address).unwrap();
         assert_eq!(host.attach(Purpose::Open).await, Err(Error::Start));
     }
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
 }
 
 #[test]
@@ -915,7 +957,8 @@ async fn disconnect_must_receive_a_completion_record_from_the_remote_shell() {
         ),
         ..host.ssh.clone()
     };
-    assert!(ssh.release(&target(), ENVIRONMENT).await.is_err());
+    let farewell = Farewell::StopIfUnused;
+    assert!(ssh.release(&target(), ENVIRONMENT, farewell).await.is_err());
 }
 
 #[tokio::test]
@@ -927,13 +970,13 @@ async fn refusing_to_stop_an_unverified_process_keeps_its_ownership_record() {
     let saved = std::fs::read(&record).unwrap();
     let pid = host.pid().unwrap();
     std::fs::write(&record, "mismatch").unwrap();
-    let refused = host.ssh.release(&target(), ENVIRONMENT).await;
+    let refused = host.release().await;
     let kept = host.pid();
     let running = host.path(".s1code/up").exists();
     std::fs::write(record, &saved).unwrap();
     std::fs::write(host.path(".s1code/ssh/pid"), &pid).unwrap();
     std::fs::write(host.path(".s1code/ssh/launcher"), LAUNCHER).unwrap();
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert!(refused.is_err());
     assert_eq!(kept, Some(pid));
     assert!(running);
@@ -947,7 +990,7 @@ async fn a_single_missed_ready_check_must_not_spawn_another_copy() {
     host.attach(Purpose::Open).await.unwrap();
     std::fs::write(host.path(".s1code/miss"), "").unwrap();
     let second = host.attach(Purpose::Open).await;
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert!(second.is_ok(), "{second:?}");
     assert!(!host.path(".s1code/duplicate").exists());
 }
@@ -982,7 +1025,7 @@ async fn an_external_owner_can_finish_starting_without_an_ssh_launch() {
         assert!(!home.join("ssh/daemon.log").exists(), "{file}");
         assert!(!home.join("duplicate").exists(), "{file}");
         assert!(host.pid().is_none());
-        host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+        host.release().await.unwrap();
         assert!(home.join("up").exists());
     }
 }
@@ -1021,9 +1064,10 @@ async fn only_exact_archive_versions_may_select_a_remote_installation_directory(
 
 #[tokio::test]
 async fn cancelling_an_unretained_ssh_attempt_drops_the_cached_answer_immediately() {
-    let ssh = Ssh::new("discard-temporary-password".into());
+    let home = tempfile::tempdir().unwrap();
+    let ssh = Ssh::new("discard-temporary-password".into(), home.path());
     let target: Target = "unused.test".parse().unwrap();
-    let login = Arc::new(auth::Login::new("temporary".into(), false).unwrap());
+    let login = Arc::new(auth::Login::new(Some("temporary".into()), None, false).unwrap());
     let weak = Arc::downgrade(&login);
     let mut slot = manager::acquire(&ssh, &target).await;
     slot.login = Some(login);
@@ -1046,16 +1090,15 @@ async fn a_changed_alias_never_receives_a_cached_answer_or_a_stop() {
     std::fs::write(&alias, "hostname one.test\nuser dev\nport 22\n").unwrap();
     slot.resolve(&reader, &target()).await.unwrap();
     slot.login = Some(Arc::new(
-        auth::Login::new("temporary".into(), false).unwrap(),
+        auth::Login::new(Some("temporary".into()), None, false).unwrap(),
     ));
     slot.retained = Some(ENVIRONMENT.to_owned());
     std::fs::write(&alias, "hostname two.test\nuser dev\nport 22\n").unwrap();
-    let stopped = slot
-        .shutdown(&reader, &target(), ENVIRONMENT, true, true)
-        .await;
+    let farewell = Farewell::StopIfUnused;
+    let stopped = slot.leave(&reader, &target(), ENVIRONMENT, farewell).await;
     let running = host.path(".s1code/up").exists();
     slot.resolve(&reader, &target()).await.unwrap();
-    host.ssh.release(&target(), ENVIRONMENT).await.unwrap();
+    host.release().await.unwrap();
     assert_eq!(stopped, Err(Failure::IdentityMismatch));
     assert!(running && slot.login.is_none() && slot.retained.is_none());
 }
@@ -1072,11 +1115,11 @@ async fn a_retained_remote_is_still_owned_when_the_last_forward_was_already_lost
     drop(slot);
     let mut slot = manager::acquire(&host.ssh, &remote).await;
     let saved = slot.retained.clone();
-    let result = slot
-        .shutdown(&host.ssh, &remote, ENVIRONMENT, true, true)
-        .await;
+    slot.close(ENVIRONMENT).await;
+    let farewell = Farewell::StopIfUnused;
+    let result = slot.leave(&host.ssh, &remote, ENVIRONMENT, farewell).await;
     if result.is_err() {
-        host.ssh.release(&target(), ENVIRONMENT).await.unwrap()
+        host.release().await.unwrap()
     }
     assert_eq!(saved.as_deref(), Some(ENVIRONMENT));
     assert_eq!(result, Ok(()));
@@ -1176,4 +1219,186 @@ async fn a_live_forward_recovers_a_truncated_descriptor_but_rejects_a_changed_id
     tokio::join!(serve, probe);
     drop(tunnel);
     assert!(!monitor.live());
+}
+
+#[tokio::test]
+async fn a_new_host_is_trusted_only_by_the_fingerprint_a_person_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let known = dir.path().join("known_hosts");
+    let script = r#"#!/bin/sh
+known='@known@'
+case "$*" in
+  *" -G "*) printf 'hostname first.test\nuser dev\nport 2222\nuserknownhostsfile %s /none\n' "$known"; exit 0 ;;
+  *StrictHostKeyChecking=ask*)
+    question="The authenticity of host 'host.test' can't be established.
+ED25519 key fingerprint is SHA256:new+/9.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? "
+    reply="$("$SSH_ASKPASS" "$question")"
+    if [ "$reply" = SHA256:new+/9 ] && ! grep -q '^\[first.test\]:2222' "$known"; then echo accepted; exit 0; fi
+    ;;
+esac
+if grep -q '^\[first.test\]:2222' "$known"; then echo 'REMOTE HOST IDENTIFICATION HAS CHANGED!' >&2; fi
+echo 'Host key verification failed.' >&2
+exit 255
+"#;
+    let script = script.replace("@known@", known.to_str().unwrap());
+    let ssh = Ssh {
+        program: install_script(dir.path(), "ssh", &script),
+        ..client(&dir)
+    };
+    let adding = Ssh {
+        adding: true,
+        ..ssh.clone()
+    };
+    let _window = prompts();
+    let target: Target = "dev@first.test:2222".parse().unwrap();
+    let enter = |cmd: Ssh, target: Target| async move {
+        cmd.say(&target, "check", "", COMMAND_TIMEOUT).await
+    };
+    let old = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    for (kept, changed, accepted) in [("", false, true), ("", false, false), (old, true, true)] {
+        let line = if changed {
+            format!("[first.test]:2222 {kept}\nother.test {kept}\n")
+        } else {
+            String::new()
+        };
+        std::fs::write(&known, line).unwrap();
+        let mut slot = manager::Slot::default();
+        slot.resolve(&ssh, &target).await.unwrap();
+        let refused = ssh.authorized(&target, &mut slot, enter).await;
+        assert!(matches!(
+            refused,
+            Err(Error::HostKeyUnknown | Error::HostKeyChanged)
+        ));
+        let person = async {
+            let prompt = asked(&target, |_| true).await;
+            let fingerprint = "SHA256:new+/9".into();
+            assert_eq!(
+                prompt.question,
+                Question::Identity {
+                    fingerprint,
+                    changed
+                }
+            );
+            answer(&prompt.id, reply("", false).filter(|_| accepted));
+        };
+        let (entered, ()) = tokio::join!(adding.authorized(&target, &mut slot, enter), person);
+        assert_eq!(entered.is_ok(), accepted, "{changed}");
+        let rest = std::fs::read_to_string(&known).unwrap();
+        assert_eq!(rest.lines().count(), usize::from(changed));
+    }
+}
+
+#[tokio::test]
+async fn a_remembered_login_signs_in_by_key_until_the_machine_is_removed() {
+    let host = Host::new();
+    host.install(DAEMON);
+    let home = host.dir.path().to_str().unwrap();
+    let guarded = format!(
+        r#"#!/bin/sh
+for word in "$@"; do
+  if [ "$last" = -i ] && grep -qF "$(cat "$word.pub")" '{home}/.ssh/authorized_keys'; then in=yes; fi
+  last="$word"
+done
+if [ -n "${{S1_SSH_ANSWER:-}}" ] || [ -n "${{in:-}}" ]; then exec '{home}/ssh' "$@"; fi
+echo 'Permission denied (publickey,password).' >&2
+exit 255
+"#
+    );
+    std::fs::create_dir_all(host.path(".ssh")).unwrap();
+    std::fs::write(host.path(".ssh/authorized_keys"), "ssh-rsa mine me@laptop").unwrap();
+    let ssh = Ssh {
+        program: install_script(host.dir.path(), "guarded-ssh", &guarded),
+        ..host.ssh.clone()
+    };
+    let _window = prompts();
+    let target: Target = "dev@remembered.test".parse().unwrap();
+    let mut slot = manager::Slot::default();
+    let person = async {
+        answer(&asked(&target, |_| true).await.id, reply("secret", true));
+    };
+    let (attached, ()) = tokio::join!(slot.attach(&ssh, &target, Purpose::Open), person);
+    assert!(attached.unwrap().key_saved);
+    let mut later = manager::Slot::default();
+    let again = later.attach(&ssh, &target, Purpose::Open).await.unwrap();
+    assert!(!again.key_saved && later.login.is_none());
+    let accepted = || std::fs::read_to_string(host.path(".ssh/authorized_keys")).unwrap();
+    assert_eq!(accepted().lines().count(), 2);
+    for (farewell, running) in [
+        (Farewell::KeepRunning, true),
+        (Farewell::StopIfUnused, false),
+    ] {
+        if !running {
+            let (kept, ()) = tokio::join!(slot.attach(&ssh, &target, Purpose::Open), async {
+                answer(&asked(&target, |_| true).await.id, reply("secret", true));
+            });
+            assert!(kept.unwrap().key_saved);
+        }
+        slot.login = None;
+        slot.leave(&ssh, &target, ENVIRONMENT, farewell)
+            .await
+            .unwrap();
+        assert_eq!(accepted(), "ssh-rsa mine me@laptop\n");
+        assert_eq!(std::fs::read_dir(&ssh.keys).unwrap().count(), 0);
+        assert_eq!(host.path(".s1code/up").exists(), running);
+    }
+}
+
+#[tokio::test]
+async fn a_managed_service_outlives_the_app_and_goes_with_its_last_device() {
+    let host = Host::new();
+    let managed = DAEMON
+        .replace(
+            "service) exit 1 ;;",
+            r#"service)
+    echo "$4" >>"$root/service"
+    if [ "$4" = install ]; then
+      mkdir -p "$root/runtime"
+      cp "$0" "$root/runtime/s1-launcher"
+      "$0" --home "$root" serve >/dev/null 2>&1 &
+    else
+      kill "$(tail -n 1 "$root/starts")"
+      while [ -f "$root/up" ]; do sleep 0.05; done
+    fi
+    ;;"#,
+        )
+        .replace(
+            "  pair)\n",
+            "  pair)\n    [ \"${4:-}\" != --owner ] || { echo owner >>\"$root/refused\"; exit 2; }\n",
+        );
+    host.install(&managed);
+    let attached = host.attach(Purpose::Pair).await.unwrap();
+    assert_eq!(attached.code.as_deref(), Some("ABCD"));
+    assert_eq!(host.pid().unwrap().trim(), "service");
+    assert!(host.path(".s1code/refused").exists());
+    let devices = host.path(".s1code/devices");
+    std::fs::write(&devices, "a\trevoked\tMac\nb\tpaired\tPhone\n").unwrap();
+    host.release().await.unwrap();
+    assert!(host.path(".s1code/up").exists());
+    std::fs::write(&devices, "a\trevoked\tMac\nb\trevoked\tPhone\n").unwrap();
+    host.release().await.unwrap();
+    assert!(!host.path(".s1code/up").exists());
+    assert!(!host.path(".s1code/runtime").exists());
+    let commands = std::fs::read_to_string(host.path(".s1code/service")).unwrap();
+    assert_eq!(commands, "install\nuninstall\n");
+}
+
+#[tokio::test]
+async fn setup_steps_are_heard_while_the_remote_script_is_still_running() {
+    let (mut script, output) = tokio::io::duplex(64);
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let hearing = tokio::spawn(collect(Some(output), move |line| {
+        let _ = tell.send(Stage::heard(line));
+    }));
+    for (line, stage) in [
+        ("s1-attach step check\r\n", Some(Stage::Checking)),
+        ("banner\n", None),
+        ("s1-attach step install\n", Some(Stage::Installing)),
+        ("s1-attach step start\n", Some(Stage::Starting)),
+    ] {
+        script.write_all(line.as_bytes()).await.unwrap();
+        assert_eq!(told.recv().await.unwrap(), stage);
+    }
+    drop(script);
+    assert!(hearing.await.unwrap().contains("banner"));
 }

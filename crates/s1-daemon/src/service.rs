@@ -243,6 +243,23 @@ impl Service {
     }
 }
 
+#[cfg(unix)]
+pub fn launch_detached(home: &Path, socket: Option<&Path>) -> Result<io::Error> {
+    use std::os::unix::process::CommandExt;
+    let home = std::path::absolute(home)?;
+    update::install_launcher(&home, &std::env::current_exe()?)?;
+    let mut launcher = std::process::Command::new(update::launcher_path(&home));
+    launcher.arg("--home").arg(&home);
+    if let Some(socket) = socket {
+        launcher.arg("--socket").arg(socket);
+    }
+    Ok(launcher.arg("service-launcher").exec())
+}
+#[cfg(not(unix))]
+pub fn launch_detached(_home: &Path, _socket: Option<&Path>) -> Result<std::io::Error> {
+    anyhow::bail!("the service launcher requires macOS or Linux")
+}
+
 pub async fn run(
     command: ServiceCommand,
     home: &Path,

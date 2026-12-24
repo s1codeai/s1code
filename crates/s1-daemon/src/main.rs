@@ -50,6 +50,12 @@ enum Cmd {
     ServiceLauncher {
         #[arg(long, env = "S1_REMOTE_BIND")]
         remote_bind: Option<std::net::SocketAddr>,
+        #[arg(
+            long,
+            conflicts_with = "remote_bind",
+            help = "Install the launcher first, for a host without a service manager"
+        )]
+        detached: bool,
     },
     #[command(hide = true)]
     ServicePreflight {
@@ -258,7 +264,12 @@ async fn main() -> anyhow::Result<ExitCode> {
             )
             .await;
         }
-        Cmd::ServiceLauncher { remote_bind } => update::launch(&home, socket, remote_bind).await?,
+        Cmd::ServiceLauncher { detached: true, .. } => {
+            return Err(service::launch_detached(&home, cli.socket.as_deref())?.into());
+        }
+        Cmd::ServiceLauncher { remote_bind, .. } => {
+            update::launch(&home, socket, remote_bind).await?
+        }
         Cmd::ServicePreflight {
             database_path,
             launcher_protocol,

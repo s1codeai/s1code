@@ -1,6 +1,6 @@
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
+use tokio::sync::watch;
 
 use super::Failure;
 
@@ -22,7 +23,7 @@ mod manager;
 #[cfg(all(test, unix))]
 mod tests;
 
-pub use auth::{Prompt, answer, prompts};
+pub use auth::{Answer, Prompt, Question, answer, prompts};
 pub use hosts::discover;
 pub(super) use manager::retain;
 pub use manager::{close_all, retire, retiring};
@@ -57,7 +58,7 @@ const ATTACH_TIMEOUT: Duration = Duration::from_secs(600);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const FORWARD_TIMEOUT: Duration = Duration::from_secs(20);
 const FORWARD_PROBE: Duration = Duration::from_millis(50);
-const OUTPUT_LIMIT: u64 = 256 * 1024;
+const OUTPUT_LIMIT: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -217,11 +218,59 @@ enum Purpose {
     Open,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Reaching,
+    Checking,
+    Installing,
+    Starting,
+    Connecting,
+}
+
+impl Stage {
+    fn heard(line: &str) -> Option<Self> {
+        match line.trim_end().strip_prefix("s1-attach step ")? {
+            "check" => Some(Self::Checking),
+            "install" => Some(Self::Installing),
+            "start" => Some(Self::Starting),
+            _newer => None,
+        }
+    }
+}
+
+static STAGE: LazyLock<watch::Sender<Option<Stage>>> = LazyLock::new(|| watch::channel(None).0);
+
+pub fn stages() -> watch::Receiver<Option<Stage>> {
+    STAGE.subscribe()
+}
+
+struct Adding;
+
+impl Adding {
+    fn begin() -> Self {
+        STAGE.send_replace(Some(Stage::Reaching));
+        Self
+    }
+}
+
+impl Drop for Adding {
+    fn drop(&mut self) {
+        STAGE.send_replace(None);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Farewell {
+    KeepRunning,
+    StopIfUnused,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Attached {
     environment: String,
     pub listener: SocketAddr,
     pub code: Option<String>,
+    key_saved: bool,
 }
 
 impl From<Error> for Failure {
@@ -249,14 +298,15 @@ pub(super) fn origin(target: &str) -> Result<String, Error> {
 
 pub(super) async fn pair(target: &str) -> Result<(String, Arc<Tunnel>, String), Failure> {
     let target: Target = target.parse()?;
-    let ssh = Ssh::client().await?;
+    let ssh = Ssh {
+        adding: true,
+        ..Ssh::client().await?
+    };
+    let _adding = Adding::begin();
     let mut slot = manager::acquire(&ssh, &target).await;
     slot.resolve(&ssh, &target).await?;
-    let attached = ssh
-        .authorized(&target, &mut slot, |cmd, target| async move {
-            cmd.attach(&target, VERSION, Purpose::Pair).await
-        })
-        .await?;
+    let attached = slot.attach(&ssh, &target, Purpose::Pair).await?;
+    STAGE.send_replace(Some(Stage::Connecting));
     let code = attached.code.ok_or(Failure::InvalidResponse)?;
     let tunnel = match slot.tunnel.upgrade().filter(|tunnel| {
         tunnel.environment == attached.environment
@@ -294,11 +344,7 @@ pub(super) async fn open(origin: &str, expected: &str) -> Result<Arc<Tunnel>, Fa
     if let Some(previous) = slot.tunnel.upgrade() {
         previous.close().await;
     }
-    let attached = ssh
-        .authorized(&target, &mut slot, |cmd, target| async move {
-            cmd.attach(&target, VERSION, Purpose::Open).await
-        })
-        .await?;
+    let attached = slot.attach(&ssh, &target, Purpose::Open).await?;
     if attached.environment != expected {
         return Err(Failure::IdentityMismatch);
     }
@@ -406,7 +452,16 @@ fn attached(stdout: &str) -> Result<Attached, Error> {
         environment: environment.to_string(),
         listener,
         code: field("code").filter(|s| !s.is_empty()).map(str::to_owned),
+        key_saved: field("key") == Some("saved"),
     })
+}
+
+fn releases() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(url) = std::env::var("S1CODE_RELEASES_URL") {
+        return url;
+    }
+    RELEASES.into()
 }
 
 struct Said {
@@ -418,23 +473,32 @@ struct Said {
 #[derive(Clone)]
 struct Ssh {
     login: Option<Arc<auth::Login>>,
+    offer: Option<String>,
+    adding: bool,
     launcher: String,
     program: PathBuf,
+    keygen: PathBuf,
+    keys: PathBuf,
     releases: String,
     applications: String,
 }
 
 impl Ssh {
     async fn client() -> Result<Self, Failure> {
-        Ok(Self::new(super::proof::thumbprint().await?))
+        let home = super::super::application_home().ok_or(Failure::Storage)?;
+        Ok(Self::new(super::proof::thumbprint().await?, &home))
     }
 
-    fn new(launcher: String) -> Self {
+    fn new(launcher: String, home: &Path) -> Self {
         Self {
             launcher,
             login: None,
+            offer: None,
+            adding: false,
             program: "ssh".into(),
-            releases: RELEASES.into(),
+            keygen: "ssh-keygen".into(),
+            keys: home.join("ssh").join("keys"),
+            releases: releases(),
             applications: APPLICATIONS.into(),
         }
     }
@@ -447,6 +511,15 @@ impl Ssh {
                 command.args(["-o", "BatchMode=yes"]);
             }
         }
+        if let Some(key) = auth::Key::existing(&self.keys, target) {
+            command
+                .args(["-o", "IdentitiesOnly=yes", "-i"])
+                .arg(key.path());
+        }
+        self.address(command, target, options)
+    }
+
+    fn address(&self, mut command: Command, target: &Target, options: &[&str]) -> Command {
         for option in [
             "ConnectTimeout=10",
             "RemoteCommand=none",
@@ -513,6 +586,11 @@ impl Ssh {
             .map_err(|error| spawn_failure(&error))?;
         let (stdin, stdout, stderr) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let heard = |line: &str| {
+            if let Some(stage) = Stage::heard(line).filter(|_| self.adding) {
+                STAGE.send_replace(Some(stage));
+            }
+        };
         let conversation = async {
             tokio::join!(
                 async {
@@ -524,8 +602,8 @@ impl Ssh {
                         false
                     }
                 },
-                collect(stdout),
-                collect(stderr),
+                collect(stdout, heard),
+                collect(stderr, |_| ()),
                 child.wait(),
             )
         };
@@ -565,23 +643,36 @@ impl Ssh {
             &self.releases,
             &self.applications,
             purpose,
+            self.offer.as_deref().unwrap_or_default(),
         ];
         attached(&self.run(target, &ATTACH, &args, ATTACH_TIMEOUT).await?)
     }
 
-    async fn release(&self, target: &Target, expected: &str) -> Result<(), Error> {
-        let output = self
-            .run(
-                target,
-                &RELEASE,
-                &[&self.launcher, expected],
-                COMMAND_TIMEOUT,
-            )
-            .await?;
+    async fn release(
+        &self,
+        target: &Target,
+        expected: &str,
+        farewell: Farewell,
+    ) -> Result<(), Error> {
+        let key = auth::Key::existing(&self.keys, target);
+        let public = key.as_ref().and_then(|key| key.public().ok());
+        let mode = match farewell {
+            Farewell::KeepRunning => "keep",
+            Farewell::StopIfUnused => "stop",
+        };
+        let args = [
+            self.launcher.as_str(),
+            expected,
+            mode,
+            public.as_deref().unwrap_or_default(),
+        ];
+        let output = self.run(target, &RELEASE, &args, COMMAND_TIMEOUT).await?;
         if !output.lines().any(|line| {
             matches!(
-                line,
-                "s1-attach release stopped" | "s1-attach release borrowed"
+                line.trim_end(),
+                "s1-attach release stopped"
+                    | "s1-attach release borrowed"
+                    | "s1-attach release kept"
             )
         }) || output
             .lines()
@@ -685,7 +776,7 @@ impl Ssh {
                 tokio::time::sleep(FORWARD_PROBE).await;
             }
         };
-        let output = tokio::spawn(collect(stderr));
+        let output = tokio::spawn(collect(stderr, |_| ()));
         let ended = async {
             let _ = child.wait().await;
             output.await.unwrap_or_default()
@@ -850,14 +941,21 @@ fn spawn_failure(error: &std::io::Error) -> Error {
     }
 }
 
-async fn collect(stream: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
-    let mut bytes = Vec::new();
+async fn collect(
+    stream: Option<impl tokio::io::AsyncRead + Unpin>,
+    heard: impl Fn(&str),
+) -> String {
+    let (mut bytes, mut told) = (Vec::new(), 0);
     if let Some(mut stream) = stream {
-        let _ = (&mut stream)
-            .take(OUTPUT_LIMIT)
-            .read_to_end(&mut bytes)
-            .await;
-        let _ = tokio::io::copy(&mut stream, &mut tokio::io::sink()).await;
+        let mut chunk = [0; 4096];
+        while let Ok(read @ 1..) = stream.read(&mut chunk).await {
+            let room = OUTPUT_LIMIT.saturating_sub(bytes.len());
+            bytes.extend_from_slice(&chunk[..read.min(room)]);
+            while let Some(line) = bytes[told..].iter().position(|byte| *byte == b'\n') {
+                heard(&String::from_utf8_lossy(&bytes[told..told + line]));
+                told += line + 1;
+            }
+        }
     }
     String::from_utf8_lossy(&bytes).into_owned()
 }

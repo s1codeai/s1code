@@ -1,3 +1,4 @@
+Say 'step' 'check'
 $versions = Join-Path $state 'versions'
 $asset = 's1-daemon-windows-x64.zip'
 function First-Runnable($candidates) {
@@ -42,8 +43,32 @@ function Answer {
     & $daemon --home $root devices list *> $null
     return ($LASTEXITCODE -eq 0)
   }
-  $lines = & $daemon --home $root pair 2>$null
-  if ($LASTEXITCODE -eq 0) { , @($lines) } else { $null }
+  foreach ($options in @('--owner'), @()) {
+    $lines = & $daemon --home $root pair @options 2>$null
+    if ($LASTEXITCODE -eq 0) { return , @($lines) }
+  }
+  $null
+}
+
+function Test-Outdated {
+  $running = Read-State 'version'
+  if (!$running -or !(Test-Ours)) { return $false }
+  $number = { param($text) [Version]($text -replace '[-+].*$', '') }
+  (& $number $running) -lt (& $number $version)
+}
+
+function Save-Key {
+  $file = Get-KeyFile
+  New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+  if (@(Get-Content $file -ErrorAction SilentlyContinue) -cnotcontains $key) {
+    $text = [string](Get-Content $file -Raw -ErrorAction SilentlyContinue)
+    if ($text -and !$text.EndsWith("`n")) { $text += "`r`n" }
+    [IO.File]::WriteAllText($file, "$text$key`r`n")
+  }
+  if ($file.StartsWith($env:ProgramData)) {
+    icacls $file /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+  }
+  Say 'key' 'saved'
 }
 
 function Reserve-Launch {
@@ -83,6 +108,7 @@ function Start-Daemon {
   $child.StartTime.ToUniversalTime().Ticks | Set-Content "$state\born"
   $started.ProcessId | Set-Content "$state\pid"
   $launcher | Set-Content "$state\launcher"
+  $version | Set-Content "$state\version"
   foreach ($attempt in 1..300) {
     $answer = Answer
     if ($answer) {
@@ -95,6 +121,7 @@ function Start-Daemon {
 }
 
 try {
+  if (Test-Outdated) { Stop-Started }
   $onPath = (Get-Command s1-daemon.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
   $daemon = First-Runnable @(
     (Join-Path $env:LOCALAPPDATA 'Programs\s1code\s1-daemon.exe'), $onPath, "$versions\$version\s1-daemon.exe"
@@ -120,6 +147,7 @@ try {
   if ($address) { Say 'listener' $address.Trim() }
   else { Say 'port' (Get-Content "$root\remote-port") }
   Say 'environment' (Get-Content "$root\environment-id")
+  if ($key) { Save-Key }
   if ($purpose -eq 'pair') {
     Say 'code' (($grant | Where-Object { $_ -like 'Token: *' } | Select-Object -First 1) -replace '^Token: ', '')
   }
