@@ -20,7 +20,7 @@ import {
   saveImportSelection,
   startOnboarding,
 } from "../../store/onboarding";
-import { setNewThreadTarget } from "../../store/selection";
+import { startNewThread } from "../../store/selection";
 import { agents, agentsIn, catalogReady, LOCAL, localEnvironment, localOnline, remoteEnvironments, settingsIn, workspacesIn } from "../../store/session";
 import { agentSettings, saveChatDefaults } from "../../store/settings";
 import { addProjectAt } from "../../store/threads";
@@ -379,7 +379,7 @@ function Page(props: { intro: boolean }) {
   const enter = () => {
     const far = remoteFirst(scene());
     if (far) {
-      setNewThreadTarget({ envId: far.id, projectId: null });
+      startNewThread({ envId: far.id, projectId: null });
       return leave(null);
     }
     const first = roster().find((agent) => agent.state === "ready");

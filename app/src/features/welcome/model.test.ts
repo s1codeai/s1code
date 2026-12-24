@@ -284,6 +284,8 @@ test("the small print follows what the pointer rests on, then what needs attenti
   expect(noteOf({ ...calm, scene: scene({ agents: calm.scene.agents, machines: [machine({ state: "pending" })] }) })).toMatchObject({ code: "machine", machine: { state: "pending" } });
   expect(noteOf({ ...calm, scene: scene({}) })).toEqual({ code: "none" });
   expect(noteOf({ ...calm, scene: scene({ machines: [machine({ state: "offline" })] }) })).toMatchObject({ code: "away" });
+  const installing = scene({ machines: [machine({}), machine({ id: "m2", name: "Mini", state: "offline" })], installHere: true });
+  expect(noteOf({ ...calm, scene: installing })).toEqual({ code: "none" });
   expect(noteOf({ ...calm, scene: scene({ machines: [machine({})] }) })).toMatchObject({ code: "remoteFirst" });
   expect(noteOf({ ...calm, scene: scene({ offline: true, stuck: true }) })).toEqual({ code: "offline", stuck: true, busy: false });
 });

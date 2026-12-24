@@ -507,7 +507,7 @@ export function noteOf(input: NoteInput): Note | null {
     if (stage.kind === "fix") return { code: "fix", agent: stage.agent };
     if (stage.kind !== "none") return { code: "looking" };
     const waiting = others.find((machine) => machine.state === "pending") ?? others.find((machine) => machine.state === "offline");
-    if (!waiting) return { code: "none" };
+    if (!waiting || scene.installHere) return { code: "none" };
     return waiting.state === "pending" ? { code: "machine", machine: waiting } : { code: "away", machine: waiting };
   }
   const far = remoteFirst(scene);
