@@ -6,6 +6,7 @@ mod onboarding;
 mod project_clones;
 mod project_create;
 mod projects;
+mod queue;
 pub(crate) mod settle;
 mod threads;
 mod updates;
@@ -31,6 +32,7 @@ use crate::runtime::{self, Command, RuntimeHandle, Shared};
 use crate::store::{RecoveryReport, Store};
 use crate::sync::LockExt;
 pub(crate) use attachments::rejected_attachment;
+pub(crate) use queue::editable;
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 const CONNECTION_CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -70,6 +72,7 @@ pub struct Engine {
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
     pub(crate) project_clones: project_clones::ProjectClones,
     repositories: projects::Repositories,
+    removals: queue::Removals,
     pub(crate) review_guides: Mutex<Vec<s1_protocol::review_guide::GuideRun>>,
     pub(crate) pr_watches: crate::pull_requests::watch::WatchPoller,
     pub(crate) merge_waits: crate::pull_requests::merge_wait::MergeWaits,
@@ -154,6 +157,7 @@ impl Engine {
             pull_requests: Default::default(),
             project_clones: Default::default(),
             repositories: Default::default(),
+            removals: Default::default(),
             review_guides: Default::default(),
             pr_watches: Default::default(),
             merge_waits: Default::default(),
@@ -301,6 +305,7 @@ impl Engine {
     pub(super) async fn stop_runtime(&self, thread: &ThreadId) {
         let handle = self.shared.runtimes.locked().remove(thread);
         if let Some(handle) = handle {
+            handle.abandon_start();
             handle.shutdown().await;
         }
     }

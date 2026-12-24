@@ -13,29 +13,6 @@ use crate::store::{Enqueued, NewMessage, PermissionStatus};
 use crate::worktree::recovery::RestoreRequest;
 
 impl Engine {
-    pub(crate) fn mutate_queue(
-        &self,
-        thread: &ThreadId,
-        mutation: crate::store::QueueMutation<'_>,
-    ) -> crate::store::StoreResult<usize> {
-        let (count, update) = self.store().mutate_queue(thread, mutation)?;
-        for (seq, event) in update {
-            self.hub().publish_thread(thread, seq, &event);
-        }
-        Ok(count)
-    }
-
-    pub(crate) async fn update_queued(
-        &self,
-        update: s1_protocol::ops::QueueUpdateParams,
-    ) -> Result<(), RpcError> {
-        let thread = self.store().thread(&update.thread_id)?;
-        if thread.archived {
-            return Err(ErrorCode::ThreadBusy.into());
-        }
-        self.runtime(&update.thread_id).update_queued(update).await
-    }
-
     pub fn send_message(
         &self,
         thread_id: &ThreadId,

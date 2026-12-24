@@ -204,6 +204,12 @@ pub struct ThreadState {
     git_progress: VecDeque<GitActionProgressState>,
 }
 
+#[derive(Debug)]
+pub struct WithdrawnMessage {
+    index: usize,
+    item: Item,
+}
+
 impl ThreadState {
     pub fn new(thread_id: ThreadId) -> Self {
         Self {
@@ -214,6 +220,21 @@ impl ThreadState {
 
     pub fn queued_messages(&self) -> &[Item] {
         &self.queued
+    }
+
+    pub fn withdraw_queued(&mut self, id: &ItemId) -> Option<WithdrawnMessage> {
+        let index = self.queued.iter().position(|item| &item.item_id == id)?;
+        let item = self.queued.remove(index);
+        Some(WithdrawnMessage { index, item })
+    }
+
+    pub fn return_queued(&mut self, WithdrawnMessage { index, item }: WithdrawnMessage) -> bool {
+        let id = &item.item_id;
+        if self.items.contains_key(id) || self.queued.iter().any(|known| &known.item_id == id) {
+            return false;
+        }
+        self.queued.insert(index.min(self.queued.len()), item);
+        true
     }
 
     fn is_queued(&self, item: &Item) -> bool {
@@ -874,6 +895,47 @@ mod tests {
         let hook = &thread.git_progress().next().unwrap().hooks[0];
         assert_eq!(hook.exit_code, Some(17));
         assert!(!hook.running);
+    }
+
+    #[test]
+    fn a_withdrawn_queued_message_returns_to_its_place_unless_the_host_moved_it_on() {
+        let pending = |text: &str| Item {
+            item_id: ItemId::from_raw(text),
+            turn_id: TurnId::from_raw(text),
+            status: ItemStatus::Pending,
+            body: ItemBody::UserMsg {
+                text: text.into(),
+                client_msg_id: Some(ClientMsgId::from_raw(text)),
+                delegated_from: None,
+                attachments: Vec::new(),
+                context: None,
+            },
+            created_at: 1,
+            updated_at: 1,
+            ordinal: None,
+        };
+        let messages = [pending("a"), pending("b"), pending("c")];
+        let mut thread = ThreadState::new(ThreadId::from_raw("chat"));
+        for item in &messages {
+            thread.upsert(item.clone());
+        }
+        let second = &messages[1];
+        let withdrawn = thread.withdraw_queued(&second.item_id).unwrap();
+        assert!(thread.withdraw_queued(&second.item_id).is_none());
+        assert_eq!(
+            thread.queued_messages(),
+            [messages[0].clone(), messages[2].clone()]
+        );
+        assert!(thread.return_queued(withdrawn));
+        assert_eq!(thread.queued_messages(), messages);
+
+        let withdrawn = thread.withdraw_queued(&second.item_id).unwrap();
+        thread.upsert(Item {
+            status: ItemStatus::Completed,
+            ..second.clone()
+        });
+        assert!(!thread.return_queued(withdrawn));
+        assert_eq!(thread.queued_messages().len(), 2);
     }
     use s1_protocol::event::PermissionOutcome;
     use s1_protocol::ids::RequestId;

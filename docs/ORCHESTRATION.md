@@ -235,7 +235,7 @@ stateDiagram-v2
 ### 5.3 线程
 
 - **运行状态**：`idle`、`preparing`、`queued`、`starting`、`running`、`waiting`、`completed`、`interrupted`、`failed`、`cancelled`、`rolled_back`（T3 全集）。
-- **整理状态**：置顶、`snoozedUntil`、`settled`、`archived`、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。`settled` 就是界面上的「已完成」：Agent 整理的线程进入左栏底部的分组，用户标为完成走同一套阻塞条件，线程收到新消息后自动回到活跃。整理会结束线程的拉取请求监听；本轮里在请求整理之后才开始的监听会让这次整理作废。
+- **整理状态**：置顶、`snoozedUntil`、`settled`、`archived`、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。`settled` 就是界面上的「已完成」：Agent 整理的线程进入左栏底部的分组，用户标为完成走同一套阻塞条件，只是排队消息不阻塞，会随之删除；线程收到新消息后自动回到活跃。整理会结束线程的拉取请求监听；本轮里在请求整理之后才开始的监听会让这次整理作废。
 - 轮次结束后，线程列表、读取与客户端共用后台任务视图。子线程按线程去重。普通命令与监视仅在被标记等待时阻止整理；拉取请求监视在检查结束后仍可继续接收评审动态。带 `needsUserAction` 标记的等待表示只有用户能结束这项工作：轮次结束后线程在左栏、工作台标签与子任务汇总里按「需要处理」显示（文案「Needs you」），输入框上方单独一行「Waiting on you」，与其余后台工作分开；运行中不显示，标记在任务结束、`waiting=false`、不带该参数的重新标记或停止运行时清除。`s1_thread_list` 与 `s1_thread_read` 照 T3 不因它改变 `waitingForInput`，也不公布该字段。守护进程重启或驱动意外退出后，下一轮发给驱动的提示会列出已取消的工作。
 - **谱系**：父线程、`relationshipToParent`（`subagent` 等）、`delegatedFrom`。
 - **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。T3 只回英文句子；s1code 的 `thread.update` 返回类型化失败码 `has_running_children`（参数 `thread_id`、`count`），文案由客户端 i18n 给出，MCP 的归档动作仍照 T3 回句子。父线程归档级联到侧聊时，跳过自身还有进行中子任务的侧聊。

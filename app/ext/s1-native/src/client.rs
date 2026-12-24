@@ -1472,9 +1472,9 @@ impl Client {
                 .map(|t| t.turn_id.clone())
         })
         .flatten();
-        actions::perform::<ops::QueueUpdate>(
+        actions::update_queued(
             &env_id,
-            &ops::QueueUpdateParams {
+            ops::QueueUpdateParams {
                 thread_id,
                 item_id: ItemId::from_raw(item_id),
                 action: action.into(),

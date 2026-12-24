@@ -362,8 +362,8 @@ async fn within<T>(
 
 fn interactive(op: &str) -> bool {
     use s1_protocol::ops::{
-        CancelTurn, MessageDispatch, MessageSend, PermissionResolve, RunCancel, SideLaunch,
-        ThreadCreate, ThreadLaunch, ThreadProvision, ThreadUpdate,
+        CancelTurn, MessageDispatch, MessageSend, PermissionResolve, QueueUpdate, RunCancel,
+        SideLaunch, ThreadCreate, ThreadLaunch, ThreadProvision, ThreadUpdate,
     };
     matches!(
         op,
@@ -373,6 +373,7 @@ fn interactive(op: &str) -> bool {
             | ThreadProvision::NAME
             | MessageSend::NAME
             | MessageDispatch::NAME
+            | QueueUpdate::NAME
             | ThreadUpdate::NAME
             | CancelTurn::NAME
             | RunCancel::NAME
