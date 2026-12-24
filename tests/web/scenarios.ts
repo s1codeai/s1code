@@ -84,6 +84,7 @@ export async function markDone(page: Page, title: string) {
   await row.click({ button: "right" });
   await page.getByTestId("thread-menu-archive").click();
   await expect(row).toHaveCount(0);
+  await expect(page.getByRole("status", { name: title }).getByTestId("notice-action")).toBeVisible();
 }
 
 export async function deleteThread(page: Page, title: string) {
