@@ -26,7 +26,14 @@ pub struct Entry {
     pub status: Status,
     pub pinned: bool,
     wake: watch::Sender<remote::Wake>,
+    updates: mpsc::WeakSender<Update>,
     ready: watch::Sender<Option<Result<(), Failure>>>,
+}
+
+impl Entry {
+    fn interrupted(&self) -> bool {
+        self.status.preferences.enabled && self.updates.upgrade().is_none_or(|tx| tx.is_closed())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -174,6 +181,7 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
         status: saved.status(),
         pinned: saved.preferences.pinned,
         wake,
+        updates: tx.downgrade(),
     };
     let enabled = saved.preferences.enabled;
     let session = if enabled {
@@ -181,7 +189,7 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
         #[cfg(not(target_arch = "wasm32"))]
         worker()?.spawn(run);
         #[cfg(target_arch = "wasm32")]
-        spawn(run);
+        crate::background::run(run);
         Some(Session::Network(session))
     } else {
         None
@@ -204,12 +212,14 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
     for thread in topics::watched_threads(&id) {
         super::watch(&id, &thread)
     }
-    spawn(pump(id, generation, rx));
+    if enabled {
+        crate::background::run(pump(id, generation, rx));
+    }
     Ok(ack)
 }
 
 pub fn start_restore() {
-    spawn(async {
+    crate::background::run(async {
         restore().await;
     });
 }
@@ -218,12 +228,26 @@ pub async fn restore() -> ActionResult {
     reconcile(false).await
 }
 pub async fn reconcile(force: bool) -> ActionResult {
+    reconcile_with(force, perform(remote::load_report())).await
+}
+
+async fn reconcile_with(
+    force: bool,
+    load: impl Future<Output = Result<remote::Catalog, Failure>>,
+) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
+    let force = force
+        || STATE.with_borrow(|state| {
+            state
+                .slots
+                .values()
+                .any(|live| live.remote.as_ref().is_some_and(Entry::interrupted))
+        });
     if !force && RESTORED.get() {
         return ActionResult::ok();
     }
-    let result = match perform(remote::load_report()).await {
+    let result = match load.await {
         Ok(report) => {
             let primary = match crate::state::primary_id() {
                 Ok(id) => id,
@@ -240,11 +264,14 @@ pub async fn reconcile(force: bool) -> ActionResult {
                 }
                 present.insert(row.id.clone());
                 let installed = super::with_live(&row.id, |live| {
-                    live.remote.as_mut().map(|e| {
-                        pins_changed |= e.pinned != row.preferences.pinned;
-                        e.pinned = row.preferences.pinned;
-                        e.status.revision
-                    })
+                    live.remote
+                        .as_mut()
+                        .filter(|entry| !entry.interrupted())
+                        .map(|e| {
+                            pins_changed |= e.pinned != row.preferences.pinned;
+                            e.pinned = row.preferences.pinned;
+                            e.status.revision
+                        })
                 })
                 .flatten();
                 if installed.is_some_and(|rev| !force || rev == row.connection_revision()) {
@@ -1010,6 +1037,46 @@ mod tests {
         crate::state::replace(id, live)
     }
 
+    #[tokio::test]
+    async fn restoring_after_a_ui_reload_replaces_only_lost_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        net::with_application_home(dir.path().to_owned(), async {
+            let id = "0521b66e-0e3e-4094-8abf-f50416cf9005";
+            let off = "6262f345-72dc-4681-8b2f-6ffdbacfc8ee";
+            let saved: Saved = serde_json::from_value(serde_json::json!({
+                "id":id,"label":"Office","paired_origin":"https://office.invalid","token":"test",
+                "routes":[{"id":"https://office.invalid","origin":"https://office.invalid","network":"public"}]
+            })).unwrap();
+            let mut disabled = saved.clone();
+            disabled.id = off.into();
+            disabled.preferences.enabled = false;
+            let restore = || reconcile_with(false, std::future::ready(Ok(remote::Catalog {
+                entries: vec![saved.clone(), disabled.clone()],
+                ..Default::default()
+            })));
+            let generation = |key: &str| super::super::with_live(key, |live| live.generation);
+            ONLINE.set(false);
+            assert!(restore().await.ok);
+            let first = generation(id).unwrap();
+            let idle = generation(off).unwrap();
+            assert!(restore().await.ok);
+            assert_eq!(generation(id), Some(first));
+            let previous = super::super::with_live(id, |live| live.remote.as_ref().unwrap().wake.clone()).unwrap();
+            crate::background::run_queued();
+            assert!(restore().await.ok);
+            assert_ne!(generation(id), Some(first));
+            assert!(super::super::session(id).is_some());
+            assert_eq!(generation(off), Some(idle));
+            assert!(super::super::session(off).is_none());
+            previous.closed().await;
+            uninstall(id);
+            uninstall(off);
+            crate::background::run_queued();
+            ONLINE.set(true);
+            RESTORED.set(false);
+        }).await;
+    }
+
     #[test]
     fn turning_an_environment_off_and_on_keeps_what_was_not_sent() {
         let id = "switched";
@@ -1046,6 +1113,7 @@ mod tests {
                 status: state,
                 pinned: false,
                 wake,
+                updates: mpsc::channel(1).0.downgrade(),
                 ready,
             })
         });
