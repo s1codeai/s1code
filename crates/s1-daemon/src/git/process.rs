@@ -140,6 +140,8 @@ fn exit_error(code: i32, stderr: &[u8]) -> GitProcessError {
     }
 }
 
+pub(super) const APP_IDENTITY: (&str, &str) = ("s1code", "s1code@users.noreply.github.com");
+
 #[must_use]
 pub struct GitCommand {
     tool: Tool,
@@ -214,6 +216,14 @@ impl GitCommand {
         self.env
             .push((key.as_ref().to_os_string(), value.as_ref().to_os_string()));
         self
+    }
+
+    pub fn signed_by_app(self) -> Self {
+        let (name, email) = APP_IDENTITY;
+        self.env("GIT_AUTHOR_NAME", name)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .env("GIT_COMMITTER_NAME", name)
+            .env("GIT_COMMITTER_EMAIL", email)
     }
 
     pub fn without_credential_prompts(self) -> Self {

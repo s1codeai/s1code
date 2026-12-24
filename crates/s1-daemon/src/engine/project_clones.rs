@@ -213,9 +213,9 @@ impl Engine {
                 active: Some(active),
             },
         );
+        state.publish(self.hub());
         self.hub()
             .publish_env(&EnvEvent::ProjectUpserted { project });
-        state.publish(self.hub());
         self.launch_clone(id.clone(), remote.clone(), attempt, true);
         Ok(ProjectCloneStartResult {
             project_id: id,

@@ -17,12 +17,6 @@ const INDEX_CONFIG: [&str; 10] = [
     "-c",
     "core.ignorestat=false",
 ];
-const IDENTITY: [(&str, &str); 4] = [
-    ("GIT_AUTHOR_NAME", "s1code"),
-    ("GIT_AUTHOR_EMAIL", "s1code@users.noreply.github.com"),
-    ("GIT_COMMITTER_NAME", "s1code"),
-    ("GIT_COMMITTER_EMAIL", "s1code@users.noreply.github.com"),
-];
 const CLEAN_STATUS_MAX_OUTPUT_BYTES: usize = 4_096;
 const LISTING_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const RECOVERY_MAX_CANDIDATES: usize = 64;
@@ -251,12 +245,6 @@ fn indexed(cwd: &Path, index: &TempIndex) -> GitCommand {
         .env("GIT_INDEX_FILE", &index.0)
 }
 
-fn identified(command: GitCommand) -> GitCommand {
-    IDENTITY
-        .iter()
-        .fold(command, |command, (key, value)| command.env(key, value))
-}
-
 fn racy_mtime(modified: SystemTime) -> Option<u64> {
     let millis = modified.duration_since(UNIX_EPOCH).ok()?.as_millis();
     let seconds = u64::try_from(millis.checked_sub(1)? / 1000).ok()?;
@@ -377,7 +365,9 @@ async fn commit_tree(
     reference: &str,
     turn: Option<&str>,
 ) -> Result<String, CheckpointError> {
-    let mut command = identified(GitCommand::new(cwd)).args(["commit-tree", tree]);
+    let mut command = GitCommand::new(cwd)
+        .signed_by_app()
+        .args(["commit-tree", tree]);
     if let Some(head) = head {
         command = command.args(["-p", head]);
     }
@@ -808,7 +798,8 @@ pub(crate) mod tests {
     use super::*;
 
     pub async fn git(cwd: &Path, args: &[&str]) -> String {
-        let output = identified(GitCommand::new(cwd))
+        let output = GitCommand::new(cwd)
+            .signed_by_app()
             .args(args)
             .run()
             .await

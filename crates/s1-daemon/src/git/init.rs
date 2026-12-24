@@ -4,7 +4,9 @@ use std::time::Duration;
 use s1_protocol::git_action::VcsInitParams;
 use s1_protocol::{ErrorCode, RpcError};
 
-use super::{Git, actions::command_failure, thread_status};
+use super::actions::{command_failure, lacks_identity};
+use super::process::{GitOutput, GitProcessError};
+use super::{Git, thread_status};
 use crate::engine::Engine;
 use crate::worktree::directory::real_location;
 
@@ -78,30 +80,13 @@ impl Git {
             "assets/icon.svg",
         ];
         self.run(&add, self.command(&add)).await?;
-        let args = ["commit", "--message", "Initial commit"];
-        let command = self
-            .hook_command(&args)
-            .timeout(Duration::from_secs(30))
-            .allow_non_zero_exit();
-        let error = match command.run_with_progress(Some(&|_| {})).await {
+        let mut attempt = self.commit_scaffold(false).await;
+        if attempt.as_ref().is_ok_and(lacks_identity) {
+            attempt = self.commit_scaffold(true).await;
+        }
+        let error = match attempt {
             Ok(output) if output.success() => None,
-            Ok(output) => {
-                let stderr = output.stderr_text().to_ascii_lowercase();
-                let no_identity = [
-                    "identity unknown",
-                    "tell me who you are",
-                    "no name was given",
-                    "no email was given",
-                ]
-                .iter()
-                .any(|text| stderr.contains(text));
-                let error = command_failure(output);
-                Some(if no_identity {
-                    error.with("reason", "git_identity_missing")
-                } else {
-                    error
-                })
-            }
+            Ok(output) => Some(command_failure(output)),
             Err(error) => {
                 tracing::warn!(%error, "initial commit could not run");
                 Some(
@@ -110,5 +95,18 @@ impl Git {
             }
         };
         Ok(error)
+    }
+
+    async fn commit_scaffold(&self, signed_by_app: bool) -> Result<GitOutput, GitProcessError> {
+        let command = self
+            .hook_command(&["commit", "--message", "Initial commit"])
+            .timeout(Duration::from_secs(30))
+            .allow_non_zero_exit();
+        let command = if signed_by_app {
+            command.signed_by_app()
+        } else {
+            command
+        };
+        command.run_with_progress(Some(&|_| {})).await
     }
 }
