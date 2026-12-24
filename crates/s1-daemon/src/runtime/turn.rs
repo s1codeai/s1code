@@ -456,7 +456,11 @@ impl Runtime {
         kind: AgentKind,
         extra_roots: Vec<PathBuf>,
     ) -> SessionConfig {
-        let (mcp, instructions) = match self.shared.mcp.mount(thread, kind) {
+        let mounted = match thread.cloud {
+            Some(_) => None,
+            None => self.shared.mcp.mount(thread, kind),
+        };
+        let (mcp, instructions) = match mounted {
             Some(mount) => (Some(mount.server), mount.instructions),
             None => (None, Vec::new()),
         };
@@ -480,6 +484,8 @@ impl Runtime {
             instructions,
             interaction_mode: thread.interaction_mode,
             auto_compact: true,
+            cloud: thread.cloud.is_some(),
+            trusts_folder: self.works_in_own_checkout(thread),
         }
     }
 

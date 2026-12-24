@@ -209,6 +209,30 @@ pub(super) struct Child<'a> {
 }
 
 impl Child<'_> {
+    pub(super) fn move_to_cloud(&mut self) -> ToolResult<()> {
+        if !self.agent.capabilities.cloud {
+            return Err(ToolError::invalid(format!(
+                "{} has no cloud agents. `orchestrator_capabilities` lists `cloud` under `isolations` for the providers that do.",
+                self.agent.name
+            )));
+        }
+        if self.runtime_mode != PermissionMode::FullAccess {
+            return Err(ToolError::new(
+                FailureCode::RuntimeModeEscalationDenied,
+                "A cloud agent works without approvals, so it needs a full-access thread.",
+            ));
+        }
+        if self.interaction_mode == InteractionMode::Plan {
+            return Err(ToolError::invalid("A cloud agent cannot run in plan mode."));
+        }
+        self.options.clear();
+        self.model = self.model.take().or_else(|| {
+            let model = self.agent.chosen_model(None, None)?;
+            Some(model.model_id.clone())
+        });
+        Ok(())
+    }
+
     pub(super) fn new_thread(&self, parent: &ThreadSummary, title: String) -> NewThread {
         NewThread {
             title,

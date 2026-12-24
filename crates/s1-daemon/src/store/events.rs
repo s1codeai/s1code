@@ -407,6 +407,9 @@ impl Store {
         {
             return Ok(None);
         }
+        if self.cloud_host(thread)?.is_some() {
+            return Ok(None);
+        }
         match self
             .thread_workspace(thread)
             .and_then(|root| files::read_image_bytes(&root, path))

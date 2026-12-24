@@ -1,5 +1,7 @@
 use super::*;
 
+const FOLLOWS_CLOUD_AGENT: &str = "threads.cloud IS NOT NULL AND threads.agent_session_id IS NOT NULL AND threads.status = 'running'";
+
 pub(crate) struct OpenTurn {
     pub id: TurnId,
     pub stop_requested: bool,
@@ -13,19 +15,24 @@ impl Store {
             let conn = self.conn.locked();
             row::ids(
                 &conn,
-                "SELECT thread_id FROM threads WHERE status IN ('running', 'waiting_approval')",
+                &format!(
+                    "SELECT thread_id FROM threads
+                     WHERE status IN ('running', 'waiting_approval') AND NOT ({FOLLOWS_CLOUD_AGENT})"
+                ),
                 [],
             )?
         };
+        for thread in &self.cloud_followers()? {
+            let Some(turn) = self.open_turn(thread)? else {
+                continue;
+            };
+            self.cancel_unfinished(thread, &turn.id, at)?;
+        }
         for thread in &threads {
             self.set_status(thread, ThreadStatus::Interrupted, at)?;
             let open_turn = self.open_turn(thread)?.map(|turn| turn.id);
             let turn = open_turn.clone().unwrap_or_default();
-            for mut item in self.unfinished_items(thread, &turn)? {
-                item.status = ItemStatus::Cancelled;
-                item.updated_at = at;
-                self.append(thread, &ThreadEvent::for_item(item), at)?;
-            }
+            self.cancel_unfinished(thread, &turn, at)?;
             let item = Item::new(
                 turn.clone(),
                 ItemStatus::Completed,
@@ -70,12 +77,38 @@ impl Store {
         }
         report.expired_permissions = expired;
         report.failed_delegations = self.conn.locked().execute(
-            "UPDATE delegated_tasks SET status = 'interrupted', completion_delivery = 'pending',
-                 completed_at = ?1, updated_at = ?1
-             WHERE status IN ('queued', 'starting', 'running', 'waiting')",
+            &format!(
+                "UPDATE delegated_tasks SET status = 'interrupted', completion_delivery = 'pending',
+                     completed_at = ?1, updated_at = ?1
+                 WHERE status IN ('queued', 'starting', 'running', 'waiting')
+                   AND NOT EXISTS (SELECT 1 FROM threads
+                     WHERE thread_id = child_thread_id AND {FOLLOWS_CLOUD_AGENT})"
+            ),
             [at],
         )?;
         Ok(report)
+    }
+
+    pub(crate) fn cloud_followers(&self) -> StoreResult<Vec<ThreadId>> {
+        row::ids(
+            &self.conn.locked(),
+            &format!("SELECT thread_id FROM threads WHERE {FOLLOWS_CLOUD_AGENT}"),
+            [],
+        )
+    }
+
+    fn cancel_unfinished(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        for mut item in self.unfinished_items(thread, turn)? {
+            item.status = ItemStatus::Cancelled;
+            item.updated_at = at;
+            self.append(thread, &ThreadEvent::for_item(item), at)?;
+        }
+        Ok(())
     }
 
     pub(super) fn unfinished_items(

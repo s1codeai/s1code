@@ -252,6 +252,7 @@ impl Runtime {
                 DriverEvent::TurnEnded { .. } if self.turn.is_none() => {}
                 DriverEvent::Ready { .. }
                 | DriverEvent::ResumeFailed { .. }
+                | DriverEvent::CloudAgent { .. }
                 | DriverEvent::TurnCursor { .. }
                 | DriverEvent::Exited { .. }
                 | DriverEvent::SteerRejected(_)
@@ -263,6 +264,7 @@ impl Runtime {
                 event @ (DriverEvent::Text { .. }
                 | DriverEvent::TextDone { .. }
                 | DriverEvent::Tool { .. }
+                | DriverEvent::CloudFile { .. }
                 | DriverEvent::Plan { .. }
                 | DriverEvent::Approval(_)
                 | DriverEvent::ApprovalWithdrawn { .. }
@@ -368,7 +370,7 @@ impl Runtime {
     pub(super) fn seed_own_history(&self) -> crate::store::StoreResult<()> {
         let store = self.store();
         let thread = store.thread(&self.thread_id)?;
-        if thread.creation_source != CreationSource::Provider
+        if (thread.creation_source != CreationSource::Provider && thread.cloud.is_none())
             || store.agent_session(&self.thread_id)?.is_some()
             || store
                 .pending_transfers_into(&self.thread_id)?

@@ -69,6 +69,7 @@ pub(super) fn patch_thread(
                 WHEN (?4 IS NOT NULL AND NULLIF(?4, '') IS NOT model_id)
                   OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
             interaction_mode = COALESCE(?11, interaction_mode),
+            cloud = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN cloud ELSE NULL END,
             pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
          WHERE thread_id = ?1",
     )?
@@ -359,6 +360,57 @@ impl Store {
             return Ok(None);
         }
         self.thread(id).map(Some)
+    }
+
+    pub fn set_cloud(
+        &self,
+        id: &ThreadId,
+        run: &s1_protocol::model::CloudRun,
+    ) -> StoreResult<ThreadSummary> {
+        self.conn.locked().execute(
+            "UPDATE threads SET cloud = ?2 WHERE thread_id = ?1",
+            params![id.as_str(), serde_json::to_string(run)?],
+        )?;
+        self.thread(id)
+    }
+
+    pub(crate) fn has_thread(&self, id: &ThreadId) -> StoreResult<bool> {
+        Ok(self.conn.locked().query_row(
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE thread_id = ?1)",
+            [id.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn cloud_host(&self, id: &ThreadId) -> StoreResult<Option<ThreadId>> {
+        let mut thread = self.thread(id)?;
+        while thread.cloud.is_none() {
+            match thread.parent_thread_id {
+                Some(parent) if thread.creation_source == CreationSource::Provider => {
+                    thread = self.thread(&parent)?;
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(thread.thread_id))
+    }
+
+    pub(crate) fn works_on_cloud_machine(&self, id: &ThreadId) -> StoreResult<bool> {
+        let Some(host) = self.cloud_host(id)? else {
+            return Ok(false);
+        };
+        Ok(self
+            .thread(&host)?
+            .cloud
+            .is_some_and(|run| run.url.is_some()))
+    }
+
+    pub(crate) fn cloud_children(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {
+        row::ids(
+            &self.conn.locked(),
+            "SELECT thread_id FROM threads WHERE parent_thread_id = ?1 AND cloud IS NOT NULL ORDER BY created_at DESC",
+            [id.as_str()],
+        )
     }
 
     pub fn set_git_status(
@@ -786,6 +838,7 @@ impl NewThread {
             project_id: self.project_id,
             parent_thread_id: self.parent_thread_id,
             delegation_result: None,
+            cloud: None,
             title: self.title,
             agent_id: self.agent_id,
             model_id: self.model_id,

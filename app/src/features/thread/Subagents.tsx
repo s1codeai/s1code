@@ -49,7 +49,7 @@ function visibleStatus(value?: ItemLayout, child?: ThreadView) {
   return childStatus(value, child);
 }
 
-function SubagentHint(props: { title: string; status: string; tone: "warning" | "destructive" | "3" | "4"; live: boolean; since?: number; agent: string; envId: string; model: string; task: string }) {
+function SubagentHint(props: { title: string; status: string; tone: "warning" | "destructive" | "3" | "4"; live: boolean; since?: number; agent: string; envId: string; model: string; task: string; cloud: boolean }) {
   const now = signal(Date.now());
   if (props.live) pending().every(1000, () => now.set(Date.now()));
   const status = () => props.live && props.since ? joinDots([props.status, formatElapsed(now() - props.since)]) : props.status;
@@ -60,7 +60,7 @@ function SubagentHint(props: { title: string; status: string; tone: "warning" | 
         <Txt testID="subagent-hint-status" size="small" tone={props.tone} lines={1} tabular>{status()}</Txt>
       </View>
       <View class="flex-row items-center gap-1.5">
-        <AgentLogo kind={agentKind(props.agent, props.envId)} mono="3" size={14} />
+        <AgentLogo kind={agentKind(props.agent, props.envId)} cloud={props.cloud} mono="3" size={14} />
         <Txt testID="subagent-hint-model" grow size="small" tone="2" lines={1}>{props.model}</Txt>
       </View>
       <If when={props.task}>
@@ -77,6 +77,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const threadId = () => child()?.threadId;
   const agentId = () => providerId(scope.thread()?.agentId ?? "", props.value, child());
   const envId = () => child()?.envId ?? scope.thread()?.envId ?? "";
+  const cloud = () => child()?.cloud === true;
   const title = () => props.value?.target || child()?.title || agentName(agentId(), envId()) || tn("delegation.group", 1);
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
   const preview = computed(() => resultPreview(result()));
@@ -118,7 +119,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const row = () => (
     <ObjectRow
       testID={`subagent-${props.value?.itemId ?? threadId()}`}
-      mark={<AgentLogo kind={agentKind(agentId(), envId())} size={16} mono={phase() === "settled" ? "4" : undefined} />}
+      mark={<AgentLogo kind={agentKind(agentId(), envId())} cloud={cloud()} size={16} mono={phase() === "settled" ? "4" : undefined} />}
       title={title()}
       tone={titleTones[phase()]}
       note={secondary()}
@@ -128,7 +129,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
           {(stamp) => <Txt size="step" tone="4" lines={1} tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
         </If>
       }
-      label={joinParts([title(), label().text])}
+      label={joinParts([title(), label().text, ...(cloud() ? [t("agent.cloud")] : [])])}
       description={expanded() ? result() : secondary()}
       link={!!threadId()}
       open={expandable() ? expanded() : undefined}
@@ -145,7 +146,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open)} trigger={row()}
         content={() => (
           <SubagentHint title={title()} status={label().text} tone={statusTone()} live={phase() !== "settled"}
-            since={child()?.createdAt ?? props.value?.createdAt} agent={agentId()} envId={envId()} model={model()} task={task()} />
+            since={child()?.createdAt ?? props.value?.createdAt} agent={agentId()} envId={envId()} model={model()} task={task()} cloud={cloud()} />
         )} />
     </If>
   );

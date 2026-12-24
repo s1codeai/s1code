@@ -7,6 +7,7 @@ string_enum! {
     pub enum Isolation {
         Shared => "shared",
         Worktree => "worktree",
+        Cloud => "cloud",
     }
 }
 

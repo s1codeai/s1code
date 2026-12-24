@@ -481,6 +481,20 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 - 单独停止一个原生子 Agent 照 T3 只有 `Claude` 支持（能力位 `stop_subagent`，控制请求 `stop_task`），父轮和其他子 Agent 照常运行，父 Agent 从工具结果或通知里得知它被停止。其余 Agent 不显示停止键，请求返回 `stop_unsupported`。`Claude` 停止后拒绝再用 `SendMessage` 续接它，所以继续只能走上一条的新会话。
 - 用户追问子 Thread 时，Daemon 照 T3 给父线程记一个新的委派任务，这一轮结束后把结果唤醒给父线程，`/compact` 除外。T3 只对 `delegate_task` 的子线程这样做，s1code 的原生子 Thread 也能追问，因此同样处理。
 
+### 9.4 云端 Agent
+
+`delegate_task` 的 `isolation: "cloud"` 让子任务在提供方的云端机器上跑。它仍是普通的子 Thread，委派、结果回传和唤醒都与本机子任务相同，`ThreadSummary.cloud` 标记它并带云端页面地址。能力位 `cloud` 目前只有 Grok Build 为真，其余 Agent 收到时直接拒绝。
+
+- **驱动**：`crates/s1-acp/src/grok/cloud.rs`。`grok cloud send` 创建任务，随后用本机已登录的 `grok agent stdio` 以 `session/load` 接入这个 `bc-` 会话，与本机 Grok 共用同一套 ACP 驱动，过程实时显示。`session/resume` 只接受空闲会话，所以一律用 `session/load`。
+- **前提**：当前分支已在远端，父对话是完全访问档，因为云端 Agent 不会询问审批。未提交的改动由 `grok` 推到远端的临时分支。这些前提写在 `orchestrator_capabilities` 的 `constraints` 里。`grok` 只从受信任的文件夹启动云端任务：s1code 自己创建的 worktree 在启动时带上官方的 `--trust`，项目原目录和用户自己的检出仍由用户决定，失败时原样给出 CLI 的提示。
+- **介入**：插话、停止、追问都落在同一个云端任务上，与本机 Grok 用同样的方法（`_x.ai/interject`、`session/cancel`、`session/prompt`）。附件只支持图片，本机路径对云端没有意义。云端会话没有计划模式。
+- **离开不等于停止**：运行中发 `session/close`，或者让发出 `session/prompt` 的那个进程正常退出，都会停掉云端任务；只是旁观的连接怎么退出都不影响。所以追问被云端接受后，驱动立刻强制结束这条连接，换成旁观身份重新接入；运行中断开时从不发 `session/close`，只有用户停止时才发。
+- **断线与重启**：`session/load` 会重放整段历史。驱动把读到的位置（最近一个工具、其后写完的文字段数、未结束的工具）存进原生会话标识，重放时跳过已显示的部分。连接断开后自动重连。每 30 秒用 `grok cloud get` 核对一次状态，补上错过的结束。
+- **云端文件**：`grok` 拒绝读取云端机器的文件，但每次写入都带回整份新内容，整份读取和看过的图片也会带回。驱动据此发出 `CloudFile`，Daemon 按原路径存进 `<S1_HOME>/cloud-files/<thread>/`，对话删除时一并清掉。这个子 Thread 里的路径只对应这些副本，绝对路径绝不落到本机同名文件；父对话打不开的绝对路径也会到云端子任务的副本里找。交给父 Agent 的结果写明副本目录。只读了一部分的文件、录屏和由 Shell 生成又没看过的文件不会带回，界面给出云端页面入口。图片只在运行当时带回，重放时没有内容。
+- **本机目录**：云端任务拿到页面地址后就不再占用本机检出，切换分支和自动拉取不用等它。它所在的 worktree 仍受保护，因为重新接入要从那里启动 `grok`。
+- **云端桌面**：`grok` 没有桌面入口，实时画面只在云端页面里。需要看画面时让 Agent 截图并查看，图片随对话回来。s1code 不为它加常驻界面。
+- **云端自己开的机器**：显示为这个子 Thread 的原生子任务，过程随 `session/load` 一并送达。它们不能单独接入，也不能单独插话。
+
 ---
 
 ## 10. 权限
@@ -561,6 +575,7 @@ Windows 会话的 Agent 进程在恢复执行前加入启用 `JOB_OBJECT_LIMIT_K
 | `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下次启动轮次时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
 | 提供方的后台工作随重启丢失 | 原会话中，仍在运行的轮次或结束后仍在等结果的轮次可自动继续一次。原生子任务和后台任务默认等待，命令和监视器只在明确等待时触发。其余工作随下次消息提示。续跑资格与新轮次一起提交，提示则等轮次成功结束才算送达 |
 | `running` 或 `queued` 的委派 | 照 T3 的恢复逻辑：子线程的会话按原生 id 恢复；已终态但未送达的结果在启动时投递唤醒（ORCHESTRATION.md §5.2） |
+| 正在跟进云端 Agent 的 Thread | 不中断。云端任务不受本机重启影响，Daemon 启动后在同一轮里重新接入，从已显示的位置继续，对应的委派保持运行 |
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
@@ -718,6 +733,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | Windows Agent 会话回收 | 通过 `taskkill /T /F` 回收进程树 | 通过 Job Object 管理会话内的进程 | 父进程先退出时仍可回收后代 |
 | OpenCode 版本 | 支持 1.x 与 2.x | 只支持 2.x 及以上 | 不维护旧 API |
 | Grok Build 接入 | 2026-12-01 起经 `Cursor SDK`（Node）驱动，旧的 `grok` ACP 驱动已删除 | 直接驱动本机官方 CLI 的 `grok agent stdio`，行为对照 T3 `b8008aae` 的 ACP 驱动，并接上它没有的计划模式切换、对话回退和 2.x 接口 | 官方文档推荐工具集成走 ACP，SDK 面向脚本与 CI，无法在运行中询问审批。开发者于 2026-12-23 决定与官方推荐一致 |
+| 云端 Agent | Grok Build 的文档写明不支持 | `isolation: "cloud"` 把子任务交给 Grok 的云端机器，当作子 Thread 显示，可以插话、停止和追问（§9.4） | 开发者于 2026-12-23 要求云端 Agent 与子任务同样配置和显示，2026-12-24 要求能介入运行 |
 | `dsh` 权限 | 不设 `DSH_PERMISSION_MODE` | 按档位设置，换档时空闲重启并恢复会话 | 让「每次询问」名副其实 |
 | pi 版本 | 跟随最新 | 保留 0.73.x 兼容 | 本机常见版本 |
 | 用户附件上传 | 加入草稿即调 `attachments.createUploadUrl`，再向签名 HTTP 地址整件 `POST`，同时 3 个 | 加入草稿即申请授权，同样并行 3 个，按往返时延自动调整的小块发送并支持续传，令牌放在请求头。本机文件直接写入 Daemon 的暂存路径。旧主机继续用 `base64` 请求 | 整件发送会占满慢速上行。2 Mbit/s、150 ms 往返的实测里，上传期间置顶的 `P95` 从 755 ms 降到 280 ms，总耗时多 3%。开发者于 2026-12-15 把网络方案交给实施方按实测决定 |

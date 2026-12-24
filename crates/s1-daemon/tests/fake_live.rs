@@ -4312,6 +4312,81 @@ async fn commit_writing_settings_select_the_model_and_only_shape_generated_messa
 }
 
 #[tokio::test]
+async fn only_checkouts_made_here_are_offered_as_trusted_folders() {
+    use s1_daemon::agent::launcher::Launcher;
+    use s1_protocol::model::{AgentKind, Capabilities};
+    use s1_protocol::rpc::Request;
+    use s1_provider::fake::FakeProvider;
+    use s1_provider::{
+        AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
+        ProviderStatus, SessionConfig, StartError,
+    };
+
+    struct Watched {
+        driver: FakeProvider,
+        started: tokio::sync::mpsc::UnboundedSender<(PathBuf, bool)>,
+    }
+
+    impl Provider for Watched {
+        fn capabilities(&self) -> Capabilities {
+            self.driver.capabilities()
+        }
+        fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+            self.started
+                .send((config.cwd.clone(), config.trusts_folder))
+                .unwrap();
+            self.driver.start(config)
+        }
+        fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            self.driver.probe(command)
+        }
+    }
+
+    let (started, mut observed) = tokio::sync::mpsc::unbounded_channel();
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
+            Env::new(),
+        )
+        .with_provider(
+            AgentKind::Fake,
+            Arc::new(Watched {
+                driver: FakeProvider::new(Duration::ZERO),
+                started,
+            }),
+        ),
+    );
+    let (temp, repo) = sandbox();
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let created = h
+        .engine
+        .handle(&Request {
+            id: "checkout".into(),
+            op: "thread.create".into(),
+            params: serde_json::json!({
+                "project_id": project,
+                "agent_id": "fake",
+                "workspace_strategy": { "type": "worktree", "baseRef": "main", "startFromOrigin": false },
+            }),
+        })
+        .await
+        .unwrap();
+    let checkout = ThreadId::from_raw(created["thread_id"].as_str().unwrap());
+    for (thread, own) in [(&h.thread, false), (&checkout, true)] {
+        h.engine
+            .send_message(thread, &ClientMsgId::new(), NewMessage::text("start"))
+            .unwrap();
+        let (cwd, trusted) = tokio::time::timeout(Duration::from_secs(5), observed.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(cwd == repo, !own);
+        assert_eq!(trusted, own, "{}", cwd.display());
+    }
+}
+
+#[tokio::test]
 async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     use s1_daemon::agent::launcher::Launcher;
     use s1_protocol::model::{AgentKind, Capabilities};

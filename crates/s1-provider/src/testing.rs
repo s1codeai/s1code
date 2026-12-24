@@ -103,9 +103,17 @@ pub async fn until(
     handle: &mut DriverHandle,
     done: impl Fn(&DriverEvent) -> bool,
 ) -> Vec<DriverEvent> {
+    until_within(handle, WAIT, done).await
+}
+
+pub async fn until_within(
+    handle: &mut DriverHandle,
+    wait: Duration,
+    mut done: impl FnMut(&DriverEvent) -> bool,
+) -> Vec<DriverEvent> {
     let mut events = Vec::new();
     loop {
-        let event = next(handle).await;
+        let event = next_within(handle, wait).await;
         let stop = done(&event);
         events.push(event);
         if stop {

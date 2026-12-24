@@ -1,4 +1,5 @@
 mod approvals;
+mod cloud;
 pub(crate) mod context;
 mod secrets;
 mod stream;
@@ -185,6 +186,7 @@ pub fn handle(shared: &Shared, thread: &ThreadId) -> RuntimeHandle {
 
 pub enum Command {
     Wake,
+    FollowCloudAgent,
     Cancel(Option<TurnId>),
     Resolve {
         request_id: RequestId,
@@ -532,6 +534,7 @@ impl Runtime {
                         let result = self.roll_back(&params).await;
                         let _ = reply.send(result);
                     }
+                    Some(Command::FollowCloudAgent) => self.follow_cloud_agent().await,
                     Some(command) => self.on_command(command),
                 },
                 event = next_event(&mut self.conn) => match event {
@@ -633,7 +636,7 @@ impl Runtime {
     fn on_command(&mut self, command: Command) {
         match command {
             Command::Wake => self.steer(),
-            Command::Shutdown { .. } | Command::Rollback { .. } => {}
+            Command::Shutdown { .. } | Command::Rollback { .. } | Command::FollowCloudAgent => {}
             Command::Configure => self.follow_settings(),
             Command::ReleaseForAuth { instances, reply } => {
                 if self
@@ -848,6 +851,10 @@ impl Runtime {
     }
 
     fn shutdown(&mut self, cause: LossCause) {
+        if cause == LossCause::Restart && self.follows_cloud_agent() {
+            self.drop_conn(Some(cause));
+            return;
+        }
         if self.turn.is_some() {
             self.driver(DriverCommand::Interrupt);
         }

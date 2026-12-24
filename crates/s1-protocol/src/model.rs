@@ -262,6 +262,12 @@ pub struct DelegationResult {
     pub completed_at: Timestamp,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudRun {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThreadSummary {
     pub thread_id: ThreadId,
@@ -270,6 +276,8 @@ pub struct ThreadSummary {
     pub parent_thread_id: Option<ThreadId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation_result: Option<DelegationResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<CloudRun>,
     pub title: String,
     pub agent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -495,6 +503,8 @@ pub struct Capabilities {
     pub auto_compact: bool,
     #[serde(default)]
     pub stop_subagent: bool,
+    #[serde(default)]
+    pub cloud: bool,
 }
 
 impl Capabilities {
@@ -512,6 +522,7 @@ impl Capabilities {
             compact: true,
             auto_compact: true,
             stop_subagent: true,
+            cloud: false,
         }
     }
 
@@ -519,7 +530,11 @@ impl Capabilities {
         use PermissionMode::*;
         let native = Self::native();
         match kind {
-            AgentKind::Claude | AgentKind::Fake => native,
+            AgentKind::Claude => native,
+            AgentKind::Fake => Self {
+                cloud: true,
+                ..native
+            },
             AgentKind::Codex => Self {
                 auto_compact: false,
                 stop_subagent: false,
@@ -552,6 +567,7 @@ impl Capabilities {
                 reports_usage: true,
                 rollback: true,
                 compact: true,
+                cloud: true,
                 ..Self::default()
             },
             AgentKind::Pi => Self {
@@ -860,6 +876,7 @@ mod tests {
             compact: true,
             auto_compact: true,
             stop_subagent: true,
+            cloud: false,
         };
         let acp = Capabilities {
             permission_modes: every_mode.clone(),
@@ -872,10 +889,17 @@ mod tests {
             compact: false,
             auto_compact: false,
             stop_subagent: false,
+            cloud: false,
         };
         let expected = [
             (AgentKind::Claude, native.clone()),
-            (AgentKind::Fake, native.clone()),
+            (
+                AgentKind::Fake,
+                Capabilities {
+                    cloud: true,
+                    ..native.clone()
+                },
+            ),
             (
                 AgentKind::Codex,
                 Capabilities {
@@ -910,6 +934,7 @@ mod tests {
                     reports_usage: true,
                     rollback: true,
                     compact: true,
+                    cloud: true,
                     ..acp.clone()
                 },
             ),
@@ -935,6 +960,7 @@ mod tests {
                     compact: true,
                     auto_compact: false,
                     stop_subagent: false,
+                    cloud: false,
                 },
             ),
         ];

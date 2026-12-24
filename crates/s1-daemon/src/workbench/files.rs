@@ -15,6 +15,8 @@ use s1_protocol::workbench::{
     WorkspaceSearchKind,
 };
 
+use s1_provider::attachment::image_mime_from_bytes;
+
 use crate::git::Git;
 
 const MAX_ENTRIES: usize = 2_000;
@@ -381,13 +383,16 @@ pub fn read(
     requested: &str,
     access: &HostAccess<'_>,
 ) -> Result<WorkspaceFileContent, RpcError> {
-    let path = resolve_readable(root, requested, access)?;
-    let metadata = std::fs::metadata(&path).map_err(|_| not_found(requested))?;
+    read_at(&resolve_readable(root, requested, access)?, requested)
+}
+
+pub(crate) fn read_at(path: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcError> {
+    let metadata = std::fs::metadata(path).map_err(|_| not_found(requested))?;
     if !metadata.is_file() {
         return Err(not_found(requested));
     }
     let size = metadata.len();
-    let file = File::open(&path).map_err(|_| not_found(requested))?;
+    let file = File::open(path).map_err(|_| not_found(requested))?;
     preview(file, requested, size)
 }
 
@@ -448,7 +453,12 @@ pub(crate) fn read_image_bytes(root: &Path, requested: &str) -> Result<ImageByte
     if is_network_path(requested) {
         return Err(invalid());
     }
-    let path = canonicalize(root.join(requested)).map_err(|_| not_found(requested))?;
+    read_image_at(&root.join(requested), requested)
+}
+
+pub(crate) fn read_image_at(path: &Path, requested: &str) -> Result<ImageBytes, RpcError> {
+    let invalid = || RpcError::new(ErrorCode::InvalidParams).with("path", requested);
+    let path = canonicalize(path).map_err(|_| not_found(requested))?;
     let mime_type = path
         .to_str()
         .and_then(workspace_image_mime)
@@ -470,7 +480,7 @@ pub(crate) fn read_image_bytes(root: &Path, requested: &str) -> Result<ImageByte
         return Err(too_large());
     }
     Ok(ImageBytes {
-        mime_type: mime_type.into(),
+        mime_type: image_mime_from_bytes(&bytes).unwrap_or(mime_type).into(),
         data: bytes,
     })
 }
