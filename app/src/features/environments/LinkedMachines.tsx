@@ -2,7 +2,7 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatClock, joinDots } from "../../i18n/format";
 import { task, watch } from "../../lib/reactive";
-import { forMachines, peerHealth, peerKey, type PeerLists } from "./map/peerLines";
+import { forMachines, peerHealth, peerKey, type PeerDirection, type PeerLists } from "./map/peerLines";
 import { confirmAndRun } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
@@ -18,7 +18,8 @@ import { AddRow, SettingGroup, SettingRow } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { pairRequest, defaultDeviceName, includesPairingCode } from "./actions";
+import { pairRequest, defaultDeviceName, includesPairingCode, retry, toggleEnabled } from "./actions";
+import { corner } from "../../ui/control";
 import { Target, settingText } from "../settings/rows";
 
 export const peerRow = settingText("peer.title", { aliases: ["peer.add"], keywords: ["link", "peer", "agent", "双向", "回连"] });
@@ -82,13 +83,14 @@ type LinkDialogProps = {
   env: EnvironmentView;
   links: PeerLinkView[];
   initial?: string;
+  indirect?: PeerDirection;
   close: () => void;
   request?: LinkRequestView;
   linked: (notice: string | null, id: string) => void;
 };
 
 function useCandidates(source: () => string, others: () => EnvironmentView[], access: () => PeerAccess, renew: boolean) {
-  const hosts = computed(() => others().map((item) => item.envId + "/" + item.connection).join(","));
+  const hosts = computed(() => others().map((item) => [item.envId, item.connection, item.enabled, item.permissions?.accessWrite, item.activeRoute].join("/")).join(","));
   return resource(() => ({ source: source(), hosts: hosts(), access: access() }),
     (request) => previewPeer(request.source, others().map((item) => item.envId), request.access, renew));
 }
@@ -112,7 +114,7 @@ export function LinkDialog(props: LinkDialogProps) {
   const manual = () => selected() === MANUAL;
   const access = signal<PeerAccess>(initial()?.access ?? props.request?.access ?? "approvalRequired");
   const back = signal(false);
-  const address = signal(props.request?.address ?? initial()?.urls[0] ?? "");
+  const address = signal(props.request?.address ?? initial()?.urls[0] ?? props.indirect?.link.urls[0] ?? "");
   const code = signal("");
   const paste = signal(false);
   const fullLink = () => includesPairingCode(address());
@@ -121,20 +123,25 @@ export function LinkDialog(props: LinkDialogProps) {
   const candidates = () => preview()?.choices ?? [];
   const checked = () => !manual() && !preview.loading() ? candidates().find((choice) => choice.envId === selected()) : undefined;
   const target = () => saved().find((item) => item.envId === selected());
+  const indirect = () => props.indirect?.target === selected() ? props.indirect : undefined;
+  const offline = () => {
+    const env = target();
+    return env && !existing() && env.connection !== "online" ? env : undefined;
+  };
   const forward = (): PeerProblem | null => {
     if (existing() || manual() || !selected() || preview.loading()) return null;
     const issue = preview()?.error;
     if (issue) return issue;
     const route = checked();
     if (route) return route.forward ?? null;
-    return prior() ? "noAddress" : "offline";
+    return prior() || indirect() ? "noAddress" : "offline";
   };
   const canPaste = () => !existing() && !!selected() && !manual() && !preview.loading() && !preview()?.error && forward() !== "alreadyLinked";
-  const pasting = () => manual() || (canPaste() && (paste() || !!forward()));
+  const pasting = () => manual() || (canPaste() && (paste() || (!!forward() && !offline())));
   const canReturn = () => !props.request && !!checked() && !pasting() && !forward() && !checked()?.back && !checked()?.via;
   const names = () => ({
     source: environmentName(props.env),
-    target: target() ? environmentName(target()) : checked()?.label || prior()?.label || t("env.remote"),
+    target: target() ? environmentName(target()) : checked()?.label || prior()?.label || indirect()?.link.label || t("env.remote"),
   });
   const canLink = () => pasting()
     ? !!address().trim() && (fullLink() || !!code().trim())
@@ -143,7 +150,7 @@ export function LinkDialog(props: LinkDialogProps) {
     selected.set(next);
     paste.set(false);
     access.set(prior()?.access ?? props.request?.access ?? "approvalRequired");
-    address.set(prior()?.urls[0] ?? "");
+    address.set(prior()?.urls[0] ?? indirect()?.link.urls[0] ?? "");
     code.set("");
     error.set(null);
   };
@@ -166,7 +173,7 @@ export function LinkDialog(props: LinkDialogProps) {
   });
   const status = () => {
     const issue = error() ?? (!pasting() ? forward() : null);
-    if (issue) return errorStatus(problems[issue](), { testID: "peer-link-error" });
+    if (issue && (error() || !offline())) return errorStatus(problems[issue](), { testID: "peer-link-error" });
     return !manual() && preview.loading() ? busyStatus(t("peer.checking")) : null;
   };
   const options = () => {
@@ -174,6 +181,9 @@ export function LinkDialog(props: LinkDialogProps) {
     const extra = candidates().filter((route) => route.via && !direct.some((item) => item.value === route.envId))
       .map((route) => ({ value: route.envId, label: route.label }));
     const known = [...direct, ...extra];
+    if (props.indirect && !known.some((item) => item.value === props.indirect?.target)) {
+      known.push({ value: props.indirect.target, label: props.indirect.link.label });
+    }
     for (const link of props.links) {
       if (!known.some((item) => item.value === peerKey(link))) known.push({ value: peerKey(link), label: link.label });
     }
@@ -185,11 +195,12 @@ export function LinkDialog(props: LinkDialogProps) {
       ...known.map((item) => {
         const route = candidates().find((choice) => choice.envId === item.value);
         const via = saved().find((machine) => machine.envId === route?.via);
-        const blocked = route?.forward ? problems[route.forward]() : undefined;
-        const detail = via ? t("peer.via", { name: environmentName(via) }) : blocked;
+        const blocked = route?.forward === "offline" ? t("connection.offlineShort") : undefined;
+        const detailIssue = blocked ?? (route?.forward ? problems[route.forward]() : undefined);
+        const detail = via ? t("peer.via", { name: environmentName(via) }) : detailIssue;
         return { ...item, disabled: !props.request && route?.forward === "alreadyLinked", detail };
       }),
-      { value: MANUAL, label: t("machines.addLink") },
+      { value: MANUAL, label: t("peer.anotherAddress") },
     ];
   };
   const confirmLabel = () => {
@@ -197,26 +208,46 @@ export function LinkDialog(props: LinkDialogProps) {
     if (renewing() && !back()) return t("peer.renew");
     return back() && canReturn() ? t("peer.both") : t("peer.link");
   };
+  const instructions = () => {
+    if (back() && canReturn()) return t("peer.bothHint", names());
+    if (renewing()) return t("peer.renewHint", names());
+    if (!selected() || manual()) return t("peer.explain");
+    return t("peer.direction", names());
+  };
   return (
-    <Dialog open title={t("peer.dialog", { name: environmentName(props.env) })} testID="peer-dialog"
+    <Dialog open title={selected() && !manual() ? t("peer.linkTo", names()) : t("peer.dialog", { name: environmentName(props.env) })} titleLines={2} testID="peer-dialog"
       dismissLabel={t("common.cancel")} dismissTestID="peer-cancel" busy={submit.busy()} onSubmit={() => void submit()}
       onOpenChange={(open) => { if (!open) props.close(); }}
       actions={<Button variant="solid" testID="peer-confirm" busy={submit.busy()} disabled={submit.busy() || !canLink()}
         label={confirmLabel()} onPress={() => void submit()} />}>
-      <SettingGroup>
-        <SettingRow dense title={t("peer.destination")}>
-          <Select testID="peer-target" label={t("peer.destination")} value={selected()}
-            disabled={submit.busy()} options={options()} onChange={reset} />
-        </SettingRow>
-        <If when={existing()} else={<AccessPicker access={access()} change={access.set} busy={submit.busy()} />}>
-          {(link) => <SettingRow dense title={t("composer.permission")} description={accessLabels[link().access]()} />}
-        </If>
-      </SettingGroup>
-      <If when={renewing()}><Txt size="small" tone="2">{t("peer.renewHint", names())}</Txt></If>
+      <Txt size="small" tone="2">{instructions()}</Txt>
+      <View class="gap-1">
+        <Txt size="small" weight="medium">{t("peer.destination")}</Txt>
+        <Select testID="peer-target" label={t("peer.destination")} value={selected()} fill
+          disabled={submit.busy()} options={options()} onChange={reset} />
+      </View>
+      <If when={!pasting() ? offline() : undefined}>
+        {(env) => <View class={`flex-row flex-wrap items-center gap-2 border border-warning/25 bg-warning/10 p-3 ${corner.box}`} testID="peer-offline">
+          <View class="min-w-35 flex-1 gap-1">
+            <Txt tone="warning" weight="medium">{t("peer.offlineTitle", { name: environmentName(env()) })}</Txt>
+            <Txt size="small" tone="warning">{t("peer.offlineHelp")}</Txt>
+          </View>
+          <Button variant="outline" label={env().enabled ? t("remote.retry") : t("settings.env.local.turnOn")} testID="peer-reconnect"
+            disabled={submit.busy()} onPress={() => env().enabled ? retry(env()) : toggleEnabled(env())} />
+        </View>}
+      </If>
+      <If when={canPaste() && (!forward() || offline())}>
+        <View class="items-start">
+          <Button label={paste() ? t("peer.automatic") : t("peer.paste")} testID="peer-paste" disabled={submit.busy()}
+            onPress={() => { paste.set(!paste()); code.set(""); address.set(prior()?.urls[0] ?? ""); error.set(null); }} />
+        </View>
+      </If>
+      <If when={existing()} else={<AccessPicker access={access()} change={access.set} busy={submit.busy()} full />}>
+        {(link) => <SettingRow dense title={t("composer.permission")} description={accessLabels[link().access]()} />}
+      </If>
       <If when={pasting()} else={
         <If when={selected() && !manual() && !existing() && !forward()}>
           <View class="gap-1">
-            <Txt size="small" tone="2">{back() && canReturn() ? t("peer.bothHint", names()) : t("peer.direction", names())}</Txt>
             <If when={checked()?.via}>{(via) => <Txt size="small" tone="3">
               {t("peer.via", { name: environmentName(saved().find((item) => item.envId === via())) })}
             </Txt>}</If>
@@ -241,22 +272,21 @@ export function LinkDialog(props: LinkDialogProps) {
       <If when={!props.request && !forward() && !pasting() && checked()?.back && checked()?.back !== "alreadyLinked" ? checked()?.back : null}>
         {(reason) => <Txt size="small" tone="3">{t("peer.returnBlocked", { ...names(), reason: problems[reason()]() })}</Txt>}
       </If>
-      <If when={canPaste() && !forward()}>
-        <Button label={paste() ? t("peer.automatic") : t("peer.paste")} testID="peer-paste" disabled={submit.busy()}
-          onPress={() => { paste.set(!paste()); code.set(""); address.set(prior()?.urls[0] ?? ""); error.set(null); }} />
-      </If>
       <StatusLine status={status()} hint={pasting() ? t("peer.manualHint") : accessHint[existing()?.access ?? access()]()} multiline />
     </Dialog>
   );
 }
 
-function AccessPicker(props: { access: PeerAccess; change: (access: PeerAccess) => void; busy: boolean }) {
-  return (
-    <SettingRow dense title={t("composer.permission")}>
-      <Select testID="peer-access" label={t("composer.permission")} value={props.access} disabled={props.busy}
+function AccessPicker(props: { access: PeerAccess; change: (access: PeerAccess) => void; busy: boolean; full?: boolean }) {
+  const picker = () => (
+      <Select testID="peer-access" label={t("peer.accessHere")} value={props.access} disabled={props.busy} fill={props.full}
         options={levels.map((level) => ({ value: level, label: accessLabels[level](), description: accessHint[level]() }))}
         onChange={props.change} />
-    </SettingRow>
+  );
+  return (
+    <If when={props.full} else={<SettingRow dense title={t("composer.permission")}>{picker()}</SettingRow>}>
+      <View class="gap-1"><Txt size="small" weight="medium">{t("peer.accessHere")}</Txt>{picker()}</View>
+    </If>
   );
 }
 
@@ -270,10 +300,10 @@ function batchDetail(choice: PeerChoiceView, result: PeerOutcome | undefined): s
   return choice.urls[0];
 }
 
-export function BatchDialog(props: { env: EnvironmentView; close: () => void; refresh: () => void }) {
+export function BatchDialog(props: { env: EnvironmentView; initial?: string[]; close: () => void; refresh: () => void }) {
   const source = () => props.env.envId;
   const others = () => environments().filter((item) => item.envId !== source());
-  const selected = signal(new Set<string>());
+  const selected = signal(new Set<string>(props.initial));
   const access = signal<PeerAccess>("approvalRequired");
   const back = signal(false);
   const results = signal(new Map<string, PeerOutcome>());

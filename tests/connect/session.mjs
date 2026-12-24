@@ -24,33 +24,44 @@ function encodeFrame(message, header) {
   return Buffer.concat([header, body]);
 }
 
-export function mapRpcFrame(data, change) {
-  const bytes = Buffer.from(data);
-  if (bytes.length < headerLength || bytes.readUInt32BE(0) + 4 !== bytes.length || bytes[5] !== dataKind) return data;
-  const message = JSON.parse(bytes.subarray(headerLength));
-  return change(message) ? encodeFrame(message, bytes.subarray(0, headerLength)) : data;
+function readFrames(accept) {
+  let bytes = Buffer.alloc(0);
+  return (data) => {
+    bytes = Buffer.concat([bytes, Buffer.from(data)]);
+    while (bytes.length >= headerLength) {
+      const end = 4 + bytes.readUInt32BE(0);
+      assert.ok(end >= headerLength, "Invalid RPC frame length");
+      if (bytes.length < end) break;
+      const frame = bytes.subarray(0, end);
+      bytes = bytes.subarray(end);
+      accept(frame);
+    }
+  };
+}
+
+export function mapRpcFrames(send, change) {
+  return readFrames(frame => {
+    if (frame[5] !== dataKind) return send(frame);
+    const message = JSON.parse(frame.subarray(headerLength));
+    send(change(message) ? encodeFrame(message, frame.subarray(0, headerLength)) : frame);
+  });
 }
 
 export function framedSession(send) {
   const pending = new Map();
   const events = [];
   const changed = new EventTarget();
-  let bytes = Buffer.alloc(0);
-  const receive = (data) => {
-    bytes = Buffer.concat([bytes, Buffer.from(data)]);
-    while (bytes.length >= headerLength && bytes.length >= 4 + bytes.readUInt32BE(0)) {
-      const end = 4 + bytes.readUInt32BE(0);
-      const message = JSON.parse(bytes.subarray(headerLength, end));
-      bytes = bytes.subarray(end);
-      if (message.id) {
-        pending.get(message.id)?.(message);
-        pending.delete(message.id);
-      } else {
-        events.push(message);
-        changed.dispatchEvent(new Event("event"));
-      }
+  const receive = readFrames(frame => {
+    if (frame[5] !== dataKind) return;
+    const message = JSON.parse(frame.subarray(headerLength));
+    if (message.id) {
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    } else {
+      events.push(message);
+      changed.dispatchEvent(new Event("event"));
     }
-  };
+  });
   const call = async (op, params = {}) => {
     const id = crypto.randomUUID();
     const reply = new Promise((resolve) => pending.set(id, resolve));

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { observePeer, startPeer } from "./daemon";
 
 const alpha = "/work/alpha";
 const beta = "/work/beta";
@@ -92,6 +93,10 @@ test("first launch offers a machine without opening hidden navigation or reading
   const fixture = await history(page, true);
   await page.goto("/");
   await expect(page.getByTestId("welcome")).toBeVisible();
+  await page.getByTestId("welcome-join-computer").click();
+  await expect(page.getByTestId("pair-link").locator("input")).toBeFocused();
+  await page.getByTestId("pair-cancel").click();
+  await expect(page.getByTestId("welcome")).toBeVisible();
   await page.getByTestId("welcome-add-machine").click();
   await expect(page.getByTestId("add-machine-link")).toBeVisible();
   await page.getByTestId("add-machine-link").click();
@@ -103,7 +108,146 @@ test("first launch offers a machine without opening hidden navigation or reading
   await page.reload();
   await expect(page.getByTestId("nav-settings")).toBeVisible();
   await expect(page.getByTestId("welcome")).toHaveCount(0);
+  await expect(page.getByTestId("empty-add-project")).toBeVisible();
+  await page.getByTestId("empty-join-computer").click();
+  await expect(page.getByTestId("pair-link").locator("input")).toBeFocused();
+  await page.getByTestId("pair-cancel").click();
+  await expect(page.getByTestId("pair-dialog")).toHaveCount(0);
   expect(fixture.scans()).toBe(0);
+});
+
+test("losing the inviter after pairing does not ask a one-way browser to fix return access", async ({ page }) => {
+  const peer = await startPeer();
+  const owner = await observePeer(peer);
+  try {
+    await history(page, true);
+    const grant = await owner.call("remote.computer.invite");
+    const link = new URL("/pair", grant.origin);
+    link.hash = new URLSearchParams({ computer: grant.code }).toString();
+    await page.routeWebSocket((url) => url.host === link.host && url.pathname === "/ws", (route) => {
+      owner.close();
+      route.connectToServer();
+    });
+    await page.goto("/");
+    const id = (name: string) => page.getByTestId(name);
+    await id("welcome-join-computer").click();
+    await id("pair-link").locator("input").fill(link.href);
+    await id("pair-continue").click();
+    await expect(id("pair-connect")).toHaveText("One way only");
+    await id("pair-connect").click();
+    await expect(id("pair-error")).toContainText("confirmation of your one-way connection");
+    await expect(id("pair-new-invitation")).toHaveCount(0);
+    await expect(id("pair-open-sharing")).toHaveCount(0);
+    await id("pair-cancel").click();
+    await expect(id("pair-dialog")).toHaveCount(0);
+    await expect(id("nav-settings")).toBeVisible();
+  } finally {
+    owner.close();
+    await peer.stop();
+  }
+});
+
+test("a fresh browser can accept an invitation without offering its host for return access", async ({ page }) => {
+  const peer = await startPeer();
+  const owner = await observePeer(peer);
+  try {
+    const fixture = await history(page, true);
+    await peer.run("environment", "name", "Desktop in studio");
+    const grant = await owner.call("remote.computer.invite");
+    const link = new URL("/pair", grant.origin);
+    link.hash = new URLSearchParams({ computer: grant.code }).toString();
+    const landing = await page.context().newPage();
+    await landing.addInitScript(() => {
+      let copied = "";
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async (text: string) => { copied = text; },
+        readText: async () => copied,
+      } });
+    });
+    await landing.goto(link.href);
+    await expect(landing.getByText("Continue in browser")).toBeHidden();
+    const launch = await landing.getByRole("link", { name: "Open s1code" }).getAttribute("href");
+    expect(new URL(launch ?? "").searchParams.get("pairingUrl")).toBe(link.href);
+    expect(new URL(landing.url()).hash).toBe("");
+    const download = landing.getByRole("link", { name: "Download s1code" });
+    await expect(download).toHaveAttribute("href", "https://s1code.dev/#download");
+    await expect(download).toHaveAttribute("rel", /noreferrer/);
+    await landing.getByRole("button", { name: "Copy invitation" }).click();
+    await expect(landing.getByRole("status")).toHaveText("Invitation copied");
+    expect(await landing.evaluate(async href => (await navigator.clipboard.readText()) === href, link.href)).toBe(true);
+    expect((await landing.locator("body").innerText()).includes(grant.code)).toBe(false);
+    await landing.goto(link.origin + "/pair#token=wrong&computer=ambiguous");
+    await expect(landing.getByText("This invitation is incomplete. Ask for a new link.")).toBeVisible();
+    await expect(landing.getByRole("link", { name: "Open s1code" })).toHaveCount(0);
+    expect(new URL(landing.url()).hash).toBe("");
+    await landing.close();
+    await page.goto("/");
+    const id = (name: string) => page.getByTestId(name);
+    await id("welcome-join-computer").click();
+    await id("pair-link").locator("input").fill(link.href);
+    await expect(id("pair-link").locator("input")).toHaveAttribute("type", "password");
+    await id("pair-continue").click();
+    await expect(id("pair-preview")).toContainText("Desktop in studio");
+    await expect(id("pair-just-here")).toHaveCount(0);
+    await expect(id("pair-connect")).toHaveText("One way only");
+    const answer = owner.call("remote.computer.wait", { id: grant.id });
+    await id("pair-connect").click();
+    await expect(id("pair-dialog")).toHaveCount(0);
+    await expect(id("welcome")).toHaveCount(0);
+    expect((await answer).address).toBeNull();
+    expect(fixture.scans()).toBe(0);
+    const machine = page.getByTestId(/^empty-machine-/);
+    await expect(machine).toContainText("Desktop in studio");
+    await expect(machine).toContainText("Online");
+    const add = page.getByTestId(/^empty-remote-project-/);
+    await add.click();
+    await expect(id("add-project-machine")).toContainText("Desktop in studio");
+    await id("add-project").getByTestId("dialog-close").click();
+    await expect(id("add-project")).toHaveCount(0);
+    await expect(id("settings")).toHaveCount(0);
+    await page.reload();
+    await expect(id("nav-settings")).toBeVisible();
+    await expect(id("welcome")).toHaveCount(0);
+    await expect(machine).toContainText("Online");
+    await machine.click();
+    await expect(id("env-map-details")).toContainText("Desktop in studio");
+    await id("machine-add-project").click();
+    await expect(id("add-project-machine")).toContainText("Desktop in studio");
+  } finally {
+    owner.close();
+    await peer.stop();
+  }
+});
+
+test("a read-only computer stays visible without offering to create projects there", async ({ page }) => {
+  const peer = await startPeer();
+  try {
+    await history(page, true);
+    await peer.run("environment", "name", "Read-only laptop");
+    await page.goto("/");
+    const id = (name: string) => page.getByTestId(name);
+    await id("welcome-join-computer").click();
+    await id("pair-link").locator("input").fill(peer.invitation("orchestration:read").href);
+    await id("pair-continue").click();
+    await id("pair-connect").click();
+    const machine = page.getByTestId(/^empty-machine-/);
+    await expect(machine).toContainText("Read-only laptop");
+    await expect(machine).toContainText("Online");
+    await expect(page.getByTestId(/^empty-remote-project-/)).toHaveCount(0);
+    await id("empty-add-project").click();
+    await id("add-project-machine").click();
+    const readOnly = page.getByTestId(/^add-project-machine-(?!local$|list$)/).filter({ hasText: "Read-only laptop" });
+    await expect(readOnly).toContainText("Read only");
+    await page.keyboard.press("Escape");
+    await expect(id("add-project-machines")).toHaveCount(0);
+    await id("add-project").getByTestId("dialog-close").click();
+    await expect(id("add-project")).toHaveCount(0);
+    await machine.click();
+    await expect(id("env-map-details")).toContainText("Read-only laptop");
+    await expect(id("machine-add-project")).toHaveCount(0);
+  } finally {
+    await peer.stop();
+  }
 });
 
 test("a first import stays visible across project events and retries only unfinished history", async ({ page }) => {

@@ -65,6 +65,14 @@ fn record(tx: &Transaction<'_>, proof: Option<&Proof>, now: i64) -> Result<(), A
 }
 
 impl Store {
+    pub(crate) fn discard_abandoned_computer_links(&self) -> rusqlite::Result<()> {
+        self.conn.locked().execute(
+            "DELETE FROM pairing_links WHERE digest LIKE 'computer:%' AND consumed_at IS NULL",
+            [],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn grant(
         &self,
         digest: &str,
@@ -112,6 +120,10 @@ impl Store {
     }
 
     pub(crate) fn exchange(&self, issue: Issue<'_>) -> Result<Grants, AuthError> {
+        self.exchange_session(issue).map(|session| session.grants)
+    }
+
+    pub(crate) fn exchange_session(&self, issue: Issue<'_>) -> Result<Session, AuthError> {
         let Issue {
             code,
             label,
@@ -177,12 +189,17 @@ impl Store {
             }
         };
 
+        let session = Uuid::new_v4().to_string();
         tx.execute(
             "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at,connect_key,standard_access) VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9)",
-            params![Uuid::new_v4().to_string(), token, id, if connect_key.is_some(){expires.min(now+3_600_000)}else{expires},grants.encode(),now,label,connect_key,standard && requested.is_none()],
+            params![session, token, id, if connect_key.is_some(){expires.min(now+3_600_000)}else{expires},grants.encode(),now,label,connect_key,standard && requested.is_none()],
         )?;
         tx.commit()?;
-        Ok(grants)
+        Ok(Session {
+            id: session,
+            device: id,
+            grants,
+        })
     }
 
     pub(crate) fn renew(
@@ -203,6 +220,36 @@ impl Store {
         record(&tx, Some(proof), now)?;
         tx.commit()?;
         Ok(grants)
+    }
+
+    pub(crate) fn claim_computer(
+        &self,
+        digest: &str,
+        session: &str,
+        label: &str,
+        now: i64,
+    ) -> Result<(), AuthError> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE pairing_links SET consumed_at=?2 WHERE digest=?1 AND expires_at>?2
+             AND consumed_at IS NULL AND revoked_at IS NULL AND connect_key IS NULL",
+            params![digest, now],
+        )?;
+        if changed != 1 {
+            return Err(AuthError::Invalid);
+        }
+        let updated = tx.execute(
+            "UPDATE auth_sessions SET client_label=?2, last_seen_at=?3 WHERE id=?1
+             AND expires_at>?3 AND revoked_at IS NULL AND device_id IN
+             (SELECT device_id FROM client_devices WHERE revoked_at IS NULL)",
+            params![session, label, now],
+        )?;
+        if updated != 1 {
+            return Err(AuthError::Device);
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub(crate) fn approve_peer(
@@ -416,6 +463,7 @@ impl Store {
         }
         tx.commit()?;
         Ok(AccessSnapshot {
+            tailnet_access: None,
             network_access: Default::default(),
             endpoints: vec![],
             can_configure_serve: false,

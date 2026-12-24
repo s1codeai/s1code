@@ -5,6 +5,8 @@ use serde_json::json;
 
 use super::*;
 
+const HEALTH_STEP: Duration = Duration::from_secs(3);
+
 fn clean_urls(raw: &[String]) -> Result<Vec<String>, Failure> {
     if raw.len() > MAX_ADDRESSES {
         return Err(Failure::NoAddress);
@@ -339,7 +341,14 @@ impl Peers {
         body: &Value,
         limit: Option<&str>,
     ) -> Result<(Value, Option<i64>), Failure> {
-        let (descriptor, url) = self.first(&stored.summary).await?;
+        let identity = self.first(&stored.summary);
+        let (descriptor, url) = if limit.is_some() {
+            identity.await?
+        } else {
+            tokio::time::timeout(HEALTH_STEP, identity)
+                .await
+                .map_err(|_| Failure::Unreachable)??
+        };
         let mut request = self
             .client(&url)
             .post(format!("{url}{MCP}"))
@@ -347,6 +356,8 @@ impl Peers {
             .json(body);
         if let Some(limit) = limit {
             request = request.header(MODE_LIMIT, limit);
+        } else {
+            request = request.timeout(HEALTH_STEP);
         }
         let result = response(request).await?;
         stored.summary.label = descriptor.label;
@@ -402,18 +413,15 @@ impl Peers {
             return Ok(stored.summary);
         }
         let ping = json!({"jsonrpc":"2.0","id":"health","method":"ping"});
-        let result =
-            tokio::time::timeout(Duration::from_secs(3), self.send(&mut stored, &ping, None)).await;
-        let error = match result {
-            Ok(Ok((value, expires))) if value["id"] == "health" && value["result"].is_object() => {
+        let error = match self.send(&mut stored, &ping, None).await {
+            Ok((value, expires)) if value["id"] == "health" && value["result"].is_object() => {
                 if let Some(expiry) = expires {
                     stored.summary.expires_at = expiry;
                 }
                 None
             }
-            Ok(Ok(_)) => Some(Failure::Incompatible),
-            Ok(Err(error)) => Some(error),
-            Err(_) => Some(Failure::Unreachable),
+            Ok(_) => Some(Failure::Incompatible),
+            Err(error) => Some(error),
         };
         self.remember(engine, stored, error).await
     }
@@ -557,5 +565,75 @@ impl Peers {
             return Err(Failure::WrongEnvironment);
         }
         Ok(page)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{agent::launcher::Launcher, remote::json as reply, store::Store};
+    use s1_provider::{AgentRegistry, Env};
+
+    #[tokio::test]
+    async fn a_slow_identity_check_does_not_consume_the_authenticated_ping_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::new(
+            Arc::new(Store::open_in_memory().unwrap()),
+            Arc::new(Launcher::new(AgentRegistry::empty(), Env::new())),
+            "test",
+        );
+        let peers = Peers::new(root.path()).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        peers
+            .save(&Stored {
+                summary: Summary {
+                    environment_id: id.clone(),
+                    label: "Previous".into(),
+                    urls: vec![format!("http://{}", listener.local_addr().unwrap())],
+                    access: Access::ReadOnly,
+                    status: Status::Reachable,
+                    linked_at: 0,
+                    expires_at: i64::MAX,
+                    last_reached_at: None,
+                    last_error: None,
+                },
+                token: "fixture".into(),
+            })
+            .unwrap();
+        let serving = tokio::spawn(async move {
+            let handler = service_fn(move |request: Request<Incoming>| {
+                let environment_id = id.clone();
+                async move {
+                    let read = request.method() == Method::GET;
+                    request.into_body().collect().await.unwrap();
+                    tokio::time::pause();
+                    tokio::time::advance(Duration::from_secs(2)).await;
+                    tokio::time::resume();
+                    if read {
+                        reply(Descriptor {
+                            capabilities: CAPABILITIES,
+                            environment_id,
+                            label: "Verified".into(),
+                            protocol_version: s1_protocol::PROTOCOL_VERSION,
+                            server_version: None,
+                            direct_endpoints: vec![],
+                            ssh_targets: vec![],
+                        })
+                    } else {
+                        reply(json!({"jsonrpc":"2.0","id":"health","result":{}}))
+                    }
+                }
+            });
+            let (socket, _) = listener.accept().await.unwrap();
+            http1::Builder::new()
+                .serve_connection(TokioIo::new(socket), handler)
+                .await
+                .unwrap();
+        });
+        let result = peers.list(&engine).await.unwrap();
+        serving.abort();
+        assert_eq!(result[0].status, Status::Reachable);
+        assert_eq!(result[0].label, "Verified");
     }
 }

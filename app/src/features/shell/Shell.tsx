@@ -42,6 +42,7 @@ import { trackMoves } from "../environments/linkedView";
 import { LinkedThreadHost } from "../environments/LinkedConversation";
 import { SshVerificationHost } from "../environments/SshVerification";
 import { PairDialogHost } from "../environments/PairDialog";
+import { ComputerInviteHost } from "../environments/ComputerInvite";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
 import { RenameDialog } from "../environments/RenameDialog";
@@ -216,6 +217,7 @@ export function Shell() {
       <PullRequestDialogHost />
       <IssueDialogHost />
       <PairDialogHost />
+      <ComputerInviteHost />
       <SshVerificationHost />
       <HandoffDialogHost />
       <LinkedThreadHost />

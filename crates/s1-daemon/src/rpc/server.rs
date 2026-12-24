@@ -103,9 +103,15 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::PeerIssue::NAME,
     s1_protocol::ops::PeerRemove::NAME,
     s1_protocol::ops::PairIssue::NAME,
+    s1_protocol::ops::ComputerInvite::NAME,
+    s1_protocol::ops::ComputerClaim::NAME,
+    s1_protocol::ops::ComputerWait::NAME,
+    s1_protocol::ops::ComputerRespond::NAME,
+    s1_protocol::ops::ComputerFinish::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::ServeConfigure::NAME,
     s1_protocol::ops::NetworkAccessConfigure::NAME,
+    s1_protocol::ops::TailnetAccessConfigure::NAME,
     s1_protocol::ops::PairRevoke::NAME,
     s1_protocol::ops::SessionRevoke::NAME,
     s1_protocol::ops::OtherSessionsRevoke::NAME,
@@ -327,6 +333,7 @@ fn start_client(
         maintenance,
         principal,
         desktop_owner: None,
+        computer_invites: None,
         terminal_viewer: Default::default(),
         subscriptions: HashMap::new(),
         lagged,
@@ -358,6 +365,7 @@ struct Client {
     maintenance: bool,
     principal: Principal,
     desktop_owner: Option<uuid::Uuid>,
+    computer_invites: Option<crate::remote::computers::Issuer>,
     terminal_viewer: crate::workbench::terminal::Viewer,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
@@ -528,6 +536,8 @@ impl Client {
         };
         match request.op.as_str() {
             name if name == s1_protocol::ops::ConnectWait::NAME
+                || name == s1_protocol::ops::ComputerWait::NAME
+                || name == s1_protocol::ops::ComputerRespond::NAME
                 || crate::remote::peer::handles_rpc(name) =>
             {
                 self.wait_remote(request).await
@@ -536,8 +546,12 @@ impl Client {
             | s1_protocol::ops::ConnectInstall::NAME
             | s1_protocol::ops::ConnectHost::NAME
             | s1_protocol::ops::PairIssue::NAME
+            | s1_protocol::ops::ComputerInvite::NAME
+            | s1_protocol::ops::ComputerClaim::NAME
+            | s1_protocol::ops::ComputerFinish::NAME
             | s1_protocol::ops::AccessGet::NAME
             | s1_protocol::ops::NetworkAccessConfigure::NAME
+            | s1_protocol::ops::TailnetAccessConfigure::NAME
             | s1_protocol::ops::ServeConfigure::NAME
             | s1_protocol::ops::PairRevoke::NAME
             | s1_protocol::ops::SessionRevoke::NAME
@@ -669,8 +683,12 @@ impl Client {
         }
     }
 
-    async fn administer(&self, request: &Request) {
+    async fn administer(&mut self, request: &Request) {
         let result = match &self.principal {
+            Principal::LocalOwner if request.op == s1_protocol::ops::ComputerInvite::NAME => self
+                .computer_invites
+                .get_or_insert_with(|| crate::remote::computers::Issuer::new(self.engine.clone()))
+                .issue(request),
             Principal::LocalOwner => crate::remote::admin(&self.engine, request, None).await,
             Principal::PairedClient { session, grants } => {
                 let session = session.current();
@@ -682,14 +700,16 @@ impl Client {
     }
 
     async fn wait_remote(&self, request: Request) {
-        let grants = match &self.principal {
+        let (grants, session) = match &self.principal {
             Principal::DebugWeb => {
                 self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()))
                     .await;
                 return;
             }
-            Principal::PairedClient { grants, .. } => Some(grants.clone()),
-            Principal::LocalOwner => None,
+            Principal::PairedClient { grants, session } => {
+                (Some(grants.clone()), Some(session.current()))
+            }
+            Principal::LocalOwner => (None, None),
         };
         let out = self.control.clone();
         let engine = self.engine.clone();
@@ -701,6 +721,18 @@ impl Client {
             let _permits = permits;
             let wait = async {
                 let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                if matches!(
+                    request.op.as_str(),
+                    s1_protocol::ops::ComputerWait::NAME | s1_protocol::ops::ComputerRespond::NAME
+                ) {
+                    return crate::remote::computers::handle(
+                        &engine,
+                        origin,
+                        &request,
+                        session.as_deref(),
+                    )
+                    .await;
+                }
                 if crate::remote::peer::handles_rpc(&request.op) {
                     return crate::remote::peer::admin(&engine, origin, &request, grants.as_ref())
                         .await;
@@ -1066,6 +1098,97 @@ mod admission_tests {
             op: op.into(),
             params,
         }
+    }
+
+    #[tokio::test]
+    async fn a_new_daemon_does_not_advertise_invites_that_lost_their_return_channel() {
+        use s1_protocol::remote::{Grants, PairOptions};
+        let (engine, _) = engine_with_a_thread();
+        let home = tempfile::tempdir().unwrap();
+        let now = engine.clock().now_ms();
+        let seed = |digest: &str| {
+            engine
+                .store()
+                .grant(
+                    digest,
+                    &PairOptions::default(),
+                    &Grants::standard(),
+                    now,
+                    now + 300000,
+                    None,
+                )
+                .unwrap()
+        };
+        let computer = seed("computer:lost");
+        let ordinary = seed("device");
+        let _ready = crate::remote::prepare(&engine, None, home.path())
+            .await
+            .unwrap();
+        let links = engine
+            .store()
+            .access_snapshot(None, &Grants::standard(), now)
+            .unwrap()
+            .links;
+        assert!(!links.iter().any(|link| link.id == computer));
+        assert!(links.iter().any(|link| link.id == ordinary));
+    }
+
+    #[tokio::test]
+    async fn closing_the_inviting_window_only_withdraws_its_unused_computer_links() {
+        use s1_protocol::ops::{ComputerInvite, PairIssue};
+        use s1_protocol::remote::Grants;
+
+        let (engine, _) = engine_with_a_thread();
+        let home = tempfile::tempdir().unwrap();
+        let _ready = crate::remote::prepare(&engine, None, home.path())
+            .await
+            .unwrap();
+        let links = || {
+            engine
+                .store()
+                .access_snapshot(None, &Grants::standard(), engine.clock().now_ms())
+                .unwrap()
+                .links
+        };
+        let (io, _peer) = tokio::io::duplex(65536);
+        let (writer, _reader) = Connection::new(io).split();
+        let (mut first, first_writer) =
+            start_client(engine.clone(), Principal::LocalOwner, false, writer);
+        let (io, _peer2) = tokio::io::duplex(65536);
+        let (writer, _reader2) = Connection::new(io).split();
+        let (mut second, second_writer) =
+            start_client(engine.clone(), Principal::LocalOwner, false, writer);
+        first.greeted = true;
+        second.greeted = true;
+        first
+            .on_request(request(PairIssue::NAME, serde_json::json!({})))
+            .await;
+        let device = links().pop().unwrap().id;
+        second
+            .on_request(request(ComputerInvite::NAME, serde_json::json!({})))
+            .await;
+        let other = links()
+            .into_iter()
+            .find(|link| link.id != device)
+            .unwrap()
+            .id;
+        first
+            .on_request(request(ComputerInvite::NAME, serde_json::json!({})))
+            .await;
+        let mine = links()
+            .into_iter()
+            .find(|link| link.id != device && link.id != other)
+            .unwrap()
+            .id;
+        drop(first);
+        let remaining = links();
+        assert!(!remaining.iter().any(|link| link.id == mine));
+        assert!(remaining.iter().any(|link| link.id == other));
+        drop(second);
+        assert!(!links().iter().any(|link| link.id == other));
+        assert!(links().iter().any(|link| link.id == device));
+        first_writer.abort();
+        second_writer.abort();
     }
 
     #[tokio::test]

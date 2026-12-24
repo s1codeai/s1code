@@ -281,6 +281,12 @@ impl Host {
             .map(|l| l.endpoint.http_base_url.clone())
     }
 
+    pub(super) fn online_endpoint(&self) -> Option<String> {
+        (*self.status.borrow() == TunnelStatus::Online)
+            .then(|| self.endpoint())
+            .flatten()
+    }
+
     fn platform() -> (&'static str, &'static str) {
         let os = match std::env::consts::OS {
             "macos" => "darwin",

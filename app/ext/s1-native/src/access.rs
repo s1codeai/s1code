@@ -8,12 +8,14 @@ use nsh_core::prelude::*;
 use qrcode::{QrCode, render::svg};
 use s1_client_core::net::remote::pairing;
 use s1_protocol::{
-    ops::{AccessGet, Empty, PairIssue},
+    ops::{AccessGet, ComputerInvite, Empty, PairIssue},
     remote::{AuthorizedClient, Grants, PairOptions, PendingLink, Scope, ShareState},
 };
 
 #[derive(Clone, Default, PartialEq, JsObject)]
 pub struct HostAccessView {
+    pub tailnet_access: Option<bool>,
+    pub computer_origin: Option<String>,
     pub network_access: NetworkAccessView,
     pub endpoints: Vec<ShareEndpointView>,
     pub can_configure_serve: bool,
@@ -191,6 +193,8 @@ rpc::fallible!(HostAccessView, IssuedPairingLink);
 pub async fn snapshot(env: &str) -> HostAccessView {
     match rpc::call::<AccessGet>(env, &Empty {}).await {
         Ok(s) => HostAccessView {
+            tailnet_access: s.tailnet_access,
+            computer_origin: pairing::computer_origins(&s.endpoints).into_iter().next(),
             network_access: s.network_access.into(),
             endpoints: s
                 .endpoints
@@ -242,10 +246,39 @@ pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLin
             };
         }
     };
+    render(grant, false)
+}
+
+pub async fn invite_computer() -> IssuedPairingLink {
+    let mut grant = match rpc::call::<ComputerInvite>(crate::state::LOCAL, &Empty {}).await {
+        Ok(grant) => grant,
+        Err(error) => return IssuedPairingLink::failed(error),
+    };
+    let origins = pairing::computer_origins(&grant.endpoints);
+    let Some(origin) = origins.first() else {
+        crate::computers::revoke(grant.id).await;
+        return IssuedPairingLink::failed(FailureCode::RemoteEndpointUnavailable.into());
+    };
+    grant.origin = origin.clone();
+    grant
+        .endpoints
+        .retain(|endpoint| origins.contains(&endpoint.origin));
+    grant
+        .endpoints
+        .sort_by_key(|endpoint| origins.iter().position(|item| *item == endpoint.origin));
+    let id = grant.id.clone();
+    let result = render(grant, true);
+    if result.error.is_some() {
+        crate::computers::revoke(id).await;
+    }
+    result
+}
+
+fn render(grant: s1_protocol::remote::PairingGrant, computer: bool) -> IssuedPairingLink {
     let mut endpoints = Vec::new();
     for endpoint in grant.endpoints {
         let Ok((link, app)) =
-            s1_client_core::net::remote::pairing_links(&endpoint.origin, &grant.code)
+            s1_client_core::net::remote::links(&endpoint.origin, &grant.code, computer)
         else {
             return IssuedPairingLink::failed(FailureCode::InvalidPairingLink.into());
         };
@@ -269,7 +302,7 @@ pub async fn issue(env: &str, options: CreatePairingOptions) -> IssuedPairingLin
     IssuedPairingLink {
         tailnet_reason: None,
         id: Some(grant.id),
-        code: Some(grant.code),
+        code: (!computer).then_some(grant.code),
         origin: Some(grant.origin),
         expires_at: Some(grant.expires_at as f64),
         endpoints,

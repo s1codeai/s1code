@@ -10,6 +10,7 @@ mod browser;
 mod client;
 mod clock;
 mod codes;
+mod computers;
 mod connect;
 mod drafts;
 mod forge_list;

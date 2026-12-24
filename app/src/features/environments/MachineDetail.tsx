@@ -6,7 +6,7 @@ import { connectionDetail, failureDetail, needsReconnect } from "../../shared/co
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
-import { agentsIn, isLive, localEnvironment, localOnline, LOCAL, settings } from "../../store/session";
+import { agentsIn, hasPermission, isLive, localEnvironment, localOnline, LOCAL, settings, workspacesIn } from "../../store/session";
 import { saveMaintenance } from "../../store/settings";
 import type { ConnectionHop, EnvironmentView, RecoveryStep, RouteView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -17,6 +17,7 @@ import { AddRow, HeadEnd, RowEnd, SettingBlock, SettingGroup, SettingRow } from 
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
+import { addProjectIn } from "../newthread/actions";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../settings/daemon";
 import { openSetting } from "../settings/navigation";
 import { LinkRow, settingText, SwitchRow, Target } from "../settings/rows";
@@ -205,6 +206,9 @@ function Actions(props: { env: EnvironmentView }) {
     <View class="shrink-0 flex-row items-center gap-1.5">
       <If when={props.env.envId === LOCAL} else={
         <>
+          <If when={hasPermission(props.env.envId, "operate") && workspacesIn(props.env.envId).length === 0}>
+            <Button variant="outline" label={t("new.addProject")} onPress={() => addProjectIn(props.env.envId)} testID="machine-add-project" />
+          </If>
           <If when={retryable()}>
             <Button variant="outline" label={t("remote.retry")} disabled={props.env.connection === "connecting"} onPress={() => retry(props.env)} testID={`env-remote-retry-${props.env.envId}`} />
           </If>

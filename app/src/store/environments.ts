@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import type { ActionResult, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, SshPromptView } from "./types";
+import type { ActionResult, ComputerAccess, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, SshPromptView } from "./types";
 
 const blankToNull = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -15,8 +15,11 @@ export const onSshPrompts = (receive: (prompts: SshPromptView[]) => void) => Cli
 export const answerSshPrompt = (id: string, answer: string | null) => Client.answerSshPrompt(id, answer);
 export const sshHosts = (): Promise<string[]> => Client.sshHosts();
 export const openPairingUrl = (raw: string) => Client.openPairingUrl(raw);
-export const confirmPairing = (attemptId: string, deviceName: string): Promise<ActionResult> =>
-  Client.confirmPairing(attemptId, deviceName.trim());
+export const confirmPairing = (attemptId: string, deviceName: string, access: ComputerAccess = "oneWay"): Promise<ActionResult> =>
+  Client.confirmPairing(attemptId, deviceName.trim(), access);
+export const inviteComputer = (): Promise<IssuedPairingLink> => Client.inviteComputer();
+export const waitForComputer = (id: string): Promise<ActionResult> => Client.waitForComputer(id);
+export const setTailnetAccess = (enabled: boolean): Promise<ActionResult> => Client.setTailnetAccess(enabled);
 export const cancelPairing = (attemptId: string) => Client.cancelPairing(attemptId);
 export const retryEnvironment = (envId: string): ActionResult => Client.retryEnvironment(envId);
 export const forgetEnvironment = (envId: string): Promise<ActionResult> => Client.forgetEnvironment(envId);

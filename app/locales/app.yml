@@ -1253,6 +1253,10 @@ new.addProject:
   en: "Add project"
   zh-CN: "添加项目"
 
+new.addProjectOn:
+  en: "Add a project on %{name}"
+  zh-CN: "在 %{name} 上添加项目"
+
 addProject.title:
   en: "New project"
   zh-CN: "新建项目"
@@ -6758,8 +6762,8 @@ remote.pair.linkPlaceholder:
   zh-CN: "配对链接或地址"
 
 remote.pair.linkHint:
-  en: "Paste a link from Settings › Machines › Add device on the other machine, or enter its address and code. Links expire in 5 minutes."
-  zh-CN: "粘贴对方机器「设置 › 机器 › 添加设备」生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
+  en: "Paste a link from Invite a new computer or Add device, or enter an address and code."
+  zh-CN: "粘贴「邀请新电脑」或「添加设备」生成的链接，也可以输入地址和配对码。"
 
 sharing.revokeShort:
   en: "Revoke others"
@@ -7025,6 +7029,106 @@ move.loading:
   en: "Checking linked machines…"
   zh-CN: "正在检查已关联的机器…"
 
+map.view:
+  en: "Machine view"
+  zh-CN: "机器视图"
+
+map.client:
+  en: "Client"
+  zh-CN: "客户端"
+
+map.environments:
+  en: "Environments"
+  zh-CN: "环境"
+
+map.percent:
+  en: "%{value}%"
+  zh-CN: "%{value}%"
+
+map.graph:
+  en: "Map"
+  zh-CN: "地图"
+
+map.list:
+  en: "List"
+  zh-CN: "列表"
+
+map.find:
+  en: "Find a machine"
+  zh-CN: "查找机器"
+
+map.none:
+  en: "No match"
+  zh-CN: "无匹配"
+
+map.clear:
+  en: "Clear search"
+  zh-CN: "清空搜索"
+
+map.next:
+  en: "Next match"
+  zh-CN: "下一个匹配项"
+
+map.clearSelected:
+  en: "Clear selection (%{count})"
+  zh-CN: "取消选择（%{count}）"
+
+map.fit:
+  en: "Fit all machines"
+  zh-CN: "显示全部机器"
+
+map.renew:
+  en: "Renew link to %{name}"
+  zh-CN: "重新关联到 %{name}"
+
+map.drop:
+  en: "Link to %{name}"
+  zh-CN: "关联到 %{name}"
+
+map.dropCode:
+  en: "Link to %{name} with a pairing code"
+  zh-CN: "用配对码关联到 %{name}"
+
+map.notAvailable:
+  en: "Cannot link here"
+  zh-CN: "无法关联到此处"
+
+map.noOutgoing:
+  en: "No outgoing agent links"
+  zh-CN: "没有向外的关联"
+
+map.outgoing:
+  en: "Outgoing agent links · %{count}"
+  zh-CN: "向外的关联 · %{count}"
+
+peer.drag:
+  en: "Drag to a machine, or click to choose. Shift-click to select several."
+  zh-CN: "拖到另一台机器，或点击选择。按住 Shift 点击可多选。"
+
+peer.anotherAddress:
+  en: "Another address…"
+  zh-CN: "其他地址…"
+
+peer.linkTo:
+  en: "Link %{source} to %{target}"
+  zh-CN: "将 %{source} 关联到 %{target}"
+
+peer.explain:
+  en: "Choose a computer and what agents can do there. You can revoke access on that computer."
+  zh-CN: "选择目标电脑和智能体可以执行的操作。可随时在目标电脑上撤销授权。"
+
+peer.accessHere:
+  en: "Agent permissions on the destination"
+  zh-CN: "智能体在目标电脑上的权限"
+
+peer.offlineTitle:
+  en: "%{name} is offline"
+  zh-CN: "%{name} 当前不在线"
+
+peer.offlineHelp:
+  en: "Open s1code there and reconnect to link without a pairing code."
+  zh-CN: "在那台电脑上启动 s1code 后重新连接，即可免配对码关联。"
+
 peer.title:
   en: "Agent links"
   zh-CN: "Agent 互联"
@@ -7050,8 +7154,8 @@ peer.destination:
   zh-CN: "目标机器"
 
 peer.direction:
-  en: "Agents on %{source} can access %{target} with the permission you choose."
-  zh-CN: "%{source} 上的 Agent 将按所选权限访问 %{target}。"
+  en: "Choose what agents on %{source} can do on %{target}. You can revoke access there at any time."
+  zh-CN: "选择 %{source} 上的智能体可以在 %{target} 执行哪些操作。可随时在目标电脑上撤销。"
 
 peer.link:
   en: "Link machine"
@@ -7106,8 +7210,8 @@ peer.expiresSoon:
   zh-CN: "将在 %{days} 天内到期，请重新关联以续期。"
 
 peer.renewHint:
-  en: "Renew access from %{source} to %{target} with the permission you choose. The previous link is replaced only if this succeeds."
-  zh-CN: "使用所选权限重新关联 %{source} → %{target}。成功后才会替换原关联。"
+  en: "Renew agent access from %{source} to %{target}. The current permissions stay in effect until the new link works."
+  zh-CN: "更新 %{source} 到 %{target} 的智能体权限。新关联成功后才会替换原授权。"
 
 peer.renew:
   en: "Relink"
@@ -12089,6 +12193,150 @@ machines.add:
   en: "Add machine"
   zh-CN: "添加机器"
 
+machines.connectComputers:
+  en: "Connect two computers"
+  zh-CN: "连接两台电脑"
+
+machines.invite:
+  en: "Invite a new computer"
+  zh-CN: "邀请新电脑"
+
+machines.inviteHint:
+  en: "Create a one-time link here. Both computers can access each other’s projects and terminals."
+  zh-CN: "在这里生成一次性链接，双方可互相访问项目和终端。"
+
+machines.join:
+  en: "Join with a link"
+  zh-CN: "加入一台电脑"
+
+machines.joinHint:
+  en: "Paste the link from the other computer, or use a pairing code."
+  zh-CN: "粘贴另一台电脑发来的链接，也可以用配对码。"
+
+machines.haveLink:
+  en: "Already have a link from another computer?"
+  zh-CN: "已有另一台电脑的邀请链接？"
+
+machines.otherWays:
+  en: "Other ways to connect"
+  zh-CN: "其他连接方式"
+
+machines.preparing:
+  en: "Checking how this computer can be reached…"
+  zh-CN: "正在检查这台电脑的连接方式…"
+
+machines.sendLink:
+  en: "Keep s1code open here. On the other computer, choose Join with a link and paste this invitation."
+  zh-CN: "请保持本机 s1code 运行。在另一台电脑上打开 s1code，选「加入一台电脑」，粘贴邀请链接。"
+
+machines.linkSafety:
+  en: "Anyone with the link can use this computer’s files and terminal. Share it only with a computer you trust. One use, expires in %{duration}."
+  zh-CN: "拿到链接的人可操作这台电脑的文件和终端。只发给你信任的电脑，可用一次，%{duration} 后过期。"
+
+machines.hideInvite:
+  en: "Keep waiting"
+  zh-CN: "后台等待"
+
+machines.needAddress:
+  en: "This computer only accepts local connections. Turn on S1 Connect for internet access, or Network access for computers on the same trusted network."
+  zh-CN: "这台电脑目前只接受本机连接。跨网络请开启 S1 Connect，同一可信局域网内可开启局域网访问。"
+
+machines.openSharing:
+  en: "Sharing settings"
+  zh-CN: "共享设置"
+
+machines.tailnetOnly:
+  en: "Tailscale direct access"
+  zh-CN: "Tailscale 直连"
+
+machines.tailnetDescription:
+  en: "Accept paired connections on this computer’s Tailscale address. This does not enable LAN access."
+  zh-CN: "允许已配对的设备经这台电脑的 Tailscale 地址连接，不会开启局域网访问。"
+
+machines.tailnetHint:
+  en: "If both computers are on the same Tailscale network, enable direct access here to create the link. You can turn it off in Machines."
+  zh-CN: "如果两台电脑都在同一 Tailscale 网络，可以开启直连并生成邀请。之后可在「机器」中关闭。"
+
+machines.enableTailnet:
+  en: "Enable Tailscale access"
+  zh-CN: "开启 Tailscale 直连"
+
+machines.shareToReturn:
+  en: "Connecting both enables Tailscale direct access here. Each computer can read and change files and use the other’s terminal. Only continue if you trust this computer."
+  zh-CN: "双向连接会在本机开启 Tailscale 直连，双方均可读写对方的文件并使用终端。请先核对电脑名称和地址。"
+
+machines.allowBoth:
+  en: "You and %{name} can read and change each other’s files and use each other’s terminals. Choose one-way access if you only want to work from here."
+  zh-CN: "你和 %{name} 都将能读写对方的文件并操作终端。只想从这里操作对方时，选「仅从本机连接」。"
+
+machines.connectBoth:
+  en: "Connect both"
+  zh-CN: "双向连接"
+
+machines.justHere:
+  en: "One way only"
+  zh-CN: "仅从本机连接"
+
+machines.confirmBoth:
+  en: "Connect these computers?"
+  zh-CN: "连接这两台电脑？"
+
+machines.deviceLabel:
+  en: "This device’s name in the other computer’s access list"
+  zh-CN: "本机在对方「已授权的设备」中显示的名称"
+
+machines.onlyHere:
+  en: "This computer isn’t reachable yet. You can connect one way now. For both directions, enable sharing here first."
+  zh-CN: "对方还无法连接这台电脑。可以先单向连接，或先开启本机共享再双向连接。"
+
+machines.needDesktop:
+  en: "This browser can connect one way. Open the link in the desktop app to connect both computers."
+  zh-CN: "浏览器只支持单向连接。请在桌面应用中打开链接以双向连接。"
+
+machines.connectingBoth:
+  en: "Waiting for both computers to connect…"
+  zh-CN: "正在等待两台电脑互相连接…"
+
+machines.bothConnected:
+  en: "Connected both ways with %{name}."
+  zh-CN: "已与 %{name} 双向连接。"
+
+machines.showComputer:
+  en: "View computer"
+  zh-CN: "查看电脑"
+
+machines.returnKnown:
+  en: "This computer is already saved. Check its connection and permissions in Machines. Its existing access has not changed."
+  zh-CN: "这台电脑已经添加过。请在「机器」中检查连接和权限。已保存的授权没有改变。"
+
+machines.connectedOneWay:
+  en: "Connected one way"
+  zh-CN: "已单向连接"
+
+machines.otherOnly:
+  en: "The other device chose one-way access. You can revoke it in Devices with access."
+  zh-CN: "对方选择了单向访问。可以在「已授权的设备」中撤销。"
+
+machines.returnFailed:
+  en: "The return connection was not confirmed. Check sharing and network access on both computers."
+  zh-CN: "未确认反向连接。请检查两台电脑的共享设置和网络。"
+
+machines.returnInterrupted:
+  en: "You can still work on the other computer. To connect both ways, keep s1code open there and paste a new invitation from that computer."
+  zh-CN: "你仍可操作对方电脑。要恢复双向连接，请在对方电脑上保持 s1code 运行，重新邀请，再到这里粘贴新链接。"
+
+machines.checkReturn:
+  en: "You can still work on the other computer. Check sharing and network access here, then paste a new invitation from that computer."
+  zh-CN: "你仍可操作对方电脑。请检查本机的共享设置和网络，再粘贴对方电脑的新邀请链接。"
+
+machines.noticeMissing:
+  en: "You can work on the other computer. It didn't receive confirmation of your one-way connection."
+  zh-CN: "你已能操作对方电脑。对方未收到单向连接的确认。"
+
+machines.newInvitation:
+  en: "Use a new link"
+  zh-CN: "使用新链接"
+
 machines.addComputer:
   en: "A computer running s1code"
   zh-CN: "一台装了 s1code 的电脑"
@@ -12122,8 +12370,8 @@ machines.addWithAccount:
   zh-CN: "登录后查找其他电脑，或通过终端关联服务器"
 
 machines.addDirection:
-  en: "Pairing is one-way. To give the other machine access to this one, pair in the other direction too."
-  zh-CN: "配对后，本应用可以访问对方。需要双向访问时，请反向再配对一次。"
+  en: "Device pairing and SSH are one-way. Agent links are managed separately."
+  zh-CN: "设备配对和 SSH 只提供单向访问。智能体之间的访问可在「智能体互联」中单独设置。"
 
 machines.agents.one:
   en: "%{count} agent"

@@ -109,13 +109,20 @@ fn machine_access(op: &str) -> Option<Access> {
         }
         PeerNames::NAME | PeerRead::NAME | PeerClose::NAME => Access::Scope(Read),
         name if super::peer::handles_rpc(name) => Access::Scope(AccessWrite),
-        PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
-            Access::Scope(AccessWrite)
-        }
+        ComputerClaim::NAME
+        | ComputerRespond::NAME
+        | PairIssue::NAME
+        | PairRevoke::NAME
+        | SessionRevoke::NAME
+        | OtherSessionsRevoke::NAME => Access::Scope(AccessWrite),
         ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
         ConnectWait::NAME => Access::Scope(RelayRead),
         ConnectHost::NAME => Access::Connect,
-        NetworkAccessConfigure::NAME
+        ComputerInvite::NAME
+        | ComputerWait::NAME
+        | ComputerFinish::NAME
+        | TailnetAccessConfigure::NAME
+        | NetworkAccessConfigure::NAME
         | ServeConfigure::NAME
         | DeviceRevoke::NAME
         | DaemonRestart::NAME

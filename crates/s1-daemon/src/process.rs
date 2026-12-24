@@ -139,13 +139,25 @@ pub(crate) async fn run(
     run_bounded(program, args, timeout, OUTPUT_LIMIT).await
 }
 
+fn macos_tailscale(path: Option<&str>) -> Command {
+    let binary = crate::agent::path::find_executable(TAILSCALE, path)
+        .unwrap_or_else(|| "/Applications/Tailscale.app/Contents/MacOS/Tailscale".into());
+    let mut command = Command::new(binary);
+    command.env("TAILSCALE_BE_CLI", "1");
+    command
+}
+
 pub(crate) async fn run_bounded(
     program: &Path,
     args: &[&str],
     timeout: Duration,
     bytes: usize,
 ) -> Result<CommandOutput, ProcessError> {
-    let mut command = Command::new(program);
+    let mut command = if cfg!(target_os = "macos") && program == Path::new(TAILSCALE) {
+        macos_tailscale(std::env::var("PATH").ok().as_deref())
+    } else {
+        Command::new(program)
+    };
     command
         .args(args)
         .env("LC_ALL", "C")
@@ -219,6 +231,27 @@ pub(crate) fn service_child(
 mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, BufReader};
+
+    #[test]
+    fn finder_can_use_the_tailscale_app_without_a_cli_launcher_or_opening_its_gui() {
+        let dir = tempfile::tempdir().unwrap();
+        let search = dir.path().to_str();
+        let bundled = macos_tailscale(search);
+        assert_eq!(
+            bundled.as_std().get_program(),
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        );
+        assert!(
+            bundled.as_std().get_envs().any(|(key, value)| {
+                key == "TAILSCALE_BE_CLI" && value.is_some_and(|v| v == "1")
+            })
+        );
+        s1_provider::testing::install_script(dir.path(), TAILSCALE, "#!/bin/sh\nexit 1\n");
+        assert_eq!(
+            macos_tailscale(search).as_std().get_program(),
+            dir.path().join(TAILSCALE)
+        );
+    }
 
     #[tokio::test]
     async fn dropping_a_tunnel_generation_stops_its_connector() {

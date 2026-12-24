@@ -194,6 +194,9 @@ test("the user who initiates a move between two paired machines continues on the
     await id("search-command").getByRole("textbox").fill("continue this on the build machine");
     const result = id("search-dialog").getByText("Continue this on the build machine", { exact: true });
     await expect(result).toHaveCount(1);
+    await expect(id("search-dialog").getByText("Office", { exact: true })).toBeVisible();
+    await id("search-command").getByRole("textbox").fill("Office");
+    await expect(result).toBeVisible();
     await result.click();
     await expect(id("search-dialog")).toBeHidden();
     await expect(id("move-received")).toHaveCount(0);

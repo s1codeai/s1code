@@ -359,6 +359,7 @@ impl Account {
             return Err(Failure::IdentityMismatch);
         }
         let invitation = Invitation {
+            computer: false,
             descriptor,
             origin,
             code,
@@ -374,8 +375,7 @@ impl Account {
         }
         exchange(
             &origin,
-            code,
-            "S1 Connect".into(),
+            s1_protocol::remote::Exchange::bootstrap(code, "S1 Connect".into()),
             Some(self.transport()),
             true,
         )

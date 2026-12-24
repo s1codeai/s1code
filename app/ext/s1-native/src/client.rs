@@ -497,8 +497,12 @@ impl Client {
         )
         .await
     }
-    pub async fn confirm_pairing(attempt_id: String, device_name: String) -> ActionResult {
-        live::remote::confirm(attempt_id, device_name).await
+    pub async fn confirm_pairing(
+        attempt_id: String,
+        device_name: String,
+        access: crate::computers::ComputerAccess,
+    ) -> ActionResult {
+        live::remote::confirm(attempt_id, device_name, access).await
     }
     pub fn cancel_pairing(attempt_id: String) {
         live::remote::cancel(&attempt_id)
@@ -667,6 +671,19 @@ impl Client {
 
     pub async fn host_access(env_id: String) -> HostAccessView {
         access::snapshot(&env_id).await
+    }
+    pub async fn invite_computer() -> IssuedPairingLink {
+        access::invite_computer().await
+    }
+    pub async fn wait_for_computer(id: String) -> ActionResult {
+        crate::computers::wait(id).await
+    }
+    pub async fn set_tailnet_access(enabled: bool) -> ActionResult {
+        actions::perform::<s1_protocol::ops::TailnetAccessConfigure>(
+            crate::state::LOCAL,
+            &s1_protocol::remote::NetworkAccessOptions { enabled },
+        )
+        .await
     }
     pub fn toggle_pairing_scope(
         held: Vec<PairingScope>,

@@ -52,6 +52,32 @@ for (const [locale, reason] of [
 }
 
 for (const platform of desktops) {
+  test(`a desktop can start an invitation directly and open sharing settings on ${platform}`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale: "en" } });
+    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-machines");
+    await app.waitFor("id:machines-invite");
+    await app.press("id:machines-invite");
+    await app.waitFor("id:computer-invite-dialog");
+    await app.waitFor("id:computer-needs-sharing");
+    expect(app.shows("id:sharing-copy-link")).toBe(false);
+    await app.press("id:computer-open-sharing");
+    await app.waitFor("id:computer-invite-dialog", { state: "gone" });
+    await app.waitFor("id:sharing-network-row");
+    await app.press("id:env-map-node-add");
+    await app.waitFor("id:add-machine-invite");
+    await app.press("id:add-machine-invite");
+    await app.waitFor("id:computer-needs-sharing");
+    await app.press("id:computer-invite-close");
+    await app.waitFor("id:computer-invite-dialog", { state: "gone" });
+    await app.press("id:add-machine-link");
+    await app.waitFor("id:pair-link");
+    await app.press("id:pair-cancel");
+    await app.waitFor("id:pair-dialog", { state: "gone" });
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+
   for (const [locale, reason] of [
     ["en", "Enter a host like me@server"],
     ["zh-CN", "请输入主机，例如 me@server"],

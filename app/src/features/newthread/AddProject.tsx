@@ -6,7 +6,7 @@ import { openSettings } from "../../shared/dialogs";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { failureText } from "../../shared/failures";
 import { environmentName, shortPath } from "../../shared/names";
-import { environmentOf, environments, isOnline, projectKey, workspaces, workspacesIn } from "../../store/session";
+import { environmentOf, environments, hasPermission, isOnline, projectKey, workspaces, workspacesIn } from "../../store/session";
 import { addProjectAt, browseFolders, cloneProject, createNamedProject, lookupSourceRepository, searchSourceRepositories } from "../../store/threads";
 import type { ActionResult, EnvironmentView, ProjectView, TrackedFolderView } from "../../store/types";
 import { GitHubLogo } from "../../ui/AgentLogo";
@@ -43,6 +43,7 @@ type Primary = { label: string; run?: () => Promise<void> | void };
 const machineName = (env: EnvironmentView) => environmentName(env, env.envId);
 const placeName = (envId: string) => environmentName(environmentOf(envId), envId);
 const online = (env: EnvironmentView) => env.connection === "online";
+const canAdd = (id: string) => hasPermission(id, "operate");
 const slug = (text: string) => text.trim().replace(/[\\/:\s]+/g, "-");
 
 function cloneFailure(result: ActionResult): string {
@@ -90,7 +91,7 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
   const capsule = CapsuleControls();
   let pairing = false;
   const machines = () => [...environments()].sort((a, b) => Number(online(b)) - Number(online(a)));
-  const items = (): CommandItem[] => machines().map((env) => ({ id: env.envId, label: machineName(env), disabled: !online(env), checked: env.envId === props.envId }));
+  const items = (): CommandItem[] => machines().map((env) => ({ id: env.envId, label: machineName(env), disabled: !canAdd(env.envId), checked: env.envId === props.envId }));
   return (
     <Popover open={open()} placement="bottom" align="end" size="medium" picker margin={popoverMargin()} onOpenChange={(value) => { open.set(value); query.set(""); }}
       onClose={() => {
@@ -117,7 +118,8 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
               const env = environmentOf(entry.id);
               return (
                 <PickerRow testID={`add-project-machine-${entry.id}`} leading={<EnvIndicator envId={entry.id} size={16} />} label={entry.label}
-                  tone={env && online(env) ? "1" : "3"} checked={entry.checked} />
+                  detail={env?.permissions?.level === "readOnly" ? t("sharing.access.readOnly") : undefined}
+                  tone={canAdd(entry.id) ? "1" : "3"} checked={entry.checked} />
               );
             }}
             onSelect={(id) => { open.set(false); props.onChoose(id); }} />
@@ -248,7 +250,7 @@ function AddProject(props: ProjectTarget) {
   watch(() => [source(), env()] as const, () => {
     error.set(null);
   });
-  const live = () => isOnline(env());
+  const writable = () => canAdd(env());
   const projects = computed(() => workspaceLookup(workspacesIn(env())));
   const cloneTarget = (value: Repo) => value.repository ?? value.url;
   const repoName = () => {
@@ -270,7 +272,7 @@ function AddProject(props: ProjectTarget) {
   const placeLeaf = () => leaf() ?? (source() === "clone" ? repoName() : slug(shownName()));
   const place = () => `${trimSlash(placeParent())}/${placeLeaf().trim()}`;
   const siblings = resource(() => {
-    if (source() === "folder" || !live()) return null;
+    if (source() === "folder" || !writable()) return null;
     return JSON.stringify([env(), placeParent()]);
   }, (key) => {
     const [envId, path] = JSON.parse(key) as [string, string];
@@ -368,7 +370,7 @@ function AddProject(props: ProjectTarget) {
   const primary = () => primaries[source()]();
   const run = task(async () => {
     const action = primary().run;
-    if (!action || !live()) return;
+    if (!action || !writable()) return;
     error.set(null);
     try {
       await action();
@@ -514,13 +516,14 @@ function AddProject(props: ProjectTarget) {
     </>
   );
   const statusLine = () => {
-    if (!live()) return <StatusLine status={errorStatus(t("addProject.offline", { env: placeName(env()) }), { testID: "add-project-offline" })} />;
+    if (!isOnline(env())) return <StatusLine status={errorStatus(t("addProject.offline", { env: placeName(env()) }), { testID: "add-project-offline" })} />;
+    if (!writable()) return <StatusLine status={errorStatus(t("failure.insufficientScope"), { testID: "add-project-denied" })} />;
     if (error()) return <StatusLine status={errorStatus(error(), { testID: "add-project-error" })} />;
     return undefined;
   };
   const machine = () => props.onReady ? <Txt tone="3" shrink lines={1}>{placeName(env())}</Txt> : <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openPairDialog(); }} />;
   const formActions = () => (
-    <Button testID="add-project-submit" variant="solid" label={primary().label} disabled={!primary().run || !live() || run.busy()} busy={run.busy()}
+    <Button testID="add-project-submit" variant="solid" label={primary().label} disabled={!primary().run || !writable() || run.busy()} busy={run.busy()}
       onPress={() => void run()} />
   );
   return (

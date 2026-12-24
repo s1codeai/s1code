@@ -2,7 +2,8 @@ import { expect, test } from "nsh/test";
 import { local, remote } from "../../../../EnvironmentFixtures";
 import type { EnvironmentView, PeerLinkView, PeerListView } from "../../../store/types";
 import { linesFor, peerHealth } from "./peerLines";
-import { linkNetwork, linkState } from "./machineLink";
+import { linkNetwork, linkState, machineRoutes } from "./machineLink";
+import { boundCamera, defaultCamera, dropTarget, mapRequest, zoomAt } from "./linkGesture";
 
 const named = (envId: string) => remote.find((env) => env.envId === envId) as EnvironmentView;
 
@@ -26,6 +27,39 @@ test("the link names the route in use before any other", () => {
   expect(linkNetwork(named("studio"))).toBe("Tailscale");
   expect(linkNetwork(named("unlinked"))).toBe("S1 Connect");
   expect(linkNetwork({ ...named("lab"), routes: [] })).toBeUndefined();
+});
+
+test("parallel routes keep separate active, standby and refused states", () => {
+  const studio = named("studio");
+  expect(machineRoutes(studio).map((route) => route.state)).toEqual(["up", "standby", "refused"]);
+  expect(machineRoutes({ ...studio, enabled: false }).every((route) => route.state === "off")).toBe(true);
+  expect(machineRoutes(local)[0]?.state).toBe("up");
+});
+
+test("drag targets exclude the source, blank rows and the add action", () => {
+  const boxes = ["local", "studio", "build", "add"].map((id, i) => ({ id, y: i * 60 + 24, height: 48 }));
+  const target = (x: number, y: number) => dropTarget(boxes, 200, 500, "studio", { x, y });
+  expect(target(270, 25)).toBe("local");
+  expect(target(210, 145)).toBe("build");
+  for (const point of [[241, 83], [400, 56], [410, 201], [185, 27]]) {
+    expect(target(point[0] ?? 0, point[1] ?? 0)).toBeUndefined();
+  }
+  const marked = new Set(["local", "studio", "build", "removed"]);
+  const request = (id?: string) => mapRequest(local, id, marked, [local, ...remote], [], undefined);
+  expect(request("local")).toBeNull();
+  expect(request("studio")?.selection).toEqual(["studio", "build"]);
+  expect(request()?.selection).toEqual(["studio", "build"]);
+  expect(request("lab")?.target).toBe("lab");
+  expect(request("removed")).toBeNull();
+  expect(mapRequest(local, "removed", new Set(), [local], [], undefined)).toBeNull();
+});
+
+test("zoom stays anchored at the cursor and the map never pans out of view", () => {
+  const pivot = { x: 250, y: 80 };
+  const zoomed = zoomAt(defaultCamera, 2, pivot);
+  expect(zoomed).toEqual({ zoom: 2, x: -250, y: -80 });
+  expect(zoomAt(zoomed, 0.5, pivot)).toEqual(defaultCamera);
+  expect(boundCamera({ x: -900, y: 1000, zoom: 2 }, 520, 220, 200)).toEqual({ x: -520, y: 0, zoom: 2 });
 });
 
 const link = (envId: string): PeerLinkView => ({

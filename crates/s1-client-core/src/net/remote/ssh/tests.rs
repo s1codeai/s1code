@@ -1096,6 +1096,7 @@ fn invitation_with_forward(origin: String, child: Child) -> crate::net::remote::
         origin,
     };
     Invitation {
+        computer: false,
         descriptor: serde_json::from_value(serde_json::json!({
             "environmentId":ENVIRONMENT, "label":"Test",
             "protocolVersion":s1_protocol::PROTOCOL_VERSION,"directEndpoints":[]

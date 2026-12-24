@@ -38,6 +38,13 @@ export function leaveWelcome(visit: Visit, back: boolean) {
   });
 }
 
+export function finishComputerSetup() {
+  const visit = welcomeVisit();
+  if (visit?.from !== "first" || finishingWelcome()) return;
+  leaveWelcome(visit, false);
+  persist(completeOnboarding());
+}
+
 export function trackFirstRun() {
   let recorded = false;
   watch(computed(firstRunDecision), ({ decision, persistCompletion }) => {

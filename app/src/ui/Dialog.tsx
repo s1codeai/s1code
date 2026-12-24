@@ -17,6 +17,7 @@ export type DialogSize = "small" | "default" | "wide" | "canvas";
 export type DialogProps = {
   open: boolean;
   title: string;
+  titleLines?: 1 | 2;
   dismissLabel: string;
   dismissTestID?: string;
   dismissRef?: (button: ViewRef) => void;
@@ -44,7 +45,7 @@ function Content(props: DialogProps) {
   return (
     <FreshRow><View class="min-h-0 shrink" {...ownInput}>
       <View class="min-h-6 shrink-0 flex-row items-center gap-3 px-4 pt-3.5">
-        <Txt size="title" weight="semibold" grow lines={1} testID="dialog-title">{props.title}</Txt>
+        <Txt size="title" weight="semibold" grow lines={props.titleLines ?? 1} testID="dialog-title">{props.title}</Txt>
         {props.meta}
       </View>
       <If when={props.children}>

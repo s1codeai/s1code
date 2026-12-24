@@ -76,6 +76,7 @@ export function usePeerLists(machines: () => EnvironmentView[], revision: () => 
   const shown = signal(0);
   const now = signal(Date.now());
   const tick = pending();
+  const recovery = pending();
   watch(windowFocused, (focused) => {
     if (!focused) return;
     now.set(Date.now());
@@ -89,13 +90,21 @@ export function usePeerLists(machines: () => EnvironmentView[], revision: () => 
     const ids = hosts.split("\n").filter(Boolean);
     const result = new Map<string, PeerListView>();
     await forMachines(ids, async (id) => { result.set(id, await peerLinks(id)); });
-    return new Map(ids.flatMap((id) => {
+    const lists = new Map(ids.flatMap((id) => {
       const list = result.get(id);
       return list ? [[id, list] as const] : [];
     }));
+    return { lists, checkedAt: Date.now() };
   });
-  watch(windowFocused, (focused) => { if (focused && data() && !data.loading()) shown.update((n) => n + 1); });
-  const read = (id: string) => connected().split("\n").includes(id) ? data()?.get(id) : undefined;
+  const refresh = () => {
+    if (!data.loading()) shown.update((n) => n + 1);
+  };
+  const inspect = () => {
+    const checked = data()?.checkedAt;
+    if (checked !== undefined && Date.now() - checked >= 10_000) refresh();
+  };
+  watch(windowFocused, (focused) => { if (focused && data()) refresh(); });
+  const read = (id: string) => connected().split("\n").includes(id) ? data()?.lists.get(id) : undefined;
   const graph = computed(() => {
     const saved = new Set(machines().map((item) => item.envId));
     const lists = new Map<string, PeerListView>();
@@ -105,8 +114,20 @@ export function usePeerLists(machines: () => EnvironmentView[], revision: () => 
     }
     return linesFor(saved, lists);
   });
+  const lost = computed(() => windowFocused() && graph().lines.some((line) =>
+    line.first.link.status === "unreachable" || line.reverse?.link.status === "unreachable"));
+  watch(lost, (unreachable) => {
+    if (unreachable) recovery.after(10_000, refresh);
+    return recovery.cancel;
+  });
   const ordered = (links: PeerLinkView[]) => [...links].sort((a, b) => priority(a, now()) - priority(b, now()));
-  return { read, graph, loading: data.loading, now, warning, ordered };
+  return { read, graph, loading: data.loading, now, warning, ordered, refresh, inspect };
 }
 
 export type PeerLists = ReturnType<typeof usePeerLists>;
+
+export function canLinkFrom(directory: PeerLists, id: string | null) {
+  if (!id || !hasPermission(id, "accessWrite")) return false;
+  const list = directory.read(id);
+  return !!list?.supported && !list.error;
+}

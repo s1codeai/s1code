@@ -26,6 +26,7 @@ import { scrollbarTheme } from "../../ui/scrollbar";
 import { settingCell } from "../../ui/styles";
 import { LocalConnectionIssue } from "../environments/LocalEnvironment";
 import { openAddMachine } from "../environments/AddMachine";
+import { openPairDialog } from "../environments/actions";
 import { recheckAgents } from "../settings/providers/recheck";
 import { FIRST_CLASS } from "../settings/providers/Setup";
 import { AgentSetupRow } from "./AgentSetup";
@@ -169,7 +170,13 @@ export function WelcomePage(props: { visit: Visit }) {
               <Txt tone="3">{reviewing ? environmentName(environmentOf(envId), envId) : hint()}</Txt>
             </View>
           </View>
-          <If when={!reviewing}><Agents /></If>
+          <If when={!reviewing}>
+            <View class="flex-row items-center justify-between gap-3">
+              <Txt tone="2" shrink>{t("machines.haveLink")}</Txt>
+              <Button variant="outline" icon="laptop" label={t("machines.join")} onPress={openPairDialog} disabled={finish.busy()} testID="welcome-join-computer" />
+            </View>
+            <Agents />
+          </If>
           <If when={projects()}><Projects history={history} busy={finish.busy()} /></If>
         </View>
       </Scroll>

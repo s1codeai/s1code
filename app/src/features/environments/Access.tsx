@@ -11,6 +11,7 @@ import {
   revokeOtherClients,
   revokePairingLink,
   setNetworkAccess,
+  setTailnetAccess,
   setTailscaleServe,
 } from "../../store/environments";
 import { hasPermission, isOnline, LOCAL, localOnline } from "../../store/session";
@@ -63,6 +64,7 @@ import { type LinkFailure, linkFailureStatus, TunnelLimitNotice } from "./Tunnel
 const rows = {
   network: settingText("sharing.network", { envId: LOCAL, keywords: ["lan", "local network", "address", "bind"] }),
   tailscale: settingText("sharing.tailscale", { envId: LOCAL, keywords: ["tailscale", "https", "serve"] }),
+  tailnet: settingText("machines.tailnetOnly", { envId: LOCAL, keywords: ["tailscale", "private"] }),
   create: settingText("sharing.invite", { aliases: ["sharing.create", "sharing.links"], keywords: ["pair", "qr", "invite", "code"] }),
   clients: settingText("sharing.clients", { aliases: ["connect.devices", "sharing.revokeOthers"], keywords: ["device", "revoke", "session", "approve"] }),
   revokeOthers: settingText("sharing.revokeOthers"),
@@ -397,7 +399,8 @@ export function MachineAccess(props: { env: EnvironmentView; directory: PeerList
   };
   const current = () => (access.loading() ? undefined : access());
   const network = () => envId() === LOCAL ? current()?.networkAccess : undefined;
-  const tailnetServed = () => current()?.endpoints.some((endpoint) => endpoint.network === "tailnet") ?? false;
+  const tailnetServed = () => current()?.endpoints.some((endpoint) => endpoint.network === "tailnet" && endpoint.origin.startsWith("https://")) ?? false;
+  const tailnet = task((enabled: boolean) => reportAsync(refreshed(setTailnetAccess(enabled))));
   const others = () => (current()?.clients ?? []).filter((client) => client.revokedAt == null && !client.current);
   const now = linkClock(() => (current()?.links ?? []).reduce((until, link) => Math.max(until, link.expiresAt), 0));
   const links = () => (current()?.links ?? []).filter((link) => link.expiresAt > now());
@@ -426,6 +429,12 @@ export function MachineAccess(props: { env: EnvironmentView; directory: PeerList
             {(shared) => <NetworkRow envId={envId()} access={shared()} machine={environmentName(props.env)} />}
           </If>
           <If when={current()?.canConfigureServe}>
+            <If when={envId() === LOCAL && current()?.tailnetAccess != null}>
+              <Row entry={rows.tailnet} description={t("machines.tailnetDescription")}>
+                <Switch testID="sharing-tailnet-direct" label={rows.tailnet.label()} checked={current()?.tailnetAccess === true}
+                  disabled={tailnet.busy()} onChange={(checked) => void tailnet(checked)} />
+              </Row>
+            </If>
             <Row entry={rows.tailscale} description={t("sharing.tailscaleHint")}>
               <Switch testID="sharing-tailscale" label={rows.tailscale.label()} checked={tailnetServed()}
                 onChange={(checked) => after(setTailscaleServe(envId(), checked))} />

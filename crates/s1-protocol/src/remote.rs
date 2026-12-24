@@ -79,6 +79,7 @@ pub const UPLOAD_OFFSET: &str = "x-s1-upload-offset";
 pub const EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 pub const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 pub const BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:environment-bootstrap";
+pub const COMPUTER_BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:computer-bootstrap";
 crate::string_enum! {
     pub enum Scope{
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
@@ -198,6 +199,8 @@ impl Grants {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    #[serde(default)]
+    pub computer_pairing: bool,
     #[serde(default)]
     pub peer_links: bool,
     #[serde(default)]
@@ -345,6 +348,30 @@ pub struct PairingGrant {
     pub expires_at: i64,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ComputerClaim {
+    pub code: String,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ComputerAddress {
+    pub environment_id: String,
+    pub origins: Vec<String>,
+    pub code: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct ComputerReply {
+    pub address: Option<ComputerAddress>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ComputerReceipt {
+    pub id: String,
+    pub connected: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -415,6 +442,8 @@ pub struct NetworkAccessOptions {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccessSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_access: Option<bool>,
     #[serde(default)]
     pub network_access: NetworkAccess,
     #[serde(default)]

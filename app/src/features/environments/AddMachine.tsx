@@ -4,6 +4,7 @@ import { leaveRow, openSettingEntry } from "../settings/navigation";
 import { t } from "nsh/i18n";
 import { connectConfigured } from "../../shared/connectConfig";
 import { CopyButton } from "../../shared/CopyButton";
+import { localEnvironment, localOnline } from "../../store/session";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { SettingGroup, SettingRow, RowArrow } from "../../ui/Setting";
@@ -13,9 +14,11 @@ import { awaitMachine, HostRequests } from "./Account";
 import { accountName, signedIn, signIn } from "./accountState";
 import { openPairDialog, openSshDialog, sshAvailable } from "./actions";
 import { refreshCloudEnvironments } from "./CloudRows";
+import { openComputerInvite } from "./ComputerInvite";
+import { localEnvironmentAvailable } from "./LocalEnvironment";
 
 export const addMachineEntry = settingText("machines.add", {
-  aliases: ["machines.addLink", ...(sshAvailable() ? ["machines.addSsh"] : []), "machines.addComputer", "machines.addServer"],
+  aliases: ["machines.join", "machines.addLink", ...(sshAvailable() ? ["machines.addSsh", "machines.invite"] : []), "machines.addComputer", "machines.addServer"],
 });
 
 export function openAddMachine() {
@@ -33,12 +36,22 @@ const command = () => {
 
 export function AddMachine() {
   awaitMachine();
+  const desktop = () => localEnvironmentAvailable() && !!localEnvironment();
   return (
     <View testID="add-machine">
-      <SettingGroup label={t("machines.whatToAdd")}>
-        <SettingRow title={t("machines.addLink")} description={t("machines.addLinkHint")} leading={<Icon name="web" size={16} tone="3" />} onPress={openPairDialog} testID="add-machine-link">
+      <SettingGroup label={desktop() ? t("machines.connectComputers") : t("machines.whatToAdd")}>
+        <If when={desktop()}>
+          <SettingRow title={t("machines.invite")} description={t("machines.inviteHint")} leading={<Icon name="laptop" size={16} tone="3" />}
+            disabled={!localOnline()} onPress={openComputerInvite} testID="add-machine-invite">
+            <RowArrow />
+          </SettingRow>
+        </If>
+        <SettingRow title={t("machines.join")} description={desktop() ? t("machines.joinHint") : t("machines.addLinkHint")} leading={<Icon name="web" size={16} tone="3" />} onPress={openPairDialog} testID="add-machine-link">
           <RowArrow />
         </SettingRow>
+      </SettingGroup>
+      <If when={sshAvailable() || connectConfigured()}>
+      <SettingGroup label={t("machines.otherWays")}>
         <If when={sshAvailable()}>
           <SettingRow title={t("machines.addSsh")} description={t("machines.addSshHint")} leading={<Icon name="terminal" size={16} tone="3" />} onPress={openSshDialog} testID="add-machine-ssh">
             <RowArrow />
@@ -61,6 +74,7 @@ export function AddMachine() {
           </If>
         </If>
       </SettingGroup>
+      </If>
       <View class="px-3 pt-2"><Txt size="small" tone="3">{t("machines.addDirection")}</Txt></View>
       <View class="pt-4"><HostRequests /></View>
     </View>

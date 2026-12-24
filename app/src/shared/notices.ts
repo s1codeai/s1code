@@ -25,6 +25,13 @@ export function noticeCopied(what: CopiedThing) {
   showNotice({ kind: "copied", key: "copied", icon: "check", text: copied[what], parts: [{}] });
 }
 
+export function pairedNotice(name: string, view?: () => void) {
+  showNotice({
+    kind: "success", key: "computer", icon: "check", text: () => t("machines.bothConnected", { name }),
+    action: view ? () => t("machines.showComputer") : undefined, parts: [{ act: view }],
+  });
+}
+
 export function noticeImported(count: number) {
   if (count > 0) showNotice({ kind: "success", key: "history", icon: "check", text: () => tn("welcome.importCount", count), parts: [{}] });
 }

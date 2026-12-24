@@ -293,7 +293,33 @@ async fn output(
         })
 }
 
-pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
+async fn running_node() -> Option<Node> {
+    let raw = output(
+        Path::new(process::TAILSCALE),
+        &["status", "--json"],
+        STATUS_TIMEOUT,
+    )
+    .await
+    .ok()?;
+    let status = serde_json::from_str::<Status>(&raw).ok()?;
+    status
+        .node
+        .filter(|_| status.backend_state.as_deref() == Some("Running"))
+}
+
+fn local_address(node: &Node) -> Option<IpAddr> {
+    node.addresses
+        .iter()
+        .copied()
+        .filter(|ip| super::tailnet::tailnet(*ip))
+        .min_by_key(IpAddr::is_ipv6)
+}
+
+pub(super) async fn direct_address() -> Option<IpAddr> {
+    local_address(&running_node().await?)
+}
+
+pub(super) async fn ssh_targets() -> (Vec<s1_protocol::remote::SshTarget>, Option<IpAddr>) {
     use s1_protocol::remote::{SshKind, SshTarget};
     async fn listens(ip: IpAddr) -> bool {
         tokio::time::timeout(
@@ -310,10 +336,9 @@ pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
     let username = current_username();
     let mut targets = Vec::new();
     let executable = Path::new(process::TAILSCALE);
-    if let Ok(raw) = output(executable, &["status", "--json"], STATUS_TIMEOUT).await
-        && let Ok(status) = serde_json::from_str::<Status>(&raw)
-        && status.backend_state.as_deref() == Some("Running")
-        && let Some(node) = status.node
+    let node = running_node().await;
+    let address = node.as_ref().and_then(local_address);
+    if let Some(node) = node
         && let Some(dns) = node
             .dns_name
             .as_deref()
@@ -359,7 +384,7 @@ pub(super) async fn ssh_targets() -> Vec<s1_protocol::remote::SshTarget> {
             username,
         });
     }
-    targets
+    (targets, address)
 }
 
 fn current_username() -> Option<String> {

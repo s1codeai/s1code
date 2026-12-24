@@ -854,7 +854,13 @@ op_table! {
     PeerCreate = "peer.create": crate::peer::Create => Result<crate::peer::Summary, crate::peer::Failure>;
     PeerRemove = "peer.remove": crate::peer::Remove => crate::peer::Removed;
     PairIssue = "remote.pair": crate::remote::PairOptions => crate::remote::PairingGrant;
+    ComputerInvite = "remote.computer.invite": Empty => crate::remote::PairingGrant;
+    ComputerClaim = "remote.computer.claim": crate::remote::ComputerClaim => Empty;
+    ComputerWait = "remote.computer.wait": crate::remote::DeviceRef => crate::remote::ComputerReply;
+    ComputerRespond = "remote.computer.respond": crate::remote::ComputerReply => bool;
+    ComputerFinish = "remote.computer.finish": crate::remote::ComputerReceipt => Empty;
     NetworkAccessConfigure = "remote.network_access.configure": crate::remote::NetworkAccessOptions => Empty;
+    TailnetAccessConfigure = "remote.tailnet_access.configure": crate::remote::NetworkAccessOptions => Empty;
     ServeConfigure = "remote.serve.configure": crate::remote::ServeOptions => Empty;
     AccessGet = "remote.access": Empty => crate::remote::AccessSnapshot;
     PairRevoke = "remote.link.revoke": crate::remote::DeviceRef => Empty;

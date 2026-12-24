@@ -24,7 +24,7 @@ const endpointStates: Record<EndpointState, () => string> = {
   loopback: () => t("sharing.endpoint.loopback"),
 };
 
-function EndpointShare(props: { endpoint: PairingEndpointView; code: string | null | undefined; first: boolean }) {
+export function EndpointShare(props: { endpoint: PairingEndpointView; code: string | null | undefined; first: boolean; primary?: boolean }) {
   const showQr = signal(props.first);
   return (
     <View testID="sharing-issued-endpoint" class="gap-1.5 py-1">
@@ -33,7 +33,7 @@ function EndpointShare(props: { endpoint: PairingEndpointView; code: string | nu
           <Txt size="code" tone="1" lines={1} shrink>{props.endpoint.origin}</Txt>
           <Txt size="small" tone={props.endpoint.state === "ready" ? "3" : "warning"}>{endpointStates[props.endpoint.state]()}</Txt>
         </View>
-        <CopyButton label={t("sharing.copyLink")} text={() => props.endpoint.link} testID="sharing-copy-link" />
+        <CopyButton variant={props.primary ? "solid" : undefined} label={t("sharing.copyLink")} text={() => props.endpoint.link} testID="sharing-copy-link" />
         <If when={props.code}>
           {(code) => <CopyButton label={t("sharing.copyCode")} text={code} testID="sharing-copy-code" />}
         </If>
@@ -57,7 +57,7 @@ function EndpointShare(props: { endpoint: PairingEndpointView; code: string | nu
   );
 }
 
-function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string | null | undefined }) {
+export function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string | null | undefined }) {
   const open = signal(false);
   return (
     <View class="gap-1">
@@ -91,11 +91,15 @@ export function linkClock(expires: () => number) {
   return time;
 }
 
-function followInvite(envId: string, pendingId: () => string | undefined, refresh: () => void) {
+export function followInvite(envId: string, pendingId: () => string | undefined, refresh: () => void) {
   const unavailable = signal(false);
   const problem = signal<string | null>(null);
   const current = latest();
   const timer = pending();
+  watch(pendingId, () => {
+    unavailable.set(false);
+    problem.set(null);
+  });
   watch(computed(() => windowFocused() && !unavailable() ? pendingId() : undefined), (id) => {
     if (!id) return;
     const live = current();

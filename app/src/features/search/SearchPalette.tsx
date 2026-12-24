@@ -48,7 +48,7 @@ import { showIssues } from "../thread/Issues";
 import { canOpenBranchPicker, openBranchPicker } from "../workbench/BranchPicker";
 import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } from "../workbench/git";
 
-type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
+type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; machine?: string; run: () => void };
 
 const query = signal("");
 const hasQuery = computed(() => Boolean(query().trim()));
@@ -70,16 +70,18 @@ function chatCommands(cache: WeakMap<ThreadView, PaletteCommand>, items: ThreadV
     const label = threadTitle(thread);
     const agent = agentName(thread.agentId, thread.envId);
     const workspace = workspaceName(projectOf(thread));
+    const machine = thread.envId === LOCAL ? undefined : environmentName(environmentOf(thread.envId), thread.envId);
     const previous = cache.get(thread);
-    if (previous?.group === group && previous.label === label && previous.keywords?.[0] === agent && previous.keywords[1] === workspace) {
+    if (previous?.group === group && previous.label === label && previous.machine === machine &&
+      previous.keywords?.[0] === agent && previous.keywords[1] === workspace) {
       commands.push(previous);
       continue;
     }
     const command: PaletteCommand = {
       id: `thread:${threadKey(thread)}`,
-      label, group, icon: "chat", thread,
+      label, group, icon: "chat", thread, machine,
       keywords: [
-        agent, workspace,
+        agent, workspace, ...(machine ? [machine] : []),
         ...thread.pullRequests.flatMap((pr) => [pr.repository, `#${pr.number}`, `${pr.repository}#${pr.number}`, pr.url]),
         ...thread.issues.flatMap((issue) => [issue.key.scope, issue.displayKey, `${issue.key.scope}${issue.displayKey}`, issue.url]),
       ],
@@ -346,6 +348,14 @@ function Row(props: { command: PaletteCommand }) {
       <Txt grow lines={1}>
         {props.command.label}
       </Txt>
+      <If when={props.command.machine}>
+        {(name) => (
+          <View class="max-w-36 min-w-0 shrink flex-row items-center gap-1">
+            <Icon name="laptop" size={14} tone="3" />
+            <Txt size="small" tone="2" lines={1} shrink>{name()}</Txt>
+          </View>
+        )}
+      </If>
       <If when={props.command.thread}>
         {(found) => (
           <Txt size="small" tone="4" tabular>

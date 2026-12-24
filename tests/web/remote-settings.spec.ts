@@ -147,6 +147,7 @@ test("a remote machine can be renamed, pinned, switched off and shared from Mach
 });
 
 test("agent links use a separate grant and can be removed without disconnecting this app", async ({ page }) => {
+  await page.clock.install();
   const source = await startPeer();
   const target = await startPeer();
   const id = (name: string) => page.getByTestId(name);
@@ -211,9 +212,15 @@ test("agent links use a separate grant and can be removed without disconnecting 
     const active = devices.split("\n").filter(line => line.includes("\tpaired\ts1code"));
     expect(active).toHaveLength(1);
     const device = active[0]!.split("\t")[0];
+    await page.getByTestId(/^env-map-path-/).click();
+    await expect(id("env-map-link-details")).toHaveCount(0);
     await target.run("devices", "revoke", device);
-    await id("peer-refresh").click();
+    await page.clock.fastForward(11_000);
+    await indirect.click();
     await expect(row).toContainText("Access expired");
+    await expect(id("env-map-link-details")).toContainText("Access expired");
+    await id("env-map-refresh").click();
+    await expect(id("env-map-refresh")).toBeEnabled();
     await expect(id("env-map-link-details")).toContainText("Access expired");
     await row.getByRole("button", { name: "Relink" }).click();
     await expect(id("peer-access")).toContainText("Ask every time");

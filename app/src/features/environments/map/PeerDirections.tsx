@@ -1,16 +1,16 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
+import { watch } from "../../../lib/reactive";
 import { t } from "nsh/i18n";
 import { environmentName } from "../../../shared/names";
-import { hasPermission } from "../../../store/session";
 import type { EnvironmentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
+import { IconButton } from "../../../ui/IconButton";
 import { Pressable } from "../../../ui/Pressable";
 import { settingCell } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
 import { addLinkedMachine, BatchDialog, LinkDialog, peerDescription, removeLink } from "../LinkedMachines";
-import type { PeerDirection, PeerLine, PeerLists } from "./peerLines";
-
-type Open = { source: EnvironmentView; target?: string; batch?: boolean };
+import { canLinkFrom, type PeerDirection, type PeerLine, type PeerLists } from "./peerLines";
+import type { MapRequest } from "./linkGesture";
 
 export function PeerDirections(props: {
   machines: EnvironmentView[];
@@ -19,8 +19,9 @@ export function PeerDirections(props: {
   picked: string | null;
   pick: (id: string | null) => void;
   refresh: () => void;
+  request: MapRequest | null;
+  open: (request: MapRequest | null) => void;
 }) {
-  const open = signal<Open | null>(null);
   const notice = signal<string | null>(null);
   const graph = () => props.directory.graph();
   const machine = (id: string | null) => props.machines.find((env) => env.envId === id);
@@ -32,11 +33,7 @@ export function PeerDirections(props: {
     const from = environmentName(machine(line.first.source));
     return [from, line.reverse ? "↔" : "→", title(line.first)].join(" ");
   };
-  const canWrite = (id: string | null) => {
-    if (!id || !hasPermission(id, "accessWrite")) return false;
-    const list = props.directory.read(id);
-    return list?.supported && !list.error;
-  };
+  const canWrite = (id: string | null) => canLinkFrom(props.directory, id);
   const from = () => canWrite(props.selected) ? machine(props.selected) : undefined;
   const current = () => graph().lines.find((line) => line.id === props.picked);
   const direction = (line: PeerLine) => line.reverse ? [line.first, line.reverse] : [line.first];
@@ -45,7 +42,7 @@ export function PeerDirections(props: {
     props.pick(props.picked === id ? null : id);
   };
   const refresh = (message: string | null) => {
-    open.set(null);
+    props.open(null);
     notice.set(message);
     props.refresh();
   };
@@ -60,24 +57,25 @@ export function PeerDirections(props: {
     if (source) return { source, target: line.first.source };
   };
   const chosenSource = () => {
-    const state = open();
+    const state = props.request;
     return state && canWrite(state.source.envId) ? state : undefined;
   };
+  watch(() => props.picked, (id) => { if (id) props.directory.inspect(); });
+  watch(computed(() => !!props.request && !chosenSource()), (lost) => {
+    if (lost) props.open(null);
+  });
   return (
-    <If when={from() || graph().lines.length || notice()}>
+    <If when={from() || graph().lines.length || notice() || chosenSource()}>
       <View class={`mt-3 gap-1 pt-2 -mx-3 ${settingCell}`} testID="env-map-peers">
         <View class="flex-row flex-wrap items-center gap-x-2">
           <Txt size="small" tone="3" weight="medium">{t("peer.title")}</Txt>
+          <IconButton icon="refresh" size="small" label={t("connect.refresh")} testID="env-map-refresh"
+            busy={props.directory.loading()} disabled={props.directory.loading()} onPress={props.directory.refresh} />
           <View class="flex-1" />
           <If when={from()}>
             {(source) => (
-              <>
-                <Button label={t("peer.dialog", { name: environmentName(source()) })} testID="env-map-link"
-                  onPress={() => open.set({ source: source() })} />
-                <If when={props.machines.length > 2}>
-                  <Button label={t("peer.batch")} testID="env-map-batch" onPress={() => open.set({ source: source(), batch: true })} />
-                </If>
-              </>
+              <Button label={t("peer.dialog", { name: environmentName(source()) })} testID="env-map-link"
+                onPress={() => props.open({ source: source() })} />
             )}
           </If>
         </View>
@@ -114,7 +112,7 @@ export function PeerDirections(props: {
                       </If>
                       <Button label={t("peer.renew")} testID={`env-map-renew-${item().source}`} onPress={() => {
                         const source = machine(item().source);
-                        if (source) open.set({ source, target: item().target });
+                        if (source) props.open({ source, target: item().target });
                       }} />
                       <Button label={t("peer.remove")} testID={`env-map-unlink-${item().source}`} onPress={() => remove(item())} />
                     </If>
@@ -123,7 +121,7 @@ export function PeerDirections(props: {
               </Each>
               <If when={reverse()}>
                 {(offer) => <Button label={t("peer.reverse", { name: environmentName(offer().source) })} testID="env-map-back"
-                  onPress={() => open.set(offer())} />}
+                  onPress={() => props.open(offer())} />}
               </If>
             </View>
           )}
@@ -134,9 +132,9 @@ export function PeerDirections(props: {
         {(request) => (
           <If when={request().batch} else={
             <LinkDialog env={request().source} links={props.directory.read(request().source.envId)?.links ?? []}
-              initial={request().target} close={() => open.set(null)} linked={refresh} />
+              initial={request().target} indirect={request().indirect} close={() => props.open(null)} linked={refresh} />
           }>
-            <BatchDialog env={request().source} close={() => open.set(null)} refresh={props.refresh} />
+            <BatchDialog env={request().source} initial={request().selection} close={() => props.open(null)} refresh={props.refresh} />
           </If>
         )}
       </If>

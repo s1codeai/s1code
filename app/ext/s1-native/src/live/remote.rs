@@ -31,6 +31,7 @@ pub struct Entry {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PairingPreview {
+    pub computer: bool,
     pub attempt_id: Option<String>,
     pub env_id: Option<String>,
     pub label: Option<String>,
@@ -48,8 +49,8 @@ pub struct SshPromptView {
 #[derive(Clone)]
 enum Attempt {
     Preview(Invitation),
-    Issued(Saved),
-    Registered(String),
+    Issued(Saved, bool),
+    Registered(String, bool),
 }
 
 thread_local! {
@@ -421,6 +422,7 @@ pub(crate) fn previewed(
             }
             let id = next_attempt();
             let result = PairingPreview {
+                computer: invite.computer,
                 attempt_id: Some(id.clone()),
                 env_id: Some(invite.descriptor.environment_id.clone()),
                 label: Some(invite.descriptor.label.clone()),
@@ -442,8 +444,13 @@ pub fn cancel(id: &str) {
 
 pub(crate) async fn register_connect(issued: Saved) -> ActionResult {
     let id = next_attempt();
-    INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued)));
-    let result = confirm(id.clone(), String::new()).await;
+    INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued, false)));
+    let result = confirm(
+        id.clone(),
+        String::new(),
+        crate::computers::ComputerAccess::OneWay,
+    )
+    .await;
     cancel(&id);
     result
 }
@@ -461,20 +468,52 @@ pub(crate) fn account_changed() {
     wake_system(ONLINE.get(), true);
 }
 
-pub async fn confirm(id: String, label: String) -> ActionResult {
+pub async fn confirm(
+    id: String,
+    label: String,
+    access: crate::computers::ComputerAccess,
+) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
     let attempt = INVITES.with_borrow(|invites| invites.get(&id).cloned());
+    let computer = match &attempt {
+        Some(Attempt::Preview(invite)) => invite.computer,
+        Some(Attempt::Issued(_, computer) | Attempt::Registered(_, computer)) => *computer,
+        None => return ActionResult::failed(FailureCode::PairingExpired),
+    };
+    if !computer && access != crate::computers::ComputerAccess::OneWay {
+        return ActionResult::failed(FailureCode::InvalidPairingLink);
+    }
     let issued = match attempt {
         Some(Attempt::Preview(invite)) => {
             if let Some(result) = crate::state::primary_action(&invite.descriptor.environment_id) {
                 cancel(&id);
                 return result;
             }
+            let env = &invite.descriptor.environment_id;
+            if let Some(claim) = super::with_live(env, |live| {
+                invite.claim(&live.remote.as_ref()?.status, &label)
+            })
+            .flatten()
+            {
+                let claimed =
+                    crate::rpc::call::<s1_protocol::ops::ComputerClaim>(env, &claim).await;
+                if let Err(error) = claimed {
+                    if error.code == FailureCode::PermissionExpired {
+                        cancel(&id);
+                        return ActionResult::failed(FailureCode::PairingExpired);
+                    }
+                    return ActionResult::failed(error.code);
+                }
+                cancel(&id);
+                drop(_guard);
+                return crate::computers::respond(env.clone(), access).await;
+            }
             match perform(remote::confirm(invite, label)).await {
                 Ok(issued) => {
-                    INVITES
-                        .with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
+                    INVITES.with_borrow_mut(|m| {
+                        m.insert(id.clone(), Attempt::Issued(issued.clone(), computer))
+                    });
                     Some(issued)
                 }
                 Err(Failure::Authentication) => {
@@ -484,8 +523,8 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
                 Err(e) => return ActionResult::failed(code(e)),
             }
         }
-        Some(Attempt::Issued(issued)) => Some(issued),
-        Some(Attempt::Registered(_)) => None,
+        Some(Attempt::Issued(issued, _)) => Some(issued),
+        Some(Attempt::Registered(_, _)) => None,
         None => return ActionResult::failed(FailureCode::PairingExpired),
     };
     let (env, ready) = if let Some(issued) = issued {
@@ -502,10 +541,11 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
             Ok(rx) => rx,
             Err(e) => return ActionResult::failed(code(e)),
         };
-        INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Registered(env.clone())));
+        INVITES
+            .with_borrow_mut(|m| m.insert(id.clone(), Attempt::Registered(env.clone(), computer)));
         (env, ready)
     } else {
-        let Some(Attempt::Registered(env)) = INVITES.with_borrow(|m| m.get(&id).cloned()) else {
+        let Some(Attempt::Registered(env, _)) = INVITES.with_borrow(|m| m.get(&id).cloned()) else {
             return ActionResult::failed(FailureCode::PairingExpired);
         };
         let Some(ready) = super::with_live(&env, |l| {
@@ -523,16 +563,74 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
         (env, ready)
     };
     drop(_guard);
-    let mut ready = ready;
+    let result = first_snapshot(env.clone(), ready, Some(&id)).await;
+    if computer && result.ok {
+        return crate::computers::respond(env, access).await;
+    }
+    result
+}
+
+async fn first_snapshot(
+    env: String,
+    mut ready: watch::Receiver<Option<Result<(), Failure>>>,
+    attempt: Option<&str>,
+) -> ActionResult {
     let result = ready.wait_for(Option::is_some).await.ok().and_then(|v| *v);
     match result {
         Some(Ok(())) => {
-            cancel(&id);
+            if let Some(id) = attempt {
+                cancel(id);
+            }
             ActionResult::with_id(env)
         }
         Some(Err(e)) => ActionResult::failed(code(e)),
         None => ActionResult::failed(FailureCode::Disconnected),
     }
+}
+
+pub(crate) async fn accept_return(
+    address: s1_protocol::remote::ComputerAddress,
+    label: String,
+    returns: remote::pairing::Returns,
+) -> ActionResult {
+    let env = address.environment_id.clone();
+    if let Some(result) = crate::state::primary_action(&env) {
+        return ActionResult::failed(result.code.unwrap_or(FailureCode::EnvironmentMismatch));
+    }
+    let edit = EDIT.with(Clone::clone);
+    let guard = edit.lock().await;
+    if let Some(matches) = super::with_live(&env, |live| {
+        live.remote
+            .as_ref()
+            .is_some_and(|entry| remote::pairing::connected(&entry.status, &env, &address.origins))
+    }) {
+        if !matches {
+            return ActionResult::failed(FailureCode::AlreadyExists);
+        }
+        let check =
+            crate::rpc::call::<s1_protocol::ops::RemoteEcho>(&env, &s1_protocol::ops::Empty {})
+                .await;
+        return match check {
+            Ok(_) => ActionResult::with_id(env),
+            Err(error) => ActionResult::failed(error.code),
+        };
+    }
+    let saved = perform(async move {
+        let invite = remote::pairing::preview_return(address).await?;
+        let issued = remote::confirm(invite, label).await?;
+        returns.save(issued).await
+    })
+    .await;
+    let ready = match saved {
+        Ok(Some(entry)) => match start(entry) {
+            Ok(ready) => ready,
+            Err(err) => return ActionResult::failed(code(err)),
+        },
+        Ok(None) => return ActionResult::failed(FailureCode::AlreadyExists),
+        Err(err) => return ActionResult::failed(code(err)),
+    };
+    drop(guard);
+    first_snapshot(env, ready, None).await
 }
 
 pub async fn set_pinned(env: String, pinned: bool) -> ActionResult {

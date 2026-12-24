@@ -10,6 +10,386 @@ struct Machine {
     rpc: DaemonClient,
 }
 
+use s1_client_core::net::{remote, with_application_home};
+use s1_protocol::ops::{
+    AccessGet, ComputerClaim, ComputerFinish, ComputerInvite, ComputerRespond, ComputerWait,
+    PairIssue, PairRevoke,
+};
+use s1_protocol::remote::{ComputerAddress, ComputerReceipt, ComputerReply, PairingGrant};
+
+async fn join_computer(host: &Machine, grant: &PairingGrant, computer: bool) -> super::Client {
+    let home = tempfile::tempdir().unwrap();
+    let link = remote::links(&host.origin, &grant.code, computer)
+        .unwrap()
+        .1;
+    let (handle, inbox) = s1_client_core::net::remote_channel();
+    let (updates, rx) = tokio::sync::mpsc::channel(128);
+    tokio::spawn(with_application_home(home.path().to_owned(), async move {
+        let _home = home;
+        let (_wake, signal) = tokio::sync::watch::channel(remote::Wake::default());
+        let invite = remote::preview(link.as_str()).await.unwrap();
+        assert_eq!(invite.computer, computer);
+        let saved = remote::confirm(invite, "Joining desktop".into())
+            .await
+            .unwrap();
+        remote::supervise(saved, inbox, updates, signal).await;
+    }));
+    let mut client = super::Client::with_updates(handle, rx);
+    client
+        .until("joined", |c| c.link == super::Link::Online)
+        .await;
+    client
+}
+
+#[tokio::test]
+async fn a_computer_invitation_is_distinct_from_an_agent_link_or_device_code() {
+    use s1_protocol::ErrorCode;
+    let host = Machine::start().await;
+    let grant = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let device = host
+        .rpc
+        .request::<PairIssue>(&Default::default())
+        .await
+        .unwrap();
+    let local = tempfile::tempdir().unwrap();
+    with_application_home(local.path().to_owned(), async {
+        let ordinary = remote::preview_code(&host.origin, &grant.code)
+            .await
+            .unwrap();
+        assert!(ordinary.descriptor.capabilities.computer_pairing);
+        assert!(matches!(
+            remote::confirm(ordinary, "Wrong".into()).await,
+            Err(remote::Failure::Authentication)
+        ));
+        let wrong = remote::links(&host.origin, &device.code, true).unwrap().0;
+        let computer = remote::preview(wrong.as_str()).await.unwrap();
+        assert!(matches!(
+            remote::confirm(computer, "Wrong".into()).await,
+            Err(remote::Failure::Authentication)
+        ));
+    })
+    .await;
+    let wrong = join_computer(&host, &device, false).await;
+    let id = DeviceRef {
+        id: grant.id.clone(),
+    };
+    assert_eq!(
+        wrong
+            .handle
+            .request::<ComputerRespond>(&ComputerReply::default())
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::PermissionExpired
+    );
+    let client = join_computer(&host, &grant, true).await;
+    assert_eq!(
+        client
+            .handle
+            .request::<ComputerInvite>(&Empty {})
+            .await
+            .err()
+            .unwrap()
+            .code,
+        ErrorCode::LocalOwnerRequired
+    );
+    assert_eq!(
+        client
+            .handle
+            .request::<ComputerWait>(&id)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        ErrorCode::LocalOwnerRequired
+    );
+    assert_eq!(
+        wrong
+            .handle
+            .request::<ComputerRespond>(&ComputerReply::default())
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::PermissionExpired
+    );
+    let remote_id = uuid::Uuid::new_v4().to_string();
+    let mut reply = ComputerReply {
+        address: Some(ComputerAddress {
+            environment_id: remote_id.clone(),
+            code: device.code,
+            origins: vec![host.origin.clone()],
+        }),
+    };
+    assert_eq!(
+        client
+            .handle
+            .request::<ComputerRespond>(&reply)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidParams
+    );
+    reply.address.as_mut().unwrap().origins = vec!["http://100.65.0.12:8000".into()];
+    let (answer, ()) = tokio::join!(client.handle.request::<ComputerRespond>(&reply), async {
+        let received = host
+            .rpc
+            .request::<ComputerWait>(&id)
+            .await
+            .unwrap()
+            .address
+            .unwrap();
+        assert_eq!(received.environment_id, remote_id);
+        assert_eq!(
+            host.rpc
+                .request::<ComputerWait>(&id)
+                .await
+                .err()
+                .unwrap()
+                .code,
+            ErrorCode::AlreadyExists
+        );
+        assert_eq!(
+            client
+                .handle
+                .request::<ComputerRespond>(&reply)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::AlreadyResolved
+        );
+        let receipt = ComputerReceipt {
+            id: id.id.clone(),
+            connected: true,
+        };
+        assert_eq!(
+            client
+                .handle
+                .request::<ComputerFinish>(&receipt)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::LocalOwnerRequired
+        );
+        host.rpc.request::<ComputerFinish>(&receipt).await.unwrap();
+    });
+    assert!(answer.unwrap());
+    assert_eq!(
+        client
+            .handle
+            .request::<ComputerRespond>(&reply)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::PermissionExpired
+    );
+    assert!(host.list().await.is_empty());
+}
+
+#[tokio::test]
+async fn one_way_computer_access_and_cancellation_never_start_a_return_connection() {
+    let host = Machine::start().await;
+    let grant = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let id = DeviceRef {
+        id: grant.id.clone(),
+    };
+    let client = join_computer(&host, &grant, true).await;
+    assert!(
+        !client
+            .handle
+            .request::<ComputerRespond>(&ComputerReply::default())
+            .await
+            .unwrap()
+    );
+    assert!(
+        host.rpc
+            .request::<ComputerWait>(&id)
+            .await
+            .unwrap()
+            .address
+            .is_none()
+    );
+    let other = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let pending = DeviceRef { id: other.id };
+    host.rpc.request::<PairRevoke>(&pending).await.unwrap();
+    assert!(host.rpc.request::<ComputerWait>(&pending).await.is_err());
+    assert!(host.list().await.is_empty());
+    assert!(
+        client
+            .handle
+            .request::<s1_protocol::ops::RemoteEcho>(&Empty {})
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn losing_the_inviting_app_keeps_the_first_connection_for_a_new_invitation() {
+    let host = Machine::start().await;
+    let socket = host._home.path().join("issuer.sock");
+    let link = super::loopback::Loopback::start(&socket, host._home.path().join("d.sock"));
+    let (issuer, _events) = DaemonClient::connect(&socket).await.unwrap();
+    issuer.hello("inviting app").await.unwrap();
+    let grant = issuer.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let unused = issuer.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let client = join_computer(&host, &grant, true).await;
+    let reply = ComputerReply {
+        address: Some(ComputerAddress {
+            environment_id: uuid::Uuid::new_v4().to_string(),
+            code: unused.code,
+            origins: vec!["http://100.65.0.12:8000".into()],
+        }),
+    };
+    let (ack, ()) = tokio::join!(client.handle.request::<ComputerRespond>(&reply), async {
+        let request = issuer
+            .request::<ComputerWait>(&DeviceRef { id: grant.id })
+            .await
+            .unwrap();
+        assert!(request.address.is_some());
+        link.set_online(false).await;
+    });
+    assert_eq!(ack.unwrap_err().code, s1_protocol::ErrorCode::Disconnected);
+    let fresh = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let access = host.rpc.request::<AccessGet>(&Empty {}).await.unwrap();
+    assert!(!access.links.iter().any(|row| row.id == unused.id));
+    client
+        .handle
+        .request::<ComputerClaim>(&s1_protocol::remote::ComputerClaim {
+            code: fresh.code,
+            label: "Reconnected desktop".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        !client
+            .handle
+            .request::<ComputerRespond>(&ComputerReply::default())
+            .await
+            .unwrap()
+    );
+    assert!(
+        host.rpc
+            .request::<ComputerWait>(&DeviceRef { id: fresh.id })
+            .await
+            .unwrap()
+            .address
+            .is_none()
+    );
+    let after = host.rpc.request::<AccessGet>(&Empty {}).await.unwrap();
+    assert_eq!(after.clients.len(), access.clients.len());
+    assert!(
+        after
+            .clients
+            .iter()
+            .any(|row| row.id == access.clients[0].id && row.name == "Reconnected desktop")
+    );
+}
+
+#[tokio::test]
+async fn an_online_computer_reuses_only_its_own_session_and_an_unspent_invitation() {
+    let host = Machine::start().await;
+    let ordinary = host
+        .rpc
+        .request::<PairIssue>(&Default::default())
+        .await
+        .unwrap();
+    let joined = join_computer(&host, &ordinary, false).await;
+    let before = host
+        .rpc
+        .request::<AccessGet>(&Empty {})
+        .await
+        .unwrap()
+        .clients;
+    let guest = join_computer(
+        &host,
+        &host
+            .rpc
+            .request::<PairIssue>(&Default::default())
+            .await
+            .unwrap(),
+        false,
+    )
+    .await;
+    let grant = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let claim = s1_protocol::remote::ComputerClaim {
+        code: grant.code,
+        label: "Existing computer".into(),
+    };
+    let other = s1_protocol::remote::ComputerClaim {
+        code: ordinary.code,
+        label: "Wrong".into(),
+    };
+    assert!(
+        joined
+            .handle
+            .request::<ComputerClaim>(&other)
+            .await
+            .is_err()
+    );
+    joined
+        .handle
+        .request::<ComputerClaim>(&claim)
+        .await
+        .unwrap();
+    assert!(guest.handle.request::<ComputerClaim>(&claim).await.is_err());
+    assert!(
+        guest
+            .handle
+            .request::<ComputerRespond>(&ComputerReply::default())
+            .await
+            .is_err()
+    );
+    let second = host.rpc.request::<ComputerInvite>(&Empty {}).await.unwrap();
+    let pending = s1_protocol::remote::ComputerClaim {
+        code: second.code,
+        label: "Late".into(),
+    };
+    assert!(
+        joined
+            .handle
+            .request::<ComputerClaim>(&pending)
+            .await
+            .is_err()
+    );
+    joined
+        .handle
+        .request::<ComputerRespond>(&ComputerReply::default())
+        .await
+        .unwrap();
+    let reply = host
+        .rpc
+        .request::<ComputerWait>(&DeviceRef { id: grant.id })
+        .await
+        .unwrap();
+    assert!(reply.address.is_none());
+    let after = host.rpc.request::<AccessGet>(&Empty {}).await.unwrap();
+    let original = after
+        .clients
+        .iter()
+        .find(|row| row.id == before[0].id)
+        .unwrap();
+    assert_eq!(original.name, "Existing computer");
+    assert_eq!(after.clients.len(), before.len() + 1);
+    assert!(after.links.iter().any(|link| link.id == second.id));
+    assert!(
+        joined
+            .handle
+            .request::<ComputerClaim>(&claim)
+            .await
+            .is_err()
+    );
+    host.rpc
+        .request::<PairRevoke>(&DeviceRef { id: second.id })
+        .await
+        .unwrap();
+    assert!(
+        joined
+            .handle
+            .request::<ComputerClaim>(&pending)
+            .await
+            .is_err()
+    );
+}
+
 impl Machine {
     async fn start() -> Self {
         let home = tempfile::Builder::new()

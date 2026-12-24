@@ -2,9 +2,10 @@ import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { latest, task, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
-import { cancelPairing, cancelSshPreview, confirmPairing, previewPairing, previewSshPairing, sshHosts } from "../../store/environments";
-import { remoteEnvironments } from "../../store/session";
-import type { PairingPreview } from "../../store/types";
+import { settingsOpen } from "../../shared/dialogs";
+import { cancelPairing, cancelSshPreview, confirmPairing, hostAccess, previewPairing, previewSshPairing, sshHosts } from "../../store/environments";
+import { LOCAL, localEnvironment, localOnline, remoteEnvironments } from "../../store/session";
+import type { ComputerAccess, PairingPreview } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
@@ -15,6 +16,12 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { defaultDeviceName, includesPairingCode, pairRequest, receivePairingLinks, sshAvailable } from "./actions";
+import { finishComputerSetup } from "../welcome/visit";
+import { openMachine } from "../settings/navigation";
+import { pairedNotice } from "../../shared/notices";
+import { localEnvironmentAvailable } from "./LocalEnvironment";
+import { refreshAccess } from "./Access";
+import { openSharingSettings } from "./ComputerInvite";
 
 type Preview = PairingPreview & { attemptId: string };
 
@@ -34,12 +41,23 @@ export function PairDialogHost() {
   const previewRequest = latest();
   const reviewing = () => checking() || !!preview();
   const error = signal<string | null>(null);
+  const partial = signal<{ id: string; returnRequested: boolean } | null>(null);
+  const computer = () => preview()?.computer === true;
+  const canHost = () => computer() && localEnvironmentAvailable() && localOnline() && !route();
+  const local = resource(() => canHost() && preview()?.attemptId, () => hostAccess(LOCAL));
+  const access = (): ComputerAccess => {
+    const plan = local();
+    if (!canHost() || !plan || plan.error || local.loading()) return "oneWay";
+    if (plan.computerOrigin) return "both";
+    return plan.tailnetAccess != null ? "enableTailnet" : "oneWay";
+  };
   const route = () => pairRequest()?.route;
   const hosts = resource(() => !!pairRequest() && method() === "ssh" && sshAvailable(), sshHosts);
   const ssh = () => sshAvailable() && (method() === "ssh" || looksLikeSsh(address()));
   const portError = () => ssh() && port().trim() !== "" &&
     (!/^\d+$/.test(port().trim()) || Number(port()) < 1 || Number(port()) > 65535);
   const resetForm = (next: "pair" | "ssh") => {
+    partial.set(null);
     method.set(next);
     address.set("");
     code.set("");
@@ -59,6 +77,7 @@ export function PairDialogHost() {
       error.set(failureText(found.code));
       return;
     }
+    if (localEnvironmentAvailable()) deviceName.set(localEnvironment()?.advertisedLabel || defaultDeviceName());
     preview.set({ ...found, attemptId: found.attemptId });
     error.set(null);
   };
@@ -98,18 +117,32 @@ export function PairDialogHost() {
   const expected = () => route()?.envId ?? pairRequest()?.expected;
   const inspect = () =>
     read(ssh() ? previewSshPairing(address(), user(), port(), expected()) : previewPairing(address(), needsCode() ? code() : undefined, expected()));
-  const connect = task(async () => {
+  const connect = task(async (choice: ComputerAccess = "oneWay") => {
     const attempt = preview();
     if (!attempt) return;
     error.set(null);
-    const result = await confirmPairing(attempt.attemptId, deviceName() || defaultDeviceName()).catch(() => null);
+    const result = await confirmPairing(attempt.attemptId, deviceName().trim() || defaultDeviceName(), choice).catch(() => null);
+    if (attempt.computer) refreshAccess();
     if (preview() !== attempt) return;
     if (!result) return error.set(failureText(null));
-    if (!result.ok) {
+    if (!result.ok && !result.id) {
       if (result.code === "pairingExpired") preview.set(null);
       error.set(failureText(result.code));
       return;
     }
+    finishComputerSetup();
+    if (settingsOpen() && result.id) openMachine(result.id);
+    if (!result.ok && result.id) {
+      partial.set({ id: result.id, returnRequested: choice !== "oneWay" });
+      if (choice === "oneWay") return error.set(t("machines.noticeMissing"));
+      const interrupted = result.code === "disconnected" || result.code === "permissionExpired" || result.code === "pairingExpired";
+      if (interrupted) return error.set(t("machines.returnInterrupted"));
+      const reason = result.code === "remoteEndpointUnavailable" ? "" : " " + failureText(result.code);
+      error.set(t("machines.checkReturn") + reason);
+      return;
+    }
+    const env = result.id;
+    if (choice !== "oneWay" && env) pairedNotice(attempt.label ?? t("env.remote"), settingsOpen() ? undefined : () => openMachine(env));
     preview.set(null);
     pairRequest.set(null);
   });
@@ -120,22 +153,36 @@ export function PairDialogHost() {
     error.set(null);
   };
   const hint = () => {
+    if (computer()) {
+      if (busy()) return t("connection.connecting");
+      if (local.loading()) return t("machines.preparing");
+      if (access() === "enableTailnet") return t("machines.shareToReturn");
+      if (access() === "both") return t("machines.allowBoth", { name: preview()?.label ?? t("env.remote") });
+      return localEnvironmentAvailable() ? t("machines.onlyHere") : t("machines.needDesktop");
+    }
     if (checking() && ssh()) return t("remote.pair.sshChecking");
     if (!reviewing() && ssh()) return t("remote.pair.sshHint");
     if (reviewing()) return t("remote.pair.deviceHint");
     return route() ? t("remote.route.hint") : t("remote.pair.linkHint");
   };
   const title = () => {
+    if (partial()) return t("machines.connectedOneWay");
+    if (computer()) return t("machines.confirmBoth");
     if (reviewing()) return route() ? t("remote.route.confirmTitle") : t("remote.pair.confirmTitle");
     const target = route();
     return target ? t("remote.route.title", { name: target.name }) : t("remote.pair.title");
+  };
+  const action = () => {
+    if (access() !== "oneWay") return t("machines.connectBoth");
+    if (computer()) return t("machines.justHere");
+    return route() ? t("remote.route.add") : t("remote.pair.connect");
   };
   return (
     <Dialog
       testID="pair-dialog"
       open={pairRequest() !== null}
       title={title()}
-      dismissLabel={t("common.cancel")}
+      dismissLabel={partial() ? t("common.close") : t("common.cancel")}
       dismissTestID="pair-cancel"
       busy={busy()}
       onOpen={() => {}}
@@ -156,17 +203,31 @@ export function PairDialogHost() {
             />
           }
         >
-          <>
+          <If when={!partial()} else={
+            <If when={partial()?.returnRequested ? partial()?.id : null}>
+              {(id) => <>
+                <If when={localEnvironmentAvailable() && localOnline()}>
+                  <Button label={t("machines.openSharing")} testID="pair-open-sharing"
+                    onPress={() => { pairRequest.set(null); openSharingSettings(); }} />
+                </If>
+                <Button variant="solid" label={t("machines.newInvitation")} testID="pair-new-invitation"
+                  onPress={() => pairRequest.set({ expected: id() })} />
+              </>}
+            </If>
+          }>
             <Button label={t("remote.pair.back")} disabled={busy()} onPress={back} testID="pair-back" />
+            <If when={computer() && access() !== "oneWay"}>
+              <Button label={t("machines.justHere")} disabled={busy()} onPress={() => void connect()} testID="pair-just-here" />
+            </If>
             <Button
               variant="solid"
-              label={route() ? t("remote.route.add") : t("remote.pair.connect")}
+              label={action()}
               busy={busy()}
-              disabled={busy() || !preview()}
-              onPress={() => void connect()}
+              disabled={busy() || !preview() || (canHost() && local.loading())}
+              onPress={() => void connect(access())}
               testID="pair-connect"
             />
-          </>
+          </If>
         </If>
       }
     >
@@ -290,16 +351,19 @@ export function PairDialogHost() {
                 </View>
               )}
             </If>
-            <TextField
-              testID="pair-device-name"
-              label={t("remote.pair.deviceName")}
-              placeholder={defaultDeviceName()}
-              value={deviceName()}
-              width="full"
-              submitOnly
-              onEdit={(value) => deviceName.set(value)}
-              onCommit={() => { if (preview() && !busy()) void connect(); }}
-            />
+            <If when={!partial()}>
+              <If when={computer()}><Txt tone="3" size="small">{t("machines.deviceLabel")}</Txt></If>
+              <TextField
+                testID="pair-device-name"
+                label={computer() ? t("machines.deviceLabel") : t("remote.pair.deviceName")}
+                placeholder={defaultDeviceName()}
+                value={deviceName()}
+                width="full"
+                submitOnly
+                onEdit={(value) => deviceName.set(value)}
+                onCommit={() => { if (preview() && !busy() && !computer()) void connect(); }}
+              />
+            </If>
           </>
         </If>
         <StatusLine status={errorStatus(portError() ? t("remote.ssh.portError") : error(), { testID: "pair-error" })} hint={hint()} multiline />

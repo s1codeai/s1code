@@ -846,6 +846,24 @@ const HOMES: &[Home] = &[
         fix: "derive pairing and verification codes using the protocol alphabet",
     },
     Home {
+        name: "pairing-invite",
+        pattern: r"\bfunction (?:EndpointShare|OtherEndpoints|linkClock|followInvite)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/environments/PairingInvite.tsx"],
+        fix: "share invitation rendering, expiration and consumption tracking through PairingInvite.tsx",
+    },
+    Home {
+        name: "computer-invite",
+        pattern: r"\bfunction (?:openComputerInvite|openSharingSettings|ComputerInviteHost)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/environments/ComputerInvite.tsx"],
+        fix: "open the existing desktop invitation and return-access settings through ComputerInvite.tsx",
+    },
+    Home {
         name: "title-bar-area",
         pattern: r"\btitleBar\(\)",
         scan: APP,
@@ -1851,6 +1869,8 @@ mod tests {
         for (name, source) in [
             ("control-table", "export const control = { 28: row };"),
             ("split-button", "function MergeSplitButton(props) {}"),
+            ("pairing-invite", "export function followInvite(id) {}"),
+            ("computer-invite", "function openComputerInvite() {}"),
             ("thread-tools", "export function toggleThreadWorkbench() {}"),
             ("context-ring", "export function MeterGlyph() {}"),
             ("context-ring", "export function GaugeArc() {}"),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { session as openSession } from "./session.mjs";
 import { peer } from "./peers.mjs";
@@ -42,6 +42,13 @@ test(
     const [host, viewer] = await Promise.all([peer(t, relay), peer(t, relay, true)]);
     const linked = JSON.parse(await host.cmd("link"));
     await relay.untilReady(linked.environment_id);
+    await mkdir(host.home + "/web", { recursive: true });
+    await writeFile(host.home + "/web/index.html", "<title>Local desktop</title>");
+    const landing = await fetch(linked.endpoint + "/pair");
+    assert.equal(landing.status, 200);
+    assert.equal(landing.headers.get("referrer-policy"), "no-referrer");
+    assert.match(await landing.text(), /id="browser" hidden/);
+    assert.equal((await fetch(linked.endpoint + "/")).status, 404);
     assert.equal((await fetch(linked.endpoint + "/mcp")).status, 404);
     assert.equal(
       (

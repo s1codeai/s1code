@@ -4,7 +4,7 @@ import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import type { ConnectEnvironmentView, EnvironmentView } from "../../store/types";
 import { SettingGroup } from "../../ui/Setting";
-import { targetRow } from "../settings/navigation";
+import { leaveRow, lightRow, targetRow } from "../settings/navigation";
 import { Target } from "../settings/rows";
 import { AddMachine, addMachineEntry } from "./AddMachine";
 import { CloudRow } from "./CloudRow";
@@ -23,7 +23,7 @@ export function MachinesSection(props: {
   children?: JSX.Element;
 }) {
   const width = signal(0);
-  const adding = signal(targetRow() === addMachineEntry.id);
+  const adding = () => targetRow() === addMachineEntry.id;
   let heading: ViewRef | undefined;
   const frame = pending();
   const show = () => frame.frame(() => heading?.reveal({ vertical: "nearest", animated: false }));
@@ -41,14 +41,11 @@ export function MachinesSection(props: {
     const arrived = ids.find((id) => !known.has(id));
     known = new Set(ids);
     if (!adding() || !arrived) return;
-    adding.set(false);
+    targetRow.set(null);
     props.onSelect(arrived);
   });
   watch(targetRow, (target) => {
-    if (target === addMachineEntry.id) {
-      adding.set(true);
-      show();
-    } else if (target) adding.set(false);
+    if (target === addMachineEntry.id) show();
   });
   return (
     <View onLayout={({ bounds }) => width.set(bounds.size.width)} class="pt-5">
@@ -61,13 +58,13 @@ export function MachinesSection(props: {
         adding={adding() || !ordered().length}
         onSelect={(envId) => {
           if (!adding() && envId === current()[0]?.envId) return;
-          adding.set(false);
+          targetRow.set(null);
           props.onSelect(envId);
-          show();
         }}
         onAdd={() => {
-          adding.set(true);
-          show();
+          if (adding()) return show();
+          lightRow(addMachineEntry.id);
+          leaveRow(addMachineEntry.id);
         }}
       />
       <If when={props.cloud.length > 0}>

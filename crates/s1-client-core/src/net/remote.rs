@@ -602,6 +602,7 @@ impl Saved {
 #[derive(Clone)]
 pub struct Invitation {
     pub descriptor: Descriptor,
+    pub computer: bool,
     origin: String,
     code: String,
     link: Option<Link>,
@@ -650,12 +651,16 @@ fn canonical(origin: &str) -> Option<String> {
 }
 
 pub fn pairing_links(origin: &str, code: &str) -> Result<(Url, Url), Failure> {
+    links(origin, code, false)
+}
+
+pub fn links(origin: &str, code: &str, computer: bool) -> Result<(Url, Url), Failure> {
     let base_url = Url::parse(origin).map_err(|_| Failure::InvalidLink)?;
     let mut invitation = Url::parse(&base(&base_url)?).map_err(|_| Failure::InvalidLink)?;
     invitation.set_path(remote::PAIR);
     invitation.set_fragment(Some(
         &url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("token", code)
+            .append_pair(if computer { "computer" } else { "token" }, code)
             .finish(),
     ));
     let mut app = Url::parse("s1code://pair").map_err(|_| Failure::InvalidLink)?;
@@ -667,7 +672,7 @@ pub fn pairing_links(origin: &str, code: &str) -> Result<(Url, Url), Failure> {
 pub fn incoming_pairing(raw: &str) -> Option<(String, Option<String>)> {
     let mut url = Url::parse(raw).ok()?;
     if url.scheme() == "s1code" {
-        parse(raw).ok()?;
+        parse_invitation(raw).ok()?;
         return Some((raw.to_owned(), None));
     }
     if !matches!(url.path(), "/" | "/pair") {
@@ -675,11 +680,19 @@ pub fn incoming_pairing(raw: &str) -> Option<(String, Option<String>)> {
     }
     let origin = base(&url).ok()?;
     url.set_path(remote::PAIR);
-    parse(url.as_str()).ok()?;
+    parse_invitation(url.as_str()).ok()?;
     Some((url.into(), Some(format!("{origin}/"))))
 }
 
 pub(super) fn parse(raw: &str) -> Result<(String, String), Failure> {
+    let (origin, code, computer) = parse_invitation(raw)?;
+    if computer {
+        return Err(Failure::InvalidLink);
+    }
+    Ok((origin, code))
+}
+
+fn parse_invitation(raw: &str) -> Result<(String, String, bool), Failure> {
     let mut url = Url::parse(raw.trim()).map_err(|_| Failure::InvalidLink)?;
     if url.scheme() == "s1code" && url.host_str() == Some("pair") {
         let link = url
@@ -692,12 +705,16 @@ pub(super) fn parse(raw: &str) -> Result<(String, String), Failure> {
     if url.path().trim_end_matches('/') != remote::PAIR {
         return Err(Failure::InvalidLink);
     }
-    let code = url::form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes())
-        .find(|(k, _)| k == "token")
-        .map(|(_, v)| v.trim().to_owned())
-        .filter(|code| !code.is_empty())
+    let mut fields = url::form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes())
+        .filter(|(k, _)| k == "token" || k == "computer");
+    let (key, value) = fields
+        .next()
+        .filter(|(_, v)| !v.trim().is_empty())
         .ok_or(Failure::InvalidLink)?;
-    Ok((base(&url)?, code))
+    if fields.next().is_some() {
+        return Err(Failure::InvalidLink);
+    }
+    Ok((base(&url)?, value.trim().to_owned(), key == "computer"))
 }
 
 const HTTP_LIMIT: Duration = Duration::from_secs(10);
@@ -922,10 +939,14 @@ async fn descriptor(client: &Http, origin: &str) -> Result<Descriptor, Failure> 
 }
 
 pub async fn preview(raw: &str) -> Result<Invitation, Failure> {
-    let (origin, code) = parse(raw)?;
+    let (origin, code, computer) = parse_invitation(raw)?;
     let descriptor = descriptor(&http()?, &origin).await?;
     check_pairing_major(PROTOCOL_VERSION.major, descriptor.protocol_version.major)?;
+    if computer && !descriptor.capabilities.computer_pairing {
+        return Err(Failure::DaemonUpdateRequired);
+    }
     Ok(Invitation {
+        computer,
         descriptor,
         origin,
         code,
@@ -939,6 +960,7 @@ pub async fn preview_ssh(target: &str) -> Result<Invitation, Failure> {
     let descriptor = link.describe(&http()?).await?;
     check_pairing_major(PROTOCOL_VERSION.major, descriptor.protocol_version.major)?;
     Ok(Invitation {
+        computer: false,
         descriptor,
         origin,
         code,
@@ -972,6 +994,7 @@ async fn redeem(
 ) -> Result<Saved, Failure> {
     let Invitation {
         descriptor: desc,
+        computer,
         origin,
         code,
         link,
@@ -983,7 +1006,11 @@ async fn redeem(
         return Err(Failure::EndpointUnavailable);
     }
     let dialed = address(&origin, link.as_ref());
-    let issued = exchange(dialed, code, label, transport, renewable).await?;
+    let mut request = Exchange::bootstrap(code, label);
+    if computer {
+        request.subject_token_type = remote::COMPUTER_BOOTSTRAP.into();
+    }
+    let issued = exchange(dialed, request, transport, renewable).await?;
     let mut entry = Saved {
         connection_revision: None,
         revision: 0,
@@ -1007,8 +1034,7 @@ async fn redeem(
 
 async fn exchange(
     origin: &str,
-    code: String,
-    label: String,
+    request: Exchange,
     transport: Option<s1_transport::ConnectTransport>,
     renewable: bool,
 ) -> Result<Credential, Failure> {
@@ -1028,8 +1054,7 @@ async fn exchange(
     if let Some(proof) = proof {
         headers.push(("dpop".into(), proof));
     }
-    let body = serde_urlencoded::to_string(Exchange::bootstrap(code, label))
-        .map_err(|_| Failure::InvalidLink)?;
+    let body = serde_urlencoded::to_string(request).map_err(|_| Failure::InvalidLink)?;
     let token: SessionToken =
         response(&http()?, "POST", target, headers, body.into_bytes()).await?;
     if (token.token_type == remote::TokenType::Dpop) != bound
@@ -2529,6 +2554,60 @@ mod tests {
         })
     }
 
+    #[test]
+    fn computer_invitations_reuse_only_a_verified_online_standard_route() {
+        let origin = "https://studio.example.org";
+        let mut status = saved(origin).status();
+        let mut hello: s1_protocol::ops::HelloResult = serde_json::from_value(greeting()).unwrap();
+        hello.session_access = Some(remote::Grants::standard().access());
+        status.hello = Some(hello.clone().into());
+        status.phase = Phase::Connected;
+        status.active_route = Some(origin.into());
+        let matches = |s: &Status| pairing::connected(s, ENVIRONMENT, &[origin.into()]);
+        assert!(matches(&status));
+        assert!(!pairing::connected(&status, "other", &[origin.into()]));
+        assert!(!pairing::connected(
+            &status,
+            ENVIRONMENT,
+            &["https://other.example.org".into()]
+        ));
+        status.preferences.enabled = false;
+        assert!(!matches(&status));
+        status.preferences.enabled = true;
+        status.phase = Phase::Backoff;
+        assert!(!matches(&status));
+        status.phase = Phase::Connected;
+        hello.session_access = Some(remote::Grants::read_only().access());
+        status.hello = Some(hello.into());
+        assert!(!matches(&status));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn a_fresh_invitation_can_pair_again_but_a_late_answer_cannot_undo_removal() {
+        let home = tempfile::tempdir().unwrap();
+        crate::net::with_application_home(home.path().to_owned(), async {
+            let candidate = || saved("https://studio.example.org");
+            let first = pairing::Returns::capture().await.unwrap();
+            let late = pairing::Returns::capture().await.unwrap();
+            assert!(first.save(candidate()).await.unwrap().is_some());
+            let existing = pairing::Returns::capture().await.unwrap();
+            assert!(existing.save(candidate()).await.unwrap().is_none());
+            remove(ENVIRONMENT).await.unwrap();
+            assert!(late.save(candidate()).await.unwrap().is_none());
+            let fresh = pairing::Returns::capture().await.unwrap();
+            assert!(fresh.save(candidate()).await.unwrap().is_some());
+            assert!(
+                load()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.id == ENVIRONMENT)
+            );
+        })
+        .await;
+    }
+
     fn empty_environment() -> EnvSnapshot {
         serde_json::from_value(serde_json::json!({
             "env_seq": 7, "projects": [], "threads": [], "permissions": [], "agents": []
@@ -2884,6 +2963,14 @@ mod tests {
         assert!(incoming_pairing("https://host.invalid/").is_none());
         assert!(incoming_pairing("s1code://").is_none());
         assert!(incoming_pairing("s1code://open").is_none());
+        let (link, app) = links("https://host.invalid", "ABCD", true).unwrap();
+        for raw in [link.as_str(), app.as_str()] {
+            assert!(parse_invitation(raw).unwrap().2);
+            assert!(parse(raw).is_err(), "cannot be used as a peer link");
+            assert!(incoming_pairing(raw).is_some());
+        }
+        assert!(parse_invitation("https://host.invalid/pair#token=A&computer=B").is_err());
+        assert!(parse_invitation("https://host.invalid/pair#computer=A&computer=B").is_err());
     }
 
     #[tokio::test(start_paused = true)]
