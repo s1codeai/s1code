@@ -138,6 +138,10 @@ test("the chosen agent leads, other usable agents follow, and agents that need w
   expect(ordered(list, "grok").map((item) => item.id)).toEqual(["grok", "claude", "codex", "agy"]);
   expect(ordered(list, null).map((item) => item.id)).toEqual(["claude", "grok", "codex", "agy"]);
   expect(ordered(list, "codex").map((item) => item.id)).toEqual(["claude", "grok", "codex", "agy"]);
+  const signing = [entry("codex", "signin"), entry("opencode", "old"), entry("pi", "terminal")];
+  expect(ordered(signing, null).map((item) => item.id)).toEqual(["pi", "codex", "opencode"]);
+  const units = sentence(draft({ scene: scene({ agents: ordered(signing, null) }) })).lines[0]?.units;
+  expect(units?.slice(1).map((unit) => [unit.text, unit.usable])).toEqual([["pi", 0], ["and 2 more", 0]]);
 });
 
 test("the page offers Return only when the sentence can be acted on", () => {
@@ -236,7 +240,7 @@ test("a computer that leads the sentence only says what is known about it", () =
   const joining = scene({ machines: [machine({ state: "adding", agents: [], projects: 0 })] });
   expect(read(sentence(draft({ scene: joining })).lines)).toEqual(["Connect my Studio"]);
   expect(actsOf(joining, false)).toMatchObject({ key: { kind: "joining", machine: { name: "Studio" } }, links: [{ kind: "installHere" }] });
-  expect(noteOf({ scene: joining, rest: null, slow: false, chosen: [], shelved: 0, folder: null, mode: "approvalRequired" })).toMatchObject({ code: "machine", machine: { state: "adding" } });
+  expect(noteOf({ scene: joining, rest: null, slow: false, chosen: [], shelved: 0, folder: null, mode: "approvalRequired" })).toBe(null);
   const bare = scene({ machines: [machine({ projects: 0 })] });
   expect(read(sentence(draft({ scene: bare })).lines)).toEqual(["Connect my Studio,", "use its Claude Code."]);
   const empty = scene({ machines: [machine({ agents: [] })] });
@@ -269,10 +273,13 @@ test("recent Git projects with real use are suggested, the rest stay folded, imp
   expect(shelf.rest.map((item) => item.path)).toEqual(["quiet", "plain", "old"]);
 });
 
-test("the small print follows what the pointer rests on, then what needs attention", () => {
+test("the small print follows what the pointer rests on, then says only what the caption and the key leave out", () => {
   const agents = [entry("claude", "ready"), entry("codex", "signin")];
   const base = { scene: scene({ agents }), rest: null, slow: false, chosen: [{ name: "a", chats: 5 }, { name: "b", chats: 7 }], shelved: 3, folder: null, mode: "auto" as const };
-  expect(noteOf(base)).toMatchObject({ code: "fix", agent: { id: "codex" } });
+  expect([noteOf(base), noteOf({ ...base, rest: "agent:codex" })]).toEqual([null, null]);
+  const fixing = (state: Found["state"], patch: Partial<Found> = {}) => noteOf({ ...base, scene: scene({ agents: [entry("codex", state, patch)] }) });
+  for (const agent of [fixing("signin", { late: true }), fixing("old", { version: "0.9.1" }), fixing("unknown"), fixing("downloading"), fixing("terminal"), fixing("failed")]) expect(agent).toMatchObject({ code: "fix", agent: { id: "codex" } });
+  expect([fixing("old"), fixing("checking"), fixing("updating")]).toEqual([null, null, null]);
   expect(noteOf({ ...base, rest: "projects" })).toEqual({ code: "projects", count: 2, chats: 12, names: ["a", "b"], more: false });
   expect(noteOf({ ...base, rest: "projects", chosen: [] })).toEqual({ code: "projectsNone" });
   expect(noteOf({ ...base, rest: "projects", shelved: 0 })).toEqual({ code: "folderEmpty" });
@@ -280,7 +287,6 @@ test("the small print follows what the pointer rests on, then what needs attenti
   expect(noteOf({ ...base, rest: "mode" })).toEqual({ code: "mode", mode: "auto" });
   expect(noteOf({ ...base, rest: "skip" })).toEqual({ code: "skip" });
   expect(noteOf({ ...base, rest: "agent:claude" })).toMatchObject({ code: "agentReady", agent: { id: "claude" } });
-  expect(noteOf({ ...base, rest: "agent:codex" })).toMatchObject({ code: "fix", agent: { id: "codex" } });
   const signing = (ask: Ask, rest: string | null = null) => noteOf({ ...base, rest, scene: scene({ agents: [entry("codex", "browser", { ask })] }) });
   for (const ask of ["page", "open", "paste", "code"] as const) expect(signing(ask)).toMatchObject({ code: "fix", agent: { ask } });
   for (const ask of ["wait", "checking"] as const) expect([signing(ask), signing(ask, "agent:codex")]).toEqual([null, null]);

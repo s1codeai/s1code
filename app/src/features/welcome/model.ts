@@ -77,7 +77,7 @@ export function found(agent: AgentView, flow: Flow): Found | null {
 
 export function ordered(agents: Found[], preferred: string | null): Found[] {
   const rank = (agent: Found) => {
-    if (agent.state !== "ready") return 2;
+    if (agent.state !== "ready") return isWorking(agent) ? 2 : 3;
     return agent.id === preferred ? 0 : 1;
   };
   return agents.map((agent, index) => ({ agent, index })).sort((a, b) => rank(a.agent) - rank(b.agent) || a.index - b.index).map((entry) => entry.agent);
@@ -237,7 +237,7 @@ export function inkProgress(agent: Found): number {
   if (agent.state === "updating") return 0.5;
   if (!agent.fresh) return 0;
   const steps: Record<AgentState, number> = {
-    ready: 1, downloading: 0.38, failed: 0.38, verifying: 0.78, browser: 0.78, terminal: 0.78, signin: 0.78, checking: 0.78, old: 0, unknown: 0, updating: 0.5,
+    ready: 1, downloading: 0.38, failed: 0.38, verifying: 0.78, browser: 0.78, terminal: 0.78, signin: 0, checking: 0.78, old: 0, unknown: 0, updating: 0.5,
   };
   return steps[agent.state];
 }
@@ -307,7 +307,7 @@ function agentLine(draft: Draft, full: boolean): SentenceUnit[] {
   const first = agents[0];
   const folded = agents.length > 2 && first !== undefined;
   const named = folded ? [agentUnit(first, full, phrases)] : inList(agents.map((agent) => agentUnit(agent, full, phrases)), phrases);
-  const rest: SentenceUnit[] = folded ? [{ key: "tok-more", text: phrases.more(agents.length - 1), token: "more" }] : [];
+  const rest: SentenceUnit[] = folded ? [{ key: "tok-more", text: phrases.more(agents.length - 1), token: "more", usable: usable(agents).length > 0 ? 1 : 0 }] : [];
   const line = compose(phrases.agents, "a", { agents: [...named, ...rest] });
   return full ? line : withoutEnd(line);
 }
@@ -499,8 +499,22 @@ function restNote(input: NoteInput, full: boolean): Note | null {
   return null;
 }
 
+const saysMore: Record<AgentState, (agent: Found) => boolean> = {
+  ready: () => false,
+  signin: (agent) => agent.late,
+  old: (agent) => agent.late || agent.version !== null,
+  unknown: () => true,
+  checking: () => false,
+  downloading: () => true,
+  verifying: () => true,
+  browser: (agent) => !quiet(agent.ask ?? "wait"),
+  terminal: () => true,
+  updating: () => false,
+  failed: () => true,
+};
+
 function fixNote(agent: Found): Note | null {
-  return agent.state === "browser" && quiet(agent.ask ?? "wait") ? null : { code: "fix", agent };
+  return saysMore[agent.state](agent) ? { code: "fix", agent } : null;
 }
 
 export function noteOf(input: NoteInput): Note | null {
@@ -519,8 +533,9 @@ export function noteOf(input: NoteInput): Note | null {
     return waiting.state === "pending" ? { code: "machine", machine: waiting } : { code: "away", machine: waiting };
   }
   const far = remoteFirst(scene);
-  if (far) return far.state === "online" ? { code: "remoteFirst", machine: far } : { code: "machine", machine: far };
-  if (stage.kind === "fix") return fixNote(stage.agent);
+  if (far) return far.state === "online" ? { code: "remoteFirst", machine: far } : null;
+  const fix = stage.kind === "fix" ? fixNote(stage.agent) : null;
+  if (fix) return fix;
   if (scene.history === "failed") return { code: "historyFailed" };
   const hot = needsYou(scene.machines);
   if (hot) return { code: "machine", machine: hot };

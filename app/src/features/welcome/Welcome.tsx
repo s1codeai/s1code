@@ -35,6 +35,7 @@ import {
   LandingCode,
   LandingMark,
   LandingNote,
+  landingRoom,
   LandingPage,
   LandingPeek,
   LandingRise,
@@ -537,7 +538,7 @@ function Page(props: { intro: boolean }) {
       case "fix":
         return {
           id: `fix-${note.agent.id}-${note.agent.state}${note.agent.late ? "-late" : ""}`,
-          ...trouble(note.agent, hosts().get(note.agent.id)?.failure() ?? null),
+          text: trouble(note.agent, hosts().get(note.agent.id)?.failure() ?? null),
           failed: note.agent.state === "failed" || note.agent.late,
         };
       case "machine":
@@ -612,6 +613,8 @@ function Page(props: { intro: boolean }) {
     <LandingPage
       testID="welcome"
       chrome={<><NoticeHost /><MainTitleBar left={false} /></>}
+      joined={panel() !== undefined}
+      keyed={acts().key !== null}
       hushed={hushed()}
       veiled={opening()}
       sentence={
@@ -641,7 +644,7 @@ function Page(props: { intro: boolean }) {
                 pressRef={(press) => { pressKey = press; }} onPress={primary} />
             )}
           </If>
-          <View classList={{ "ml-1.5": acts().key !== null, "-ml-2": acts().key === null }}>
+          <View classList={{ "ml-1.5": acts().key !== null, "-ml-3": acts().key === null }}>
             <LandingPeek id="skip" onPeek={hover.set}>
               <Button quiet="3" label={t("welcome.skip")} testID="welcome-skip" onPress={() => leave(null)} />
             </LandingPeek>
@@ -674,8 +677,8 @@ function Page(props: { intro: boolean }) {
         <>
           <If when={panel()}>
             {(entry) => (
-              <View class="mt-3 max-w-120 gap-2">
-                <SetupPanel envId={LOCAL} agent={entry().view} setup={entry().host.setup} status={false} testID="welcome" />
+              <View class="mt-3 gap-2" classList={{ "max-w-120": !entry().host.setup.terminal(), "max-w-155": entry().host.setup.terminal() }}>
+                <SetupPanel envId={LOCAL} agent={entry().view} setup={entry().host.setup} status={false} terminalHeight={landingRoom()} testID="welcome" />
               </View>
             )}
           </If>

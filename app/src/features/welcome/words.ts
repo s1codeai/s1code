@@ -129,32 +129,30 @@ export type Said = { head?: string; text: string };
 
 const steps: Record<Exclude<Ask, Quiet>, () => string> = {
   page: () => t("welcome.fix.browserSub"),
-  open: () => t("welcome.fix.openSub"),
+  open: () => t("welcome.fix.browserSub"),
   paste: () => t("welcome.fix.pasteSub"),
   code: () => t("welcome.fix.codeSub"),
 };
 
-export function trouble(agent: Found, failure: string | null): Said {
-  const name = agent.name;
-  const says: Record<AgentState, () => Said> = {
-    ready: () => ({ head: name, text: t("welcome.note.foundPlain") }),
-    signin: () => agent.late
-      ? { head: t("welcome.fix.timeout", { name }), text: failure ?? t("welcome.fix.timeoutSub") }
-      : { head: t("welcome.fix.signIn", { name }), text: t("welcome.fix.signInSub") },
+export function trouble(agent: Found, failure: string | null): string {
+  const says: Record<AgentState, () => string> = {
+    ready: () => t("welcome.note.foundPlain"),
+    signin: () => agent.late ? failure ?? t("welcome.fix.timeoutSub") : stateWords.signin(),
     browser: () => {
       const ask = agent.ask ?? "wait";
-      return quiet(ask) ? { text: asking[ask]() } : { head: t("welcome.fix.browser", { name }), text: steps[ask]() };
+      return quiet(ask) ? asking[ask]() : steps[ask]();
     },
-    terminal: () => ({ head: t("welcome.fix.terminal", { name }), text: t("welcome.fix.terminalSub") }),
-    downloading: () => ({ head: t("welcome.fix.installing", { name }), text: t("welcome.fix.installingSub") }),
-    verifying: () => ({ head: t("welcome.fix.installing", { name }), text: t("welcome.fix.installingSub") }),
-    failed: () => ({ head: t("welcome.fix.failed", { name }), text: failure ?? t("welcome.fix.failedSub") }),
-    old: () => agent.late
-      ? { head: t("welcome.fix.updateFailed", { name }), text: failure ?? t("welcome.fix.updateFailedSub") }
-      : { head: t("welcome.fix.old", { name }), text: agent.version ? t("welcome.fix.oldSub", { version: agent.version }) : t("welcome.fix.oldSubPlain") },
-    updating: () => ({ head: t("welcome.fix.old", { name }), text: t("welcome.fix.updatingSub") }),
-    unknown: () => ({ head: t("welcome.fix.unknown", { name }), text: t("welcome.fix.unknownSub") }),
-    checking: () => ({ head: t("welcome.fix.unknown", { name }), text: t("welcome.fix.unknownSub") }),
+    terminal: () => t("settings.provider.terminalSignIn"),
+    downloading: () => t("welcome.fix.installingSub"),
+    verifying: () => t("welcome.fix.installingSub"),
+    failed: () => failure ?? t("welcome.fix.failedSub"),
+    old: () => {
+      if (agent.late) return failure ?? t("welcome.fix.updateFailedSub");
+      return agent.version ? t("welcome.fix.oldSub", { version: agent.version }) : stateWords.old();
+    },
+    updating: () => stateWords.updating(),
+    unknown: () => t("welcome.fix.unknownSub"),
+    checking: () => stateWords.checking(),
   };
   return says[agent.state]();
 }

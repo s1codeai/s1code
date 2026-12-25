@@ -93,7 +93,7 @@ export function AgentsPop(props: {
       <If when={ready().length > 1}><PopHint text={t("welcome.pop.defaultHint")} /></If>
       <If when={props.accounts.length > 0 || props.guides.length > 0}>
         <If when={offering()} else={
-          <PopLine quiet leading={<Icon name="plus" size={16} tone="3" />} label={t("welcome.pop.add")} testID="welcome-agent-add" onPress={() => adding.set(true)} />
+          <PopLine quiet leading={<View class="w-5 items-center"><Icon name="plus" size={16} tone="3" /></View>} label={t("welcome.pop.add")} testID="welcome-agent-add" onPress={() => adding.set(true)} />
         }>
           <If when={props.agents.length > 0}><PopRule /></If>
           <Each of={props.accounts} key={(agent) => agent.agentId}>

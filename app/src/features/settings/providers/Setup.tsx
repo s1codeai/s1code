@@ -216,6 +216,7 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
     const signing = auth();
     if (installing?.operationId) void reportSetup(cancelProviderInstall(envId, agentId, installing.operationId));
     if (signing?.flowId) void reportSetup(cancelProviderAuth(envId, agentId, signing.flowId));
+    if (terminal()) void refreshProvider(agentId, envId);
     run();
     settle();
     terminal.set(false);
@@ -239,15 +240,15 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
 
 export type AgentSetup = ReturnType<typeof agentSetup>;
 
-export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; status?: boolean; testID: string }) {
+export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; status?: boolean; terminalHeight?: number; testID: string }) {
   return (
     <>
       <If when={props.setup.auth()}>
         {(view) => <AuthPanel envId={props.envId} agent={props.agent} view={view()} status={props.status ?? true} testID={props.testID} />}
       </If>
       <If when={props.setup.terminal()}>
-        <If when={props.agent.kind === "pi"}><Txt size="small" tone="3">{t("settings.provider.piAuth")}</Txt></If>
-        <LoginTerminal envId={props.envId} open={() => providerSetupTerminal(props.envId, props.agent.agentId, "terminalSignIn")}
+        <If when={props.status ?? true}><Txt size="small" tone="3">{t("settings.provider.terminalSignIn")}</Txt></If>
+        <LoginTerminal envId={props.envId} height={props.terminalHeight} open={() => providerSetupTerminal(props.envId, props.agent.agentId, "terminalSignIn")}
           onError={(code) => {
             props.setup.failure.set(failureText(code));
             props.setup.terminal.set(false);

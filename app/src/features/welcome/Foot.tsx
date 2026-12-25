@@ -37,7 +37,7 @@ export function WelcomeFoot(props: { machines: Machine[]; hover: string | null; 
   return (
     <If when={signedIn() || props.machines.length > 0} else={
       <>
-        <View class="-ml-2 shrink-0 flex-row items-center gap-1">
+        <View class="-ml-2.5 shrink-0 flex-row items-center gap-1">
           <If when={connectConfigured()}>
             <LandingPeek id="connect" onPeek={props.onPeek}>
               <Button icon="cloud" quiet="3" label={t("machines.signIn")} busy={signIn.busy()} disabled={signIn.busy()} testID="welcome-connect"

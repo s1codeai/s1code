@@ -157,7 +157,8 @@ test("an agent that is installed but signed out takes the key until it is fixed"
   await app.waitUntil(() => app.accessibility("id:welcome-key")?.label === "Sign in to Codex");
   const texts = app.texts();
   expect(texts).toContain("Needs sign-in");
-  expect(texts.some((text) => text.includes("Codex isn't signed in"))).toBe(true);
+  expect(texts).toContain("Needs sign-in");
+  expect(app.shows("id:welcome-note")).toBe(false);
   expect(app.count("id:sentence-token-projects")).toBe(0);
   expect(app.shows("id:welcome-install-claude")).toBe(false);
 });
@@ -199,7 +200,7 @@ test("signing in opens the page once on this computer and waits without asking f
   expect(flow.calls).toEqual(["start codex server"]);
   expect(app.enabled("id:welcome-key")).toBe(false);
   expect(app.shows("id:welcome-auth-codex")).toBe(false);
-  expect(app.texts().some((text) => text.includes("The sign-in page is open."))).toBe(true);
+  expect(app.texts()).toContain("This page continues once you're signed in.");
   expect(app.texts()).toContain("Waiting for your browser…");
   await app.press("id:welcome-link-reopen");
   await app.waitUntil(() => app.openedUrls().length === 2);
@@ -223,7 +224,7 @@ test("a sign-in that needs a code shows where to read or enter it, and opens not
   expect(app.shows("id:welcome-link-reopen")).toBe(false);
   expect(app.shows("id:welcome-link-cancel")).toBe(true);
   const texts = app.texts();
-  expect(texts.some((text) => text.includes("then paste the code it gives you below."))).toBe(true);
+  expect(texts.some((text) => text.includes("then paste the code that page gives you."))).toBe(true);
   expect(texts).not.toContain("Finish signing in on the page that opened.");
   await app.press("id:welcome-auth-open-claude");
   await app.waitUntil(() => app.openedUrls().length === 1);

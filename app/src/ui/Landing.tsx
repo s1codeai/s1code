@@ -43,6 +43,13 @@ export function landingColumn(): LandingColumn {
   };
 }
 
+const PANEL = { most: 280, least: 120 };
+
+export function landingRoom(): number {
+  const { paper } = landingColumn();
+  return clamp(windowSize().height - titleBarHeight() - paper - 150 - EDGE, PANEL.least, PANEL.most);
+}
+
 export function LandingPage(props: {
   testID?: string;
   chrome?: JSX.Element;
@@ -53,6 +60,8 @@ export function LandingPage(props: {
   note?: JSX.Element;
   extra?: JSX.Element;
   foot?: JSX.Element;
+  joined: boolean;
+  keyed: boolean;
   hushed: boolean;
   veiled: boolean;
   children?: JSX.Element;
@@ -66,6 +75,7 @@ export function LandingPage(props: {
     if (footed()) return Math.min(natural, room());
     return Math.max(titleBarHeight(), Math.min(natural, windowSize().height - EDGE - tall()));
   });
+  const stacked = () => column().narrow && (props.keyed || column().width < 330);
   const lift = glide(top, () => `${windowSize().width}:${windowSize().height}`, 200);
   return (
     <View testID={props.testID} class="absolute inset-0 bg-background">
@@ -79,19 +89,20 @@ export function LandingPage(props: {
           class="mt-[26px] flex-row items-center transition-opacity duration-150"
           classList={{
             "min-h-[46px]": !column().narrow,
-            "min-h-[74px] flex-wrap content-start": column().narrow,
+            "flex-wrap content-start": column().narrow,
+            "min-h-[74px]": stacked(),
             "opacity-0 pointer-events-none": props.hushed,
           }}
           accessibilityElementsHidden={props.hushed}
         >
           {props.acts}
-          <View class="flex-row items-center gap-1" classList={{ "ml-3.5": !column().narrow, "-ml-2 h-7 w-full": column().narrow }}>
+          <View class="flex-row items-center gap-1" classList={{ "ml-3.5": !stacked(), "flex-wrap": column().narrow, "-ml-3 min-h-7 w-full": stacked() }}>
             {props.links}
           </View>
         </View>
         <View
           class="mt-2.5 max-w-[620px] transition-opacity duration-300"
-          classList={{ "h-10": !column().narrow, "h-[60px]": column().narrow, "opacity-0": props.hushed }}
+          classList={{ "h-10": !props.joined && !column().narrow, "h-[60px]": !props.joined && column().narrow, "opacity-0": props.hushed }}
         >
           {props.note}
         </View>
@@ -256,7 +267,7 @@ export function PopRow(props: {
   onPress?: () => void;
 }) {
   const body = () => (
-    <View class="min-h-11 w-full flex-row items-center gap-[11px] px-2.5 py-[5px]">
+    <View class="min-h-11 w-full flex-row items-center gap-2.5 px-2.5 py-[5px]">
       {props.leading}
       <View class="min-w-0 flex-1">
         <Txt weight="medium" lines={1} tone={props.quiet ? "3" : "1"}>{props.title}</Txt>

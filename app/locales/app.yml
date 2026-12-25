@@ -6342,9 +6342,9 @@ settings.provider.deepSeekAuth:
   en: "Set DEEPSEEK_API_KEY in Environment variables or in the configured DSH_HOME."
   zh-CN: "请在环境变量或配置的 DSH_HOME 中设置 DEEPSEEK_API_KEY。"
 
-settings.provider.piAuth:
-  en: "Enter /login in the terminal to choose a sign-in method."
-  zh-CN: "在终端输入 /login，选择登录方式。"
+settings.provider.terminalSignIn:
+  en: "Choose with the arrow keys and Enter. This closes by itself when you're done."
+  zh-CN: "用方向键选择，按回车确认，完成后会自动关闭。"
 
 settings.provider.favorite:
   en: "Favorite model"
@@ -7994,8 +7994,8 @@ welcome.note.readFailed:
   zh-CN: "没能读到以前的记录"
 
 welcome.note.readFailedSub:
-  en: "So no projects for now. Read again, or add them later in the app."
-  zh-CN: "所以先不带项目。可以重读一次，也可以进去以后再加。"
+  en: "You can add projects later in the app."
+  zh-CN: "项目可以进去以后再加。"
 
 welcome.note.picked:
   en: "Chose %{name}"
@@ -8026,112 +8026,56 @@ welcome.note.retrying:
   zh-CN: "正在重新连接后台…"
 
 welcome.note.offline:
-  en: "Every agent runs through it. Try again, it usually takes a few seconds."
-  zh-CN: "智能体都由它来运行。重试一次，一般几秒就好。"
+  en: "Every agent runs through it. It usually takes a few seconds."
+  zh-CN: "智能体都由它来运行，一般几秒就好。"
 
 welcome.note.looking:
   en: "Finding the agents you have. Nothing gets changed."
   zh-CN: "找装好的智能体，不会改动任何东西。"
 
 welcome.note.none:
-  en: "There's no coding agent on this computer yet. Pick one and s1code installs it, then opens the sign-in."
-  zh-CN: "这台电脑上还没有编程智能体。选一家，s1code 替你装好并打开登录。"
+  en: "s1code installs the one you pick, then opens its sign-in."
+  zh-CN: "选一家，s1code 替你装好并打开登录。"
 
 welcome.note.stillLooking:
   en: "Still checking the rest. You can go in."
   zh-CN: "还在查其余的，可以先进去。"
 
-welcome.fix.timeout:
-  en: "The %{name} sign-in didn't finish"
-  zh-CN: "%{name} 的登录没等到"
-
 welcome.fix.timeoutSub:
-  en: "The sign-in page stayed open without finishing. Try again."
-  zh-CN: "登录页开了很久都没有完成，再试一次。"
-
-welcome.fix.signIn:
-  en: "%{name} isn't signed in"
-  zh-CN: "%{name} 还没登录"
-
-welcome.fix.signInSub:
-  en: "Sign in once and it's ready."
-  zh-CN: "登录一次就能用。"
-
-welcome.fix.browser:
-  en: "Sign in to %{name} in your browser"
-  zh-CN: "去浏览器里登录 %{name}"
+  en: "The sign-in page stayed open without finishing."
+  zh-CN: "登录页开了很久都没有完成。"
 
 welcome.fix.browserSub:
-  en: "The sign-in page is open. This page continues once you're signed in."
-  zh-CN: "登录页已经打开，登录完这里会自动继续。"
-
-welcome.fix.openSub:
-  en: "Open the sign-in page below. This page continues once you're signed in."
-  zh-CN: "打开下面的登录页，登录完这里会自动继续。"
+  en: "This page continues once you're signed in."
+  zh-CN: "登录完这里会自动继续。"
 
 welcome.fix.pasteSub:
-  en: "Sign in on the sign-in page, then paste the code it gives you below."
-  zh-CN: "在登录页完成登录，再把它给出的授权码粘贴到下面。"
+  en: "Sign in, then paste the code that page gives you."
+  zh-CN: "登录后，把那一页给出的授权码粘贴过来。"
 
 welcome.fix.codeSub:
-  en: "Enter the code below on the sign-in page. This page continues once you're signed in."
-  zh-CN: "在登录页输入下面的代码，登录完这里会自动继续。"
-
-welcome.fix.terminal:
-  en: "Sign in to %{name} below"
-  zh-CN: "在下面登录 %{name}"
-
-welcome.fix.terminalSub:
-  en: "Follow the prompts in the terminal. This page continues once you're signed in."
-  zh-CN: "按终端里的提示操作，登录完这里会自动继续。"
-
-welcome.fix.installing:
-  en: "Installing %{name}"
-  zh-CN: "正在装 %{name}"
+  en: "Enter this code on the sign-in page."
+  zh-CN: "在登录页输入这个代码。"
 
 welcome.fix.installingSub:
   en: "The sign-in opens as soon as it's done."
   zh-CN: "装好以后会自动打开登录。"
 
-welcome.fix.failed:
-  en: "Couldn't install %{name}"
-  zh-CN: "没能装上 %{name}"
-
 welcome.fix.failedSub:
-  en: "The installer stopped partway. Check your connection and try again, or follow the official guide."
-  zh-CN: "安装程序中途停了。检查网络后再试一次，或照官方指南自己装。"
-
-welcome.fix.updateFailed:
-  en: "Couldn't update %{name}"
-  zh-CN: "没能更新 %{name}"
+  en: "The installer stopped partway. Check your connection."
+  zh-CN: "安装程序中途停了，检查一下网络。"
 
 welcome.fix.updateFailedSub:
-  en: "The update stopped partway. Try again, or follow the official guide."
-  zh-CN: "更新中途停了。再试一次，或照官方指南自己更新。"
-
-welcome.fix.old:
-  en: "%{name} needs an update"
-  zh-CN: "%{name} 需要更新"
+  en: "The update stopped partway."
+  zh-CN: "更新中途停了。"
 
 welcome.fix.oldSub:
-  en: "You have %{version}, which is too old for s1code."
-  zh-CN: "装的是 %{version}，对 s1code 来说太旧了。"
-
-welcome.fix.oldSubPlain:
-  en: "The installed version is too old for s1code."
-  zh-CN: "装的版本对 s1code 来说太旧了。"
-
-welcome.fix.updatingSub:
-  en: "Updating to the latest version."
-  zh-CN: "正在更新到最新版本。"
-
-welcome.fix.unknown:
-  en: "Couldn't check %{name}"
-  zh-CN: "%{name} 没查出来"
+  en: "Version %{version} is too old for s1code."
+  zh-CN: "%{version} 对 s1code 来说太旧了。"
 
 welcome.fix.unknownSub:
-  en: "It's on this computer but didn't answer the version check. Check again, or tell s1code where it is."
-  zh-CN: "它装在这台电脑上，但没有回应版本查询。再查一次，或者告诉 s1code 它装在哪。"
+  en: "It's on this computer but didn't answer the version check."
+  zh-CN: "它装在这台电脑上，但没有回应版本查询。"
 
 welcome.count.projects.one:
   en: "%{count} project"
@@ -8158,8 +8102,8 @@ welcome.machine.offline:
   zh-CN: "%{name} 现在不在线。它一上线就自动接上，不用再登录。"
 
 welcome.machine.pending:
-  en: "Waiting for %{name} to approve this device. Approve it on that computer. You don't have to wait."
-  zh-CN: "等 %{name} 批准这台设备。到那台电脑上点批准。不用等，可以先进去。"
+  en: "Approve this device on %{name}. You don't have to wait."
+  zh-CN: "到 %{name} 上批准这台设备。不用等，可以先进去。"
 
 welcome.machine.denied:
   en: "Can't reach %{name}: %{detail}"

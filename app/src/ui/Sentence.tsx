@@ -256,7 +256,7 @@ function Changeable(props: {
         </View>
       </View>
       <Dots />
-      <If when={props.inert ? undefined : props.unit.caption}>{(caption) => <Caption caption={caption()} />}</If>
+      <If when={props.inert || props.active ? undefined : props.unit.caption}>{(caption) => <Caption caption={caption()} />}</If>
     </View>
   );
 }
