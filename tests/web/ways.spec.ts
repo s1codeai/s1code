@@ -169,7 +169,7 @@ test.describe("with a finger", () => {
       await touch("touchEnd");
     };
     await page.setViewportSize({ width: 390, height: 700 });
-    await expect.poll(async () => (await id("way-tailnet").boundingBox())!.width).toBeLessThan(390);
+    await expect.poll(async () => (await id("way-tailnet").boundingBox())?.width ?? 390).toBeLessThan(390);
     await id("way-tailnet").scrollIntoViewIfNeeded();
     const top = (await id("way-tailnet").boundingBox())!.y;
     const rested = page.evaluate(() => new Promise<void>((done) => document.addEventListener("scrollend", () => done(), { once: true, capture: true })));
@@ -183,6 +183,6 @@ test.describe("with a finger", () => {
     await swipe(await middle(id("ways-grip-tailnet")), -row);
     await expect.poll(order).toEqual(["way-tailnet", "way-lan"]);
     await expect(id("way-tailnet")).toContainText("In use");
-    await expect.poll(async () => Math.round((await id("way-tailnet").boundingBox())!.y)).toBe(Math.round(settled));
+    await expect.poll(async () => Math.round((await id("way-tailnet").boundingBox())?.y ?? 0)).toBe(Math.round(settled));
   });
 });
