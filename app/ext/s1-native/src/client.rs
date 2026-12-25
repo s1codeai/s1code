@@ -43,7 +43,7 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{ForgeFilterKind, ForgeListKind};
-use crate::codes::{PairingScope, PeerAccess};
+use crate::codes::{PairingScope, PeerAccess, RouteNetwork};
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::forge_list::{
     self, ForgeListOptions, ForgeListView, ForgeRepositoryView, ForgeTargetView, ForgeThreadView,
@@ -554,6 +554,9 @@ impl Client {
             return live::retry_local();
         }
         live::remote::retry(&env_id)
+    }
+    pub fn place_for_route(env_id: String, network: RouteNetwork, connect: bool) -> u32 {
+        live::remote::place_for(&env_id, network.into(), connect)
     }
     pub fn check_environment_routes(env_id: String) {
         live::remote::survey(&env_id);

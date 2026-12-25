@@ -5,10 +5,13 @@ import { failureText } from "../../shared/failures";
 import type { EnvironmentView, RouteView } from "../../store/types";
 import type { GlyphKind } from "../../ui/Glyph";
 import type { Tone } from "../../ui/styles";
+import type { WayKind } from "./ways";
 
 type Status = { text: string; glyph: GlyphKind; tone: Tone };
 
-export const routeNetworkName = (route: RouteView) => route.connect ? t("route.connect") : networkNames[route.network]();
+export const wayName = (kind: WayKind) => kind === "connect" ? t("route.connect") : networkNames[kind]();
+
+export const routeNetworkName = (route: RouteView) => wayName(route.connect ? "connect" : route.network);
 
 export const agentsText = (count: number) => count ? tn("machines.agents", count) : t("machines.noAgents");
 

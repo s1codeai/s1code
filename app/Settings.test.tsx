@@ -137,7 +137,10 @@ test("the machine map shows one link per machine and opens the chosen machine be
   await app.waitFor(`${details} >> id:env-ways-build >> id:way-lan`);
   await app.waitFor(`${details} >> text:/trying again in \\d+/`);
   expect(app.shows(`${details} >> id:env-remote-retry-build`)).toBe(true);
-  expect(app.shows(`${details} >> id:way-ssh-set-up`)).toBe(true);
+  await app.press("id:ways-add");
+  await app.waitFor("id:ways-add-ssh");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:ways-add-ssh", { state: "gone" });
   expect(app.layout(details)!.y).toBeGreaterThan(app.layout("id:env-map")!.y);
   await app.press("id:env-map-node-studio");
   await app.waitFor(`${details} >> id:env-ways-studio >> id:way-tailnet >> text:In use`);
@@ -162,7 +165,7 @@ test("a crowded map can be searched and Escape clears the search first", async (
   expect(app.shows("id:env-remote-crowd-0")).toBe(true);
 });
 
-test("a machine reached in several ways lists each way with its own state and keeps the last one", async () => {
+test("a machine reached in several ways lists each way with its own state and never offers to remove the last one", async () => {
   const app = await open("./EnvironmentHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.press("id:env-map-node-studio");
   const ways = "id:env-ways-studio";
@@ -172,12 +175,27 @@ test("a machine reached in several ways lists each way with its own state and ke
   }
   await app.press("id:way-ssh-menu");
   await app.waitFor("id:way-ssh-first");
-  expect(app.enabled("id:way-ssh-remove")).toBe(true);
+  expect(app.shows("id:way-ssh-remove")).toBe(true);
   await app.keyboard.press("escape");
+  await app.waitFor("id:way-ssh-first", { state: "gone" });
   await app.press("id:env-map-node-build");
   await app.press("id:env-ways-build >> id:way-lan-menu");
-  await app.waitFor("id:way-lan-remove");
-  expect(app.enabled("id:way-lan-remove")).toBe(false);
+  await app.waitFor("id:way-lan-copy");
+  expect(app.shows("id:way-lan-remove")).toBe(false);
+  expect(app.shows("id:way-lan-first")).toBe(false);
+  expect(app.shows("id:ways-grip-lan")).toBe(false);
+});
+
+test("an order of connections that is refused goes back and marks the handle that was dragged", async () => {
+  const app = await open("./EnvironmentHarness.tsx", { reducedMotion: false, platform: "macos", ...wide, storage: { locale: "en" } });
+  await app.press("id:env-map-node-studio");
+  await app.waitFor("id:way-tailnet >> text:In use");
+  const shown = () => ["tailnet", "ssh", "connect", "lan", "public"].toSorted((a, b) => app.layout(`id:way-${a}`)!.y - app.layout(`id:way-${b}`)!.y);
+  const before = shown();
+  expect(before).toEqual(["tailnet", "ssh", "connect", "lan", "public"]);
+  await app.drag("id:ways-grip-connect", { y: -2 * app.layout("id:way-ssh")!.height });
+  await app.waitFor("id:ways-grip-connect-failed");
+  await app.waitUntil(() => shown().join() === before.join());
 });
 
 test("a machine that left the account can be added again or removed, without a reconnect spinner", async () => {

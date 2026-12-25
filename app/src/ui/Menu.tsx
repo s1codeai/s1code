@@ -264,7 +264,7 @@ export const menuTriggerOpen = () => TriggerContext().open();
 export const claimMenuFailure = () => TriggerContext().claim();
 export const fitMenuToTrigger = () => TriggerContext().fit;
 
-type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context";
+type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context" | "add";
 
 export type MenuTriggerProps = {
   label?: string;
@@ -314,6 +314,7 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; height?: 24; cli
     quiet: true,
     chevron: false,
   },
+  add: { frame: "-ml-2 min-w-0 shrink gap-2 px-2 hover:bg-surface-2 aria-expanded:bg-surface-2", height: 24, clipped: false, quiet: true, chevron: false },
 };
 
 export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 pl-[5px] pr-2 ${controlCorner(24, capsule)} ${focusRing}`;

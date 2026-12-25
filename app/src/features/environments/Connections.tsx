@@ -1,312 +1,275 @@
-import { computed, signal, untracked, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { joinDots } from "../../i18n/format";
-import { sustained, task, watch } from "../../lib/reactive";
+import { sustained, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { failureDetail, isUnlinked, networkNames } from "../../shared/connection";
-import { confirmAndRun, confirmIf } from "../../shared/confirm";
+import { confirmAndRun } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
 import { copyText, reportAsync } from "../../shared/feedback";
-import { failureText } from "../../shared/failures";
 import { machineName } from "../../shared/names";
-import { connectEnvironment, retryConnectHost, setConnectApproval } from "../../store/connect";
-import { checkEnvironmentRoutes, setNetworkAccess, setTailnetAccess, setTailscaleServe } from "../../store/environments";
-import { allows, hasPermission, LOCAL, localOnline } from "../../store/session";
-import type { ConnectTunnelState, EnvironmentView, HostAccessView, RouteNetwork, RouteView } from "../../store/types";
+import { setConnectApproval } from "../../store/connect";
+import { checkEnvironmentRoutes, placeForRoute, setNetworkAccess, setTailscaleServe } from "../../store/environments";
+import { allows, environmentOf, hasPermission, LOCAL, localOnline } from "../../store/session";
+import type { EnvironmentView, HostAccessView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Glyph, type GlyphKind } from "../../ui/Glyph";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Glyph } from "../../ui/Glyph";
+import { isNarrow } from "../../ui/layout";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { SettingGroup } from "../../ui/Setting";
-import { warningStatus } from "../../ui/Status";
+import { Sortable } from "../../ui/Sortable";
+import { StatusLine, warningStatus } from "../../ui/Status";
+import { classes, flatNote, flatRow, rowGroup, rowHover } from "../../ui/styles";
 import { Switch } from "../../ui/Switch";
 import { Txt } from "../../ui/Txt";
 import { duringRestart } from "../settings/daemon";
-import { Row, settingText, type SettingEntry } from "../settings/rows";
+import { settingText, type SettingEntry, Target } from "../settings/rows";
 import { refreshAccess } from "./accessRevision";
-import { openAddWay, openSignInAgain, ownDeviceName, preferRoute, removeRoute, sshAvailable, withoutRoute } from "./actions";
-import { signIn } from "./accountState";
-import { refreshAccountMachines } from "./accountMachines";
-import { type ConnectHostState, connectHostState, linkSwitch } from "./connectHost";
+import { openAddWay, openSignInAgain, orderWays, preferWay, removeWay, sshAvailable } from "./actions";
+import { type ConnectHostState, connectHostState } from "./connectHost";
 import { localEnvironmentAvailable } from "./LocalEnvironment";
+import { wayName } from "./presentation";
+import { isOnly, leadOf, removable, switching, type Way, type WayKind, waysOf, withComing } from "./ways";
+import { connectSwitch, inTailnet, type Line, tailnetEndpoint, tailnetSwitch, useAim, wayLine, type WaySwitch } from "./waySwitches";
+
+const names = ["ways.title", "ways.titleHere"];
 
 const rows = {
-  ssh: settingText("route.ssh", { aliases: ["ways.title"], keywords: ["server", "password", "key"] }),
-  tailnet: settingText("route.tailnet", { aliases: ["ways.title", "sharing.tailscale"], keywords: ["tailscale", "https", "serve", "private"] }),
-  connect: settingText("connect.title", { aliases: ["ways.title", "connect.requireApproval"], keywords: ["relay", "tunnel", "cloudflare"] }),
-  network: settingText("route.lan", { envId: LOCAL, aliases: ["ways.title"], keywords: ["lan", "network access", "局域网访问", "address", "bind"] }),
+  ssh: settingText("route.ssh", { aliases: names, keywords: ["server", "password", "key"] }),
+  tailnet: settingText("route.tailnet", { aliases: [...names, "sharing.tailscale"], keywords: ["tailscale", "https", "serve", "private"] }),
+  connect: settingText("connect.title", { aliases: [...names, "connect.requireApproval"], keywords: ["relay", "tunnel", "cloudflare"] }),
+  network: settingText("route.lan", { envId: LOCAL, aliases: names, keywords: ["lan", "network access", "局域网访问", "address", "bind"] }),
+  add: settingText("ways.add", { aliases: [...names, "route.ssh", "route.tailnet", "connect.title", "add.way.link"] }),
 };
 
 export const networkRow = rows.network;
 
-export const connectionRows = (envId: string): SettingEntry[] => [
-  ...(envId !== LOCAL && sshAvailable() ? [rows.ssh] : []),
-  ...(envId !== LOCAL || localEnvironmentAvailable() ? [rows.tailnet] : []),
-  ...(hasPermission(envId, "relayRead") ? [rows.connect] : []),
-  ...(localEnvironmentAvailable() && localOnline() ? [rows.network] : []),
-];
+const entries: Record<WayKind, SettingEntry> = {
+  connect: rows.connect, tailnet: rows.tailnet, ssh: rows.ssh, lan: rows.network, vpn: rows.network, public: rows.network, loopback: rows.network,
+};
 
-type Line = { glyph: GlyphKind; text: string; loud?: boolean };
+export function connectionRows(envId: string): SettingEntry[] {
+  if (envId === LOCAL) {
+    return [
+      ...(localEnvironmentAvailable() ? [rows.tailnet] : []),
+      ...(hasPermission(LOCAL, "relayRead") ? [rows.connect] : []),
+      ...(localEnvironmentAvailable() && localOnline() ? [rows.network] : []),
+    ];
+  }
+  const kinds = new Set(waysOf(environmentOf(envId)?.routes ?? []).map((way) => way.kind));
+  return [...(["ssh", "tailnet", "connect"] as const).filter((kind) => kinds.has(kind)).map((kind) => entries[kind]), rows.add];
+}
 
 const FIRST_CHECKS = 8;
 const FIRST_PACE = 4_000;
 const PACE = 20_000;
-const SETTLE = 60_000;
-const UNUSED = 20_000;
-const spare: RouteNetwork[] = ["lan", "vpn", "public", "loopback"];
+const SWITCHING = 300;
 
-const isOnly = (env: EnvironmentView, route: RouteView | undefined) => !!route && env.routes.every((entry) => entry.id === route.id);
+const address = (origin: string) => origin.replace(/^[a-z]+:\/\//, "");
 
-function routeLine(env: EnvironmentView, route: RouteView): Line {
-  if (!env.enabled) return { glyph: "idle", text: t("env.status.off") };
-  if (route.inUse) return { glyph: "success", text: isOnly(env, route) ? t("ways.onlyOne") : t("ways.inUse") };
-  if (route.signInRefused) return { glyph: "warning", text: t("ways.refused"), loud: true };
-  const cause = route.lastOutcome?.cause;
-  if (cause) return { glyph: "warning", text: t("ways.down", { reason: failureDetail(cause) }) };
-  return env.connection === "online" ? { glyph: "ring", text: t("ways.ready") } : { glyph: "idle", text: t("ways.untried") };
-}
-
-function useSettling() {
-  const active = signal(false);
-  const timer = pending();
-  return {
-    begin: () => {
-      active.set(true);
-      timer.after(SETTLE, () => active.set(false));
-    },
-    soften: (line: Line): Line => active() && line.glyph === "warning" && !line.loud ? { glyph: "spin", text: t("ways.finding") } : line,
-  };
-}
-
-function WayRow(props: { entry: SettingEntry; title?: string; line: Line; testID: string; children?: JSX.Element }) {
+function WayRow(props: { entry: SettingEntry; title: string; line: Line; testID: string; menu?: () => JSX.Element; end?: JSX.Element; children?: JSX.Element }) {
+  const open = signal(false);
   return (
-    <Row entry={props.entry} title={props.title} testID={props.testID} leading={<Glyph kind={props.line.glyph} testID={`${props.testID}-${props.line.glyph}`} />}
-      description={props.line.text} status={props.line.loud ? warningStatus(props.line.text) : null}>
+    <Target entry={props.entry} testID={props.testID} class={classes(flatRow, isNarrow() ? "min-h-11 py-1.5" : "min-h-9")}>
+      <Glyph kind={props.line.glyph} testID={`${props.testID}-${props.line.glyph}`} />
+      <View class="min-w-0 flex-1 flex-row items-center gap-x-2" classList={{ "flex-wrap": isNarrow() }}>
+        <Txt lines={1} shrink>{props.title}</Txt>
+        <View class="min-w-0 shrink" classList={{ "flex-1": !isNarrow() }}>
+          <StatusLine status={props.line.loud ? warningStatus(props.line.text) : null} hint={props.line.text} multiline={isNarrow()} />
+        </View>
+      </View>
       {props.children}
-    </Row>
+      <If when={props.menu}>
+        {(menu) => (
+          <View class="shrink-0 transition-opacity duration-100 ease-out"
+            classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !open() && !isNarrow() }}>
+            <Menu label={t("remote.route.menu")} align="end" onOpenChange={open.set}
+              trigger={<MenuIconTrigger icon="more" variant="row" label={t("remote.route.menu")} testID={`${props.testID}-menu`} />}>
+              {menu()()}
+            </Menu>
+          </View>
+        )}
+      </If>
+      {props.end}
+    </Target>
   );
 }
 
-function RouteMenu(props: { env: EnvironmentView; route?: RouteView; testID: string; children?: JSX.Element }) {
-  return (
-    <Menu label={t("remote.route.menu")} align="end"
-      trigger={<MenuIconTrigger icon="more" label={t("remote.route.menu")} testID={`${props.testID}-menu`} />}>
-      <If when={props.route}>
-        {(route) => (
-          <>
-            <MenuItem checkable label={t("ways.useFirst")} checked={props.env.routes[0]?.id === route().id} disabled={props.env.routes.length < 2}
-              onSelect={() => preferRoute(props.env, route())} testID={`${props.testID}-first`} />
-            <MenuItem icon="copy" label={t("remote.route.copy")} onSelect={() => copyText(route().origin, "address")} testID={`${props.testID}-copy`} />
-          </>
-        )}
-      </If>
-      {props.children}
-      <If when={props.route}>
-        {(route) => (
-          <>
-            <MenuSeparator />
-            <MenuItem icon="trash" label={t("ways.remove")} disabled={route().learned || isOnly(props.env, route())}
-              description={route().learned ? t("remote.route.learnedHint") : undefined}
-              onSelect={() => void removeRoute(props.env, route())} testID={`${props.testID}-remove`} />
-          </>
-        )}
-      </If>
-    </Menu>
-  );
-}
+const canTurnOff = (control: WaySwitch | undefined) => control?.canSet() === true && control.on() && !control.busy();
 
-const confirmOff = async (env: EnvironmentView, way: string, route: RouteView | undefined) => !route?.inUse || confirmIf(true, {
-  title: t("ways.turnOffTitle", { way }),
-  target: { icon: "cloud", name: machineName(env) },
-  ...withoutRoute(env, route),
-  action: t("machines.turnOff"),
-});
-
-function useAim(access: () => HostAccessView | undefined) {
-  const aim = signal<boolean | null>(null);
-  let before: HostAccessView | undefined;
-  watch(computed(access), (view) => { if (view && view !== before) aim.set(null); });
-  return {
-    value: () => aim(),
-    at: (next: boolean) => {
-      before = untracked(access);
-      aim.set(next);
-    },
-    miss: () => aim.set(null),
-  };
-}
-
-const inTailnet = (entry: { network: RouteNetwork }) => entry.network === "tailnet" || entry.network === "vpn";
-
-function SshRows(props: { env: EnvironmentView }) {
-  const routes = () => props.env.routes.filter((route) => route.network === "ssh" && !route.connect);
-  const line = (route: RouteView) => {
-    const state = routeLine(props.env, route);
-    return routes().length > 1 ? { ...state, text: joinDots([route.origin.replace(/^ssh:\/\//, ""), state.text]) } : state;
-  };
-  const refused = (route: RouteView) => !route.inUse && (route.signInRefused || !!route.lastOutcome?.cause?.startsWith("ssh"));
+function WayMenu(props: { env: EnvironmentView; way: Way; first: boolean; testID: string; control?: WaySwitch; children?: JSX.Element }) {
+  const last = () => isOnly(props.env, props.way);
   return (
     <>
-      <Each of={routes()} key={(route) => route.id}>
-        {(route, index) => (
-          <WayRow entry={rows.ssh} line={line(route())} testID={index() ? `way-ssh-${index()}` : "way-ssh"}>
-            <If when={refused(route())}>
-              <Button variant="outline" label={t("ways.signIn")} testID="way-ssh-again"
-                onPress={() => openSignInAgain(props.env.envId, { way: "ssh", host: route().origin })} />
-            </If>
-            <RouteMenu env={props.env} route={route()} testID="way-ssh" />
-          </WayRow>
-        )}
-      </Each>
-      <If when={!routes().length && sshAvailable()}>
-        <WayRow entry={rows.ssh} line={{ glyph: "idle", text: t("ways.sshHint") }} testID="way-ssh">
-          <Button variant="outline" label={t("ways.setUp")} onPress={() => openAddWay(props.env.envId, "ssh")} testID="way-ssh-set-up" />
-        </WayRow>
+      <If when={!last() && props.way.routes.length}>
+        <MenuItem checkable label={t("ways.useFirst")} checked={props.first} onSelect={() => { if (!props.first) preferWay(props.env, props.way); }} testID={`${props.testID}-first`} />
+      </If>
+      <If when={leadOf(props.way)}>
+        {(route) => <MenuItem label={t("remote.route.copy")} description={address(route().origin)} onSelect={() => copyText(route().origin, "address")} testID={`${props.testID}-copy`} />}
+      </If>
+      {props.children}
+      <MenuSeparator />
+      <If when={canTurnOff(props.control)}>
+        <MenuItem label={t("ways.turnOffWay", { way: wayName(props.way.kind) })} description={last() ? t("ways.onlyOne") : t("ways.turnOffHint")} disabled={last()}
+          onSelect={() => void props.control?.set(false)} testID={`${props.testID}-off`} />
+      </If>
+      <If when={removable(props.env, props.way)}>
+        <MenuItem label={t("ways.remove")} onSelect={() => void removeWay(props.env, props.way)} testID={`${props.testID}-remove`} />
+      </If>
+      <If when={props.control?.giveUp?.()}>
+        {(giveUp) => <MenuItem label={t("ways.giveUp")} onSelect={() => giveUp()()} testID={`${props.testID}-give-up`} />}
       </If>
     </>
   );
 }
 
-function TailscaleRow(props: { env: EnvironmentView; access: HostAccessView | undefined }) {
-  const local = () => props.env.envId === LOCAL;
-  const route = () => props.env.routes.find((entry) => entry.network === "tailnet" && !entry.connect);
-  const endpoint = () => props.access?.endpoints.find((entry) => inTailnet(entry) && !entry.origin.startsWith("https://"));
-  const served = () => props.access?.endpoints.some((entry) => inTailnet(entry) && entry.origin.startsWith("https://")) === true;
-  const aim = useAim(() => props.access);
-  const settling = useSettling();
-  const on = () => aim.value() ?? props.access?.tailnetAccess === true;
-  const change = task(async (next: boolean) => {
-    if (!next && !await confirmOff(props.env, rows.tailnet.label(), route())) return;
-    aim.at(next);
-    await reportAsync(setTailnetAccess(props.env.envId, next).then((result) => {
-      if (!result.ok) aim.miss();
-      else if (next) settling.begin();
-      return result;
-    }));
-    refreshAccess();
+function ApprovalItem(props: { env: EnvironmentView; host: ConnectHostState }) {
+  const required = () => props.host.view()?.requireApproval === true;
+  return (
+    <If when={props.host.view()?.canChangePolicy}>
+      <MenuItem checkable="multiple" checked={required()} label={t("connect.requireApproval")} description={t("connect.requireApprovalHint")}
+        onSelect={() => void props.host.apply(setConnectApproval(props.env.envId, !required()))} testID="sharing-connect-approval" />
+    </If>
+  );
+}
+
+function WayButtons(props: { control?: WaySwitch }) {
+  return (
+    <If when={props.control?.button()}>
+      {(button) => <Button size="small" variant="outline" label={button().label()} busy={button().busy?.()} disabled={button().busy?.()} onPress={() => button().run()} testID={button().testID} />}
+    </If>
+  );
+}
+
+function AddWayMenu(props: { env: EnvironmentView; connect: WaySwitch; tailnet: WaySwitch }) {
+  const offers = () => [
+    { control: props.connect, kind: "connect" as const },
+    { control: props.tailnet, kind: "tailnet" as const },
+  ].flatMap(({ control, kind }) => {
+    const offer = control.offer();
+    return offer ? [{ ...offer, control, kind }] : [];
   });
-  const used = () => {
-    const found = route();
-    const off = aim.value() === false || (props.access && !on() && found?.learned && !found.inUse);
-    return off ? undefined : found;
+  return (
+    <Target entry={rows.add} testID="ways-add-row" class="shrink-0">
+      <Menu label={t("ways.add")} align="start" trigger={<MenuTrigger variant="add" icon="plus" label={t("ways.add")} testID="ways-add" />}>
+        <Each of={offers()} key={(offer) => offer.kind}>
+          {(offer) => (
+            <MenuItem label={wayName(offer().kind)} description={offer().hint} disabled={offer().blocked} onSelect={() => void offer().control.set(true)} testID={`ways-add-${offer().kind}`} />
+          )}
+        </Each>
+        <If when={sshAvailable()}>
+          <MenuItem label={wayName("ssh")} description={t("ways.sshHint")} onSelect={() => openAddWay(props.env.envId, "ssh")} testID="ways-add-ssh" />
+        </If>
+        <MenuItem label={t("add.way.link")} description={t("ways.linkHint")} onSelect={() => openAddWay(props.env.envId, "link")} testID="ways-add-link" />
+      </Menu>
+    </Target>
+  );
+}
+
+function RemoteWays(props: { env: EnvironmentView; access: HostAccessView | undefined; host: ConnectHostState }) {
+  const connect = connectSwitch(() => props.env, props.host);
+  const tailnet = tailnetSwitch(() => props.env, () => props.access);
+  const switches: Partial<Record<WayKind, WaySwitch>> = { connect, tailnet };
+  const ways = computed(() => {
+    const { envId, routes } = props.env;
+    const known = waysOf(routes).filter((way) => switches[way.kind]?.listed() !== false);
+    const coming = ([["tailnet", "tailnet"], ["connect", "public"]] as const)
+      .filter(([kind]) => switches[kind]?.listed() && !known.some((way) => way.kind === kind))
+      .map(([kind, network]) => ({ kind, place: placeForRoute(envId, network, kind === "connect") }));
+    return withComing(known, routes, coming);
+  });
+  const moving = sustained(() => props.env.routes.some((route) => route.switching), SWITCHING);
+  const line = (way: Way): Line => moving() && switching(way)
+    ? { glyph: "spin", text: t("ways.switching") }
+    : switches[way.kind]?.line() ?? wayLine(props.env, way);
+  const same = (way: Way) => ways().filter((other) => other.kind === way.kind);
+  const title = (way: Way) => same(way).length > 1 ? joinDots([wayName(way.kind), address(leadOf(way)?.origin ?? "")]) : wayName(way.kind);
+  const testID = (way: Way) => {
+    const index = same(way).findIndex((other) => other.key === way.key);
+    return index > 0 ? `way-${way.kind}-${index}` : `way-${way.kind}`;
   };
+  const again = (way: Way) => {
+    const route = leadOf(way);
+    return way.kind === "ssh" && route && !route.inUse && (route.signInRefused || route.lastOutcome?.cause?.startsWith("ssh")) ? route : undefined;
+  };
+  return (
+    <>
+      <Sortable items={ways()} keyOf={(way) => way.key} nameOf={title} fixed={(way) => way.routes.length === 0} hint={t("ways.hint")} testID="ways"
+        onOrder={(keys) => orderWays(props.env, keys)}>
+        {(way, grip) => {
+          const control = () => switches[way().kind];
+          const menu = () => (
+            <WayMenu env={props.env} way={way()} first={ways()[0]?.key === way().key} testID={testID(way())} control={control()}>
+              <If when={way().kind === "connect"}><ApprovalItem env={props.env} host={props.host} /></If>
+            </WayMenu>
+          );
+          return (
+            <WayRow entry={entries[way().kind]} title={title(way())} line={line(way())} testID={testID(way())} end={grip()}
+              menu={way().routes.length || canTurnOff(control()) || control()?.giveUp?.() ? menu : undefined}>
+              <WayButtons control={control()} />
+              <If when={again(way())}>
+                {(route) => (
+                  <Button size="small" variant="outline" label={t("ways.signIn")} testID={`${testID(way())}-again`}
+                    onPress={() => openSignInAgain(props.env.envId, { way: "ssh", host: route().origin })} />
+                )}
+              </If>
+            </WayRow>
+          );
+        }}
+      </Sortable>
+      <View class="flex-row items-center justify-between gap-x-4 px-3 py-1" classList={{ "flex-wrap": isNarrow() }}>
+        <AddWayMenu env={props.env} connect={connect} tailnet={tailnet} />
+        <If when={ways().filter((way) => way.routes.length).length > 1}><Txt size="small" tone="4">{t("ways.hint")}</Txt></If>
+      </View>
+    </>
+  );
+}
+
+function HereRow(props: { entry: SettingEntry; title: string; line: Line; testID: string; menu?: () => JSX.Element; end?: JSX.Element; children?: JSX.Element }) {
+  return <View class={classes(rowGroup, rowHover)}><WayRow {...props} /></View>;
+}
+
+function HereWays(props: { env: EnvironmentView; access: HostAccessView | undefined; host: ConnectHostState; shows: { connect: boolean; tailnet: boolean } }) {
+  const connect = connectSwitch(() => props.env, props.host);
+  const tailnet = tailnetSwitch(() => props.env, () => props.access);
+  const endpoint = () => tailnetEndpoint(props.access);
+  const served = () => props.access?.endpoints.some((entry) => inTailnet(entry) && entry.origin.startsWith("https://")) === true;
   const serve = (next: boolean) => reportAsync(setTailscaleServe(props.env.envId, next).then((result) => {
     refreshAccess();
     return result;
   }));
-  const missing = () => local() ? t("ways.tailnetMissingHere") : t("ways.tailnetMissing");
-  const line = (): Line => {
-    if (aim.value() === true) return { glyph: "spin", text: t("ways.turningOn") };
-    if (aim.value() === false && change.busy()) return { glyph: "spin", text: t("ways.turningOff") };
-    const found = used();
-    if (found) return settling.soften(routeLine(props.env, found));
-    if (!props.access) return { glyph: "idle", text: t("ways.tailnetHint") };
-    if (props.access.tailnetAccess == null) return { glyph: "idle", text: missing() };
-    if (!on()) return { glyph: "idle", text: t("ways.tailnetHint") };
-    if (!endpoint()) return { glyph: "warning", text: missing() };
-    if (local()) return { glyph: "success", text: t("ways.tailnetOn") };
-    return { glyph: "spin", text: t("ways.finding") };
-  };
   return (
-    <WayRow entry={rows.tailnet} line={line()} testID="way-tailnet">
-      <If when={route() || (local() && (endpoint() || props.access?.canConfigureServe))}>
-        <RouteMenu env={props.env} route={route()} testID="way-tailnet">
-          <If when={local() ? endpoint() : undefined}>
-            {(entry) => <MenuItem icon="copy" label={t("remote.route.copy")} onSelect={() => copyText(entry().origin, "address")} testID="way-tailnet-copy" />}
-          </If>
-          <If when={local() && props.access?.canConfigureServe}>
-            <MenuItem checkable="multiple" checked={served()} label={t("sharing.tailscale")} description={t("sharing.tailscaleHint")}
-              onSelect={() => void serve(!served())} testID="sharing-tailscale" />
-          </If>
-        </RouteMenu>
+    <>
+      <If when={props.shows.connect}>
+        <HereRow entry={rows.connect} title={rows.connect.label()} line={connect.line()} testID="way-connect"
+          menu={props.host.view()?.canChangePolicy ? () => <ApprovalItem env={props.env} host={props.host} /> : undefined}
+          end={
+            <If when={props.host.view() && !props.host.view()?.error}>
+              <Switch testID="sharing-connect-switch" label={rows.connect.label()} checked={connect.on()} busy={connect.busy()} disabled={!connect.canSet()} onChange={(on) => void connect.set(on)} />
+            </If>
+          }>
+          <WayButtons control={connect} />
+        </HereRow>
       </If>
-      <If when={props.access?.tailnetAccess != null}>
-        <Switch testID="sharing-tailnet-direct" label={rows.tailnet.label()} checked={on()}
-          busy={change.busy()} disabled={on() && isOnly(props.env, route())} onChange={(next) => void change(next)} />
+      <If when={props.shows.tailnet}>
+        <HereRow entry={rows.tailnet} title={rows.tailnet.label()} line={tailnet.line()} testID="way-tailnet"
+          menu={endpoint() || props.access?.canConfigureServe ? () => (
+            <>
+              <If when={endpoint()}>
+                {(entry) => <MenuItem label={t("remote.route.copy")} description={address(entry().origin)} onSelect={() => copyText(entry().origin, "address")} testID="way-tailnet-copy" />}
+              </If>
+              <If when={props.access?.canConfigureServe}>
+                <MenuItem checkable="multiple" checked={served()} label={t("sharing.tailscale")} description={t("sharing.tailscaleHint")} onSelect={() => void serve(!served())} testID="sharing-tailscale" />
+              </If>
+            </>
+          ) : undefined}
+          end={
+            <If when={tailnet.canSet()}>
+              <Switch testID="sharing-tailnet-direct" label={rows.tailnet.label()} checked={tailnet.on()} busy={tailnet.busy()} onChange={(on) => void tailnet.set(on)} />
+            </If>
+          } />
       </If>
-    </WayRow>
-  );
-}
-
-const troubled = new Set<ConnectTunnelState | null | undefined>(["recovering", "unavailable"]);
-
-function ConnectRow(props: { env: EnvironmentView; host: ConnectHostState }) {
-  const local = () => props.env.envId === LOCAL;
-  const view = () => props.host.view();
-  const route = () => props.env.routes.find((entry) => entry.connect);
-  const link = linkSwitch(() => props.env.envId, props.host);
-  const missing = () => !local() && link.linked() && !route() && props.env.enabled;
-  const unused = sustained(missing, UNUSED);
-  const settling = useSettling();
-  const using = task(async () => {
-    if (!await link.signInFirst()) return;
-    await reportAsync(connectEnvironment(props.env.envId, ownDeviceName()));
-    refreshAccountMachines();
-  });
-  const refused = () => {
-    const code = view()?.error;
-    return code && code !== "localOwnerRequired" && code !== "insufficientScope" && code !== "unknownOp" ? code : undefined;
-  };
-  const approval = (required: boolean) => void props.host.apply(setConnectApproval(props.env.envId, required));
-  const toggle = async (on: boolean) => {
-    if (!on && !await confirmOff(props.env, rows.connect.label(), route())) return;
-    await link.toggle(on);
-    if (on) settling.begin();
-  };
-  const idle = () => {
-    if (local()) return t("connect.host.off");
-    return view()?.canLink === false ? t("ways.connectThere") : t("ways.connectHint");
-  };
-  const line = (): Line => {
-    const problem = link.problem();
-    if (problem) return { glyph: "warning", text: problem, loud: true };
-    if (signIn.busy() && link.toggle.busy()) return { glyph: "spin", text: t("ways.signingIn") };
-    if (link.toggle.busy()) return { glyph: "spin", text: link.checked() ? t("ways.turningOn") : t("ways.turningOff") };
-    const code = refused();
-    if (code) return { glyph: "warning", text: failureText(code), loud: true };
-    if (view()?.relayChanged) return { glyph: "warning", text: t("connect.relayChanged"), loud: true };
-    const known = link.off() ? undefined : route();
-    if (link.starting() && !known?.inUse) return { glyph: "spin", text: t("ways.starting") };
-    if (isUnlinked(props.env)) return { glyph: "warning", text: failureDetail("notLinked"), loud: true };
-    if (known) return settling.soften(routeLine(props.env, known));
-    if (!link.linked()) return { glyph: "idle", text: idle() };
-    if (troubled.has(view()?.tunnel)) return { glyph: "warning", text: t("connect.host.unreachable") };
-    if (local()) return { glyph: "success", text: t("connect.host.reachable") };
-    return unused() ? { glyph: "idle", text: t("ways.connectUnused") } : { glyph: "spin", text: t("ways.finding") };
-  };
-  return (
-    <WayRow entry={rows.connect} line={line()} testID="way-connect">
-      <If when={refused()}>
-        <Button variant="outline" label={t("remote.retry")} onPress={() => retryConnectHost(props.env.envId)} testID="sharing-connect-retry" />
-      </If>
-      <If when={unused() && link.linked()}>
-        <Button variant="outline" label={t("ways.use")} busy={using.busy()} disabled={using.busy()} onPress={() => void using()} testID="way-connect-use" />
-      </If>
-      <If when={route() || view()?.canChangePolicy}>
-        <RouteMenu env={props.env} route={route()} testID="way-connect">
-          <If when={view()?.canChangePolicy}>
-            <MenuItem checkable="multiple" checked={view()?.requireApproval === true} label={t("connect.requireApproval")} description={t("connect.requireApprovalHint")}
-              onSelect={() => approval(view()?.requireApproval !== true)} testID="sharing-connect-approval" />
-          </If>
-        </RouteMenu>
-      </If>
-      <If when={view() && !view()?.error}>
-        <Switch testID="sharing-connect-switch" label={rows.connect.label()} checked={link.checked()}
-          busy={link.toggle.busy()} disabled={link.disabled() || (link.checked() && isOnly(props.env, route()))} onChange={(on) => void toggle(on)} />
-      </If>
-    </WayRow>
-  );
-}
-
-function SpareRows(props: { env: EnvironmentView }) {
-  const routes = () => props.env.routes.filter((route) => !route.connect && spare.includes(route.network));
-  return (
-    <Each of={routes()} key={(route) => route.id}>
-      {(route) => (
-        <WayRow entry={rows.network} title={networkNames[route().network]()} line={routeLine(props.env, route())} testID={`way-${route().network}`}>
-          <RouteMenu env={props.env} route={route()} testID={`way-${route().network}`} />
-        </WayRow>
-      )}
-    </Each>
+      <If when={!props.access?.error ? props.access : undefined}>{(access) => <NetworkRow env={props.env} access={access()} />}</If>
+    </>
   );
 }
 
@@ -332,24 +295,23 @@ function NetworkRow(props: { env: EnvironmentView; access: HostAccessView }) {
     });
   });
   return (
-    <WayRow entry={rows.network} line={line()} testID="way-lan">
-      <If when={endpoint()}>
-        {(entry) => (
-          <RouteMenu env={props.env} testID="way-lan">
-            <MenuItem icon="copy" label={t("remote.route.copy")} onSelect={() => copyText(entry().origin, "address")} testID="way-lan-copy" />
-          </RouteMenu>
-        )}
-      </If>
-      <Switch testID="sharing-network" label={rows.network.label()} checked={aim.value() ?? network().enabled} busy={aim.value() !== null}
-        disabled={network().locked} onChange={(on) => void change(on)} />
-    </WayRow>
+    <HereRow entry={rows.network} title={rows.network.label()} line={line()} testID="way-lan"
+      menu={endpoint() ? () => (
+        <If when={endpoint()}>
+          {(entry) => <MenuItem label={t("remote.route.copy")} description={address(entry().origin)} onSelect={() => copyText(entry().origin, "address")} testID="way-lan-copy" />}
+        </If>
+      ) : undefined}
+      end={
+        <Switch testID="sharing-network" label={rows.network.label()} checked={aim.value() ?? network().enabled} busy={aim.value() !== null}
+          disabled={network().locked} onChange={(on) => void change(on)} />
+      } />
   );
 }
 
 function useRouteChecks(env: () => EnvironmentView) {
   const timer = pending();
   const checked = computed(() => env().envId !== LOCAL && env().connection === "online" && env().routes.length > 1
-    ? JSON.stringify([env().envId, ...env().routes.map((route) => route.id)]) : null);
+    ? JSON.stringify([env().envId, ...env().routes.map((route) => route.id).sort()]) : null);
   watch(checked, (key) => {
     if (!key) return;
     let done = 0;
@@ -366,22 +328,18 @@ function useRouteChecks(env: () => EnvironmentView) {
 export function Connections(props: { env: EnvironmentView; access: HostAccessView | undefined }) {
   const local = () => props.env.envId === LOCAL;
   const host = connectHostState(() => props.env.envId);
-  const online = () => props.env.connection === "online";
   const connect = () => connectConfigured() && (allows(props.env, "relayRead") || props.env.routes.some((route) => route.connect));
-  const tailnet = () => local() ? props.access?.canConfigureServe : online() || props.env.routes.some((route) => route.network === "tailnet" && !route.connect);
-  const network = () => local() && !props.access?.error ? props.access : undefined;
+  const network = () => local() && !props.access?.error && !!props.access;
   useRouteChecks(() => props.env);
   return (
     <If when={!local() || connect() || network()}>
       <View testID={`env-ways-${props.env.envId}`}>
-        <SettingGroup label={local() ? t("ways.titleHere") : t("ways.title")} testID="sharing-machine">
-          <If when={!local()}><SshRows env={props.env} /></If>
-          <If when={connect()}><ConnectRow env={props.env} host={host} /></If>
-          <If when={tailnet()}><TailscaleRow env={props.env} access={props.access} /></If>
-          <If when={!local()}><SpareRows env={props.env} /></If>
-          <If when={network()}>{(access) => <NetworkRow env={props.env} access={access()} />}</If>
+        <SettingGroup flat label={local() ? t("ways.titleHere") : t("ways.title")} testID="sharing-machine">
+          <If when={local()} else={<RemoteWays env={props.env} access={props.access} host={host} />}>
+            <HereWays env={props.env} access={props.access} host={host} shows={{ connect: connect(), tailnet: props.access?.canConfigureServe === true }} />
+          </If>
         </SettingGroup>
-        <View class="px-3 pt-2"><Txt size="small" tone="3">{local() ? t("ways.hintHere") : t("ways.hint")}</Txt></View>
+        <If when={local()}><View class={flatNote}><Txt size="small" tone="4">{t("ways.hintHere")}</Txt></View></If>
       </View>
     </If>
   );

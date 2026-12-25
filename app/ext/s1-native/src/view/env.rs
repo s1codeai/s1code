@@ -11,8 +11,8 @@ use crate::codes::{
     AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod,
     DiffColorScheme, DiffLayout, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
     OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind,
-    ProviderAuthStatus, ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode,
-    Transport, WorktreeSubmodules,
+    ProviderAuthStatus, ProviderState, ProviderStatusMessage, RouteNetwork,
+    SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -90,6 +90,7 @@ pub struct RouteView {
     pub last_outcome: Option<RouteOutcomeView>,
     pub learned: bool,
     pub in_use: bool,
+    pub switching: bool,
     pub id: String,
     pub origin: String,
     pub network: RouteNetwork,
@@ -150,28 +151,6 @@ pub struct SshTargetView {
 pub enum SshKind {
     Mdns,
     Tailscale,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum RouteNetwork {
-    Vpn,
-    Loopback,
-    Public,
-    Lan,
-    Tailnet,
-    Ssh,
-}
-impl From<s1_client_core::net::remote::RouteNetwork> for RouteNetwork {
-    fn from(network: s1_client_core::net::remote::RouteNetwork) -> Self {
-        use s1_client_core::net::remote::RouteNetwork as Network;
-        match network {
-            Network::Loopback => Self::Loopback,
-            Network::Vpn => Self::Vpn,
-            Network::Public => Self::Public,
-            Network::Lan => Self::Lan,
-            Network::Tailnet => Self::Tailnet,
-            Network::Ssh => Self::Ssh,
-        }
-    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum EnvironmentPhase {
@@ -376,6 +355,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
                 }),
                 learned: r.learned,
                 in_use: status.active_route.as_ref() == Some(&r.id),
+                switching: status.switching.as_ref() == Some(&r.id),
                 origin: r.origin.clone(),
                 network: r.network.into(),
             })

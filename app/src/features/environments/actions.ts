@@ -22,12 +22,13 @@ import { connectHosts, leaveConnectRoute } from "../../store/connect";
 import { environmentOf, environments, LOCAL, localEnvironment } from "../../store/session";
 import { signedIn } from "./accountState";
 import { isListed, leaveConnect } from "./connectHost";
-import { routeNetworkName } from "./presentation";
+import { wayName } from "./presentation";
+import { routeOrder, type Way, works } from "./ways";
 
-export type Way = "ssh" | "connect" | "link";
+export type AddWay = "ssh" | "connect" | "link";
 
 export type AddRequest = {
-  way?: Way;
+  way?: AddWay;
   host?: string;
   address?: string;
   to?: { envId: string; again?: boolean };
@@ -37,8 +38,8 @@ export type AddRequest = {
 export const addRequest = signal<AddRequest | null>(null);
 
 export const openAddMachine = () => addRequest.set({});
-export const openAddWay = (envId: string, way: Way) => addRequest.set({ way, to: { envId } });
-export const openSignInAgain = (envId: string, options: { way?: Way; host?: string; address?: string } = {}) =>
+export const openAddWay = (envId: string, way: AddWay) => addRequest.set({ way, to: { envId } });
+export const openSignInAgain = (envId: string, options: { way?: AddWay; host?: string; address?: string } = {}) =>
   addRequest.set({ ...options, to: { envId, again: true } });
 
 export function includesPairingCode(value: string) {
@@ -91,25 +92,32 @@ export function saveSshAlias(env: EnvironmentView, alias: string) {
   reportAsync(setEnvironmentSshAlias(env.envId, alias));
 }
 
-export function preferRoute(env: EnvironmentView, route: RouteView) {
-  const others = env.routes.filter((entry) => entry.id !== route.id).map((entry) => entry.id);
-  reportAsync(reorderEnvironmentRoutes(env.envId, [route.id, ...others]));
-}
+export const orderWays = (env: EnvironmentView, keys: readonly string[]) =>
+  reportAsync(reorderEnvironmentRoutes(env.envId, routeOrder(env.routes, keys)));
 
-export function withoutRoute(env: EnvironmentView, route: RouteView) {
-  const spare = env.routes.some((entry) => entry.id !== route.id && !entry.signInRefused && !entry.lastOutcome?.cause);
+export const preferWay = (env: EnvironmentView, way: Way) => orderWays(env, [way.key]);
+
+export function withoutWay(env: EnvironmentView, way: Way) {
+  const spare = env.routes.some((route) => !way.routes.some((own) => own.id === route.id) && works(route));
   return { body: spare ? t("ways.switches") : t("ways.strands"), destructive: !spare };
 }
 
-export async function removeRoute(env: EnvironmentView, route: RouteView) {
-  const way = routeNetworkName(route);
+async function dropRoutes(envId: string, routes: RouteView[]): Promise<ActionResult> {
+  for (const route of routes) {
+    const result = await disconnectResult(removeEnvironmentRoute(envId, route.id));
+    if (!result.ok) return result;
+  }
+  return { ok: true };
+}
+
+export async function removeWay(env: EnvironmentView, way: Way) {
   await confirmAndRun({
-    title: t("ways.removeTitle", { way }),
+    title: t("ways.removeTitle", { way: wayName(way.kind) }),
     target: { icon: "cloud", name: environmentName(env) },
-    body: route.inUse ? withoutRoute(env, route).body : t("ways.removeBody"),
+    body: way.routes.some((route) => route.inUse) ? withoutWay(env, way).body : t("ways.removeBody"),
     action: t("ways.remove"),
     destructive: true,
-  }, () => disconnectResult(removeEnvironmentRoute(env.envId, route.id)));
+  }, () => dropRoutes(env.envId, way.routes));
 }
 
 export function copyDiagnostics(env: EnvironmentView) {

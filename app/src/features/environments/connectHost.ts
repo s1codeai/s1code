@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { bridged, task } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
 import { connectHosts, linkConnectHost, releaseConnectHost, unlinkConnectHost } from "../../store/connect";
@@ -84,8 +84,13 @@ export function linkSwitch(envId: () => string, host: ConnectHostState) {
     const failed = host.failure();
     return failed ? failureText(failed.code) : undefined;
   };
+  const forget = () => batch(() => {
+    refusal.set(null);
+    host.failure.set(null);
+  });
   return {
     linked,
+    forget,
     off: () => finishing() || switchedOff.has(host.view()?.tunnel),
     toggle,
     signInFirst,

@@ -1,7 +1,7 @@
 import { BlockList } from "node:net";
 import { expect, test as base, type Page } from "@playwright/test";
 import { mapRpcFrames } from "../connect/session.mjs";
-import { changesTo, switchOf } from "./changes";
+import { changesTo, rowOf } from "./changes";
 import { observePeer, startPeer, type Peer } from "./daemon";
 import { closeAddMachine, connectedTo, deviceName, openMachines, pairFromMachines } from "./pairing";
 
@@ -156,30 +156,37 @@ test("loading access for a newly selected machine does not look like creating a 
   await expect(id("sharing-create")).toBeEnabled();
 });
 
-test("the Tailscale switch stays where it was put while the machine catches up", async ({ page, machines }) => {
+test("Tailscale shows as soon as it is added and leaves as soon as it is turned off, while the machine catches up", async ({ page, machines }) => {
   machines.runTailscale();
   await machines.add("Lab");
-  const toggle = machines.id("sharing-tailnet-direct");
-  await expect(toggle).not.toBeChecked();
-  const changes = await changesTo(page, switchOf, { row: "way-tailnet", toggle: "sharing-tailnet-direct" });
-  for (const on of [true, false]) {
-    const confirmed = machines.hold("remote.access");
-    await toggle.click();
-    const answer = await confirmed;
-    await expect(machines.id("way-tailnet")).toContainText(on ? "Turning on…" : "Direct and fast inside your Tailscale network");
-    await expect(toggle).toBeChecked({ checked: on });
-    answer();
-    await expect(machines.id("way-tailnet")).toContainText(on ? "On. Checking the connection…" : "Direct and fast inside your Tailscale network");
-  }
+  const { id, hold } = machines;
+  const row = id("way-tailnet");
+  const add = async () => {
+    await id("ways-add").click();
+    await expect(id("ways-add-tailnet")).toContainText("Direct and fast inside your Tailscale network");
+    await id("ways-add-tailnet").click();
+  };
+  await expect(id("way-loopback")).toContainText("In use");
+  await expect(row).toHaveCount(0);
+  const changes = await changesTo(page, rowOf, { row: "way-tailnet" });
+  let confirmed = hold("remote.access");
+  await add();
+  let answer = await confirmed;
+  await expect(row).toContainText("Turning on…");
+  answer();
+  await expect(row).toContainText("On. Checking the connection…");
+  confirmed = hold("remote.access");
+  await row.hover();
+  await id("way-tailnet-menu").click();
+  await id("way-tailnet-off").click();
+  answer = await confirmed;
+  await expect(row).toHaveCount(0);
+  answer();
   const steps = (await changes()).map((text) => text.replace("Tailscale", ""));
-  expect(steps).toEqual([
-    "off: Direct and fast inside your Tailscale network", "on: Turning on…", "on: On. Checking the connection…",
-    "off: Turning off…", "off: Direct and fast inside your Tailscale network",
-  ]);
+  expect(steps).toEqual(["gone", "Turning on…", "On. Checking the connection…", "Turning off…", "gone"]);
   machines.runTailscale(false);
-  await toggle.click();
-  await expect(machines.id("way-tailnet")).toContainText("Needs Tailscale running on that machine");
-  await expect(toggle).toBeChecked();
+  await add();
+  await expect(row).toContainText("Needs Tailscale running on that machine");
 });
 
 test("a failed link lookup is not displayed as zero grants and refresh recovers it", async ({ page, machines }) => {

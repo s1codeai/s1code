@@ -1,8 +1,8 @@
 import type { JSX } from "nsh";
 import { isNarrow } from "../../../ui/layout";
-import type { Way } from "../actions";
+import type { AddWay } from "../actions";
 
-export type Added = { envId: string; name: string; known: boolean; way: Way; note?: string };
+export type Added = { envId: string; name: string; known: boolean; way: AddWay; note?: string };
 
 export type WayContext = {
   expected: () => string | undefined;

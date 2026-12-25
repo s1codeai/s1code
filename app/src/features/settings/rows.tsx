@@ -140,16 +140,16 @@ export function SegmentedRow<V extends string>(props: ControlRow & { testID: str
   );
 }
 
-export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
+export function Target(props: { entry: SettingEntry; testID?: string; class?: string; children: JSX.Element }) {
   const ref = focusOnRequest(() => props.entry.id, litRow);
   return (
     <View
-      testID={`settings-row-${props.entry.id}`}
+      testID={props.testID ?? `settings-row-${props.entry.id}`}
       ref={ref}
       focusable={litRow() === props.entry.id}
       onBlur={() => leaveRow(props.entry.id)}
       accessibilityLabel={props.entry.label()}
-      class={`-mx-2 px-2 ${corner.row} ${targetFocus}`}
+      class={`${props.class ?? "-mx-2 px-2"} ${corner.row} ${targetFocus}`}
     >
       {props.children}
     </View>

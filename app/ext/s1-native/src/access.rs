@@ -1,10 +1,9 @@
 use crate::{
     actions,
     bridge::{ActionResult, Bridge},
-    codes::{AccessLevel, FailureCode, PairingScope, PeerAccess},
+    codes::{AccessLevel, FailureCode, PairingScope, PeerAccess, RouteNetwork},
     live::remote,
     rpc::{self, Fallible},
-    view::env::RouteNetwork,
 };
 use nsh_core::prelude::*;
 use qrcode::{QrCode, render::svg};

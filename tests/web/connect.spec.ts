@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { fakeRelay } from "../connect/relay.mjs";
 import { mapRpcFrames } from "../connect/session.mjs";
-import { changesTo, shownOf, switchOf } from "./changes";
+import { changesTo, rowOf, shownOf } from "./changes";
 import { observePeer, startPeer, type Peer } from "./daemon";
 import { closeAddMachine, openMachines, pairFromMachines } from "./pairing";
 
@@ -103,7 +103,12 @@ const allScopes = [
   "preview:forward", "source-control:write", "filesystem:read", "filesystem:write",
 ];
 
-test("the S1 Connect switch signs in, shows progress and turns on while the relay registers the machine", async ({ page }) => {
+const addConnect = async (page: Page) => {
+  await page.getByTestId("ways-add").click();
+  await page.getByTestId("ways-add-connect").click();
+};
+
+test("adding S1 Connect signs in and shows progress while the relay registers the machine", async ({ page }) => {
   const registering = Promise.withResolvers<void>();
   const allowRegister = Promise.withResolvers<void>();
   const relay = await fakeRelay({ approveDevice: true });
@@ -125,19 +130,20 @@ test("the S1 Connect switch signs in, shows progress and turns on while the rela
 
     await expect(page.getByTestId("connect-account")).toHaveCount(0);
     const state = page.getByTestId("way-connect");
-    const toggle = page.getByTestId("sharing-connect-switch");
-    await expect(toggle).not.toBeChecked();
-    await expect(toggle).toBeEnabled();
-    await toggle.click();
+    await expect(page.getByTestId("way-loopback")).toContainText("In use");
+    await expect(state).toHaveCount(0);
+    await addConnect(page);
     await registering.promise;
     await expect(page.getByTestId("connect-account")).toBeVisible();
     await expect(state).toContainText("Turning on…");
-    await expect(toggle).toBeChecked();
+    await expect(page.getByTestId("way-connect-menu")).toHaveCount(0);
     allowRegister.resolve();
     await expect(state).toContainText("Ready", { timeout: 15_000 });
-    await expect(toggle).toBeChecked();
-    await expect(toggle).toBeEnabled();
+    await expect(page.getByTestId("way-connect-menu")).toHaveCount(1);
     await expect(page.getByTestId("way-loopback")).toContainText("In use");
+    await page.getByTestId("ways-add").click();
+    await expect(page.getByTestId("ways-add-link")).toBeVisible();
+    await expect(page.getByTestId("ways-add-connect")).toHaveCount(0);
   } finally {
     allowRegister.resolve();
     await peer.stop();
@@ -341,39 +347,43 @@ test("turning S1 Connect off and on again shows each step once and no error", as
     await openMachines(page);
     const line = peer.command("pair", ...allScopes.flatMap((scope) => ["--scope", scope])).split("\n").find((entry) => entry.startsWith("Pairing URL: "));
     await pairFromMachines(page, line!.slice("Pairing URL: ".length));
-    const toggle = id("sharing-connect-switch");
-    await toggle.click();
-    await expect(id("way-connect")).toContainText("Ready", { timeout: 20_000 });
-    const texts = await changesTo(page, switchOf, { row: "way-connect", toggle: "sharing-connect-switch" });
-    await toggle.click();
-    await expect(id("way-connect")).toContainText("Reach it from any network");
+    const row = id("way-connect");
+    const turnOff = async () => {
+      await row.hover();
+      await id("way-connect-menu").click();
+      await id("way-connect-off").click();
+    };
+    await addConnect(page);
+    await expect(row).toContainText("Ready", { timeout: 20_000 });
+    const texts = await changesTo(page, rowOf, { row: "way-connect" });
+    await turnOff();
+    await expect(row).toHaveCount(0);
     await expect.poll(() => tunnelOf(peer), { timeout: 15_000 }).toBe("unlinked");
-    await toggle.click();
-    await expect(id("way-connect")).toContainText("Ready", { timeout: 20_000 });
-    await expect(toggle).toBeChecked();
-    const onTheWay = ["on: Almost ready…", "on: On. Checking the connection…"];
+    await addConnect(page);
+    await expect(row).toContainText("Ready", { timeout: 20_000 });
+    const onTheWay = ["Almost ready…", "On. Checking the connection…"];
     const steps = (await texts()).map((text) => text.replace("S1 Connect", "")).filter((step) => !onTheWay.includes(step));
-    expect(steps).toEqual(["on: Ready", "off: Turning off…", "off: Reach it from any network", "on: Turning on…", "on: Ready"]);
+    expect(steps).toEqual(["Ready", "Turning off…", "gone", "Turning on…", "Ready"]);
 
     await id("connect-account").click();
     await id("connect-sign-out").click();
     await expect(id("connect-account")).toHaveCount(0);
-    await expect(toggle).toBeChecked();
-    const signedOut = await changesTo(page, switchOf, { row: "way-connect", toggle: "sharing-connect-switch" });
-    await toggle.click();
-    await expect(id("way-connect")).toContainText("Reach it from any network");
+    await expect(row).toBeVisible();
+    await turnOff();
+    await expect(row).toHaveCount(0);
     expect(await tunnelOf(peer)).toBe("unlink_pending");
     await page.route(`${relay.issuer}/oauth/device_authorization*`, (route) => route.abort());
-    await toggle.click();
-    await expect(id("way-connect")).toContainText("S1 Connect can’t be reached right now");
-    await expect(toggle).not.toBeChecked();
+    await addConnect(page);
+    await expect(row).toContainText("S1 Connect can’t be reached right now");
+    await row.hover();
+    await id("way-connect-menu").click();
+    await id("way-connect-give-up").click();
+    await expect(row).toHaveCount(0);
+    await addConnect(page);
+    await expect(row).toContainText("S1 Connect can’t be reached right now");
     await page.unroute(`${relay.issuer}/oauth/device_authorization*`);
-    await toggle.click();
-    await expect(id("way-connect")).toContainText("Ready", { timeout: 20_000 });
-    await expect(toggle).toBeChecked();
-    expect((await signedOut()).filter((text) => text.startsWith("off:")).map((text) => text.replace("S1 Connect", ""))).toEqual([
-      "off: Turning off…", "off: Reach it from any network", "off: S1 Connect can’t be reached right now",
-    ]);
+    await id("way-connect-again").click();
+    await expect(row).toContainText("Ready", { timeout: 20_000 });
   } finally {
     await peer.stop();
     relay.close();

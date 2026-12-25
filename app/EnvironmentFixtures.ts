@@ -2,7 +2,7 @@ import type { RelayAvailability } from "./src/features/environments/map/relayAva
 import type { ConnectEnvironmentView, EnvironmentView, RouteView } from "./src/store/types";
 
 const route = (id: string, network: RouteView["network"], fields: Partial<RouteView> = {}): RouteView => ({
-  id, network, origin: `https://${id}.example`, connect: false, inUse: false, signInRefused: false, learned: false,
+  id, network, origin: `https://${id}.example`, connect: false, inUse: false, switching: false, signInRefused: false, learned: false,
   ...fields,
 });
 

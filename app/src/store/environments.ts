@@ -1,5 +1,5 @@
 import { Client } from "s1-native";
-import type { ActionResult, ComputerAccess, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, SshPromptView, SshStage } from "./types";
+import type { ActionResult, ComputerAccess, CreatePairingOptions, HostAccessView, IssuedPairingLink, LinkedThreadView, MoveInput, ThreadRef, PairingPreview, PeerAccess, RouteNetwork, SshPromptView, SshStage } from "./types";
 
 const blankToNull = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -29,6 +29,7 @@ export const renameEnvironment = (envId: string, name: string): Promise<ActionRe
 export const setEnvironmentPinned = (envId: string, pinned: boolean): Promise<ActionResult> => Client.setEnvironmentPinned(envId, pinned);
 export const setEnvironmentEnabled = (envId: string, enabled: boolean): Promise<ActionResult> => Client.setEnvironmentEnabled(envId, enabled);
 export const setEnvironmentSshAlias = (envId: string, alias: string): Promise<ActionResult> => Client.setEnvironmentSshAlias(envId, blankToNull(alias));
+export const placeForRoute = (envId: string, network: RouteNetwork, connect: boolean): number => Client.placeForRoute(envId, network, connect);
 export const reorderEnvironmentRoutes = (envId: string, routeIds: string[]): Promise<ActionResult> => Client.reorderEnvironmentRoutes(envId, routeIds);
 export const removeEnvironmentRoute = (envId: string, routeId: string): Promise<ActionResult> => Client.removeEnvironmentRoute(envId, routeId);
 export const hostAccess = (envId: string): Promise<HostAccessView> => Client.hostAccess(envId);

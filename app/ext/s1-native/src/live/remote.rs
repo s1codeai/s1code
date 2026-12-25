@@ -900,16 +900,22 @@ fn keeps_connection(id: &str, edit: &remote::CatalogEdit) -> bool {
         remote::CatalogEdit::Enabled(_) => false,
         remote::CatalogEdit::RemoveRoute(id) => active.is_some_and(|(route, ..)| &route != id),
         remote::CatalogEdit::LeaveConnect => active.is_some_and(|(.., connect)| !connect),
-        remote::CatalogEdit::Order(order) => active.is_some_and(|(route, ..)| {
-            order.first().is_some_and(|first| {
-                *first == route || remote::network(first) != remote::RouteNetwork::Ssh
-            })
-        }),
+        remote::CatalogEdit::Order(_) => active.is_some(),
     }
 }
 
 pub(crate) fn network_available() -> bool {
     ONLINE.get()
+}
+
+pub(crate) fn place_for(id: &str, network: remote::RouteNetwork, connect: bool) -> u32 {
+    STATE.with_borrow(|s| {
+        let live = s.slots.get(id).and_then(|live| live.remote.as_ref());
+        live.map_or(0, |entry| {
+            let place = entry.status.place_for(network, connect);
+            u32::try_from(place).unwrap_or(u32::MAX)
+        })
+    })
 }
 
 pub fn survey(id: &str) {
@@ -1072,8 +1078,9 @@ fn apply_link(
     (changed, connected)
 }
 
-fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
+fn apply_remote(live: &mut Live, mut status: Status) -> Option<(bool, bool)> {
     let remote = live.remote.as_mut()?;
+    status.keep_later_edits(&remote.status);
     let online = status.phase == Phase::Connected
         && (remote.status.phase != Phase::Connected
             || remote.status.connection_epoch != status.connection_epoch);
@@ -1323,7 +1330,11 @@ mod tests {
                 .await
                 .ok
         );
+        let mut late = row(&[ssh]).status();
+        late.phase = Phase::Connected;
+        late.active_route = Some(ssh.into());
         let (routes, current) = super::super::with_live(id, |live| {
+            apply_remote(live, late).unwrap();
             let status = &live.remote.as_ref().unwrap().status;
             (status.routes.len(), live.generation)
         })
@@ -1351,7 +1362,7 @@ mod tests {
         });
         assert_eq!(over_connect(), Some(true));
         assert!(!keeps(remote::CatalogEdit::LeaveConnect));
-        assert!(!keeps(remote::CatalogEdit::Order(vec![
+        assert!(keeps(remote::CatalogEdit::Order(vec![
             ssh.into(),
             relay.into()
         ])));

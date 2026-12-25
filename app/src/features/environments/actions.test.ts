@@ -1,18 +1,18 @@
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import { remote } from "../../../EnvironmentFixtures";
-import type { EnvironmentView, RouteView } from "../../store/types";
-import { withoutRoute, worksOnlyThere } from "./actions";
+import type { EnvironmentView } from "../../store/types";
+import { withoutWay, worksOnlyThere } from "./actions";
+import { type Way, waysOf, works } from "./ways";
 
 const studio = remote.find((env) => env.envId === "studio") as EnvironmentView;
-const used = studio.routes.find((route) => route.inUse) as RouteView;
-const works = (route: RouteView) => !route.signInRefused && !route.lastOutcome?.cause;
+const used = waysOf(studio.routes).find((way) => way.routes.some((route) => route.inUse)) as Way;
 
 test("leaving the way in use says whether another one can take over", () => {
-  expect(withoutRoute(studio, used)).toEqual({ body: t("ways.switches"), destructive: false });
-  const failing = studio.routes.filter((route) => route === used || !works(route));
+  expect(withoutWay(studio, used)).toEqual({ body: t("ways.switches"), destructive: false });
+  const failing = studio.routes.filter((route) => used.routes.includes(route) || !works(route));
   expect(failing.length).toBeGreaterThan(1);
-  expect(withoutRoute({ ...studio, routes: failing }, used)).toEqual({ body: t("ways.strands"), destructive: true });
+  expect(withoutWay({ ...studio, routes: failing }, used)).toEqual({ body: t("ways.strands"), destructive: true });
 });
 
 test("a link to the machine's own address is recognised in every form it can be pasted", () => {

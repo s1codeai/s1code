@@ -70,8 +70,11 @@ test("remote access separates browsing, settings changes and device administrati
     await expect(permissions).toContainText("Custom");
     await id("sharing-devices").click();
     await expect(id("sharing-clients")).toContainText(deviceName + " (this device)");
-    await expect(id("sharing-connect-switch")).toHaveCount(0);
-    await expect(id("sharing-tailnet-direct")).toHaveCount(0);
+    await id("ways-add").click();
+    await expect(id("ways-add-link")).toBeVisible();
+    await expect(id("ways-add-connect")).toHaveCount(0);
+    await expect(id("ways-add-tailnet")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(id("sharing-create")).toHaveCount(0);
     await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
     await id("settings-nav-browser").click();
@@ -148,11 +151,15 @@ test("a remote machine can be renamed, pinned, switched off and shared from Mach
     await expect(status).toHaveText(/^Connected · /);
     await expect(id(`env-map-wire-${envId}-up`)).toHaveCount(1);
     const ways = id(`env-ways-${envId}`);
-    await expect(ways.getByTestId("way-loopback")).toContainText("In use. The only way to reach it so far");
+    await expect(ways.getByTestId("way-loopback")).toContainText("In use");
+    await expect(page.getByTestId(/^ways-grip-/)).toHaveCount(0);
+    await ways.getByTestId("way-loopback").hover();
     await ways.getByTestId("way-loopback-menu").click();
-    await expect(id("way-loopback-remove")).toBeDisabled();
-    await page.keyboard.press("Escape");
+    await expect(id("way-loopback-copy")).toBeVisible();
+    await expect(id("way-loopback-first")).toHaveCount(0);
     await expect(id("way-loopback-remove")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(id("way-loopback-copy")).toHaveCount(0);
 
     await id(`env-remote-menu-${envId}`).click();
     await id(`env-remote-rename-${envId}`).click();

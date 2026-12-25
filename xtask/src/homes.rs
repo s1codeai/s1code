@@ -59,6 +59,15 @@ const HOMES: &[Home] = &[
         fix: "take heights, corners and icon sizes from `control` and `corner` in app/src/ui/control.ts and give one row one height with ControlRow from app/src/ui/ControlRow.tsx",
     },
     Home {
+        name: "sortable-list",
+        pattern: r"\bfunction (?:\w*Sortable\w*|dropPlace|pendingOrder)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Sortable.tsx", "app/src/lib/reorder.ts"],
+        fix: "let people reorder rows with Sortable from app/src/ui/Sortable.tsx",
+    },
+    Home {
         name: "split-button",
         pattern: r"\bfunction \w*Split(?:Row|Button)\b",
         scan: APP,
@@ -1929,6 +1938,7 @@ mod tests {
         for (name, source) in [
             ("control-table", "export const control = { 28: row };"),
             ("split-button", "function MergeSplitButton(props) {}"),
+            ("sortable-list", "function SortableQueue(props) {}"),
             ("pairing-invite", "export function followInvite(id) {}"),
             ("computer-invite", "await waitForComputer(id);"),
             ("connect-link-switch", "await unlinkConnectHost(envId);"),

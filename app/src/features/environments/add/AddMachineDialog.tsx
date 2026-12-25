@@ -19,7 +19,7 @@ import { Txt } from "../../../ui/Txt";
 import { startProjectIn } from "../../newthread/actions";
 import { openMachine, openMachineAgents } from "../../settings/navigation";
 import { finishComputerSetup } from "../../welcome/visit";
-import { type AddRequest, addRequest, receivePairingLinks, sshAvailable, trackRemovals, type Way } from "../actions";
+import { type AddRequest, addRequest, type AddWay, receivePairingLinks, sshAvailable, trackRemovals } from "../actions";
 import { routeNetworkName } from "../presentation";
 import { connectWay } from "./ConnectWay";
 import { linkWay } from "./LinkWay";
@@ -28,22 +28,22 @@ import { type Added, formHeight, type WayContext, type WayView } from "./way";
 
 const headHeight = 60;
 
-const labels: Record<Way, () => string> = {
+const labels: Record<AddWay, () => string> = {
   ssh: () => t("route.ssh"),
   connect: () => t("connect.title"),
   link: () => t("add.way.link"),
 };
 
-const hints: Record<Way, () => string> = {
+const hints: Record<AddWay, () => string> = {
   ssh: () => t("add.way.sshHint"),
   connect: () => t("add.way.connectHint"),
   link: () => t("add.way.linkHint"),
 };
 
-const icons: Record<Way, IconName> = { ssh: "terminal", connect: "cloud", link: "web" };
+const icons: Record<AddWay, IconName> = { ssh: "terminal", connect: "cloud", link: "web" };
 
-function openWays(request: AddRequest): Way[] {
-  const ways: Way[] = [];
+function openWays(request: AddRequest): AddWay[] {
+  const ways: AddWay[] = [];
   if (sshAvailable()) ways.push("ssh");
   if (connectConfigured() && (!request.to || request.to.again)) ways.push("connect");
   ways.push("link");
@@ -99,9 +99,9 @@ function AddMachineDialog(props: { request: AddRequest }) {
   const ways = openWays(request);
   const reached = new Set(untracked(remoteEnvironments).filter((env) => env.connection === "online").map((env) => env.envId));
   const chosen = request.incoming || request.address ? "link" : request.way;
-  const way = signal<Way>(chosen && ways.includes(chosen) ? chosen : ways[0] ?? "link");
+  const way = signal<AddWay>(chosen && ways.includes(chosen) ? chosen : ways[0] ?? "link");
   const added = signal<Added | null>(null);
-  const contextOf = (kind: Way): WayContext => ({
+  const contextOf = (kind: AddWay): WayContext => ({
     expected: () => request.to?.envId,
     active: () => way() === kind && !added(),
     ready: ({ envId, name, note }) => {
@@ -110,7 +110,7 @@ function AddMachineDialog(props: { request: AddRequest }) {
       added.set({ envId, name: name ?? t("env.remote"), known: reached.has(envId), way: kind, note });
     },
   });
-  const views: Record<Way, WayView> = {
+  const views: Record<AddWay, WayView> = {
     ssh: sshWay(contextOf("ssh"), { host: request.host }),
     connect: connectWay(contextOf("connect")),
     link: linkWay(contextOf("link"), { address: request.address, incoming: request.incoming, alone: ways.length === 1 }),

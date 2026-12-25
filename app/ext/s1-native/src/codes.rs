@@ -149,6 +149,18 @@ mirror!(
     }
 );
 
+use s1_client_core::net::remote as routes;
+mirror!(
+    RouteNetwork = routes::RouteNetwork {
+        Vpn,
+        Loopback,
+        Public,
+        Lan,
+        Tailnet,
+        Ssh
+    }
+);
+
 use s1_client_core::outbox;
 mirror!(
     Delivery = outbox::Delivery {

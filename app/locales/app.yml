@@ -616,6 +616,18 @@ list.dot:
   en: "·"
   zh-CN: "·"
 
+list.drag:
+  en: "Drag to reorder"
+  zh-CN: "拖动调整顺序"
+
+list.order:
+  en: "Order of %{name}"
+  zh-CN: "%{name} 的顺序"
+
+list.place:
+  en: "%{place} of %{count}"
+  zh-CN: "第 %{place} 个，共 %{count} 个"
+
 delegation.group.one:
   en: "%{count} subagent"
   zh-CN: "%{count} 个子智能体"
@@ -7456,10 +7468,6 @@ remote.pair.codePlaceholder:
   en: "ABCD2345EFGH"
   zh-CN: "ABCD2345EFGH"
 
-remote.route.learnedHint:
-  en: "Provided by the machine itself"
-  zh-CN: "由机器自动提供"
-
 remote.route.menu:
   en: "Connection actions"
   zh-CN: "连接方式操作"
@@ -13449,8 +13457,16 @@ ways.titleHere:
   zh-CN: "其他设备如何连接这台电脑"
 
 ways.hint:
-  en: "s1code uses the best one and switches on its own if it drops."
-  zh-CN: "s1code 会选用最合适的方式，断开时自动切换。"
+  en: "Top first, falls back on its own"
+  zh-CN: "越靠上越优先，断开时自动切换"
+
+ways.add:
+  en: "Add a connection"
+  zh-CN: "添加连接方式"
+
+ways.linkHint:
+  en: "Paste an invitation from that machine"
+  zh-CN: "粘贴那台机器给出的邀请链接"
 
 ways.hintHere:
   en: "A new device still needs your invitation or your account."
@@ -13465,12 +13481,16 @@ ways.inUse:
   zh-CN: "使用中"
 
 ways.onlyOne:
-  en: "In use. The only way to reach it so far"
-  zh-CN: "使用中，目前只有这一种方式"
+  en: "The only way to reach it so far"
+  zh-CN: "目前只有这一种方式能连上"
 
 ways.ready:
   en: "Ready"
   zh-CN: "可用"
+
+ways.switching:
+  en: "Switching…"
+  zh-CN: "正在切换…"
 
 ways.untried:
   en: "Not connected"
@@ -13511,10 +13531,6 @@ ways.strands:
 ways.signIn:
   en: "Sign in again"
   zh-CN: "重新登录"
-
-ways.setUp:
-  en: "Set up"
-  zh-CN: "设置"
 
 ways.sshHint:
   en: "Sign in with a username and password or key"
@@ -13575,6 +13591,18 @@ ways.connectUnused:
 ways.use:
   en: "Use"
   zh-CN: "使用"
+
+ways.giveUp:
+  en: "Cancel adding"
+  zh-CN: "取消添加"
+
+ways.turnOffWay:
+  en: "Turn off %{way}"
+  zh-CN: "关闭 %{way}"
+
+ways.turnOffHint:
+  en: "For every device"
+  zh-CN: "对所有设备生效"
 
 ways.turnOffTitle:
   en: "Turn off %{way}?"

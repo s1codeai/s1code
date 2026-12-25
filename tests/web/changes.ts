@@ -15,5 +15,4 @@ export async function changesTo<T>(page: Page, read: (ids: Ids) => T, ids: Ids) 
 export const shownOf = (ids: Ids) =>
   Object.keys(ids).filter((name) => document.querySelector(`[data-testid="${ids[name]}"]`));
 
-export const switchOf = (ids: Ids) =>
-  `${document.querySelector(`[data-testid="${ids.toggle}"]`)?.getAttribute("aria-checked") === "true" ? "on" : "off"}: ${document.querySelector(`[data-testid="${ids.row}"]`)?.textContent ?? "gone"}`;
+export const rowOf = (ids: Ids) => document.querySelector(`[data-testid="${ids.row}"]`)?.textContent ?? "gone";

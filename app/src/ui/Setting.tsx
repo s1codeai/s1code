@@ -35,18 +35,18 @@ export function SettingsHeader(props: { title?: string; description?: string; le
   );
 }
 
-export function SettingGroup(props: { raised?: boolean; label?: string; trailing?: JSX.Element; testID?: string; children: JSX.Element }) {
+export function SettingGroup(props: { raised?: boolean; flat?: boolean; label?: string; trailing?: JSX.Element; testID?: string; children: JSX.Element }) {
   return (
     <View testID={props.testID} class="w-full">
       <If when={props.label || props.trailing} else={<View class="h-5" />}>
-        <View class="min-h-7 flex-row items-end gap-2" classList={{ "pt-6 pb-2": !props.raised, "pt-5 pb-2.5": props.raised }}>
+        <View class="min-h-7 flex-row items-end gap-2" classList={{ "pt-6 pb-2": !props.raised && !props.flat, "pt-6 pb-0.5": props.flat, "pt-5 pb-2.5": props.raised }}>
           <Txt size={props.raised ? "ui" : "small"} tone={props.raised ? "1" : "3"} weight={props.raised ? "medium" : "normal"} grow lines={1}>{props.label ?? ""}</Txt>
           <If when={props.trailing}>
             <ControlRow height={24} spacing="buttons" class="h-6 -my-0.75">{props.trailing}</ControlRow>
           </If>
         </View>
       </If>
-      <SettingCard raised={props.raised}>{props.children}</SettingCard>
+      <If when={props.flat} else={<SettingCard raised={props.raised}>{props.children}</SettingCard>}>{props.children}</If>
     </View>
   );
 }
