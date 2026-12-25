@@ -2,7 +2,7 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, Target } from "../rows";
 import { prefs, setPref, updatePrefs } from "../prefs";
-import { agentsIn, environments, LOCAL, localEnvironment } from "../../../store/session";
+import { agentsIn, environments, localEnvironment } from "../../../store/session";
 import {
   appBuildInfo, displayAppVersion, setUpdateChannel, updateMachine, updates,
 } from "../../../store/updates";
@@ -15,12 +15,13 @@ import { warningStatus, type Status } from "../../../ui/Status";
 import { Txt } from "../../../ui/Txt";
 import { environmentName } from "../../../shared/names";
 import { currentDaemonInfo } from "../daemon";
+import { closeSettings } from "../navigation";
 import { reveal } from "../../../shared/feedback";
 import { noticeTargets, runClock, updateRows, updateStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
 import { appVersions, updateChannel } from "../../updates/presentation";
 import { UpdateButton, UpdateMachines, UpdateNotes } from "../../updates/UpdatePanel";
 import { formatAge } from "../../../i18n/format";
-import { openWelcome } from "../../welcome/visit";
+import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
 import { problemText, recentProblems } from "../../../lib/problems";
 
@@ -153,7 +154,10 @@ export function AboutPage() {
         />
         <If when={localEnvironment()}>
           <Row entry={setup} description={t("welcome.reopenHint")}>
-            <Button variant="outline" label={t("welcome.reopen")} onPress={() => openWelcome("about", LOCAL)} testID="about-open-welcome" />
+            <Button variant="outline" label={t("welcome.reopen")} onPress={() => {
+              closeSettings();
+              openWelcome();
+            }} testID="about-open-welcome" />
           </Row>
         </If>
       </SettingGroup>

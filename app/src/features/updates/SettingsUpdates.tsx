@@ -31,7 +31,7 @@ export function ProviderUpdateButton() {
   return (
     <If when={agents().some((agent) => agent.oneClick || updating(agent))}>
       <Button testID="agents-update-all" label={t("updates.updateAll")} icon="arrow-down" variant="outline"
-        disabled={updateBusy() || !agents().some((agent) => agent.oneClick && !updating(agent))} onPress={() => updateProviders()} />
+        disabled={updateBusy() || !agents().some((agent) => agent.oneClick && !updating(agent))} onPress={() => void updateProviders()} />
     </If>
   );
 }
@@ -101,7 +101,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
         </If>
       }>
         <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy() || busy()}
-          onPress={() => updateProviders(props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${id()}`} />
+          onPress={() => void updateProviders(props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${id()}`} />
       </If>
     </SettingRow>
   );

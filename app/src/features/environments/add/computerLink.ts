@@ -7,7 +7,6 @@ import { hostAccess, inviteComputer, setTailnetAccess, waitForComputer } from ".
 import { environmentOf, LOCAL } from "../../../store/session";
 import type { ActionResult, HostAccessView, IssuedPairingLink } from "../../../store/types";
 import { openMachine } from "../../settings/navigation";
-import { finishComputerSetup } from "../../welcome/visit";
 import { refreshAccess } from "../accessRevision";
 
 const current = signal<IssuedPairingLink | null>(null);
@@ -28,7 +27,6 @@ async function receive(id: string) {
   refreshAccess();
   answer.set(result);
   const env = result.id;
-  if (result.ok && env) finishComputerSetup();
   if (computerLinkShown()) return;
   if (result.ok && env) pairedNotice(environmentOf(env)?.label ?? t("env.remote"), () => openMachine(env));
   else if (!result.ok && result.code !== "permissionExpired") noticeFailed(() => t("machines.returnFailed"));

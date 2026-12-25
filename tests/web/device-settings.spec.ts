@@ -53,9 +53,9 @@ test("a failed preference save rolls back the switch and cannot leak into anothe
 test("unreadable preferences can be retried without overwriting the old values", async ({ page }) => {
   await blockPreferences(page);
   await page.goto("/");
-  await expect(page.getByTestId("welcome-retry")).toBeVisible();
+  await expect(page.getByTestId("storage-retry")).toBeVisible();
   await page.evaluate(() => document.documentElement.setAttribute("data-read-enabled", ""));
-  await page.getByTestId("welcome-retry").click();
+  await page.getByTestId("storage-retry").click();
   await page.getByTestId("nav-settings").click();
   await expect(page.getByTestId("setting-notify-done")).toBeChecked();
   await expect(page.getByTestId("setting-time-format")).toContainText("24");
@@ -69,8 +69,8 @@ test("unreadable preferences can be retried without overwriting the old values",
 test("a damaged preference file remains available for recovery after entering the workspace", async ({ page }) => {
   await page.addInitScript((key) => localStorage.setItem(key, "{"), prefsKey);
   await page.goto("/");
-  await expect(page.getByTestId("welcome-retry")).toBeVisible();
-  await page.getByTestId("welcome-continue").click();
+  await expect(page.getByTestId("storage-retry")).toBeVisible();
+  await page.getByTestId("storage-continue").click();
   await page.getByTestId("nav-settings").click();
   const toggle = page.getByTestId("setting-notify-done");
   await toggle.click();
@@ -231,7 +231,7 @@ test("retrying after entering the workspace restores preferences without replaci
   await blockPreferences(page);
   const id = (name: string) => page.getByTestId(name);
   await page.goto("/");
-  await id("welcome-continue").click();
+  await id("storage-continue").click();
   await id("nav-new").click();
   const composer = id("new-input").locator("textarea");
   await composer.fill("This draft was typed while storage was unavailable.");

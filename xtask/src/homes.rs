@@ -1622,6 +1622,19 @@ const HOMES: &[Home] = &[
         fix: "use `failureSlot`, `pressing` and `FailureMark` from app/src/ui/failure.tsx to show a failure on the control that caused it",
     },
     Home {
+        name: "landing-sentence",
+        pattern: r"\bfunction (?:Sentence|createPen|ReturnKey|LandingPage)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/ui/Sentence.tsx",
+            "app/src/ui/ReturnKey.tsx",
+            "app/src/ui/Landing.tsx",
+        ],
+        fix: "write a page as one sentence with `Sentence` and `createPen` from app/src/ui/Sentence.tsx, `ReturnKey` from app/src/ui/ReturnKey.tsx and `LandingPage` from app/src/ui/Landing.tsx",
+    },
+    Home {
         name: "checkout-removal",
         pattern: r"\bremoveWorktree\(",
         scan: APP,
@@ -1968,6 +1981,8 @@ mod tests {
             ("thread-tools", "export function toggleThreadWorkbench() {}"),
             ("context-ring", "export function MeterGlyph() {}"),
             ("context-ring", "export function GaugeArc() {}"),
+            ("landing-sentence", "export function ReturnKey(props) {}"),
+            ("landing-sentence", "function createPen() {}"),
             ("checkout-removal", "await removeWorktree(path, envId);"),
             (
                 "review-draft-submit",

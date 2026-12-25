@@ -1,4 +1,4 @@
-import { platform } from "nsh";
+import { localeSettings, platform } from "nsh";
 import { devicePreference } from "../lib/persisted";
 import { logProblem } from "../lib/problems";
 import { setLocale, t, type LocaleTag } from "nsh/i18n";
@@ -43,10 +43,23 @@ export function desktopText(key: keyof typeof desktopLabels, locale?: LocaleTag)
 
 export type LocaleChoice = "en" | "zh-CN" | "system";
 
-const choice = devicePreference<LocaleChoice>("locale", "en", {
+export function languageFor(languages: readonly string[]): LocaleTag {
+  const known = languages.find((tag) => /^(en|zh)(-|$)/i.test(tag));
+  if (!known) return "en";
+  return /^zh/i.test(known) ? "zh-CN" : known;
+}
+
+function systemLocale(): LocaleTag {
+  setLocale(null);
+  return languageFor(localeSettings().languages);
+}
+
+const apply = (next: LocaleChoice) => setLocale(next === "system" ? systemLocale() : next);
+
+const choice = devicePreference<LocaleChoice>("locale", "system", {
   parse: (raw) => raw === "en" || raw === "zh-CN" || raw === "system" ? raw : undefined,
   format: String,
-}, { separate: true, apply: (next) => setLocale(next === "system" ? null : next) });
+}, { separate: true, apply });
 
 export const localeChoice = () => choice();
 export const localeOptions = (): { value: LocaleChoice; label: string }[] => [
@@ -58,6 +71,6 @@ export const localeOptions = (): { value: LocaleChoice; label: string }[] => [
 export const chooseLocale = choice.set;
 
 export async function restoreLocale() {
-  setLocale("en");
+  apply("system");
   await choice.restore().catch((error: unknown) => logProblem("Could not read the language", error));
 }

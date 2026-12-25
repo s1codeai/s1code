@@ -18,7 +18,7 @@ import {
 import { agentOf, isOnline, LOCAL } from "../../../store/session";
 import { refreshProvider } from "../../../store/settings";
 import type {
-  AgentKind, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure, TerminalStep,
+  AgentKind, AgentView, AuthInteractionView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure, TerminalStep,
 } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { busyStatus } from "../../../ui/Status";
@@ -56,6 +56,7 @@ export function InstallButton(props: { agent: AgentView; variant: "outline" | "g
 export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy", "grok"];
 
 export const browserSignIn = (kind: AgentKind) => FIRST_CLASS.includes(kind);
+export const terminalSignIn = (kind: AgentKind) => kind === "pi" || kind === "opencode";
 
 const installPhases: Record<InstallPhase, () => string> = {
   idle: () => t("welcome.install.starting"),
@@ -92,9 +93,10 @@ function reportSetup(pending: Promise<{ error?: FailureCode | null }>): Promise<
 
 const finishedAuth = (phase: AuthPhase | null | undefined) => phase === "succeeded" || phase === "failed" || phase === "cancelled";
 
-function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; testID: string }) {
+function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; status: boolean; testID: string }) {
   const answer = signal("");
   const interaction = () => props.view.interaction ?? undefined;
+  const asks = (current: AuthInteractionView) => current.field ? t("welcome.auth.apiKey") : t("welcome.auth.paste");
   const submit = () => {
     const current = interaction();
     const flow = props.view.flowId;
@@ -107,7 +109,9 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; tes
   };
   return (
     <View class="gap-2" testID={`${props.testID}-auth-${props.agent.agentId}`}>
-      <Txt size="small" tone="3">{props.view.phase ? authPhases[props.view.phase]() : t("welcome.auth.starting")}</Txt>
+      <If when={props.status}>
+        <Txt size="small" tone="3">{props.view.phase ? authPhases[props.view.phase]() : t("welcome.auth.starting")}</Txt>
+      </If>
       <If when={interaction()?.url ?? props.view.authorizationUrl}>
         {(url) => (
           <View class="flex-row items-center gap-2">
@@ -129,11 +133,15 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; tes
           <View class="flex-row items-center gap-2">
             <TextField
               testID={`${props.testID}-auth-input-${props.agent.agentId}`}
-              label={current().field ?? t("welcome.auth.paste")}
-              placeholder={current().field ?? t("welcome.auth.paste")}
+              label={asks(current())}
+              placeholder={asks(current())}
               value={answer()}
               width="full"
+              masked={current().secret || undefined}
+              autoFocus
+              submitOnly
               onEdit={answer.set}
+              onCommit={submit}
             />
             <Button variant="solid" label={t("welcome.auth.submit")} disabled={!answer().trim()} onPress={submit} testID={`${props.testID}-auth-submit-${props.agent.agentId}`} />
           </View>
@@ -204,10 +212,10 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
     const { envId, agentId } = target();
     return followInstall(startProviderInstall(envId, agentId), begin());
   };
-  const runAuth = () => {
+  const runAuth = (method?: string) => {
     const { envId, agentId } = target();
     const mode = platform.os === "web" || envId !== LOCAL ? "client" : "server";
-    return followAuth(startProviderAuth(envId, agentId, mode), begin());
+    return followAuth(startProviderAuth(envId, agentId, mode, method), begin());
   };
   const resume = async () => {
     const { envId, agentId } = target();
@@ -247,6 +255,7 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
   };
   return {
     failure,
+    install,
     auth,
     terminal,
     runInstall,
@@ -269,15 +278,17 @@ const terminalHints: Record<TerminalStep, () => string> = {
   terminalSignIn: () => t("settings.provider.terminalSignIn"),
 };
 
-export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; testID: string }) {
+export function SetupPanel(props: { envId: string; agent: AgentView; setup: AgentSetup; status?: boolean; terminalHeight?: number; testID: string }) {
   return (
     <>
-      <If when={props.setup.auth()}>{(view) => <AuthPanel envId={props.envId} agent={props.agent} view={view()} testID={props.testID} />}</If>
+      <If when={props.setup.auth()}>
+        {(view) => <AuthPanel envId={props.envId} agent={props.agent} view={view()} status={props.status ?? true} testID={props.testID} />}
+      </If>
       <Each of={[props.setup.terminal()].filter((step) => step !== null)} key={(step) => step}>
         {(step) => (
           <>
-            <Txt size="small" tone="3">{terminalHints[step()]()}</Txt>
-            <LoginTerminal envId={props.envId} open={() => providerSetupTerminal(props.envId, props.agent.agentId, step())}
+            <If when={props.status ?? true}><Txt size="small" tone="3">{terminalHints[step()]()}</Txt></If>
+            <LoginTerminal envId={props.envId} height={props.terminalHeight} open={() => providerSetupTerminal(props.envId, props.agent.agentId, step())}
               onError={(code) => {
                 props.setup.failure.set(failureText(code));
                 props.setup.terminal.set(null);

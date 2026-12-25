@@ -10,7 +10,7 @@ import { hasPermission, workspacesIn } from "../../store/session";
 import { readImportSelection, restoreImportPaths, saveImportSelection, suggestedImports } from "../../store/welcomeSelection";
 import type { ProjectCandidateView, SessionScanView, WelcomeImportSelection } from "../../store/types";
 
-export function projectImports(envId: string, review: () => boolean, automatic: boolean) {
+export function projectImports(envId: string) {
   const writable = () => hasPermission(envId, "operate");
   const scan = signal<SessionScanView | null>(null);
   const selection = signal<WelcomeImportSelection | null>(null);
@@ -54,12 +54,12 @@ export function projectImports(envId: string, review: () => boolean, automatic: 
     const known = saved?.optedOut ? paths() : [...new Set(saved?.knownKeys).add(path)];
     void choose(keys, known);
   };
-  const find = task(async (onlySaved = false) => {
+  const find = task(async () => {
     const current = changed();
     scanError.set(null);
     try {
       const saved = scan() ? selection() : await readImportSelection(envId);
-      if (!current() || (onlySaved && !saved) || !writable()) return;
+      if (!current() || !writable()) return;
       const result = await agentSessionScan(envId);
       if (!current() || !writable()) return;
       if (result.error) {
@@ -76,8 +76,8 @@ export function projectImports(envId: string, review: () => boolean, automatic: 
       scanError.set(failureText(null));
     }
   });
-  watch(computed(() => review() && writable()), (available) => {
-    if (available && !scan()) void find(!automatic);
+  watch(computed(writable), (available) => {
+    if (available && !scan()) void find();
   });
   const imported = signal(0);
   let landed: string | undefined;

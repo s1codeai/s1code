@@ -38,6 +38,7 @@ export type AddRequest = {
 export const addRequest = signal<AddRequest | null>(null);
 
 export const openAddMachine = () => addRequest.set({});
+export const openAddMachineBy = (way: AddWay) => addRequest.set({ way });
 export const openAddWay = (envId: string, way: AddWay) => addRequest.set({ way, to: { envId } });
 export const openSignInAgain = (envId: string, options: { way?: AddWay; host?: string; address?: string } = {}) =>
   addRequest.set({ ...options, to: { envId, again: true } });

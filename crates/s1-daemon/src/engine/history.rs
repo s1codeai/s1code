@@ -24,6 +24,10 @@ const META_LIMIT: usize = 64 * 1024 * 1024;
 const IMPORT_LIMIT: usize = 100;
 const RECENT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
+fn recent(now: Timestamp, at: Timestamp) -> bool {
+    (now - RECENT_MS..=now).contains(&at)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Claude,
@@ -509,6 +513,7 @@ impl Engine {
                     for project in engine.store().projects()? {
                         projects.insert(project.workspace_root, project.project_id);
                     }
+                    let now = now_ms();
                     let mut by_root = BTreeMap::new();
                     for s in scan.sessions {
                         let path = s.checkout.root.to_string_lossy().into_owned();
@@ -524,9 +529,15 @@ impl Engine {
                                 git: s.checkout.git.clone(),
                                 sources: Vec::new(),
                                 thread_count: 0,
+                                recent_thread_count: Some(0),
                                 last_active_at: s.at,
                             });
                         row.thread_count += 1;
+                        if recent(now, s.at) {
+                            row.recent_thread_count = row
+                                .recent_thread_count
+                                .map(|count| (count + 1).min(IMPORT_LIMIT));
+                        }
                         if !row.sources.contains(&s.location.kind) {
                             row.sources.push(s.location.kind);
                         }
@@ -536,7 +547,7 @@ impl Engine {
                     Ok(CatalogResult::History(SessionScan {
                         candidates,
                         truncated: scan.truncated,
-                        scanned_at: now_ms(),
+                        scanned_at: now,
                     }))
                 })
                 .await?
@@ -561,9 +572,7 @@ impl Engine {
             let mut remaining = 4_u64 * 1024 * 1024 * 1024;
             let mut attempted = 0;
             for s in scan(&engine).sessions {
-                if s.checkout.root != Path::new(&project.workspace_root)
-                    || !(now - RECENT_MS..=now).contains(&s.at)
-                {
+                if s.checkout.root != Path::new(&project.workspace_root) || !recent(now, s.at) {
                     continue;
                 }
                 let id = s.thread_id();

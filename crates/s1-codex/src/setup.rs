@@ -1,6 +1,9 @@
 use crate::{rpc::AppServer, wire};
 use s1_protocol::onboarding::{CallbackMode, Interaction};
-use s1_provider::{LaunchCommand, setup::AuthContext};
+use s1_provider::{
+    LaunchCommand,
+    setup::{API_KEY_METHOD, AuthContext},
+};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -9,7 +12,7 @@ pub const INSTALL: &str =
     "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh";
 #[cfg(windows)]
 pub const INSTALL: &str = "npm install -g @openai/codex";
-pub const METHODS: &[&str] = &["chatgpt", "apiKey"];
+pub const METHODS: &[&str] = &["chatgpt", API_KEY_METHOD];
 
 struct Login {
     server: Arc<AppServer>,
@@ -47,17 +50,9 @@ pub async fn authenticate(
         .initialize(wire::probe_initialize_params(env!("CARGO_PKG_VERSION")))
         .await
         .ok()?;
-    if method == "apiKey" {
-        cx.waiting(
-            Interaction::Credentials {
-                id: "apiKey".into(),
-                field: "apiKey".into(),
-                secret: true,
-            },
-            None,
-        );
+    if method == API_KEY_METHOD {
         let key =
-            tokio::select! { key=cx.input.recv()=>key?, _=server.wait_terminated()=>return None };
+            tokio::select! { key=cx.api_key()=>key?, _=server.wait_terminated()=>return None };
         server
             .request("account/login/start", json!({"type":"apiKey","apiKey":key}))
             .await

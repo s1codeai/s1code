@@ -222,6 +222,9 @@ impl Launcher {
             let home = expand_home(home, &env);
             env.insert(var.to_owned(), home);
         }
+        if spec.kind == AgentKind::Claude {
+            s1_claude::setup::follow_key_choice(&mut env);
+        }
         for (key, value) in &settings.env {
             env.insert(key.clone(), value.clone());
         }
@@ -825,6 +828,33 @@ mod tests {
             let command = launcher.effective(&launcher.spec(id).unwrap(), &AgentSettings::new(id));
             assert_eq!(command.env["PATH"], path, "{id}");
         }
+    }
+
+    #[test]
+    fn a_claude_key_declined_in_the_terminal_reaches_other_agents_and_explicit_settings_only() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join(".claude.json"), r#"{"oauthAccount":{}}"#).unwrap();
+        let mut env = env();
+        env.insert("HOME".into(), home.path().display().to_string());
+        env.insert("ANTHROPIC_API_KEY".into(), "from-the-shell".into());
+        let launcher = Launcher::new(AgentRegistry::builtin(), env);
+        let key = |id: &str, settings: &AgentSettings| {
+            launcher
+                .effective(&launcher.spec(id).unwrap(), settings)
+                .env
+                .get("ANTHROPIC_API_KEY")
+                .cloned()
+        };
+        assert_eq!(key("claude", &AgentSettings::new("claude")), None);
+        assert_eq!(
+            key("pi", &AgentSettings::new("pi")).as_deref(),
+            Some("from-the-shell")
+        );
+        let mut chosen = AgentSettings::new("claude");
+        chosen
+            .env
+            .insert("ANTHROPIC_API_KEY".into(), "from-settings".into());
+        assert_eq!(key("claude", &chosen).as_deref(), Some("from-settings"));
     }
 
     #[tokio::test]

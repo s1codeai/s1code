@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { pastFirstRun } from "./checkout";
+import { afterFirstRun } from "./checkout";
 import { call } from "./daemon";
 import { pickScenario } from "./scenarios";
 
@@ -283,7 +283,7 @@ test("key steps update the model trigger while the picker is still coalescing wr
 });
 
 test("a model chosen from a picker opened before workspace hydration belongs to the loaded workspace", async ({ page }) => {
-  await pastFirstRun(page);
+  await afterFirstRun(page);
   const ready = Promise.withResolvers<() => void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();

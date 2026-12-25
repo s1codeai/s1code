@@ -13,7 +13,7 @@ import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import type { ProjectImports } from "./imports";
 
-export function Projects(props: { history: ProjectImports; busy: boolean }) {
+export function ImportList(props: { history: ProjectImports; busy: boolean }) {
   const history = props.history;
   let summary: ViewRef | undefined;
   const reveal = pending();
@@ -25,28 +25,28 @@ export function Projects(props: { history: ProjectImports; busy: boolean }) {
   const issue = () => !history.writable() ? t("welcome.noAccess") : history.scanError();
   const every = () => history.selected().size === history.available().length;
   return (
-    <View class="gap-2" testID="welcome-projects">
+    <View class="gap-2" testID="import-projects">
       <View class="flex-row items-center gap-3">
         <View class="min-w-0 flex-1 gap-0.5">
           <Txt weight="medium">{t("welcome.projects")}</Txt>
-          <StatusLine status={errorStatus(issue(), { testID: "welcome-projects-error" })}
+          <StatusLine status={errorStatus(issue(), { testID: "import-projects-error" })}
             hint={history.scan() ? t("welcome.historyHint") : t("welcome.projects.prompt")} multiline />
         </View>
         <If when={history.scan()} else={
           <Button variant="outline" label={t("welcome.projects.find")} busy={history.find.busy()} disabled={locked()}
-            onPress={() => void scan()} testID="welcome-projects-find" />
+            onPress={() => void scan()} testID="import-projects-find" />
         }>
           <IconButton icon="refresh" label={t("welcome.scanAgain")} tip busy={history.find.busy()}
-            disabled={locked()} onPress={() => void scan()} testID="welcome-rescan" />
+            disabled={locked()} onPress={() => void scan()} testID="import-rescan" />
         </If>
       </View>
       <If when={history.scan()}>
         {(scan) => <>
-          <If when={scan().candidates.length > 0} else={<Txt tone="3" testID="welcome-projects-none">{t("welcome.projects.none")}</Txt>}>
+          <If when={scan().candidates.length > 0} else={<Txt tone="3" testID="import-projects-none">{t("welcome.projects.none")}</Txt>}>
             <View ref={(view) => { summary = view; }} class="flex-row items-center justify-between gap-2">
               <Txt size="small" tone="3" tabular>{t("welcome.selected", { selected: history.selected().size, total: history.available().length })}</Txt>
               <Button size="small" label={every() ? t("welcome.clear") : t("welcome.all")} disabled={locked() || !history.available().length}
-                onPress={() => void history.choose(new Set(every() ? [] : history.available()))} testID="welcome-all" />
+                onPress={() => void history.choose(new Set(every() ? [] : history.available()))} testID="import-all" />
             </View>
             <SettingCard>
               <VirtualRows each={scan().candidates} keyExtractor={candidate => candidate.path} estimatedItemSize={54}>
@@ -54,7 +54,7 @@ export function Projects(props: { history: ProjectImports; busy: boolean }) {
                   const path = () => candidate().path;
                   const done = () => history.completed().has(path());
                   return (
-                    <View testID={`welcome-project-${path()}`} class={`py-2 ${settingCell}`}>
+                    <View testID={`import-project-${path()}`} class={`py-2 ${settingCell}`}>
                       <Checkbox label={candidate().title} checked={history.selected().has(path())} disabled={locked() || done()}
                         onChange={(on) => history.toggle(path(), on)}>
                         <View class="min-w-0 flex-1">

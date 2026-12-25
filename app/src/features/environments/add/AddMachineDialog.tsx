@@ -18,7 +18,7 @@ import { Segmented } from "../../../ui/Segmented";
 import { Txt } from "../../../ui/Txt";
 import { startProjectIn } from "../../newthread/actions";
 import { openMachine, openMachineAgents } from "../../settings/navigation";
-import { finishComputerSetup } from "../../welcome/visit";
+import { leaveWelcome } from "../../welcome/Welcome";
 import { type AddRequest, addRequest, type AddWay, receivePairingLinks, sshAvailable, trackRemovals } from "../actions";
 import { routeNetworkName } from "../presentation";
 import { connectWay } from "./ConnectWay";
@@ -83,8 +83,9 @@ function ReadyActions(props: { added: Added; done: () => ViewRef | undefined; cl
   watch(offered, (shown) => nextFrame(() => (shown ? button : props.done())?.focus()));
   const next = () => {
     props.close();
-    if (lacksAgent(envId())) openMachineAgents(envId());
-    else startProjectIn(envId());
+    if (lacksAgent(envId())) return openMachineAgents(envId());
+    leaveWelcome();
+    startProjectIn(envId());
   };
   return (
     <If when={offered()}>
@@ -105,7 +106,6 @@ function AddMachineDialog(props: { request: AddRequest }) {
     expected: () => request.to?.envId,
     active: () => way() === kind && !added(),
     ready: ({ envId, name, note }) => {
-      finishComputerSetup();
       if (settingsOpen()) openMachine(envId);
       added.set({ envId, name: name ?? t("env.remote"), known: reached.has(envId), way: kind, note });
     },

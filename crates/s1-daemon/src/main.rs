@@ -147,7 +147,7 @@ fn child_env() -> s1_provider::Env {
     env.remove("S1_DEV_WS_ORIGIN");
     env.remove("S1_DEV_WS_SECRET");
     env.remove(update::LAUNCHER_CONTEXT_ENV);
-    s1_provider::shell_env::fix_path(env)
+    s1_daemon::agent::shell_access::agent_environment(env)
 }
 
 #[cfg(not(feature = "fake-agent"))]

@@ -35,6 +35,8 @@ pub struct ProjectCandidate {
     pub project_id: Option<ProjectId>,
     pub sources: Vec<AgentKind>,
     pub thread_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent_thread_count: Option<usize>,
     pub last_active_at: Timestamp,
 }
 

@@ -12,7 +12,7 @@ pub struct FirstRunView {
     pub persist_completion: bool,
 }
 
-pub fn first_run(ready: bool) -> FirstRunView {
+pub fn first_run(ready: bool, started: bool) -> FirstRunView {
     crate::state::STATE.with_borrow(|s| {
         let local = s
             .slots
@@ -40,6 +40,7 @@ pub fn first_run(ready: bool) -> FirstRunView {
         let (decision, persist_completion) = s1_client_core::onboarding::first_run(
             ready,
             crate::live::local_environment_enabled(),
+            started,
             local,
             others,
         );
@@ -190,6 +191,7 @@ pub struct ProjectCandidateView {
     pub sources: Vec<AgentKind>,
     pub already_imported: bool,
     pub thread_count: u32,
+    pub recent_thread_count: Option<u32>,
     pub last_active_at: f64,
 }
 impl From<wire::ProjectCandidate> for ProjectCandidateView {
@@ -202,6 +204,7 @@ impl From<wire::ProjectCandidate> for ProjectCandidateView {
             project_id: s.project_id.bridge(),
             sources: s.sources.bridge(),
             thread_count: s.thread_count as u32,
+            recent_thread_count: s.recent_thread_count.map(|count| count as u32),
             last_active_at: s.last_active_at.bridge(),
         }
     }

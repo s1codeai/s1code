@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { pastFirstRun, seededThread, selectSeededThread, type Snapshot } from "./checkout";
+import { afterFirstRun, seededThread, selectSeededThread, type Snapshot } from "./checkout";
 import { call, startPeer } from "./daemon";
 import { pairInSettings } from "./pairing";
 
@@ -707,7 +707,7 @@ test("merge and close confirmations expire without submitting", async ({ page, b
 });
 
 test("Review stays open when the chat list arrives after it opens", async ({ page }) => {
-  await pastFirstRun(page);
+  await afterFirstRun(page);
   const release = Promise.withResolvers<void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();

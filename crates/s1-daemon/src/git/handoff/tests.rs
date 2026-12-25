@@ -39,15 +39,21 @@ struct Pair {
 async fn pair() -> Pair {
     let temp = tempfile::tempdir().unwrap();
     let source = repository(temp.path()).await;
+    git(&source, &["config", "core.autocrlf", "false"])
+        .await
+        .unwrap();
     fs::write(source.join("delete"), "delete").unwrap();
     fs::write(source.join("file"), "base").unwrap();
     fs::write(source.join(".gitignore"), "ignored*\n").unwrap();
     git(&source, &["add", "."]).await.unwrap();
     commit(&source, "base").await;
     let target = temp.path().join("target");
-    git(temp.path(), &["clone", "-q", "repo", "target"])
-        .await
-        .unwrap();
+    git(
+        temp.path(),
+        &["clone", "-q", "-c", "core.autocrlf=false", "repo", "target"],
+    )
+    .await
+    .unwrap();
     git(&source, &["update-ref", "refs/remotes/origin/main", "HEAD"])
         .await
         .unwrap();

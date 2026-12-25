@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
 import type { AgentKind, FailureCode, TerminalView } from "../../../store/types";
 import { pendingTerminalInput, terminalClose, terminalFeed, terminalResize, terminalWrite } from "../../../store/terminal";
+import { corner } from "../../../ui/control";
 import { Terminal } from "../../../ui/Terminal";
 import { inBackground } from "../../../shared/feedback";
 
@@ -10,6 +11,7 @@ export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "ds
 
 export function LoginTerminal(props: {
   envId: string;
+  height?: number;
   open: () => Promise<TerminalView>;
   onExit: (code: number | null) => void;
   onError: (code: FailureCode) => void;
@@ -37,7 +39,7 @@ export function LoginTerminal(props: {
   }, envId);
   watch(feed.view, (view) => view?.focus());
   return (
-    <View class="h-70 min-w-0 bg-background">
+    <View class={`min-w-0 overflow-hidden border border-line-2 bg-background p-1 ${corner.card}`} style={{ height: props.height ?? 280 }}>
       <Terminal
         testID="provider-login-terminal"
         label={t("settings.provider.authentication")}

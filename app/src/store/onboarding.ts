@@ -1,17 +1,17 @@
 import { Client } from "s1-native";
-import { completeOnboarding, prefs, prefsHydration } from "../features/settings/prefs";
+import { completeOnboarding, prefs, prefsHydration, startOnboarding } from "../features/settings/prefs";
 import { later } from "../lib/timers";
 import { allThreads, catalogReady, environments, isOnline, onConnectionChanged, scratchProjects, workspaces, workspacesIn } from "./session";
 import type { ActionResult, AgentKind, CallbackMode, TerminalStep, FirstRunView } from "./types";
 
-export { completeOnboarding };
+export { completeOnboarding, startOnboarding };
 
 export function firstRunWorkspace() {
   environments();
   workspaces();
   scratchProjects();
   allThreads();
-  return Client.firstRunWorkspace(catalogReady());
+  return Client.firstRunWorkspace(catalogReady(), prefs().onboarding_started_at !== null);
 }
 
 export const providerInstallState = (envId: string, instanceId: string, afterRevision?: number) =>
@@ -65,6 +65,20 @@ export async function waitForImportedProject(envId: string, projectId: string): 
     });
     const stopConnection = onConnectionChanged(envId, () => finish(false));
   });
+}
+
+export async function bringProjects(envId: string, paths: string[]): Promise<number> {
+  let skipped = 0;
+  for (const path of paths) {
+    const created = await createWelcomeProject(envId, path);
+    if (!created.ok || !created.id) {
+      skipped += 1;
+      continue;
+    }
+    const result = await agentSessionImport(envId, created.id, path);
+    skipped += result.skippedCount + (result.error ? 1 : 0);
+  }
+  return skipped;
 }
 
 export function firstRunDecision(): FirstRunView {

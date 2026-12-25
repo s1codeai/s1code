@@ -12,6 +12,7 @@ import opencode from "../../assets/logos/opencode.svg";
 import piMono from "../../assets/logos/pi-mono.svg";
 import pi from "../../assets/logos/pi.svg";
 import { Icon } from "./Icon";
+import { icons } from "./icons";
 import { classes, iconSize, tintTone } from "./styles";
 import { breath } from "./Txt";
 
@@ -97,6 +98,21 @@ function Logo(props: AgentLogoProps) {
           src={props.mono ? found().mono : found().src}
           style={style()}
           class={classes("shrink-0", iconSize[size()], tint(found()))}
+        />
+      )}
+    </If>
+  );
+}
+
+export function AgentMark(props: { kind: string; size: number; quiet?: boolean }) {
+  const frame = () => ({ width: props.size, height: props.size });
+  return (
+    <If when={marks[props.kind]} else={<Image src={icons.agent} style={frame()} class={classes("shrink-0", props.quiet ? "tint-fg-4" : "tint-fg-1")} />}>
+      {(found) => (
+        <Image
+          src={props.quiet ? found().mono : found().src}
+          style={frame()}
+          class={classes("shrink-0", props.quiet ? "tint-fg-4" : found().tint && brandTints[found().tint ?? "ink"])}
         />
       )}
     </If>

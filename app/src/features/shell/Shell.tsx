@@ -44,8 +44,10 @@ import { SshVerificationHost } from "../environments/SshVerification";
 import { AddMachineHost } from "../environments/add/AddMachineDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { RenameDialog } from "../environments/RenameDialog";
-import { FirstRun, WelcomePage } from "../welcome/Welcome";
-import { checkingFirstRun, finishingWelcome, trackFirstRun, welcomeVisible, welcomeVisit } from "../welcome/visit";
+import { ImportPage } from "../welcome/ImportPage";
+import { importing, importVisit } from "../welcome/importVisit";
+import { StorageFailed, storageFailed } from "../welcome/StorageFailed";
+import { trackFirstRun, WelcomeLayer, welcomeShown, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { AddProjectHost } from "../newthread/AddProject";
@@ -135,7 +137,8 @@ function Main() {
 }
 
 export function Shell() {
-  const covered = computed(() => settingsOpen() || welcomeVisible());
+  const settingUp = () => welcomeVisible() || storageFailed() || importVisit() !== null;
+  const covered = computed(() => settingsOpen() || settingUp());
   const sidebarHidden = () => covered() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   const floatingUpdates = () => {
     if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "machines") || (isNarrow() && narrowNav()) || !!query();
@@ -168,18 +171,18 @@ export function Shell() {
     if (currentThreadId() !== null && !covered() && !forgePage()) run();
   };
   keymap.bind({
-    [shortcuts.back]: () => { if (!welcomeVisible()) goBack(); },
-    [shortcuts.forward]: () => { if (!welcomeVisible()) goForward(); },
-    [shortcuts.toggleSidebar]: () => { if (!welcomeVisible()) toggleSidebar(); },
-    [shortcuts.search]: () => { if (!welcomeVisible()) toggleSearch(); },
+    [shortcuts.back]: () => { if (!settingUp()) goBack(); },
+    [shortcuts.forward]: () => { if (!settingUp()) goForward(); },
+    [shortcuts.toggleSidebar]: () => { if (!settingUp()) toggleSidebar(); },
+    [shortcuts.search]: () => { if (!settingUp()) toggleSearch(); },
     [shortcuts.newChat]: () => {
-      if (source() === "pending" || welcomeVisible()) return;
+      if (source() === "pending" || settingUp()) return;
       setDrawerOpen(false);
       closeSettings();
       startNewThreadHere();
     },
     [shortcuts.settings]: () => {
-      if (finishingWelcome()) return;
+      if (importing()) return;
       setDrawerOpen(false);
       openSettings();
     },
@@ -208,11 +211,12 @@ export function Shell() {
       }}
     >
       <If when={settingsOpen()}><SettingsView /></If>
-      <If when={!settingsOpen() && checkingFirstRun()}><FirstRun /></If>
-      <If when={!settingsOpen() ? welcomeVisit() : null}>{(visit) => <WelcomePage visit={visit()} />}</If>
+      <If when={!settingsOpen() && storageFailed()}><StorageFailed /></If>
+      <If when={!settingsOpen() ? importVisit() : null}>{(visit) => <ImportPage visit={visit()} />}</If>
       <Workspace covered={covered()} />
+      <If when={!settingsOpen() && welcomeShown()}><WelcomeLayer /></If>
       <SearchPalette />
-      <FloatingUpdate shown={!welcomeVisible() && floatingUpdates()} sidebarHidden={sidebarHidden()} />
+      <FloatingUpdate shown={!settingUp() && floatingUpdates()} sidebarHidden={sidebarHidden()} />
       <WhatsNewHost />
       <BranchPickerHost />
       <PullRequestThreadHost />

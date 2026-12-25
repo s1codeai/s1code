@@ -5,6 +5,7 @@ import {
   createAnimatedValue,
   context,
   createMotion,
+  Image,
   lifecycle,
   reduceMotion,
   signal,
@@ -24,7 +25,8 @@ import { clamp } from "../lib/collections";
 import { latest, watch } from "../lib/reactive";
 import { later, pending } from "../lib/timers";
 import { Icon } from "./Icon";
-import { classes, type Tone } from "./styles";
+import { icons } from "./icons";
+import { classes, tintTone, type Tone } from "./styles";
 
 export const springs = {
   snap: { stiffness: 1219, damping: 70, mass: 1 },
@@ -347,10 +349,17 @@ export function Chevron(props: { open: boolean; size: 12 | 14 | 16 | 18; tone?: 
   );
 }
 
-export function Spinner(props: { tone?: Tone; size?: 14 | 16; label?: string; testID?: string }) {
+export function Spinner(props: { tone?: Tone; size?: 14 | 16; fill?: boolean; label?: string; testID?: string }) {
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} class="shrink-0 items-center justify-center" classList={{ "animate-spin": motionEnabled() }}>
-      <Icon name="loader" size={props.size ?? 14} tone={props.tone ?? "3"} />
+    <View
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      class="shrink-0 items-center justify-center"
+      classList={{ "animate-spin": motionEnabled(), "size-full": props.fill === true }}
+    >
+      <If when={props.fill} else={<Icon name="loader" size={props.size ?? 14} tone={props.tone ?? "3"} />}>
+        <Image src={icons.loader} class={classes("size-full", tintTone[props.tone ?? "3"])} />
+      </If>
     </View>
   );
 }

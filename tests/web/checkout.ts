@@ -4,8 +4,8 @@ import { call } from "./daemon";
 
 export const seededThread = "Fix the workspace sidebar hover and context menu";
 
-export const pastFirstRun = (page: Page) => page.addInitScript(() => {
-  localStorage.setItem("nsh:dev.s1code.app:prefs", JSON.stringify({ onboarding_completed_at: "2026-01-01T00:00:00Z" }));
+export const afterFirstRun = (page: Page) => page.addInitScript(() => {
+  localStorage.setItem("nsh:dev.s1code.app:prefs", JSON.stringify({ onboarding_completed_at: "2026-01-01T00:00:00.000Z" }));
 });
 
 export async function openSeededThread(page: Page) {

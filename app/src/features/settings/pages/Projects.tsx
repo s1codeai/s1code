@@ -18,7 +18,7 @@ import { addProjectIn } from "../../newthread/actions";
 import { openSubpage } from "../navigation";
 import { ownSettings } from "../projects/overrides";
 import { ProjectPage, projectRows } from "../projects/ProjectPage";
-import { openWelcome } from "../../welcome/visit";
+import { openImport } from "../../welcome/importVisit";
 import { LinkRow, Row, settingText, SwitchRow, Target } from "../rows";
 import { SettingsScope } from "../SettingsScope";
 
@@ -74,7 +74,7 @@ function ListPage() {
       </SettingGroup>
       <SettingGroup>
         <LinkRow entry={rows.history} description={t("welcome.historyHint")} testID="workspace-import"
-          disabled={!hasPermission(settingsTarget(), "operate")} onPress={() => openWelcome("projects", settingsTarget())} />
+          disabled={!hasPermission(settingsTarget(), "operate")} onPress={() => openImport(settingsTarget())} />
       </SettingGroup>
       <SettingGroup label={t("settings.project.newProjects")}>
         <Row entry={rows.base}>

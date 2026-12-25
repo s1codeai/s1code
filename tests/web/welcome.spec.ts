@@ -17,7 +17,6 @@ async function history(page: Page, fresh = false) {
   const imported: string[] = [];
   const waiting = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  let scans = 0;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     let seq = 0;
@@ -42,7 +41,6 @@ async function history(page: Page, fresh = false) {
       const { id, op, params } = JSON.parse(String(wire));
       const reply = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
       if (op === "agent.workspaceCatalog" && params.catalog === "agent_sessions") {
-        scans++;
         reply({ scanned_at: Date.now(), truncated: false, candidates: [alpha, beta].map((path) => ({
           path, title: project(path).name, sources: ["codex"], thread_count: 3, git: { repository: "demo", remote_key: null }, last_active_at: Date.now() - 2000,
           project_id: added.has(path) ? project(path).project_id : null,
@@ -64,50 +62,55 @@ async function history(page: Page, fresh = false) {
       } else server.send(wire);
     });
   });
-  return { added, created, imported, deferred, announce: (path: string) => announce(path), scans: () => scans, waiting: waiting.promise, release: () => release.resolve() };
+  return { added, created, imported, deferred, announce: (path: string) => announce(path), waiting: waiting.promise, release: () => release.resolve() };
 }
 
-async function fromAbout(page: Page) {
-  await page.goto("/");
+async function openImportPage(page: Page) {
   await page.getByTestId("nav-settings").click();
-  await page.getByTestId("settings-nav-about").click();
-  await page.getByTestId("about-open-welcome").click();
-  await expect(page.getByTestId("welcome")).toBeVisible();
+  await page.getByTestId("settings-nav-projects").click();
+  await page.getByTestId("workspace-import").click();
+  await expect(page.getByTestId("import-page")).toBeVisible();
 }
 
-test("reopened setup has a way back and keeps the action on screen in a small window", async ({ page }) => {
-  const fixture = await history(page);
-  await fromAbout(page);
-  await page.setViewportSize({ width: 360, height: 480 });
-  await expect(page.getByTestId("welcome-start")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("open-drawer")).toHaveCount(0);
-  await expect(page.getByTestId("welcome-back")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("settings-page-about")).toBeVisible();
-  await page.getByTestId("about-open-welcome").click();
-  await page.getByTestId("welcome-back").click();
-  await expect(page.getByTestId("settings-page-about")).toBeVisible();
-  expect(fixture.scans()).toBe(0);
-});
+async function skipFirstRun(page: Page) {
+  await page.getByTestId("welcome-skip").click();
+  await expect(page.getByTestId("welcome-layer")).toHaveCount(0);
+}
 
-test("first launch offers a machine without opening hidden navigation or reading project history", async ({ page }) => {
+test("the first page keeps the machine form one click away and leaves without bringing anything", async ({ page }) => {
   const fixture = await history(page, true);
   await page.goto("/");
-  await expect(page.getByTestId("welcome")).toBeVisible();
-  await page.getByTestId("welcome-add-machine").click();
-  await expect(await openLinkWay(page)).toBeFocused();
+  await page.getByTestId("welcome-pair").click();
+  await expect(page.getByTestId("add-machine-link").locator("input")).toBeFocused();
   await closeAddMachine(page);
-  await expect(page.getByTestId("welcome")).toBeVisible();
-  await page.getByTestId("welcome-start").click();
-  await expect(page.getByTestId("nav-settings")).toBeVisible();
+  await expect(page.getByTestId("welcome-skip")).toBeVisible();
+  await skipFirstRun(page);
   await page.reload();
-  await expect(page.getByTestId("nav-settings")).toBeVisible();
-  await expect(page.getByTestId("welcome")).toHaveCount(0);
   await expect(page.getByTestId("empty-add-project")).toBeVisible();
+  await expect(page.getByTestId("welcome-layer")).toHaveCount(0);
   await page.getByTestId("empty-add-machine").click();
   await expect(await openLinkWay(page)).toBeFocused();
   await closeAddMachine(page);
-  expect(fixture.scans()).toBe(0);
+  expect(fixture.created).toEqual([]);
+});
+
+test("adding a project on the computer that just joined ends the first run", async ({ page }) => {
+  const peer = await startPeer();
+  try {
+    const fixture = await history(page, true);
+    await peer.run("environment", "name", "Studio desktop");
+    await page.goto("/");
+    const id = (name: string) => page.getByTestId(name);
+    await id("welcome-pair").click();
+    await addWithLink(page, peer.invitation().href);
+    await id("add-machine-next").click();
+    await expect(id("add-machine")).toHaveCount(0);
+    await expect(id("welcome-layer")).toHaveCount(0);
+    await expect(id("add-project-machine")).toContainText("Studio desktop");
+    expect(fixture.created).toEqual([]);
+  } finally {
+    await peer.stop();
+  }
 });
 
 test("losing the inviter after pairing still finishes in a browser that only connects one way", async ({ page }) => {
@@ -124,7 +127,7 @@ test("losing the inviter after pairing still finishes in a browser that only con
     });
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
-    await id("welcome-add-machine").click();
+    await id("welcome-pair").click();
     await (await openLinkWay(page)).fill(link.href);
     await id("add-machine-submit").click();
     await expect(id("add-machine-review")).toBeVisible();
@@ -133,7 +136,8 @@ test("losing the inviter after pairing still finishes in a browser that only con
     await expect(id("add-machine-ready")).toBeVisible();
     await expect(id("add-machine-error")).toHaveCount(0);
     await closeAddMachine(page);
-    await expect(id("nav-settings")).toBeVisible();
+    await skipFirstRun(page);
+    await expect(page.getByTestId(/^empty-machine-/)).toBeVisible();
   } finally {
     owner.close();
     await peer.stop();
@@ -176,7 +180,7 @@ test("a fresh browser can accept an invitation without offering its host for ret
     await landing.close();
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
-    await id("welcome-add-machine").click();
+    await id("welcome-pair").click();
     const input = await openLinkWay(page);
     await input.fill(link.href);
     await expect(input).toHaveAttribute("type", "password");
@@ -187,9 +191,10 @@ test("a fresh browser can accept an invitation without offering its host for ret
     await id("add-machine-submit").click();
     await expect(id("add-machine-ready")).toContainText("Desktop in studio is ready");
     await closeAddMachine(page);
-    await expect(id("welcome")).toHaveCount(0);
+    await expect(id("welcome-foot-state")).toContainText("Desktop in studio");
+    await skipFirstRun(page);
     expect((await answer).address).toBeNull();
-    expect(fixture.scans()).toBe(0);
+    expect(fixture.created).toEqual([]);
     const machine = page.getByTestId(/^empty-machine-/);
     await expect(machine).toContainText("Desktop in studio");
     await expect(machine).toContainText("Online");
@@ -201,7 +206,7 @@ test("a fresh browser can accept an invitation without offering its host for ret
     await expect(id("settings")).toHaveCount(0);
     await page.reload();
     await expect(id("nav-settings")).toBeVisible();
-    await expect(id("welcome")).toHaveCount(0);
+    await expect(id("welcome-layer")).toHaveCount(0);
     await expect(machine).toContainText("Online");
     await machine.click();
     await expect(id("env-map-details")).toContainText("Desktop in studio");
@@ -220,10 +225,11 @@ test("a read-only computer stays visible without offering to create projects the
     await peer.run("environment", "name", "Read-only laptop");
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
-    await id("welcome-add-machine").click();
+    await id("welcome-pair").click();
     await addWithLink(page, peer.invitation("orchestration:read").href);
     await expect(id("add-machine-next")).toHaveCount(0);
     await closeAddMachine(page);
+    await skipFirstRun(page);
     const machine = page.getByTestId(/^empty-machine-/);
     await expect(machine).toContainText("Read-only laptop");
     await expect(machine).toContainText("Online");
@@ -244,64 +250,61 @@ test("a read-only computer stays visible without offering to create projects the
   }
 });
 
-test("a first import stays visible across project events and retries only unfinished history", async ({ page }) => {
-  const fixture = await history(page, true);
+test("an import stays open across project events and retries only unfinished history", async ({ page }) => {
+  const fixture = await history(page);
   await page.goto("/");
-  await page.getByTestId("welcome-projects-find").click();
-  await expect(page.getByTestId("welcome-start")).toContainText("Import 2");
-  await page.getByTestId("welcome-start").click();
+  await openImportPage(page);
+  const action = page.getByTestId("import-start");
+  await expect(action).toContainText("Import 2");
+  await action.click();
   await fixture.waiting;
   try {
-    await expect(page.getByTestId("welcome-start")).toBeDisabled();
+    await expect(action).toBeDisabled();
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("welcome")).toBeVisible();
+    await expect(page.getByTestId("import-page")).toBeVisible();
   } finally {
     fixture.release();
   }
-  await expect(page.getByTestId("welcome-import-error")).toContainText("1 chat");
-  await expect(page.getByTestId("welcome-start")).toContainText("Retry");
-  await page.getByTestId("welcome-start").click();
-  await expect(page.getByTestId("welcome")).toHaveCount(0);
+  await expect(page.getByTestId("import-error")).toContainText("1 chat");
+  await expect(action).toContainText("Retry");
+  await action.click();
+  await expect(page.getByTestId("import-page")).toHaveCount(0);
+  await expect(page.getByTestId("new-project-menu")).toContainText("alpha");
   expect(fixture.created).toEqual([alpha, beta]);
   expect(fixture.imported).toEqual([alpha, beta, beta]);
 });
 
-test("project selection survives closing setup and an existing project is only imported by choice", async ({ page }) => {
+test("project selection survives leaving the page and an existing project is only imported by choice", async ({ page }) => {
   const fixture = await history(page);
   fixture.added.add(beta);
-  await fromAbout(page);
-  await page.getByTestId("welcome-projects-find").click();
-  const second = page.getByTestId("welcome-project-" + beta);
+  await page.goto("/");
+  await openImportPage(page);
+  const second = page.getByTestId("import-project-" + beta);
   await expect(second.getByRole("checkbox")).not.toBeChecked();
   await second.getByText("beta", { exact: true }).click();
   await expect(second.getByRole("checkbox")).toBeChecked();
-  await page.getByTestId("welcome-back").click();
-  await page.getByTestId("about-open-welcome").click();
+  await page.getByTestId("import-back").click();
+  await page.getByTestId("workspace-import").click();
   await expect(second.getByRole("checkbox")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("settings-page-projects")).toBeVisible();
   expect(fixture.imported).toEqual([]);
-  await page.getByTestId("welcome-back").click();
 });
 
-test("Projects imports on demand and preserves incomplete picks across reloads", async ({ page }) => {
+test("unfinished picks are still there after a reload", async ({ page }) => {
   const fixture = await history(page);
-  const open = async () => {
-    await page.getByTestId("nav-settings").click();
-    await page.getByTestId("settings-nav-projects").click();
-    await page.getByTestId("workspace-import").click();
-    await expect(page.getByTestId("welcome-project-" + beta)).toBeVisible();
-  };
   await page.goto("/");
-  await open();
-  await page.getByTestId("welcome-start").click();
+  await openImportPage(page);
+  await page.getByTestId("import-start").click();
   await fixture.waiting;
   fixture.release();
-  await expect(page.getByTestId("welcome-import-error")).toBeVisible();
+  await expect(page.getByTestId("import-error")).toBeVisible();
   await page.reload();
-  await open();
-  await expect(page.getByTestId("welcome-project-" + alpha).getByRole("checkbox")).not.toBeChecked();
-  await expect(page.getByTestId("welcome-project-" + beta).getByRole("checkbox")).toBeChecked();
-  await page.getByTestId("welcome-start").click();
-  await expect(page.getByTestId("welcome")).toHaveCount(0);
+  await openImportPage(page);
+  await expect(page.getByTestId("import-project-" + alpha).getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByTestId("import-project-" + beta).getByRole("checkbox")).toBeChecked();
+  await page.getByTestId("import-start").click();
+  await expect(page.getByTestId("import-page")).toHaveCount(0);
   expect(fixture.imported).toEqual([alpha, beta, beta]);
   expect(fixture.created).toEqual([alpha, beta]);
 });
@@ -325,39 +328,42 @@ test("fresh launch does not offer a workspace that disappears when the first sna
   await page.goto("/");
   await snapshot.promise;
   try {
-    await expect(page.getByTestId("nav-settings")).toHaveCount(0);
-    await expect(page.getByTestId("welcome-pending")).toBeVisible();
+    await expect(page.getByTestId("welcome-layer")).toBeVisible();
+    const covered = await page.evaluate(() => [[100, 100], [600, 400], [100, 780]].every(([x, y]) =>
+      !!document.elementFromPoint(x, y)?.closest('[data-testid="welcome-layer"]')));
+    expect(covered).toBe(true);
   } finally {
     release.resolve();
   }
-  await expect(page.getByTestId("welcome-headline")).toBeVisible();
-  await expect(page.getByTestId("welcome-pending")).toHaveCount(0);
+  await expect(page.getByTestId("welcome-skip")).toBeVisible();
 });
 
-test("finding projects on a phone brings the first selection into view above the import action", async ({ page }) => {
-  await history(page, true);
+test("on a phone the first selection is in view above the import action", async ({ page }) => {
+  await history(page);
   await page.setViewportSize({ width: 360, height: 480 });
   await page.goto("/");
-  await page.getByTestId("welcome-projects-find").click();
-  const first = page.getByTestId("welcome-project-" + alpha);
-  await expect(page.getByTestId("welcome-start")).toContainText("Import 2");
+  await page.getByTestId("open-drawer").click();
+  await openImportPage(page);
+  const first = page.getByTestId("import-project-" + alpha);
+  const action = page.getByTestId("import-start");
+  await expect(action).toContainText("Import 2");
   await expect(first.getByRole("checkbox")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("welcome-all")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("welcome-start")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("import-all")).toBeInViewport({ ratio: 1 });
+  await expect(action).toBeInViewport({ ratio: 1 });
   const selection = await first.boundingBox();
-  const action = await page.getByTestId("welcome-start").boundingBox();
-  expect(selection!.y + selection!.height).toBeLessThan(action!.y);
+  const button = await action.boundingBox();
+  expect(selection!.y + selection!.height).toBeLessThan(button!.y);
   await first.getByText("alpha", { exact: true }).click();
   await expect(first.getByRole("checkbox")).not.toBeChecked();
-  await expect(page.getByTestId("welcome-start")).toContainText("Import 1");
+  await expect(action).toContainText("Import 1");
 });
 
 test("a project added from another window leaves the recommendations but can still be picked explicitly", async ({ page }) => {
-  const fixture = await history(page, true);
+  const fixture = await history(page);
   await page.goto("/");
-  await page.getByTestId("welcome-projects-find").click();
-  const row = page.getByTestId("welcome-project-" + alpha);
-  const action = page.getByTestId("welcome-start");
+  await openImportPage(page);
+  const row = page.getByTestId("import-project-" + alpha);
+  const action = page.getByTestId("import-start");
   await expect(action).toContainText("Import 2");
   fixture.announce(alpha);
   await expect(action).toContainText("Import 1");
@@ -365,49 +371,50 @@ test("a project added from another window leaves the recommendations but can sti
   await expect(row.getByRole("checkbox")).not.toBeChecked();
   await row.getByRole("checkbox").click();
   await expect(action).toContainText("Import 2");
-  await page.getByTestId("welcome-rescan").click();
+  await page.getByTestId("import-rescan").click();
   await expect(row.getByRole("checkbox")).toBeChecked();
-  await page.getByTestId("welcome-project-" + beta).getByRole("checkbox").click();
+  await page.getByTestId("import-project-" + beta).getByRole("checkbox").click();
   await action.click();
-  await expect(page.getByTestId("welcome")).toHaveCount(0);
+  await expect(page.getByTestId("import-page")).toHaveCount(0);
   expect(fixture.created).toEqual([]);
   expect(fixture.imported).toEqual([alpha]);
 });
 
 test("editing one choice does not turn other recommendations into explicit choices", async ({ page }) => {
-  const fixture = await history(page, true);
+  const fixture = await history(page);
   await page.goto("/");
-  await page.getByTestId("welcome-projects-find").click();
-  const first = page.getByTestId("welcome-project-" + alpha);
-  const second = page.getByTestId("welcome-project-" + beta);
+  await openImportPage(page);
+  const first = page.getByTestId("import-project-" + alpha);
+  const second = page.getByTestId("import-project-" + beta);
   await expect(first.getByRole("checkbox")).toBeChecked();
   await second.getByRole("checkbox").click();
   await expect(second.getByRole("checkbox")).not.toBeChecked();
   fixture.announce(alpha);
   await expect(first).toContainText("Already added");
   await expect(first.getByRole("checkbox")).not.toBeChecked();
-  await page.getByTestId("welcome-start").click();
-  await expect(page.getByTestId("welcome")).toHaveCount(0);
+  await page.getByTestId("import-start").click();
+  await expect(page.getByTestId("import-page")).toHaveCount(0);
   expect(fixture.imported).toEqual([]);
 });
 
 for (const arrives of [true, false]) {
-  test("a delayed project event " + (arrives ? "opens the imported project" : "cannot hold setup open forever"), async ({ page }) => {
+  test("a delayed project event " + (arrives ? "opens the imported project" : "cannot hold the import page open forever"), async ({ page }) => {
     if (!arrives) await page.clock.install();
-    const fixture = await history(page, true);
+    const fixture = await history(page);
     fixture.deferred.add(alpha);
     await page.goto("/");
-    await page.getByTestId("welcome-projects-find").click();
-    await page.getByTestId("welcome-project-" + beta).getByRole("checkbox").click();
-    const action = page.getByTestId("welcome-start");
+    await openImportPage(page);
+    await page.getByTestId("import-project-" + beta).getByRole("checkbox").click();
+    const action = page.getByTestId("import-start");
     await expect(action).toContainText("Import 1");
     await action.click();
     await expect(action).toContainText("Opening project");
     await expect(action).toBeDisabled();
     if (arrives) fixture.announce(alpha);
     else await page.clock.fastForward(10_001);
-    await expect(page.getByTestId("nav-settings")).toBeVisible();
+    await expect(page.getByTestId("import-page")).toHaveCount(0);
     if (arrives) await expect(page.getByTestId("new-project-menu")).toContainText("alpha");
+    else await expect(page.getByTestId("settings-page-projects")).toBeVisible();
     expect(fixture.created).toEqual([alpha]);
     expect(fixture.imported).toEqual([alpha]);
   });
