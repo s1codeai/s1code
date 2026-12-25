@@ -4,6 +4,10 @@ import type { ActionResult, ThreadView } from "../../store/types";
 
 const COMPACT_COMMAND = "/compact";
 
+export function isCompactCommand(text: string): boolean {
+  return text.trim().toLowerCase() === COMPACT_COMMAND;
+}
+
 export function compactSupported(thread: ThreadView): boolean {
   return agentOf(thread.agentId, thread.envId)?.capabilities.compact === true;
 }

@@ -282,11 +282,7 @@ impl Engine {
         {
             return Ok(None);
         }
-        Ok(self
-            .store()
-            .open_turn(&params.thread_id)?
-            .filter(|turn| !turn.stop_requested)
-            .map(|turn| turn.id))
+        Ok(self.store().steerable_turn(&params.thread_id)?)
     }
 
     fn route_follow_up(

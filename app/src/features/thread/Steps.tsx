@@ -32,6 +32,7 @@ import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { hasImage, itemKey, isProviderFailure } from "./rows";
 import { browserSettings } from "../workbench/browser/state";
+import { isCompactCommand } from "../workbench/compact";
 import { WebLink, WebLinks, outputLinks, webLinks } from "./WebLinks";
 import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -586,7 +587,7 @@ function HandoffDetails(props: { itemId: string; sameAgent: boolean }) {
       const item = id && lookup(id);
       if (!item || (item.kind === "contextReset" && !scope.item(item.itemId)?.handoffFrom)) break;
       if (item.kind === "editDiff" && paths.size < 3) paths.add(relativePath(item.newPath ?? item.path, rootOf(scope.thread())));
-      if (item.kind === "userMsg" && !item.wake && item.text.trim().toLowerCase() !== "/compact") {
+      if (item.kind === "userMsg" && !item.wake && !isCompactCommand(item.text)) {
         request = scope.item(item.itemId);
         break;
       }

@@ -1178,6 +1178,37 @@ async fn compression_never_steers_into_an_unfinished_answer() {
     assert_ne!(first, h.user_msg_turn("/compact").await);
 }
 
+#[tokio::test]
+async fn a_message_sent_while_a_compact_command_runs_starts_its_own_turn() {
+    for follow_up in [None, Some(FollowUp::Steer)] {
+        let mut h = harness(true).await;
+        h.send("/compact").await;
+        let mut driver = h.driver().await;
+        driver.prompted("/compact").await;
+        let compaction = h.turn_started().await;
+        h.send_with("next", follow_up).await;
+        let queued = h.queued();
+        assert_eq!(queued.len(), 1);
+        let steer = request::<s1_protocol::ops::QueueUpdate>(
+            "steer",
+            serde_json::json!({
+                "thread_id":h.thread, "item_id":queued[0].item_id, "action":"steer", "target":compaction
+            }),
+        );
+        assert_eq!(
+            h.engine.handle(&steer).await.unwrap_err().code,
+            ErrorCode::ThreadBusy
+        );
+        driver.end_turn(StopReason::EndTurn);
+        driver.prompted("next").await;
+        assert_eq!(h.user_msg_turn("next").await, queued[0].turn_id);
+        assert_ne!(queued[0].turn_id, compaction);
+        h.send("steer me").await;
+        driver.prompted("steer me").await;
+        assert_eq!(h.user_msg_turn("steer me").await, queued[0].turn_id);
+    }
+}
+
 fn color_question() -> DriverEvent {
     DriverEvent::MessageQuestion {
         key: "call_ef".into(),

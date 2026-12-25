@@ -398,6 +398,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
 pub(super) const VARIANTS: &[(&str, &str, Variant)] = &[
     ("context-compact", "context", Variant::Compact),
     ("context-reset", "context", Variant::Reset),
+    ("steer-compact", "steer", Variant::Compact),
     ("attach-demo", "attach", Variant::Demo),
     ("push-rejected", "push", Variant::Rejected),
     ("edit-alpha", "edit", Variant::Alpha),
@@ -789,6 +790,13 @@ impl Turn<'_> {
     }
 
     async fn await_steer(&mut self) -> Result<(), Stop> {
+        let compacts = self.variant == Some(Variant::Compact);
+        let cwd = self.cwd.display().to_string();
+        if compacts {
+            self.command(&cwd, "cargo test", TEST_OUTPUT, 0).await?;
+            self.compact().await?;
+            self.command(&cwd, "cargo clippy", "", 0).await?;
+        }
         let key = self.key("steer");
         self.emit(DriverEvent::TextDone {
             key,
@@ -798,6 +806,9 @@ impl Turn<'_> {
         loop {
             match self.command_input().await {
                 Some(DriverCommand::Prompt(prompt)) => {
+                    if compacts {
+                        self.command(&cwd, "cargo fmt --check", "", 0).await?;
+                    }
                     return self
                         .message(&format!("Following the updated request: {}", prompt.text))
                         .await;

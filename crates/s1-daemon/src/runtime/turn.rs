@@ -498,17 +498,24 @@ impl Runtime {
         }
     }
 
-    fn steers(&self) -> bool {
-        !self.mirroring && self.conn.as_ref().is_some_and(|conn| conn.steer)
+    fn steerable(&self) -> Option<TurnId> {
+        if self.mirroring || self.interrupting || !self.conn.as_ref().is_some_and(|conn| conn.steer)
+        {
+            return None;
+        }
+        match self.store().steerable_turn(&self.thread_id) {
+            Ok(open) => open.filter(|open| self.turn.as_ref() == Some(open)),
+            Err(err) => {
+                tracing::error!(thread = %self.thread_id, "open turn read failed: {err}");
+                None
+            }
+        }
     }
 
     pub(super) fn steer(&mut self) {
-        let Some(turn_id) = self.turn.clone() else {
+        let Some(turn_id) = self.steerable() else {
             return;
         };
-        if !self.steers() || self.interrupting {
-            return;
-        }
         let project_id = match self.store().thread(&self.thread_id) {
             Ok(thread) => thread.project_id,
             Err(err) => {
@@ -528,7 +535,7 @@ impl Runtime {
         }
         loop {
             let entry = match self.store().next_queued(&self.thread_id) {
-                Ok(Some(entry)) if !entry.own_turn => entry,
+                Ok(Some(entry)) if !entry.own_turn && !entry.is_maintenance() => entry,
                 Ok(_) => return,
                 Err(err) => {
                     tracing::error!(thread = %self.thread_id, "queue read failed: {err}");
@@ -551,12 +558,11 @@ impl Runtime {
             .into_iter()
             .find(|entry| entry.item_id == update.item_id && crate::engine::editable(entry))
             .ok_or(ErrorCode::AlreadyResolved)?;
-        if self.interrupting
-            || self.turn.is_none()
-            || self.turn != update.target
-            || !self.steers()
+        let target = self.steerable();
+        if target.is_none()
+            || target != update.target
             || entry.fresh_context
-            || maintenance_command(&entry.text)
+            || entry.is_maintenance()
         {
             return Err(ErrorCode::ThreadBusy.into());
         }
@@ -568,14 +574,11 @@ impl Runtime {
     }
 
     pub(super) fn steer_queued(&mut self, queued: &TurnId) {
-        let Some(turn_id) = self.turn.clone() else {
+        let Some(turn_id) = self.steerable() else {
             return;
         };
-        if !self.steers() {
-            return;
-        }
         match self.store().queued_run(&self.thread_id, queued) {
-            Ok(Some(entry)) if entry.transition.is_none() => {
+            Ok(Some(entry)) if entry.transition.is_none() && !entry.is_maintenance() => {
                 self.deliver_into_turn(entry, &turn_id);
             }
             Ok(None | Some(_)) => {}
