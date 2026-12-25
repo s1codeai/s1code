@@ -1209,6 +1209,40 @@ async fn git(dir: &std::path::Path, args: &[&str]) {
 }
 
 #[tokio::test]
+async fn messages_sent_while_a_compact_command_runs_are_queued() {
+    let h = paced_harness(Duration::from_secs(60), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let other = sibling(&h);
+    let mut frames = h.engine.hub().subscribe_thread(&other.thread_id);
+    let send = |message: &'static str, mode: &'static str| {
+        let target = json!({ "threadId": other.thread_id, "message": message, "mode": mode });
+        call(&h, &token, "s1_thread_send", target)
+    };
+    let compaction = send("/compact", "auto").await;
+    assert_eq!(compaction["delivery"], "started", "{compaction}");
+    until_active_run(&h, &mut frames, &other.thread_id).await;
+    let explicit = send("Fix the parser", "steer").await;
+    assert_eq!(explicit["delivery"], "queued", "{explicit}");
+    let refused = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({
+            "action": "promote_to_steer", "threadId": other.thread_id,
+            "queuedRunId": explicit["runId"], "targetRunId": compaction["runId"],
+        }),
+    )
+    .await;
+    assert_eq!(
+        refused["message"],
+        "The current turn cannot be steered. The queued message starts when it ends."
+    );
+    let automatic = send("Then run the tests", "auto").await;
+    assert_eq!(automatic["delivery"], "queued", "{automatic}");
+}
+
+#[tokio::test]
 async fn launch_and_create_threads_follow_t3() {
     let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
     let root = std::path::PathBuf::from(

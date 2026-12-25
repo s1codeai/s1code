@@ -1,6 +1,7 @@
 import type { ItemKind, ItemLayout, TurnView } from "../../store/types";
 import { compactPaths, relativePath } from "./paths";
 import { shownElsewhere } from "./s1tools";
+import { isCompactCommand } from "../workbench/compact";
 
 export function isProviderFailure(item: ItemLayout): boolean {
   return item.kind === "system" &&
@@ -95,6 +96,29 @@ function compaction(item: ItemLayout | undefined): boolean {
   return item?.kind === "generic" && item.tool === "context_compaction";
 }
 
+function landmark(item: ItemLayout): boolean {
+  return (item.kind === "userMsg" && !item.wake) || item.kind === "contextReset" ||
+    (item.kind === "system" && item.systemCode === "restartContinuation");
+}
+
+function aside(item: ItemLayout): boolean {
+  return item.kind === "plan" || item.kind === "proposedPlan" || item.kind === "htmlRender" || item.kind === "sentMessage" || compaction(item);
+}
+
+function asksToCompact(item: ItemLayout | undefined): boolean {
+  return isCompactCommand(item?.text ?? "") && !item?.attachments?.length;
+}
+
+export function runsCompactCommand({ ids, item, turns }: Pick<RowInput, "ids" | "item" | "turns">): boolean {
+  const turn = turns.at(-1);
+  if (!turn || turn.endedAt != null) return false;
+  const asked = ids.findLast(id => {
+    const value = item(id);
+    return value?.turnId === turn.turnId && value.kind === "userMsg" && !value.wake;
+  });
+  return asked !== undefined && asksToCompact(item(asked));
+}
+
 export function hasImage(item: ItemLayout | undefined): boolean {
   return !!item?.viewedImage || !!item?.images?.length;
 }
@@ -114,6 +138,7 @@ export function isLive(item: ItemLayout): boolean {
 
 const turnKey = (turnId: string) => `turn:${turnId}`;
 export const itemKey = (itemId: string) => `item:${itemId}`;
+const bubbleKey = (item: ItemLayout) => `bubble:${item.clientMsgId ?? item.itemId}`;
 const exploreKey = (firstId: string) => `explore:${firstId}`;
 const renderKey = (itemId: string) => `render:${itemId}`;
 
@@ -152,7 +177,8 @@ function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap 
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
-  if (previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
+  if (kind === "bubble") return 16;
+  if (previous.kind === "renderGap") return 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking" || kind === "compacting";
   if (row.kind === "text" && row.footer) return 16;
   if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
@@ -187,6 +213,19 @@ class Builder {
 
 function addDelegation(builder: Builder, value: ItemLayout) {
   builder.add({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
+}
+
+function addLandmark(builder: Builder, item: ItemLayout) {
+  const { itemId } = item;
+  if (item.kind === "userMsg") builder.add({ kind: "bubble", key: bubbleKey(item), itemId });
+  else if (item.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${itemId}`, itemId });
+  else builder.add({ kind: "step", key: `step:${itemId}`, itemId, nested: false });
+}
+
+function addCompaction(builder: Builder, item: ItemLayout, key?: string) {
+  const { itemId } = item;
+  if (item.status === "completed") builder.add({ kind: "rule", key: key ?? `rule:${itemId}`, itemId });
+  else builder.add({ kind: "step", key: key ?? itemKey(itemId), itemId, nested: false });
 }
 
 export function traceNames(items: ItemLayout[], root?: string) {
@@ -251,14 +290,14 @@ function processRows(
       continue;
     }
     if (delegate) addDelegation(builder, current);
-    else if (compaction(current) && current.status === "completed") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
+    else if (landmark(current)) addLandmark(builder, current);
+    else if (compaction(current)) addCompaction(builder, current);
     else if (traceItem(current)) addSteps(builder, [current], false);
     else if (isStep[current.kind] || current.wake) {
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
     } else if (current.kind === "agentMsg" || current.kind === "sentMessage") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.add({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "htmlRender") builder.add({ kind: "render", key: renderKey(current.itemId), itemId: current.itemId });
-    else if (current.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     index += 1;
   }
 }
@@ -347,37 +386,51 @@ function foldedRows(builder: Builder, items: ItemLayout[], input: RowInput, acti
   }
 }
 
-function settled(
-  builder: Builder, input: RowInput, turn: TurnView, key: string, items: ItemLayout[],
-  active: (item: ItemLayout) => boolean, started: number, ended: number, finalSegment: boolean,
-) {
-  const last = items.findLast(i => i.kind !== "plan" && i.kind !== "proposedPlan" && i.kind !== "htmlRender" && i.kind !== "sentMessage");
-  const outcome = items.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined);
-  const answer = items.findLast(i => i.kind === "agentMsg");
-  const shown = new Set<ItemLayout>();
-  if (answer && (answer === last || !finalSegment || turn.stopReason === "cancelled")) shown.add(answer);
-  if (outcome) shown.add(outcome);
-  for (const [index, item] of items.entries()) {
-    if (item.kind === "htmlRender" || item.kind === "sentMessage" || item.kind === "proposedPlan" || compaction(item)) shown.add(item);
-    if (item.kind === "htmlRender") {
-      const before = items[index - 1], after = items[index + 1];
-      if (before?.kind === "agentMsg") shown.add(before);
-      if (after?.kind === "agentMsg") shown.add(after);
-    } else if (hasImage(item)) {
-      const before = items.findLast((entry, at) => at < index && entry.kind === "agentMsg");
-      if (before) shown.add(before);
+function stretches(items: ItemLayout[]): ItemLayout[][] {
+  const parts: ItemLayout[][] = [[]];
+  for (const item of items) {
+    if (landmark(item)) parts.push([]);
+    else parts.at(-1)?.push(item);
+  }
+  return parts;
+}
+
+function settled(builder: Builder, input: RowInput, turn: TurnView, ended: number, items: ItemLayout[], active: (item: ItemLayout) => boolean) {
+  const key = turnKey(turn.turnId);
+  const stopped = turn.stopReason === "cancelled";
+  const lastWords = stopped ? items.findLast(i => i.kind === "agentMsg") : undefined;
+  const shown = new Set(items.filter(landmark));
+  const outcomes = new Set<ItemLayout>();
+  let answer: ItemLayout | undefined;
+  let outcome: ItemLayout | undefined;
+  const parts = stretches(items);
+  for (const part of parts) {
+    const last = part.findLast(i => !aside(i));
+    answer = part.findLast(i => i.kind === "agentMsg" && (i === last || i === lastWords));
+    outcome = part.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined);
+    if (answer) shown.add(answer);
+    if (outcome) outcomes.add(outcome);
+    for (const [index, item] of part.entries()) {
+      if (item.kind === "htmlRender" || item.kind === "sentMessage" || item.kind === "proposedPlan" || outcomes.has(item)) shown.add(item);
+      if (item.kind === "htmlRender") {
+        const before = part[index - 1], after = part[index + 1];
+        if (before?.kind === "agentMsg") shown.add(before);
+        if (after?.kind === "agentMsg") shown.add(after);
+      } else if (hasImage(item)) {
+        const before = part.findLast((entry, at) => at < index && entry.kind === "agentMsg");
+        if (before) shown.add(before);
+      }
     }
   }
   const work = items.filter(i => !shown.has(i));
-  const stopped = finalSegment && turn.stopReason === "cancelled";
   const fold = stopped || work.some(i => !active(i));
   const open = fold && input.isToggled(key);
   if (fold) builder.add({
     kind: "worked", key, turnId: turn.turnId, itemIds: work.map(i => i.itemId),
-    durationMs: Math.max(0, ended - started), stopped, open,
+    durationMs: Math.max(0, ended - turn.startedAt), stopped, open,
   });
   else if (items.some(i => i.kind === "htmlRender")) builder.add({ kind: "renderGap", key });
-  const mode = work.every(traceItem) ? "flat" : "grouped";
+  const mode = parts.length === 1 && work.every(traceItem) ? "flat" : "grouped";
   let from = 0;
   for (let i = 0; i <= items.length; i++) {
     const item = items[i];
@@ -389,57 +442,44 @@ function settled(
     }
     from = i + 1;
     if (!item) break;
-    if (item === outcome) builder.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
-    else if (item === answer && finalSegment && !outcome) {
+    if (outcomes.has(item)) builder.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
+    else if (item === answer && !outcome) {
       builder.add({ kind: "text", key: `text:${item.itemId}`, itemId: item.itemId, footer: { itemId: item.itemId, endedAt: ended } });
     } else processRows(builder, [item], input.isToggled, "grouped");
   }
 }
 
+function openingLength(items: ItemLayout[]): number {
+  const work = items.findIndex(i => !landmark(i));
+  return work < 0 ? items.length : work;
+}
+
 function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, input: RowInput) {
   const visible = group.items.filter(i => !shownElsewhere(i) && !(i.kind === "system" && i.systemCode === "sideChatContext"));
   const active = (entry: ItemLayout) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
-  const command = visible.find(i => i.kind === "userMsg" && !i.wake);
-  const requested = command?.text?.trim().toLowerCase() === "/compact" && !command.attachments?.length;
-  const items = requested ? visible.filter(item => !compaction(item) || !isLive(item)) : visible;
-  const receipt = items.some(compaction);
-  const compact = requested
-    && (receipt || (turn && turn.endedAt == null && command === items.at(-1)));
-  const commandKey = command && `bubble:${command.clientMsgId ?? command.itemId}`;
-  const firstRow = builder.rows.length;
-  let from = 0;
-  let key = turnKey(group.turnId);
-  let started = turn?.startedAt ?? 0;
-  const flush = (until: number, next?: ItemLayout) => {
-    const rest = items.slice(from, until);
-    if (!turn) return processRows(builder, rest, input.isToggled, "grouped");
-    const end = next?.createdAt ?? turn.endedAt;
-    if (end != null) return settled(builder, input, turn, key, rest, active, started, end, !next);
-    if (compact && !receipt) builder.add({ kind: "compacting", key: commandKey ?? itemKey(command.itemId) });
-    if (!compact) builder.add({ kind: "working", key, startedAt: started });
-    processRows(builder, rest, input.isToggled, "grouped");
-    const activity = `activity:${group.turnId}`;
-    if (!compact && !showsProgress(builder.rows, activity, input.item, active)) builder.add({ kind: "thinking", key: activity });
-  };
-  for (const [index, item] of items.entries()) {
-    const user = item.kind === "userMsg" && !item.wake;
-    const restart = item.kind === "system" && item.systemCode === "restartContinuation";
-    if (!user && !restart && item.kind !== "contextReset") continue;
-    if (index > from) {
-      flush(index, item);
-      key = `turn:${group.turnId}:${item.itemId}`;
-      started = item.createdAt;
-    }
-    if (user) {
-      if (!(compact && command === item)) builder.add({ kind: "bubble", key: `bubble:${item.clientMsgId ?? item.itemId}`, itemId: item.itemId });
-    } else if (restart) builder.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
-    else builder.add({ kind: "rule", key: `rule:${item.itemId}`, itemId: item.itemId });
-    from = index + 1;
+  const command = visible.slice(0, openingLength(visible)).find(i => i.kind === "userMsg");
+  const requested = command !== undefined && asksToCompact(command);
+  const reported = requested ? visible.find(compaction) : undefined;
+  const receipt = reported && !isLive(reported) ? reported : undefined;
+  const items = visible.filter(i => i !== reported);
+  const compacting = requested && !receipt && turn && turn.endedAt == null && command === items.at(-1);
+  const opening = openingLength(items);
+  for (const item of items.slice(0, opening)) {
+    if (item === command && receipt) addCompaction(builder, receipt, bubbleKey(item));
+    else if (item === command && compacting) builder.add({ kind: "compacting", key: bubbleKey(item) });
+    else addLandmark(builder, item);
   }
-  if (from < items.length || turn && (turn.endedAt == null || turn.stopReason === "cancelled")) flush(items.length);
-  if (!compact || !commandKey) return;
-  const done = builder.rows.slice(firstRow).find(row => (row.kind === "rule" || row.kind === "step") && compaction(input.item(row.itemId)));
-  if (done) done.key = commandKey;
+  const rest = items.slice(opening);
+  if (!rest.length && (receipt || compacting)) return;
+  if (!turn) return processRows(builder, rest, input.isToggled, "grouped");
+  if (turn.endedAt != null) {
+    if (rest.length || turn.stopReason === "cancelled") settled(builder, input, turn, turn.endedAt, rest, active);
+    return;
+  }
+  builder.add({ kind: "working", key: turnKey(turn.turnId), startedAt: turn.startedAt });
+  processRows(builder, rest, input.isToggled, "grouped");
+  const activity = `activity:${turn.turnId}`;
+  if (!showsProgress(builder.rows, activity, input.item, active)) builder.add({ kind: "thinking", key: activity });
 }
 
 type TurnRows = { group: Group; turn?: TurnView; rows: Row[] };

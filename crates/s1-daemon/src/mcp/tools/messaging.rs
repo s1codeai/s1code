@@ -14,6 +14,7 @@ use crate::mcp::delegation;
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use crate::store::background::maintenance_command;
 use crate::store::{NewMessage, Placement, RunRow, Store};
 
 const REJECTION_MAX_CHARS: usize = 2_000;
@@ -113,6 +114,7 @@ struct SendPlan {
     mode: SendMode,
     supports_steer: bool,
     carries_request: bool,
+    own_turn: bool,
 }
 
 pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
@@ -138,6 +140,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
             .capabilities(&target.agent_id)
             .is_some_and(|caps| caps.steer),
         carries_request,
+        own_turn: maintenance_command(args.message.as_str()),
     };
     let dispatch = plan_dispatch(cx, &caller, &target, &plan)?;
     let message = NewMessage {
@@ -313,14 +316,15 @@ fn plan_dispatch(
             .as_ref()
             .is_some_and(|from| from.parent_thread_id == caller.thread_id)
     });
-    let auto_steers = plan.supports_steer && !plan.carries_request && !sender_queued;
+    let joins = !plan.own_turn && cx.store().steerable_turn(&target.thread_id)?.is_some();
+    let auto_steers = plan.supports_steer && !plan.carries_request && !sender_queued && joins;
     let questions = live_question_ids(cx.store(), &target.thread_id)?;
     if !questions.is_empty() && (mode == SendMode::Steer || (mode == SendMode::Auto && auto_steers))
     {
         return Err(question_blocks_send(&target.thread_id, &questions));
     }
     Ok(match (mode, steerable) {
-        (SendMode::Steer, Some(run)) => Dispatch::Steer(run),
+        (SendMode::Steer, Some(run)) if joins => Dispatch::Steer(run),
         (SendMode::Restart, Some(_)) => Dispatch::Restart,
         (SendMode::Auto, Some(run)) if auto_steers => Dispatch::Steer(run),
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,

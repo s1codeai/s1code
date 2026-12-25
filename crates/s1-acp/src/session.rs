@@ -40,7 +40,7 @@ use crate::protocol::{
     SessionMeta, auto_outcome, error_message, initialize, is_v2, outcome, parse_session_meta,
     session_capability,
 };
-use crate::updates::{permission_event, project_update};
+use crate::updates::{end_text, permission_event, project_update};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -944,6 +944,7 @@ where
         );
         let request = self.peer.request(method, params).await?;
         self.steers.insert(request, prompt);
+        end_text(self.events);
         Ok(())
     }
 

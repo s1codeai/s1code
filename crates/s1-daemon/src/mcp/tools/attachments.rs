@@ -7,8 +7,8 @@ use s1_protocol::model::ThreadStatus;
 use serde::{Deserialize, Serialize};
 
 use super::Context;
+use super::delegated_from;
 use super::status::Status;
-use super::{active_run, delegated_from};
 use crate::attachments::{self, ClaimError, Upload};
 use crate::mcp::args::Text;
 use crate::mcp::error::{ToolError, ToolResult};
@@ -312,13 +312,14 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
         &mut resolved,
     )
     .map_err(claim_error)?;
-    let steerable = active_run(cx.store(), &target.thread_id)?
-        .filter(|_| {
-            args.mode == AttachmentDelivery::Auto
-                && caps.steer
-                && target.status == ThreadStatus::Running
-        })
-        .map(|run| run.turn_id);
+    let steers = args.mode == AttachmentDelivery::Auto
+        && caps.steer
+        && target.status == ThreadStatus::Running;
+    let steerable = if steers {
+        cx.store().steerable_turn(&target.thread_id)?
+    } else {
+        None
+    };
     let accepted = cx
         .engine
         .enqueue_for_delivery(

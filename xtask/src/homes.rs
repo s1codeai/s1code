@@ -571,6 +571,15 @@ const HOMES: &[Home] = &[
         fix: "use the shared Popover so a nested menu stays above its parent on macOS",
     },
     Home {
+        name: "compact-command",
+        pattern: r#"[=!]==? ?["'`]/compact["'`]"#,
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/compact.ts"],
+        fix: "tell a compact command apart with isCompactCommand from app/src/features/workbench/compact.ts",
+    },
+    Home {
         name: "press-feedback",
         pattern: r"(?<![\w:-])active:[\w\[(-]",
         scan: APP,
@@ -1897,6 +1906,11 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "compact-command",
+                "text.trim().toLowerCase() === \"/compact\"",
+                "{ name: \"compact\", token: \"/compact\" }",
+            ),
             (
                 "terminal-stream",
                 "function pendingTerminalInput(env) {}",

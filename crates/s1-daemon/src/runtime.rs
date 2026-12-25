@@ -38,7 +38,7 @@ use tokio::time::Instant;
 
 use crate::agent::launcher::Launcher;
 use crate::rpc::hub::Hub;
-use crate::store::background::{BackgroundNote, LossCause, RestartTurn, maintenance_command};
+use crate::store::background::{BackgroundNote, LossCause, RestartTurn};
 use crate::store::{ContextTransfer, PermissionStatus, QueuedMessage, Store};
 use crate::sync::LockExt;
 

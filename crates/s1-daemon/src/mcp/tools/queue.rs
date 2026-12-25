@@ -299,6 +299,11 @@ fn promote_queued(
             "The current turn is not running yet. Try again once it is.",
         ));
     }
+    if cx.store().steerable_turn(&thread.thread_id)?.as_ref() != Some(&target_run) {
+        return Err(ToolError::refused(
+            "The current turn cannot be steered. The queued message starts when it ends.",
+        ));
+    }
     cx.engine
         .steer_queued(&thread.thread_id, &entry.turn_id, &target_run);
     written(cx, &thread.thread_id)
@@ -313,6 +318,9 @@ fn steer_problem(entry: &QueuedMessage) -> Option<&'static str> {
     }
     if entry.output_schema.is_some() {
         return Some("A message that asks for a result can't steer the current turn.");
+    }
+    if entry.is_maintenance() {
+        return Some("This command must run as a separate turn.");
     }
     None
 }

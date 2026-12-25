@@ -9,6 +9,9 @@ use crate::agy::mirror::{Subagents, ToolCalls, is_launch, launch_body};
 use crate::normalize::{Meter, action, item_status, plan_entries, tool_body};
 use crate::protocol::{SessionMeta, command_names, parse_session_meta};
 
+const MESSAGE_CHUNK: &str = "agent_message_chunk";
+const THOUGHT_CHUNK: &str = "agent_thought_chunk";
+
 pub(crate) fn project_update(
     update: &Value,
     meta: &mut SessionMeta,
@@ -67,6 +70,11 @@ pub(crate) fn permission_event(
     subagents.request_event(&key, DriverEvent::Approval(request))
 }
 
+pub(crate) fn end_text(events: &EventSink) {
+    events.text_done(MESSAGE_CHUNK, DeltaChannel::Message, None);
+    events.text_done(THOUGHT_CHUNK, DeltaChannel::Thought, None);
+}
+
 pub(crate) fn emit_update(
     update: &Value,
     events: &EventSink,
@@ -74,11 +82,11 @@ pub(crate) fn emit_update(
     subagents: &mut Subagents,
 ) {
     match update["sessionUpdate"].as_str() {
-        Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
+        Some(kind @ (MESSAGE_CHUNK | THOUGHT_CHUNK)) => {
             let Some(text) = update["content"]["text"].as_str() else {
                 return;
             };
-            let channel = if kind == "agent_message_chunk" {
+            let channel = if kind == MESSAGE_CHUNK {
                 DeltaChannel::Message
             } else {
                 DeltaChannel::Thought
