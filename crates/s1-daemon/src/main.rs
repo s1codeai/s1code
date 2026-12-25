@@ -472,7 +472,7 @@ async fn serve_until_shutdown(
     engine.start_host_pressure();
     s1_daemon::awake::spawn(engine.clone());
     if let Some(app) = app {
-        s1_daemon::uninstall::watch(&engine, app);
+        s1_daemon::lifetime::follow(&engine, app);
     }
     let restart = tokio::select! {
         _ = server::serve(engine.clone(), listener) => false,

@@ -409,6 +409,15 @@ impl Origin {
             }
         }
     }
+    pub(crate) fn accepts_devices(&self, engine: &Engine) -> Result<bool, AuthError> {
+        if self.connect.endpoint().is_some()
+            || self.serve.endpoint().is_some()
+            || self.network_access.open()
+        {
+            return Ok(true);
+        }
+        engine.store().has_device_access(engine.clock().now_ms())
+    }
     pub fn devices(&self, engine: &Engine) -> Result<Vec<Device>, AuthError> {
         engine.store().devices(engine.clock().now_ms())
     }

@@ -84,6 +84,11 @@ impl ProjectClones {
             .is_some_and(|entry| entry.active.is_some())
     }
 
+    pub(crate) fn busy(&self) -> bool {
+        let state = self.state.locked();
+        !state.unregistered.is_empty() || state.entries.values().any(|e| e.active.is_some())
+    }
+
     fn revise(
         &self,
         hub: &Hub,

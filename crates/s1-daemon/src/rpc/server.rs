@@ -37,7 +37,8 @@ use crate::store::Store;
 tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
 
 const REPLY_FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
-static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
+const DETACHED_LIMIT: usize = 128;
+static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(DETACHED_LIMIT);
 const CLIENT_BACKLOG: usize = 256;
 static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
 static OPENINGS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
@@ -185,7 +186,12 @@ enum Ended {
     Transport,
 }
 
+pub(crate) fn operations_in_flight() -> bool {
+    DETACHED.available_permits() < DETACHED_LIMIT
+}
+
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
+    let _attached = engine.local_clients.attach();
     handle_as(engine, conn, Principal::LocalOwner, std::future::pending()).await
 }
 

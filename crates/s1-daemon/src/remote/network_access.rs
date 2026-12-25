@@ -25,6 +25,14 @@ impl Preference {
         }
     }
 
+    pub(super) fn open(&self) -> bool {
+        self.explicit.is_some()
+            || self.enabled().unwrap_or_else(|error| {
+                tracing::error!(%error, "could not read the network access setting");
+                true
+            })
+    }
+
     pub(crate) fn bind(&self) -> io::Result<SocketAddr> {
         let enabled = self.enabled()?;
         Ok(self.explicit.unwrap_or_else(|| {

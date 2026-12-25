@@ -12,12 +12,16 @@ use crate::engine::Engine;
 use crate::sync::LockExt;
 
 #[derive(Default)]
-pub(in crate::engine) struct AgentUpdates {
+pub(crate) struct AgentUpdates {
     jobs: Mutex<HashMap<String, JoinHandle<()>>>,
     stopping: watch::Sender<bool>,
 }
 
 impl AgentUpdates {
+    pub(crate) fn busy(&self) -> bool {
+        self.jobs.locked().values().any(|job| !job.is_finished())
+    }
+
     pub(in crate::engine) async fn shutdown(&self) {
         let jobs = {
             let mut jobs = self.jobs.locked();
