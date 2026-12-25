@@ -129,6 +129,7 @@ test("cancelling while a machine is being added leaves nothing behind and the sa
     await reached.promise;
     await expect(id("add-machine-review")).toBeVisible();
     await expect(id("add-machine-submit")).toHaveAttribute("aria-busy", "true");
+    await page.mouse.click(6, 6);
     await id("add-machine-dismiss").click();
     await expect(id("add-machine-link-form")).toBeVisible();
     await expect(id("add-machine-error")).toHaveCount(0);
@@ -216,6 +217,7 @@ test("an incoming pairing link opens and clears the URL before the host descript
   expect(new URL(page.url()).hash).toBe("");
   await expect(dialog.getByTestId("add-machine-submit")).toBeDisabled();
   await expect(dialog.getByTestId("add-machine-submit")).toHaveAttribute("aria-busy", "true");
+  await page.mouse.click(6, 6);
   await closeAddMachine(page);
   await fail();
   await page.getByTestId("nav-settings").click();

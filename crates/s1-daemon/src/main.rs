@@ -44,6 +44,8 @@ enum Cmd {
         dev_ws: bool,
         #[arg(long)]
         supervised: bool,
+        #[arg(long, requires = "supervised")]
+        app: Option<PathBuf>,
         #[arg(long, env = "S1_REMOTE_BIND")]
         remote_bind: Option<std::net::SocketAddr>,
     },
@@ -65,6 +67,8 @@ enum Cmd {
         #[arg(long)]
         launcher_protocol: u32,
     },
+    #[command(about = "Stop the running daemon and its local tasks")]
+    Stop,
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
     #[command(about = "Create a one-time link that adds this machine to another device")]
@@ -243,6 +247,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         Cmd::AcpMcpStdio => (),
         Cmd::Serve {
             supervised,
+            app,
             remote_bind,
             ..
         } => {
@@ -250,6 +255,7 @@ async fn main() -> anyhow::Result<ExitCode> {
                 &home,
                 socket,
                 supervised,
+                app,
                 remote_bind,
                 #[cfg(all(debug_assertions, feature = "dev-ws"))]
                 access,
@@ -266,6 +272,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             database_path,
             launcher_protocol,
         } => update::preflight(&database_path, launcher_protocol)?,
+        Cmd::Stop => stop(&home, socket).await?,
         Cmd::Service(action) => service_command(action, &home, cli.socket.as_deref()).await?,
         Cmd::Pair(args) => cli::remote::pair(socket, args.into()).await?,
         Cmd::Connect(action) => {
@@ -345,6 +352,7 @@ async fn serve(
     home: &Path,
     socket: &Path,
     supervised: bool,
+    app: Option<PathBuf>,
     remote_bind: Option<std::net::SocketAddr>,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {
@@ -358,6 +366,7 @@ async fn serve(
         home,
         socket,
         supervised,
+        app,
         remote_bind,
         service,
         #[cfg(all(debug_assertions, feature = "dev-ws"))]
@@ -379,6 +388,11 @@ fn prepare_home(home: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+async fn stop(home: &Path, socket: &Path) -> anyhow::Result<()> {
+    s1_client_core::net::stop_local_daemon(socket).await?;
+    claim_home(home, true, false).await.map(drop)
+}
+
 async fn claim_home(home: &Path, supervised: bool, service: bool) -> anyhow::Result<impl Sized> {
     let deadline = tokio::time::Instant::now() + HANDOFF_WAIT;
     loop {
@@ -396,6 +410,7 @@ async fn serve_until_shutdown(
     home: &Path,
     socket: &Path,
     supervised: bool,
+    app: Option<PathBuf>,
     remote_bind: Option<std::net::SocketAddr>,
     service: Option<Arc<update::ServiceChild>>,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
@@ -456,6 +471,9 @@ async fn serve_until_shutdown(
     engine.start_worktree_cleanup();
     engine.start_host_pressure();
     s1_daemon::awake::spawn(engine.clone());
+    if let Some(app) = app {
+        s1_daemon::lifetime::follow(&engine, app);
+    }
     let restart = tokio::select! {
         _ = server::serve(engine.clone(), listener) => false,
         _ = tokio::signal::ctrl_c() => {

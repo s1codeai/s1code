@@ -819,6 +819,7 @@ test("an expired invite stops offering a code, link or QR and leaves the pending
   const pending = page.getByTestId(/^sharing-link-(?!revoke)/).filter({ hasText: "Reader" });
   await expect(pending).toContainText("Read only");
   await expect(id("sharing-issued")).toContainText("Each link works once");
+  await page.mouse.click(6, 6);
   await expect(id("sharing-copy-code").first()).toBeVisible();
   await page.clock.fastForward(301_000);
   await expect(id("sharing-copy-code")).toHaveCount(0);

@@ -441,13 +441,15 @@ pub(super) fn bump_thread(
 
 #[cfg(test)]
 pub(crate) mod fixtures {
-    use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
-    use s1_protocol::item::ActionCode;
+    use s1_protocol::ids::{ProjectId, RequestId, TaskId, ThreadId};
+    use s1_protocol::item::{ActionCode, DelegationStatus};
     use s1_protocol::model::{Actor, CreationSource, PendingPermission};
     use s1_protocol::permission::PermissionMode;
-    use s1_protocol::task::InteractionMode;
+    use s1_protocol::task::{
+        CompletionWake, DelegationMode, InteractionMode, Isolation, ProviderOption,
+    };
 
-    use super::NewThread;
+    use super::{DelegatedTask, NewThread};
 
     pub(crate) fn new_thread(project_id: ProjectId) -> NewThread {
         NewThread {
@@ -462,6 +464,38 @@ pub(crate) mod fixtures {
             interaction_mode: InteractionMode::default(),
             created_by: Actor::default(),
             creation_source: CreationSource::default(),
+        }
+    }
+
+    pub(crate) fn delegated_task(parent: &ThreadId) -> DelegatedTask {
+        DelegatedTask {
+            remote_child: None,
+            remote_stop: None,
+            task_id: TaskId::new(),
+            parent_thread_id: parent.clone(),
+            parent_run_id: None,
+            child_thread_id: None,
+            title: "Review".into(),
+            task: "Review the auth flow".into(),
+            role: Some("review".into()),
+            isolation: Isolation::Worktree,
+            mode: DelegationMode::Async,
+            provider_instance_id: "codex".into(),
+            model: None,
+            options: vec![ProviderOption {
+                id: "reasoningEffort".into(),
+                value: "high".into(),
+            }],
+            runtime_mode: PermissionMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            status: DelegationStatus::Starting,
+            completion_wake: CompletionWake::Always,
+            completion_delivery: None,
+            summary: None,
+            client_request_id: Some("req-1".into()),
+            created_at: 1,
+            updated_at: 1,
+            completed_at: None,
         }
     }
 

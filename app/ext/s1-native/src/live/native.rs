@@ -92,9 +92,12 @@ fn start_session() -> ActionResult {
     let executable = format!("s1-daemon{}", std::env::consts::EXE_SUFFIX);
     let program = net::find_program(&candidates(&executable), &executable)
         .unwrap_or_else(|| PathBuf::from(executable));
+    let Ok(app) = std::env::current_exe() else {
+        return ActionResult::failed(FailureCode::SessionStartFailed);
+    };
     let config = SessionConfig {
         socket: socket(&home),
-        launch: Some(DaemonLaunch::new(program, home)),
+        launch: Some(DaemonLaunch::new(program, home).owned_by(app)),
         client_name: "s1code".into(),
         client_version: s1_protocol::update::VERSION.into(),
     };

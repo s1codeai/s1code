@@ -7,7 +7,7 @@ import { restoreClientStorage } from "./src/features/shell/storage";
 import { watchApprovals, watchDeliveryFailures, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
-import { installTray } from "./src/features/shell/lifecycle";
+import { installExits } from "./src/features/shell/lifecycle";
 import { watchDaemonInfo } from "./src/features/settings/daemon";
 import { cancelPendingConfirmation } from "./src/shared/confirm";
 import { watchProblems } from "./src/shared/feedback";
@@ -34,7 +34,7 @@ if (isAvailable) {
     main?.focus();
   };
   Application.on("reopen", showMain);
-  installTray(showMain);
+  installExits(showMain);
   watchApprovals(() => windowOpen.set(true));
   watchFinished(() => windowOpen.set(true));
 }

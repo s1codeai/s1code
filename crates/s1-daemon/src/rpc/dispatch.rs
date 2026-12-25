@@ -367,6 +367,29 @@ pub(crate) fn slow_read(op: &str) -> bool {
         )
 }
 
+pub(crate) fn interactive(op: &str) -> bool {
+    matches!(
+        op,
+        MessageSend::NAME
+            | MessageDispatch::NAME
+            | QueueUpdate::NAME
+            | AttachmentUpload::NAME
+            | AttachmentPrepare::NAME
+            | AttachmentStore::NAME
+            | AttachmentDiscard::NAME
+            | ThreadUpdate::NAME
+            | ThreadDelete::NAME
+            | TerminalList::NAME
+            | TerminalOpen::NAME
+            | TerminalWrite::NAME
+            | TerminalResize::NAME
+            | SideLaunch::NAME
+            | ThreadLaunch::NAME
+            | ThreadProvision::NAME
+            | ThreadCreate::NAME
+    )
+}
+
 pub(crate) fn is_detached(op: &str) -> bool {
     DETACHED.contains(&op) || slow_read(op)
 }

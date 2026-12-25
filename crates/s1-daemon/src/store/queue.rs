@@ -877,6 +877,15 @@ impl Store {
         Ok(self.mutate_queue(thread, QueueMutation::Clear)?.0)
     }
 
+    pub(crate) fn has_queued(&self) -> StoreResult<bool> {
+        Ok(self.conn.locked().query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_queue q JOIN threads t ON t.thread_id = q.thread_id
+             WHERE t.archived_at IS NULL)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn queue_len(&self, thread: &ThreadId) -> StoreResult<u64> {
         Ok(self.conn.locked().query_row(
             "SELECT count(*) FROM thread_queue WHERE thread_id = ?1",

@@ -1,5 +1,5 @@
 import { platform } from "nsh";
-import { Application, isAvailable, Tray } from "nsh/desktop";
+import { Application, isAvailable, Menu, Tray } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { signal } from "nsh";
@@ -48,31 +48,57 @@ export const quitCompletely = task(async () => {
   });
 });
 
-export function installTray(show: () => void) {
+const exits = () => ({
+  open: t("desktop.show"),
+  quit: t("desktop.quit"),
+  stop: t("desktop.quitAll"),
+  available: canStopLocal(),
+  stopping: stopping(),
+  busy: quitCompletely.busy(),
+});
+
+type Exits = ReturnType<typeof exits>;
+
+function stopItem(state: Exits, show: () => void) {
+  return {
+    label: state.stop,
+    disabled: state.busy || !state.available,
+    onSelect: () => {
+      show();
+      void quitCompletely();
+    },
+  };
+}
+
+export function installExits(show: () => void) {
   if (isAvailable && platform.os !== "web") {
     watch(() => true, () => Application.on("quitRequest", () => { void quitApp(); }));
   }
-  if (platform.os !== "windows") return;
-  watch(() => ({
-    open: t("desktop.show"),
-    quit: t("desktop.quit"),
-    stop: t("desktop.quitAll"),
-    available: canStopLocal(),
-    stopping: stopping(),
-    busy: quitCompletely.busy(),
-  }), (state) => {
-    Tray.set({
+  if (platform.os === "windows") {
+    watch(exits, (state) => Tray.set({
       tooltip: "s1code",
       onClick: show,
       menu: [
         { label: state.open, onSelect: show },
         { type: "separator" },
         { label: state.quit, disabled: state.stopping, onSelect: quitApp },
-        { label: state.stop, disabled: state.busy || !state.available, onSelect: () => {
-          show();
-          void quitCompletely();
-        } },
+        stopItem(state, show),
       ],
-    });
-  });
+    }));
+  }
+  if (platform.os === "macos") {
+    watch(exits, (state) => Menu.setApplicationMenu([{
+      label: "s1code",
+      submenu: [
+        { role: "about" },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "showAll" },
+        { type: "separator" },
+        stopItem(state, show),
+        { role: "quit" },
+      ],
+    }]));
+  }
 }

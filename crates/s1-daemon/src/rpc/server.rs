@@ -38,7 +38,8 @@ tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
 tokio::task_local! { pub(crate) static TERMINAL_VIEWER: uuid::Uuid; }
 
 const REPLY_FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
-static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
+const DETACHED_LIMIT: usize = 128;
+static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(DETACHED_LIMIT);
 const CLIENT_BACKLOG: usize = 256;
 static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
 static OPENINGS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
@@ -204,7 +205,12 @@ enum Ended {
     Transport,
 }
 
+pub(crate) fn operations_in_flight() -> bool {
+    DETACHED.available_permits() < DETACHED_LIMIT
+}
+
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
+    let _attached = engine.local_clients.attach();
     handle_as(engine, conn, Principal::LocalOwner, std::future::pending()).await
 }
 
@@ -749,26 +755,7 @@ impl Client {
 
     async fn detach(&mut self, request: Request) {
         let history = request.op == ThreadHistory::NAME;
-        let interactive = matches!(
-            request.op.as_str(),
-            s1_protocol::ops::MessageSend::NAME
-                | s1_protocol::ops::MessageDispatch::NAME
-                | s1_protocol::ops::QueueUpdate::NAME
-                | s1_protocol::ops::AttachmentUpload::NAME
-                | s1_protocol::ops::AttachmentPrepare::NAME
-                | s1_protocol::ops::AttachmentStore::NAME
-                | s1_protocol::ops::AttachmentDiscard::NAME
-                | s1_protocol::ops::ThreadUpdate::NAME
-                | s1_protocol::ops::ThreadDelete::NAME
-                | s1_protocol::ops::TerminalList::NAME
-                | s1_protocol::ops::TerminalOpen::NAME
-                | s1_protocol::ops::TerminalWrite::NAME
-                | s1_protocol::ops::TerminalResize::NAME
-                | s1_protocol::ops::SideLaunch::NAME
-                | s1_protocol::ops::ThreadLaunch::NAME
-                | s1_protocol::ops::ThreadProvision::NAME
-                | s1_protocol::ops::ThreadCreate::NAME
-        );
+        let interactive = crate::rpc::dispatch::interactive(&request.op);
         let (backlog, operations, global) = if history {
             (&self.history_backlog, &self.history, &HISTORY)
         } else if crate::rpc::dispatch::slow_read(&request.op) {

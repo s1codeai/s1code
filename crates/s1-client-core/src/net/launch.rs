@@ -8,12 +8,25 @@ pub struct DaemonLaunch {
     pub program: PathBuf,
     pub home: PathBuf,
     pub log: PathBuf,
+    pub app: Option<PathBuf>,
 }
 
 impl DaemonLaunch {
     pub fn new(program: PathBuf, home: PathBuf) -> Self {
         let log = home.join("logs").join("daemon.log");
-        Self { program, home, log }
+        Self {
+            program,
+            home,
+            log,
+            app: None,
+        }
+    }
+
+    pub fn owned_by(self, app: PathBuf) -> Self {
+        Self {
+            app: Some(app),
+            ..self
+        }
     }
 
     pub(super) fn reserve_start(&self) -> io::Result<Option<File>> {
@@ -115,6 +128,20 @@ pub fn find_program(candidates: &[PathBuf], name: &str) -> Option<PathBuf> {
     })
 }
 
+fn serve_command(launch: &DaemonLaunch, socket: &Path) -> Command {
+    let mut command = Command::new(&launch.program);
+    command
+        .arg("--home")
+        .arg(&launch.home)
+        .arg("--socket")
+        .arg(socket)
+        .args(["serve", "--supervised"]);
+    if let Some(app) = &launch.app {
+        command.arg("--app").arg(app);
+    }
+    command
+}
+
 pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()> {
     if let Some(dir) = launch.log.parent() {
         std::fs::create_dir_all(dir)?;
@@ -124,17 +151,8 @@ pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()>
         .append(true)
         .open(&launch.log)?;
     let err = log.try_clone()?;
-    let mut command = Command::new(&launch.program);
-    command
-        .arg("--home")
-        .arg(&launch.home)
-        .arg("--socket")
-        .arg(socket)
-        .arg("serve")
-        .arg("--supervised")
-        .stdin(Stdio::null())
-        .stdout(log)
-        .stderr(err);
+    let mut command = serve_command(launch, socket);
+    command.stdin(Stdio::null()).stdout(log).stderr(err);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -210,6 +228,23 @@ mod tests {
     fn debug_builds_never_default_to_release_data() {
         assert_eq!(home_directory(false), ".s1code-dev");
         assert_eq!(home_directory(true), ".s1code-dev");
+    }
+
+    #[test]
+    fn only_an_app_launch_names_its_owner() {
+        let launch = DaemonLaunch::new("s1-daemon".into(), "/h".into());
+        let tail = |launch: &DaemonLaunch| {
+            serve_command(launch, Path::new("/h/d.sock"))
+                .get_args()
+                .skip_while(|arg| *arg != "serve")
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tail(&launch), ["serve", "--supervised"]);
+        assert_eq!(
+            tail(&launch.owned_by("/a/s1code".into())),
+            ["serve", "--supervised", "--app", "/a/s1code"]
+        );
     }
 
     #[test]

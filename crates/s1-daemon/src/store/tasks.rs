@@ -421,6 +421,7 @@ mod tests {
 
     use super::*;
     use crate::store::NewThread;
+    use crate::store::fixtures::delegated_task as task;
 
     fn parent(store: &Store) -> ThreadId {
         let project = store.create_project("/tmp/repo", "repo", None, 0).unwrap();
@@ -436,38 +437,6 @@ mod tests {
             )
             .unwrap()
             .thread_id
-    }
-
-    fn task(parent: &ThreadId) -> DelegatedTask {
-        DelegatedTask {
-            remote_child: None,
-            remote_stop: None,
-            task_id: TaskId::new(),
-            parent_thread_id: parent.clone(),
-            parent_run_id: None,
-            child_thread_id: None,
-            title: "Review".into(),
-            task: "Review the auth flow".into(),
-            role: Some("review".into()),
-            isolation: Isolation::Worktree,
-            mode: DelegationMode::Async,
-            provider_instance_id: "codex".into(),
-            model: None,
-            options: vec![ProviderOption {
-                id: "reasoningEffort".into(),
-                value: "high".into(),
-            }],
-            runtime_mode: PermissionMode::Auto,
-            interaction_mode: InteractionMode::Default,
-            status: DelegationStatus::Starting,
-            completion_wake: CompletionWake::Always,
-            completion_delivery: None,
-            summary: None,
-            client_request_id: Some("req-1".into()),
-            created_at: 1,
-            updated_at: 1,
-            completed_at: None,
-        }
     }
 
     #[test]

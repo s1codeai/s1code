@@ -15,7 +15,7 @@ use s1_daemon::service::update::VERSION;
 use s1_daemon::store::Store;
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
-    Hello, HelloParams, HelloResult,
+    Hello, HelloParams, HelloResult, PairIssue,
 };
 use s1_protocol::remote::Grants;
 use s1_protocol::rpc::{Request, Response};
@@ -223,6 +223,104 @@ async fn daemon_stop_acknowledges_then_exits_successfully() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn removing_the_app_stops_the_daemon_it_started() {
+    let home = tempfile::Builder::new()
+        .prefix("s1gone")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let bundle = home.path().join("s1code.app");
+    fs::create_dir(&bundle).unwrap();
+    let app = bundle.join("s1code");
+    fs::write(&app, []).unwrap();
+    let socket = home.path().join("daemon.sock");
+    let args = ["serve", "--supervised", "--app", app.to_str().unwrap()];
+    let mut child = start_ready(home.path(), &socket, &args).await;
+    fs::rename(&bundle, home.path().join("trashed.app")).unwrap();
+    assert!(
+        tokio::time::timeout(DEADLINE * 2, child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    assert!(s1_transport::connect_local(&socket).await.is_err());
+}
+
+#[tokio::test]
+async fn quitting_the_app_stops_an_idle_daemon_but_not_one_open_to_other_devices() {
+    let mut daemons = Vec::new();
+    for open in [false, true] {
+        let home = tempfile::Builder::new()
+            .prefix("s1quit")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let app = home.path().join("s1code");
+        fs::write(&app, []).unwrap();
+        let socket = home.path().join("daemon.sock");
+        let args = ["serve", "--supervised", "--app", app.to_str().unwrap()];
+        let child = start_ready(home.path(), &socket, &args).await;
+        let mut client = s1_transport::connect_local(&socket).await.unwrap();
+        assert!(
+            request::<Hello>(&mut client, hello(PROTOCOL_VERSION))
+                .await
+                .ok
+        );
+        if open {
+            let options = serde_json::from_value(json!({})).unwrap();
+            assert!(request::<PairIssue>(&mut client, options).await.ok);
+        }
+        daemons.push((home, socket, child, client));
+    }
+    let (_open_home, open_socket, _open_child, open_client) = daemons.pop().unwrap();
+    let (_home, socket, mut child, client) = daemons.pop().unwrap();
+    drop(open_client);
+    drop(client);
+    assert!(
+        tokio::time::timeout(DEADLINE, child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    assert!(s1_transport::connect_local(&socket).await.is_err());
+    assert!(s1_transport::connect_local(&open_socket).await.is_ok());
+}
+
+#[tokio::test]
+async fn the_stop_command_returns_once_the_daemon_is_gone() {
+    let home = tempfile::Builder::new()
+        .prefix("s1cli")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let socket = home.path().join("daemon.sock");
+    let mut child = start_ready(home.path(), &socket, &["serve", "--supervised"]).await;
+    for _ in ["running", "already stopped"] {
+        let stopped = tokio::process::Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
+            .arg("--home")
+            .arg(home.path())
+            .arg("--socket")
+            .arg(&socket)
+            .arg("stop")
+            .status();
+        assert!(
+            tokio::time::timeout(DEADLINE, stopped)
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+        assert!(s1_transport::connect_local(&socket).await.is_err());
+    }
+    assert!(
+        tokio::time::timeout(DEADLINE, child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
 }
 
 async fn stop_launcher(mut launcher: Child) {

@@ -261,20 +261,21 @@ impl Terminal {
         }
     }
 
+    #[cfg(unix)]
+    fn foreground_leader(&self) -> Option<i32> {
+        if self.output.locked().exited.is_some() {
+            return None;
+        }
+        let leader = self.master.locked().process_group_leader()?;
+        self.shell_pid
+            .is_none_or(|pid| i64::from(pid) != i64::from(leader))
+            .then_some(leader)
+    }
+
     fn foreground(&self) -> Option<String> {
         #[cfg(unix)]
         {
-            if self.output.locked().exited.is_some() {
-                return None;
-            }
-            let leader = self.master.locked().process_group_leader()?;
-            if self
-                .shell_pid
-                .is_some_and(|pid| i64::from(pid) == i64::from(leader))
-            {
-                return None;
-            }
-            process_name(leader)
+            process_name(self.foreground_leader()?)
         }
         #[cfg(not(unix))]
         {
@@ -283,16 +284,23 @@ impl Terminal {
         }
     }
 
+    fn occupied(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.foreground_leader().is_some()
+        }
+        #[cfg(not(unix))]
+        {
+            self.output.locked().exited.is_none()
+        }
+    }
+
     fn kill(&self) {
         if self.output.locked().exited.is_some() {
             return;
         }
         #[cfg(unix)]
-        if let Some(leader) = self.master.locked().process_group_leader()
-            && self
-                .shell_pid
-                .is_none_or(|pid| i64::from(pid) != i64::from(leader))
-        {
+        if let Some(leader) = self.foreground_leader() {
             let _ = nix::sys::signal::killpg(
                 nix::unistd::Pid::from_raw(leader),
                 nix::sys::signal::Signal::SIGHUP,
@@ -512,6 +520,10 @@ impl Terminals {
             .get(id)
             .cloned()
             .ok_or_else(|| RpcError::not_found("terminal", id))
+    }
+
+    pub(crate) fn occupied(&self) -> bool {
+        self.sessions.locked().values().any(|s| s.occupied())
     }
 
     pub fn list(&self, thread_id: &ThreadId) -> Vec<TerminalSummary> {
