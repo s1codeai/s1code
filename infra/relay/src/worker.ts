@@ -34,6 +34,7 @@ import {
   maintenancePolicy,
   PRODUCTION_STAGE,
   RELAY_WORKER_OBSERVABILITY,
+  RELAY_WORKER_PLACEMENT,
   relayResourceNameForStage,
 } from "./deploymentConfig.ts";
 import * as Observability from "./observability.ts";
@@ -103,6 +104,7 @@ export const layer = Api.make(
       },
       domain: relayPublicDomain,
       observability: RELAY_WORKER_OBSERVABILITY,
+      placement: RELAY_WORKER_PLACEMENT,
     })),
     Effect.orDie,
   ),

@@ -25,6 +25,8 @@ export function maintenancePolicy(
   };
 }
 
+export const RELAY_WORKER_PLACEMENT = { region: "aws:ap-southeast-1" } as const;
+
 export const RELAY_WORKER_OBSERVABILITY = {
   enabled: true,
   logs: { enabled: true, invocationLogs: false, headSamplingRate: 0.01 },

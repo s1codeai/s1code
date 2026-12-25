@@ -6,6 +6,7 @@ import { RELAY_HOST_REQUEST_TYP, RELAY_LINK_PROOF_TYP } from "../../vendor/share
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -104,7 +105,11 @@ function makeHarness() {
   const rows = new Map<string, HostRequests.HostRequestRow>();
   const spentJtis = new Set<string>();
   const linkCalls: Array<string> = [];
-  let failLink = false;
+  let started = () => {};
+  const linking = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let linkOutcome: "work" | "refuse" | "hang" = "work";
 
   const store = HostRequests.HostRequestStore.of({
     create: ({ row, now, maxPendingPerAddress }) =>
@@ -183,7 +188,11 @@ function makeHarness() {
             });
             expect(challenge).not.toBeNull();
             linkCalls.push(input.userId);
-            if (failLink) {
+            if (linkOutcome === "hang") {
+              started();
+              return yield* Effect.never;
+            }
+            if (linkOutcome === "refuse") {
               return yield* new EnvironmentLinker.EnvironmentLinkProofInvalid({
                 userId: input.userId,
                 environmentId: ENV,
@@ -239,8 +248,9 @@ function makeHarness() {
   return {
     rows,
     linkCalls,
-    setFailLink: (value: boolean) => {
-      failLink = value;
+    linkStarted: Effect.promise(() => linking),
+    setLink: (outcome: typeof linkOutcome) => {
+      linkOutcome = outcome;
     },
     layer,
   };
@@ -303,29 +313,61 @@ describe("HostRequests", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("spends the approval even when the link fails, so a new request is needed", () => {
+  it.effect("keeps the approval when the link does not finish, so the host can try again", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const requests = yield* service;
       const created = yield* requests.create({ proof: yield* createProof(), observed: null });
-      const polled = yield* approveAndPoll(created.requestId);
-      harness.setFailLink(true);
-      const failed = yield* Effect.flip(
-        requests.link({ requestId: created.requestId, proof: yield* linkProof(polled.challenge!) }),
-      );
+      const { requestId } = created;
+      const link = (challenge: string) =>
+        linkProof(challenge).pipe(
+          Effect.flatMap((proof) => requests.link({ requestId, proof })),
+        );
+      const polled = yield* approveAndPoll(requestId);
+
+      harness.setLink("refuse");
+      const failed = yield* Effect.flip(link(polled.challenge!));
       expect(failed._tag).toBe("EnvironmentLinkProofInvalid");
-      expect(harness.rows.get(created.requestId)!.status).toBe("linked");
+      expect(harness.rows.get(requestId)!.status).toBe("approved");
+      expect((yield* requests.list(OWNER)).map((r) => r.status)).toEqual(["approved"]);
 
-      harness.setFailLink(false);
-      const retry = yield* Effect.flip(
-        requests.link({ requestId: created.requestId, proof: yield* linkProof(polled.challenge!) }),
+      harness.setLink("hang");
+      const slow = yield* link(polled.challenge!).pipe(Effect.forkChild);
+      yield* harness.linkStarted;
+      expect(harness.rows.get(requestId)!.status).toBe("linked");
+      yield* Fiber.interrupt(slow);
+      expect(harness.rows.get(requestId)!.status).toBe("approved");
+
+      harness.setLink("work");
+      const again = yield* requests.poll({
+        requestId,
+        proof: yield* actionProof(requestId, "poll"),
+        observed: null,
+      });
+      expect((yield* link(again.challenge!)).cloudUserId).toBe(OWNER);
+      expect(harness.rows.get(requestId)!.status).toBe("linked");
+      expect(yield* requests.list(OWNER)).toEqual([]);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("does not revive an approval that was withdrawn while the link was running", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const requests = yield* service;
+      const { requestId } = yield* requests.create({ proof: yield* createProof(), observed: null });
+      const polled = yield* approveAndPoll(requestId);
+      harness.setLink("hang");
+      const slow = yield* linkProof(polled.challenge!).pipe(
+        Effect.flatMap((proof) => requests.link({ requestId, proof })),
+        Effect.forkChild,
       );
-      expect(retry).toMatchObject({ _tag: "HostRequestConflict", status: "linked" });
-
-      const again = yield* requests.create({ proof: yield* createProof(), observed: null });
-      expect(again).toMatchObject({ status: "pending" });
-      expect(again.requestId).not.toBe(created.requestId);
+      yield* harness.linkStarted;
+      const row = harness.rows.get(requestId)!;
+      harness.rows.set(requestId, { ...row, status: "cancelled" });
+      yield* Fiber.interrupt(slow);
+      expect(harness.rows.get(requestId)!.status).toBe("cancelled");
     }).pipe(Effect.provide(harness.layer));
   });
 
