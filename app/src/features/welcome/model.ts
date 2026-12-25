@@ -306,7 +306,12 @@ function agentLine(draft: Draft, full: boolean): SentenceUnit[] {
   }
   const first = agents[0];
   const folded = agents.length > 2 && first !== undefined;
-  const named = folded ? [agentUnit(first, full, phrases)] : inList(agents.map((agent) => agentUnit(agent, full, phrases)), phrases);
+  const busy = busyAgent(agents);
+  const unit = (agent: Found) => {
+    const made = agentUnit(agent, full, phrases);
+    return busy && busy !== agent ? { ...made, caption: undefined } : made;
+  };
+  const named = folded ? [unit(first)] : inList(agents.map(unit), phrases);
   const rest: SentenceUnit[] = folded ? [{ key: "tok-more", text: phrases.more(agents.length - 1), token: "more", usable: usable(agents).length > 0 ? 1 : 0 }] : [];
   const line = compose(phrases.agents, "a", { agents: [...named, ...rest] });
   return full ? line : withoutEnd(line);

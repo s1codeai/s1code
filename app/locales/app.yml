@@ -8217,10 +8217,6 @@ welcome.pop.truncated:
   en: "There is too much history to read at once. This is the most recent part. Bring the rest later in the app."
   zh-CN: "记录太多，只看了最近的一部分。其余的进去以后可以再带。"
 
-welcome.pop.keys:
-  en: "Press ↑ ↓ to switch."
-  zh-CN: "按 ↑ ↓ 直接换。"
-
 welcome.foot.joined:
   en: "Connected to %{name}"
   zh-CN: "已接上 %{name}"

@@ -235,7 +235,6 @@ export function ModePop(props: { mode: PermissionMode; onMode: (mode: Permission
           />
         )}
       </Each>
-      <PopHint text={t("welcome.pop.keys")} />
     </PopBody>
   );
 }

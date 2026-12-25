@@ -444,8 +444,11 @@ function Page(props: { intro: boolean }) {
     const next = permissionModes[Math.max(0, Math.min(permissionModes.length - 1, permissionModes.indexOf(mode()) + by))];
     if (next && next !== mode()) modeChoice.set(next);
   };
+  watch(() => open() !== null, (active) => {
+    if (active) return keymap.bind("escape", close, { when: "always", overFocused: true });
+  });
   watch(() => open() === "mode" || (open() === null && hover() === "mode"), (active) => {
-    if (active) return keymap.bind({ arrowup: () => turnMode(-1), arrowdown: () => turnMode(1) });
+    if (active) return keymap.bind({ arrowup: () => turnMode(-1), arrowdown: () => turnMode(1) }, { when: "always", overFocused: true });
   });
 
   const accounts = computed(() => local().filter((agent) =>

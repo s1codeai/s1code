@@ -140,6 +140,9 @@ test("the chosen agent leads, other usable agents follow, and agents that need w
   expect(ordered(list, "codex").map((item) => item.id)).toEqual(["claude", "grok", "codex", "agy"]);
   const signing = [entry("codex", "signin"), entry("opencode", "old"), entry("pi", "terminal")];
   expect(ordered(signing, null).map((item) => item.id)).toEqual(["pi", "codex", "opencode"]);
+  const captions = (agents: Found[]) => sentence(draft({ scene: scene({ agents }) })).lines[0]?.units.flatMap((unit) => unit.caption?.text ?? []);
+  expect(captions([entry("pi", "signin"), entry("opencode", "old")])).toEqual(["Needs sign-in", "Out of date"]);
+  expect(captions([entry("pi", "terminal"), entry("opencode", "old")])).toEqual(["Waiting below"]);
   const units = sentence(draft({ scene: scene({ agents: ordered(signing, null) }) })).lines[0]?.units;
   expect(units?.slice(1).map((unit) => [unit.text, unit.usable])).toEqual([["pi", 0], ["and 2 more", 0]]);
 });
