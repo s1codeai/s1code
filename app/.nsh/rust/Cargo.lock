@@ -4841,7 +4841,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "s1-client-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -4864,7 +4864,7 @@ dependencies = [
 
 [[package]]
 name = "s1-native"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -4887,7 +4887,7 @@ dependencies = [
 
 [[package]]
 name = "s1-protocol"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "dunce",
@@ -4903,7 +4903,7 @@ dependencies = [
 
 [[package]]
 name = "s1-transport"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "bytes",
  "flate2",
@@ -4923,7 +4923,7 @@ dependencies = [
 
 [[package]]
 name = "s1-wire"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "bytes",
  "thiserror 2.0.21",

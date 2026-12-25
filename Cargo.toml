@@ -18,7 +18,7 @@ exclude = ["app/ext"]
 
 [workspace.package]
 license = "MIT"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 
 [workspace.dependencies]
