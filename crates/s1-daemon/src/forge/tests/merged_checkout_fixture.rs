@@ -154,6 +154,11 @@ async fn a_merged_branch_offers_no_second_pull_request_until_it_has_new_commits(
 async fn the_sweep_keeps_a_branch_without_its_own_commits_and_removes_merged_ones() {
     let temp = tempfile::tempdir().unwrap();
     let root = repository(temp.path()).await;
+    for index in 0..700 {
+        std::fs::write(root.join(format!("{index:0>120}")), "").unwrap();
+    }
+    repo::git(&root, &["add", "."]).await.unwrap();
+    commit(&root, "more files than one inspection may read").await;
     let (_server, address, _) = fixture(temp.path()).await;
     let engine = watched_engine(temp.path(), address, &fake_path(temp.path())).await;
     let project = checkout_engine(&engine, temp.path(), &root);
