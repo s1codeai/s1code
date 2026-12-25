@@ -256,7 +256,7 @@ test("Review shows checks, follows links between items, and renders a paged PR d
   await expect(detail.getByText("0 / 2 viewed")).toBeVisible();
   await largeFile.click();
   await expect(diff.getByText("large change 1", { exact: true })).toBeInViewport();
-  await expect(detail.getByTestId("diff-tree")).toHaveCount(0);
+  await expect(detail.getByTestId("diff-tree")).toBeHidden();
   const largeHeader = diff.getByTestId("diff-file-large.txt").filter({ visible: true });
   const viewedButton = largeHeader.getByTestId("pr-file-viewed");
   await viewedButton.click();

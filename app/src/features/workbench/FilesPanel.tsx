@@ -4,7 +4,6 @@ import { ControlRow } from "../../ui/ControlRow";
 import { Chevron } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
-import { keptScroll } from "../../lib/scroll";
 import { currentThread } from "../../store/selection";
 import { absolutePath, projectOf, threadKey } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
@@ -17,7 +16,7 @@ import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { VirtualRows } from "../../ui/VirtualRows";
+import { ScrollRows, VirtualRows } from "../../ui/VirtualRows";
 import { copyText } from "../../shared/feedback";
 import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
 import { canFileBack, canFileForward, fileGoBack, fileGoForward, openAssetPanel, openFileInWorkbench } from "../../shared/panes";
@@ -122,18 +121,18 @@ function Tree(props: { thread: ThreadView; active: string | null; onOpen: (path:
         <If when={rows().length > 0} else={<PanelNote centered text={t("files.empty")} testID="files-empty" />}>
           <Each of={[`files:${threadKey(props.thread)}`]} key={(place) => place}>
             {(place) => (
-              <Scroll scrollbar={scrollbarTheme} smoothWheel testID="files-tree-scroll" class="min-h-0 flex-1" contentClass="px-2 pb-2" {...keptScroll(place)}>
-                <VirtualRows each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={28}>
-                  {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
-                </VirtualRows>
-                <If when={root()?.truncated}>
-                  <View class="px-2 py-1.5">
-                    <Txt size="small" tone="4">
-                      {t("files.truncated")}
-                    </Txt>
-                  </View>
-                </If>
-              </Scroll>
+              <ScrollRows testID="files-tree-scroll" each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={28} place={place()}
+                footer={
+                  <If when={root()?.truncated}>
+                    <View class="px-2 py-1.5">
+                      <Txt size="small" tone="4">
+                        {t("files.truncated")}
+                      </Txt>
+                    </View>
+                  </If>
+                }>
+                {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
+              </ScrollRows>
             )}
           </Each>
         </If>
@@ -189,13 +188,13 @@ function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void })
 const treeWidth = 232;
 const splitMinWidth = 512;
 
-function TreePane(props: { thread: ThreadView; active: string | null; fills: boolean; refresh: () => void; onOpen: (path: string) => void }) {
+function TreePane(props: { thread: ThreadView; active: string | null; fills: boolean; shown: boolean; refresh: () => void; onOpen: (path: string) => void }) {
   const run = (value: string) => treeSearch.run(props.thread, value);
   const searching = () => treeSearch.query().trim().length > 0;
   let input: InputRef | undefined;
   return (
     <View testID="files-tree" class="h-full min-h-0 flex-col"
-      classList={{ "min-w-0 flex-1": props.fills, "shrink-0 border-l border-line-1": !props.fills }}
+      classList={{ hidden: !props.shown, "min-w-0 flex-1": props.fills, "shrink-0 border-l border-line-1": !props.fills }}
       style={props.fills ? undefined : { width: treeWidth }}>
       <View class="h-10 shrink-0 flex-row items-center gap-1 pl-3 pr-2.5">
         <SearchField
@@ -236,6 +235,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
   const treeOverFile = signal(false);
   const treeShown = () => props.path === null || (narrow() ? treeOverFile() : fileTreeOpen());
   const treeFills = () => props.path === null || narrow();
+  const treeMounted = computed<boolean>((last: boolean | undefined) => treeShown() || (last === true && fileTreeOpen()));
   watch(fileCheckout, () => refreshFiles());
   const initialRevision = gitRevision();
   watch(gitRevision, (revision) => {
@@ -301,8 +301,8 @@ export function FilesPanel(props: { path: string | null; width: number }) {
                 </View>
               )}
             </If>
-            <If when={treeShown()}>
-              <TreePane thread={thread()} active={props.path} fills={treeFills()} onOpen={open}
+            <If when={treeMounted()}>
+              <TreePane thread={thread()} active={props.path} fills={treeFills()} shown={treeShown()} onOpen={open}
                 refresh={() => {
                   refreshGitState();
                   if (!availableCheckout(thread())) refreshFiles(true);

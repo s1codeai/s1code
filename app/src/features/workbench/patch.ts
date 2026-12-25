@@ -29,6 +29,8 @@ export function turnsWithEdits(edits: PatchEdit[]): Set<string> {
   return new Set(edits.map((edit) => edit.turnId));
 }
 
+const nextFile = "\ndiff --git ";
+
 export function patchLineTotals(patch: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
@@ -55,7 +57,14 @@ export function hunkGaps(patch: string): number[] {
 }
 
 export function patchChunks(patch: string) {
-  return patch.split(/(?=^diff --git )/m).filter(Boolean);
+  const chunks: string[] = [];
+  let start = 0;
+  for (let at = patch.indexOf(nextFile); at >= 0; at = patch.indexOf(nextFile, start)) {
+    chunks.push(patch.slice(start, at + 1));
+    start = at + 1;
+  }
+  if (start < patch.length) chunks.push(patch.slice(start));
+  return chunks;
 }
 
 function unquotePath(path: string) {

@@ -113,6 +113,38 @@ test("files and changes come back where they were left", async ({ page, baseURL 
   }
 });
 
+test("the changes tree stays the same tree when the panel gets narrow and wide again", async ({ page, baseURL }) => {
+  await openSeededThread(page);
+  const root = await activeCheckout(page, baseURL ?? "");
+  const fixture = await mkdtemp(join(root, "a-tree-width-"));
+  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+  try {
+    await Promise.all(Array.from({ length: 60 }, (_, index) =>
+      writeFile(join(fixture, `item-${String(index).padStart(2, "0")}.txt`), numbered(`item ${index}`, 2))));
+    await id("toggle-workbench").click();
+    await id("launch-changes").click();
+    await expect(id("workbench-diff")).toBeVisible();
+    await id("maximize-workbench").click();
+    await id("diff-tree-toggle").click();
+    const entry = id(`diff-tree-${basename(fixture)}/item-45.txt`);
+    const place = await wheelTo(page, id("diff-tree"), entry);
+    await id("diff-tree").evaluate((element) => element.setAttribute("data-first", "true"));
+    await id("maximize-workbench").click();
+    await expect(page.getByTestId("diff-tree")).toBeHidden();
+    await id("maximize-workbench").click();
+    await expect(id("diff-tree")).toHaveAttribute("data-first", "true");
+    await expect.poll(async () => (await entry.boundingBox())?.y).toBeCloseTo(place, 0);
+    await id("maximize-workbench").click();
+    await id("diff-tree-toggle").click();
+    await expect(id("diff-tree-overlay")).toBeVisible();
+    await entry.click();
+    await expect(page.getByTestId("diff-tree")).toBeHidden();
+    await expect(id("workbench-diff").getByText("item 45 line 1", { exact: true })).toBeInViewport();
+  } finally {
+    await rm(fixture, { recursive: true });
+  }
+});
+
 test("a link to a line wins over the place the file was left at", async ({ page }) => {
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
