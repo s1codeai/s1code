@@ -291,3 +291,42 @@ test("other computers on the account join the sentence and can be looked at", as
   await app.press("id:welcome-key");
   await app.waitFor("id:welcome-layer", { state: "gone" });
 });
+
+test("a computer set to Chinese gets a Chinese first page without being asked", async () => {
+  const app = await open("./App.tsx", {
+    reducedMotion: true, platform: "macos", ...wide, storage: {}, localeSettings: { languages: ["zh-Hans-CN", "en-US"] },
+    modules: { "s1-native": { ...firstRun, "Client.agents": roster({ claude: ready }) } },
+  });
+  await app.waitUntil(() => app.accessibility("id:welcome-key")?.label === "进入 s1code");
+});
+
+const keyWanted: AuthView = { ...asking({ kind: "credentials", id: "apiKey", acceptsCallback: false, field: "apiKey", secret: true }), instanceId: "claude", authorizationUrl: null };
+
+test("someone with an API key pastes it instead of signing in, and it is never shown", async () => {
+  const calls: string[] = [];
+  const app = await open("./App.tsx", {
+    reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" },
+    modules: { "s1-native": {
+      ...firstRun,
+      "Client.agents": roster({ claude: signedOut }),
+      "Client.startProviderAuth": async (_env: string, id: string, _mode: string, method?: string) => {
+        calls.push(`start ${id} ${method}`);
+        return keyWanted;
+      },
+      "Client.providerAuthState": { ...keyWanted, phase: "succeeded" },
+      "Client.respondProviderAuth": async (_env: string, _id: string, _flow: string, _interaction: string, field: string, value: string) => {
+        calls.push(`${field}=${value}`);
+        return keyWanted;
+      },
+    } },
+  });
+  await app.waitUntil(() => app.accessibility("id:welcome-key")?.label === "Sign in to Claude Code" && app.enabled("id:welcome-key"));
+  await app.press("id:welcome-link-apiKey");
+  await app.waitFor("id:welcome-auth-input-claude");
+  expect(calls).toEqual(["start claude apiKey"]);
+  expect(app.openedUrls()).toEqual([]);
+  await app.type("id:welcome-auth-input-claude", "sk-ant-secret");
+  expect(app.texts().join(" ")).not.toContain("sk-ant-secret");
+  await app.press("id:welcome-auth-submit-claude");
+  await app.waitUntil(() => calls.includes("apiKey=sk-ant-secret"));
+});

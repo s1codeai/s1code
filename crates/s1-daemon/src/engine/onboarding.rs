@@ -3,11 +3,14 @@ use crate::agent::maintenance::resolve_provider;
 use crate::agent::path::{agent_home, find_executable_in_env};
 use crate::sync::LockExt;
 use s1_protocol::onboarding::*;
+use s1_protocol::settings::{
+    ProviderInstanceMutation, ProviderInstancePatch, SettingsUpdateParams,
+};
 use s1_protocol::terminal::TerminalSummary;
 use s1_protocol::{AgentKind, ErrorCode, RpcError, now_ms};
 use s1_provider::{
     Env, LaunchCommand,
-    setup::{AuthContext, SetupChild},
+    setup::{API_KEY_METHOD, AuthContext, SetupChild},
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -196,6 +199,20 @@ impl Driver {
             .unwrap_or_default()
     }
 
+    fn key_variable(&self) -> Option<&'static str> {
+        match self.kind {
+            AgentKind::Claude => Some(s1_claude::setup::KEY_VARIABLE),
+            AgentKind::Grok => Some(s1_acp::grok_setup::KEY_VARIABLE),
+            AgentKind::Codex
+            | AgentKind::Agy
+            | AgentKind::Pi
+            | AgentKind::Opencode
+            | AgentKind::Acp
+            | AgentKind::Dsh
+            | AgentKind::Fake => None,
+        }
+    }
+
     async fn authenticate(
         &self,
         method: &str,
@@ -232,6 +249,7 @@ struct Auth {
 }
 
 struct AuthJob {
+    saving_key: bool,
     affected: Vec<String>,
     binding: (AgentKind, String),
     cancel: watch::Sender<bool>,
@@ -268,7 +286,9 @@ impl Setup {
             if let Some(slot) = flows.get(id)
                 && let Some(job) = &slot.running
             {
-                job.cancel.send_replace(true);
+                if !job.saving_key {
+                    job.cancel.send_replace(true);
+                }
             } else {
                 flows.remove(id);
             }
@@ -561,6 +581,7 @@ impl Engine {
         let (cancel, mut cancelled) = watch::channel(false);
         slot.owner = Some(owner());
         slot.running = Some(AuthJob {
+            saving_key: false,
             affected: affected.clone(),
             binding,
             cancel,
@@ -612,8 +633,53 @@ impl Engine {
         Ok(initial)
     }
 
+    async fn use_key(
+        self: &Arc<Self>,
+        id: &str,
+        driver: &Driver,
+        key: Option<String>,
+    ) -> Option<()> {
+        let Some(variable) = driver.key_variable() else {
+            return Some(());
+        };
+        let mut environment = self.settings().agent_or_default(id).env;
+        let unchanged = match key {
+            Some(key) => environment.insert(variable.into(), key.clone()) == Some(key),
+            None => environment.remove(variable).is_none(),
+        };
+        if unchanged {
+            return Some(());
+        }
+        let saving = |on: bool| {
+            if let Some(slot) = self.setup.auth.locked().get_mut(id)
+                && let Some(job) = &mut slot.running
+            {
+                job.saving_key = on;
+            }
+        };
+        saving(true);
+        let saved = self
+            .update_settings(SettingsUpdateParams {
+                provider_instance_mutation: Some(ProviderInstanceMutation::Patch {
+                    instance_id: id.into(),
+                    driver: driver.kind,
+                    patch: ProviderInstancePatch {
+                        environment: Some(environment),
+                        ..ProviderInstancePatch::default()
+                    },
+                }),
+                ..SettingsUpdateParams::default()
+            })
+            .await;
+        saving(false);
+        saved
+            .inspect_err(|error| tracing::error!(agent = id, ?error, "could not save the API key"))
+            .ok()
+            .map(drop)
+    }
+
     async fn sign_in(
-        &self,
+        self: &Arc<Self>,
         driver: &Driver,
         method: &str,
         mode: CallbackMode,
@@ -624,7 +690,12 @@ impl Engine {
         let signed_out = self.launcher().signed_in(&id) == Some(false);
         let flow = async {
             self.release_for_auth(affected).await?;
-            driver.authenticate(method, mode, cx).await
+            if method == API_KEY_METHOD && driver.key_variable().is_some() {
+                let key = cx.api_key().await?;
+                return self.use_key(&id, driver, Some(key)).await;
+            }
+            driver.authenticate(method, mode, cx).await?;
+            self.use_key(&id, driver, None).await
         };
         let finished = tokio::time::timeout(AUTH_TIMEOUT, flow).await;
         let failure = match finished {

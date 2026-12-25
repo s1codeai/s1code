@@ -25,6 +25,11 @@ const DEBUG_TRAP_SHELLS: &[&str] = &["bash", "zsh", "sh", "ksh", "ksh93"];
 const PRINTENV_LOOKUP_COMMAND: &str = "/bin/sh -c 'command -v printenv || { [ -n \"$1\" ] && PATH=\"$1\" command -v printenv; } || printf %s /usr/bin/printenv' t3";
 
 #[cfg(unix)]
+const LISTING_START: &str = "__S1CODE_ENV_LISTING__";
+#[cfg(unix)]
+const LISTING_COMMAND: &str = "; /bin/echo '__S1CODE_ENV_LISTING__'; /usr/bin/env";
+
+#[cfg(unix)]
 #[derive(Debug)]
 pub enum ReadError {
     Timeout,
@@ -88,11 +93,23 @@ pub fn inherited() -> Env {
     env
 }
 
+pub type Wanted<'a> = &'a dyn Fn(&str) -> bool;
+
 #[cfg(unix)]
-pub fn fix_path(mut env: Env) -> Env {
+pub fn fix_path(env: Env) -> Env {
+    login_environment(env, None)
+}
+
+#[cfg(unix)]
+pub fn login_environment(mut env: Env, wanted: Option<Wanted>) -> Env {
     hydrate_home(&mut env);
-    hydrate_path(&mut env);
+    hydrate_from_login_shell(&mut env, wanted);
     env
+}
+
+#[cfg(windows)]
+pub fn login_environment(env: Env, _wanted: Option<Wanted>) -> Env {
+    fix_path(env)
 }
 
 #[cfg(unix)]
@@ -150,9 +167,15 @@ fn user_login_shell() -> Option<String> {
 }
 
 #[cfg(unix)]
-fn read_login_shell(shell: &str, env: &Env, slow_retry: &mut Option<Duration>) -> Option<Env> {
-    let read =
-        |timeout| read_environment_from_login_shell(shell, LOGIN_SHELL_ENV_NAMES, env, timeout);
+fn read_login_shell(
+    shell: &str,
+    env: &Env,
+    wanted: Option<Wanted>,
+    slow_retry: &mut Option<Duration>,
+) -> Option<Env> {
+    let read = |timeout| {
+        read_environment_from_login_shell(shell, LOGIN_SHELL_ENV_NAMES, wanted, env, timeout)
+    };
     let error = match read(LOGIN_SHELL_TIMEOUT) {
         Ok(values) => return Some(values),
         Err(error) => error,
@@ -167,11 +190,11 @@ fn read_login_shell(shell: &str, env: &Env, slow_retry: &mut Option<Duration>) -
 }
 
 #[cfg(unix)]
-fn hydrate_path(env: &mut Env) {
+fn hydrate_from_login_shell(env: &mut Env, wanted: Option<Wanted>) {
     let mut shell_env = Env::new();
     let mut slow_retry = Some(SLOW_LOGIN_SHELL_TIMEOUT);
     for shell in login_shell_candidates(env.get("SHELL").map(String::as_str), user_login_shell()) {
-        if let Some(values) = read_login_shell(&shell, env, &mut slow_retry) {
+        if let Some(values) = read_login_shell(&shell, env, wanted, &mut slow_retry) {
             shell_env = values;
         }
         if shell_env.contains_key("PATH") {
@@ -184,6 +207,18 @@ fn hydrate_path(env: &mut Env) {
         None
     };
     apply_login_shell_environment(env, &shell_env, launchctl_path);
+    fill_missing(env, shell_env);
+}
+
+#[cfg(unix)]
+fn fill_missing(env: &mut Env, shell_env: Env) {
+    for (name, value) in shell_env {
+        if !LOGIN_SHELL_ENV_NAMES.contains(&name.as_str())
+            && env.get(&name).is_none_or(String::is_empty)
+        {
+            env.insert(name, value);
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -427,6 +462,7 @@ fn run_capturing(
 pub fn read_environment_from_login_shell(
     shell: &str,
     names: &[&str],
+    wanted: Option<Wanted>,
     env: &Env,
     timeout: Duration,
 ) -> Result<Env, ReadError> {
@@ -434,9 +470,28 @@ pub fn read_environment_from_login_shell(
         return Ok(Env::new());
     }
     let inherited_path = env.get("PATH").cloned().unwrap_or_default();
-    let script = build_environment_capture_command(shell, names, &inherited_path);
+    let mut script = build_environment_capture_command(shell, names, &inherited_path);
+    if wanted.is_some() {
+        script.push_str(LISTING_COMMAND);
+    }
     let output = run_capturing(shell, &["-ilc", &script], env, timeout)?;
-    Ok(extract_environment_values(&output, names))
+    let mut values = extract_environment_values(&output, names);
+    if let Some(wanted) = wanted {
+        values.extend(listed_values(&output, wanted));
+    }
+    Ok(values)
+}
+
+#[cfg(unix)]
+fn listed_values(output: &str, wanted: Wanted) -> Env {
+    output
+        .rsplit_once(LISTING_START)
+        .into_iter()
+        .flat_map(|(_, listing)| listing.lines())
+        .filter_map(|line| line.split_once('='))
+        .filter(|(name, value)| !value.is_empty() && wanted(name))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
 }
 
 #[cfg(unix)]
@@ -542,12 +597,47 @@ mod tests {
     #[test]
     fn reads_path_from_a_real_login_shell() {
         let env = inherited();
-        let Ok(values) =
-            read_environment_from_login_shell("/bin/sh", &["PATH"], &env, LOGIN_SHELL_TIMEOUT)
-        else {
+        let Ok(values) = read_environment_from_login_shell(
+            "/bin/sh",
+            &["PATH"],
+            None,
+            &env,
+            LOGIN_SHELL_TIMEOUT,
+        ) else {
             return;
         };
         assert!(values.get("PATH").is_some_and(|p| p.contains('/')));
+    }
+
+    #[test]
+    fn wanted_variables_come_from_the_shell_profile_and_never_replace_inherited_ones() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join(".profile"),
+            "export RELAY_API_KEY='a=b c'\nexport KEPT_API_KEY=profile\nexport EMPTY_API_KEY=\nexport OTHER=1\nPRIVATE_API_KEY=unexported\n",
+        )
+        .unwrap();
+        let mut env = Env::from([
+            ("HOME".into(), home.path().display().to_string()),
+            ("PATH".into(), "/usr/bin:/bin".into()),
+            ("KEPT_API_KEY".into(), "inherited".into()),
+        ]);
+        let wanted = |name: &str| name.ends_with("_API_KEY");
+        let values = read_environment_from_login_shell(
+            "/bin/sh",
+            &["PATH"],
+            Some(&wanted),
+            &env,
+            SLOW_LOGIN_SHELL_TIMEOUT,
+        )
+        .unwrap();
+        assert_eq!(values["RELAY_API_KEY"], "a=b c");
+        for name in ["EMPTY_API_KEY", "PRIVATE_API_KEY", "OTHER"] {
+            assert!(!values.contains_key(name), "{name}");
+        }
+        fill_missing(&mut env, values);
+        assert_eq!(env["RELAY_API_KEY"], "a=b c");
+        assert_eq!(env["KEPT_API_KEY"], "inherited");
     }
 
     #[test]

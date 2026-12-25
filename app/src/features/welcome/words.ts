@@ -34,6 +34,7 @@ const asking: Record<Ask, () => string> = {
   open: stateWords.browser,
   paste: stateWords.browser,
   code: stateWords.browser,
+  key: () => t("welcome.auth.key"),
   checking: () => t("welcome.auth.verifying"),
 };
 
@@ -90,6 +91,7 @@ export function phrases(): Phrases {
       open: asking.open(),
       paste: asking.paste(),
       code: asking.code(),
+      key: asking.key(),
       checking: asking.checking(),
     },
   };
@@ -117,6 +119,7 @@ export const shortFix: Record<FixAction, () => string> = {
 };
 
 export const linkLabels: Record<FixLink, () => string> = {
+  apiKey: () => t("welcome.link.apiKey"),
   reopen: () => t("welcome.link.reopen"),
   cancel: () => t("common.cancel"),
   guide: () => t("settings.provider.installGuide"),
@@ -132,6 +135,7 @@ const steps: Record<Exclude<Ask, Quiet>, () => string> = {
   open: () => t("welcome.fix.browserSub"),
   paste: () => t("welcome.fix.pasteSub"),
   code: () => t("welcome.fix.codeSub"),
+  key: () => t("welcome.fix.keySub"),
 };
 
 export function trouble(agent: Found, failure: string | null): string {

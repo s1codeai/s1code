@@ -7,6 +7,7 @@ import { refreshProvider } from "../../store/settings";
 import { updateMachine } from "../../store/updates";
 import type { AgentKind, AgentView } from "../../store/types";
 import { agentSetup, browserSignIn, installGuides, terminalSignIn, type AgentSetup } from "../settings/providers/Setup";
+import { API_KEY } from "../settings/providers/apiKey";
 import { openProviderSettings } from "../settings/providers/selection";
 import { updateProviders } from "../updates/actions";
 import { agentStep, updateFailure } from "../updates/presentation";
@@ -18,6 +19,7 @@ export type Host = {
   failure: () => string | null;
   install: () => void;
   signIn: () => void;
+  useKey: () => void;
   update: () => void;
   recheck: () => void;
   cancel: () => void;
@@ -87,7 +89,7 @@ export function AgentHost(props: { agent: AgentView; onInstall: () => void; regi
     const kind = props.agent.kind;
     if (browserSignIn(kind)) {
       opens = platform.os !== "web";
-      begin("auth", setup.runAuth);
+      begin("auth", () => setup.runAuth());
     } else if (terminalSignIn(kind)) setup.runTerminal();
     else openProviderSettings({ envId: LOCAL, agentId: id });
   };
@@ -95,6 +97,7 @@ export function AgentHost(props: { agent: AgentView; onInstall: () => void; regi
     setup,
     flow,
     signIn,
+    useKey: () => begin("auth", () => setup.runAuth(API_KEY)),
     failure: () => {
       const stopped = maintenance()?.failure;
       return setup.failure() ?? (stopped ? updateFailure(stopped) : null);

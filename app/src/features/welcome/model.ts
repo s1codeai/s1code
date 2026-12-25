@@ -1,20 +1,22 @@
 import type { AgentKind, AgentView, AuthView, InstallPhase, PermissionMode, ProjectCandidateView } from "../../store/types";
+import { takesApiKey } from "../settings/providers/apiKey";
 import type { SentenceCaption, SentenceLine, SentenceUnit } from "../../ui/Sentence";
 
 export type AgentState = "ready" | "signin" | "old" | "unknown" | "checking" | "downloading" | "verifying" | "browser" | "terminal" | "updating" | "failed";
 
-export type Ask = "wait" | "page" | "open" | "paste" | "code" | "checking";
+export type Ask = "wait" | "page" | "open" | "paste" | "code" | "key" | "checking";
 
 export function askOf(auth: Pick<AuthView, "phase" | "interaction">, opened: boolean): Ask {
   if (auth.phase === "verifying") return "checking";
   const asked = auth.interaction;
   if (!asked) return "wait";
   if (asked.userCode) return "code";
-  if (asked.field || asked.acceptsCallback) return "paste";
+  if (asked.field) return "key";
+  if (asked.acceptsCallback) return "paste";
   return opened ? "page" : "open";
 }
 
-export const asksHere = (ask: Ask | null) => ask === "open" || ask === "paste" || ask === "code";
+export const asksHere = (ask: Ask | null) => ask === "open" || ask === "paste" || ask === "code" || ask === "key";
 
 export type Quiet = "wait" | "checking";
 export const quiet = (ask: Ask): ask is Quiet => ask === "wait" || ask === "checking";
@@ -379,7 +381,7 @@ export function fixAction(agent: Found): FixAction | null {
   return actions[agent.state] ?? null;
 }
 
-export type FixLink = "reopen" | "cancel" | "guide" | "another" | "command" | "locate";
+export type FixLink = "apiKey" | "reopen" | "cancel" | "guide" | "another" | "command" | "locate";
 
 export function fixLinks(agent: Found): FixLink[] {
   if (agent.state === "browser") return agent.ask === "page" ? ["reopen", "cancel"] : ["cancel"];
@@ -431,7 +433,11 @@ export function actsOf(scene: Scene, writing: boolean): Acts {
   if (stage.kind === "fix") {
     if (isWorking(stage.agent)) return { key: { kind: "running", action: runningAction(stage.agent), agent: stage.agent }, links: linksOf(stage.agent) };
     const action = fixAction(stage.agent);
-    return { key: action ? { kind: "fix", action, agent: stage.agent } : null, links: linksOf(stage.agent) };
+    const keyed = action === "signIn" && takesApiKey(stage.agent.kind);
+    return {
+      key: action ? { kind: "fix", action, agent: stage.agent } : null,
+      links: [...(keyed ? [{ kind: "link" as const, link: "apiKey" as const, agent: stage.agent }] : []), ...linksOf(stage.agent)],
+    };
   }
   if (stage.kind !== "none") return { key: { kind: "looking" }, links: [] };
   const from = scene.installHere ? near(scene.machines)[0] : undefined;

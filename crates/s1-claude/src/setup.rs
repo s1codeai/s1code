@@ -1,7 +1,8 @@
 use s1_protocol::onboarding::CallbackMode;
 use s1_provider::{
-    LaunchCommand,
-    setup::{AuthContext, UrlCapture, code_login, command},
+    Env, LaunchCommand, expand_home,
+    setup::{API_KEY_METHOD, AuthContext, UrlCapture, code_login, command},
+    shell_env::home_from_env,
 };
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -13,7 +14,57 @@ use url::Url;
 pub const INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
 #[cfg(windows)]
 pub const INSTALL: &str = "irm https://claude.ai/install.ps1 | iex";
-pub const METHODS: &[&str] = &["claudeai", "console", "sso"];
+pub const METHODS: &[&str] = &["claudeai", "console", "sso", API_KEY_METHOD];
+
+pub const KEY_VARIABLE: &str = "ANTHROPIC_API_KEY";
+const REMEMBERED_KEY_LENGTH: usize = 20;
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GlobalConfig {
+    oauth_account: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    custom_api_key_responses: KeyResponses,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct KeyResponses {
+    approved: Vec<String>,
+    rejected: Vec<String>,
+}
+
+impl GlobalConfig {
+    fn uses(&self, key: &str) -> bool {
+        let start = key
+            .char_indices()
+            .rev()
+            .nth(REMEMBERED_KEY_LENGTH - 1)
+            .map_or(0, |(at, _)| at);
+        let remembered = &key[start..];
+        let said = |list: &[String]| list.iter().any(|entry| entry == remembered);
+        said(&self.custom_api_key_responses.approved)
+            || (self.oauth_account.is_none() && !said(&self.custom_api_key_responses.rejected))
+    }
+}
+
+pub fn follow_key_choice(env: &mut Env) {
+    let Some(key) = env.get(KEY_VARIABLE).map(|key| key.trim()) else {
+        return;
+    };
+    let folder = env
+        .get("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.trim().is_empty())
+        .map(|dir| expand_home(dir.trim(), env))
+        .or_else(|| home_from_env(env).map(str::to_owned));
+    let config = folder
+        .and_then(|folder| fs::read(Path::new(&folder).join(".claude.json")).ok())
+        .and_then(|text| serde_json::from_slice::<GlobalConfig>(&text).ok())
+        .unwrap_or_default();
+    if !config.uses(key) {
+        env.remove(KEY_VARIABLE);
+    }
+}
 
 fn valid_link(value: &str) -> bool {
     Url::parse(value).is_ok_and(|url| {
@@ -141,5 +192,45 @@ mod tests {
         .unwrap();
         assert!(status.success());
         assert_eq!(fs::read_to_string(capture.0).unwrap().trim(), url);
+    }
+}
+
+#[cfg(test)]
+mod key_choice_tests {
+    use super::*;
+
+    const KEY: &str = "sk-ant-test-0123456789abcdefghijklmnopqrstuvwxyz";
+
+    fn kept(config: Option<&str>) -> bool {
+        let home = tempfile::tempdir().unwrap();
+        if let Some(config) = config {
+            fs::write(home.path().join(".claude.json"), config).unwrap();
+        }
+        let mut env = Env::from([
+            (KEY_VARIABLE.into(), KEY.into()),
+            (
+                "CLAUDE_CONFIG_DIR".into(),
+                home.path().display().to_string(),
+            ),
+        ]);
+        follow_key_choice(&mut env);
+        env.contains_key(KEY_VARIABLE)
+    }
+
+    #[test]
+    fn a_key_is_used_only_where_claude_code_itself_would_use_it() {
+        assert!(kept(None));
+        assert!(kept(Some("{}")));
+        assert!(kept(Some("not json")));
+        assert!(!kept(Some(r#"{"oauthAccount":{"emailAddress":"a@b.c"}}"#)));
+        assert!(kept(Some(
+            r#"{"oauthAccount":{},"customApiKeyResponses":{"approved":["ghijklmnopqrstuvwxyz"],"rejected":[]}}"#
+        )));
+        assert!(!kept(Some(
+            r#"{"customApiKeyResponses":{"approved":[],"rejected":["ghijklmnopqrstuvwxyz"]}}"#
+        )));
+        assert!(kept(Some(
+            r#"{"customApiKeyResponses":{"rejected":["anotherkeyanotherkey"]}}"#
+        )));
     }
 }

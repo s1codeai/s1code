@@ -7677,6 +7677,14 @@ welcome.auth.paste:
   en: "Paste sign-in code"
   zh-CN: "粘贴授权码"
 
+welcome.auth.key:
+  en: "Waiting for your key…"
+  zh-CN: "等你填入 API key…"
+
+welcome.auth.apiKey:
+  en: "Paste your API key"
+  zh-CN: "粘贴 API key"
+
 welcome.auth.submit:
   en: "Continue"
   zh-CN: "继续"
@@ -7921,6 +7929,10 @@ welcome.act.recheck:
   en: "Check %{name} again"
   zh-CN: "再查一次 %{name}"
 
+welcome.link.apiKey:
+  en: "Use an API key"
+  zh-CN: "用 API key"
+
 welcome.link.reopen:
   en: "Open page again"
   zh-CN: "重新打开页面"
@@ -8052,6 +8064,10 @@ welcome.fix.browserSub:
 welcome.fix.pasteSub:
   en: "Sign in, then paste the code that page gives you."
   zh-CN: "登录后，把那一页给出的授权码粘贴过来。"
+
+welcome.fix.keySub:
+  en: "It's saved on this computer only."
+  zh-CN: "只保存在这台电脑上。"
 
 welcome.fix.codeSub:
   en: "Enter this code on the sign-in page."

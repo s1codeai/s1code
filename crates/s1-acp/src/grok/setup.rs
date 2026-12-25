@@ -2,14 +2,15 @@ use std::path::Path;
 
 use s1_protocol::onboarding::Interaction;
 use s1_provider::LaunchCommand;
-use s1_provider::setup::{AuthContext, browser_login, command};
+use s1_provider::setup::{API_KEY_METHOD, AuthContext, browser_login, command};
 use url::{Host, Url};
 
 #[cfg(unix)]
 pub const INSTALL: &str = "curl -fsSL https://x.ai/cli/unified/install.sh | bash";
 #[cfg(windows)]
 pub const INSTALL: &str = "irm https://x.ai/cli/unified/install.ps1 | iex";
-pub const METHODS: &[&str] = &["grok"];
+pub const METHODS: &[&str] = &["grok", API_KEY_METHOD];
+pub const KEY_VARIABLE: &str = "XAI_API_KEY";
 
 const SIGN_IN_HOSTS: [&str; 3] = ["x.ai", "grok.com", "cursor.com"];
 

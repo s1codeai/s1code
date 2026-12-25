@@ -77,7 +77,7 @@ const phrases: Phrases = {
     signin: "Needs sign-in", old: "Out of date", unknown: "No answer", checking: "Checking", downloading: "Downloading", verifying: "Verifying",
     terminal: "Waiting below", updating: "Updating", failed: "Not finished",
   },
-  asking: { wait: "Starting", page: "Waiting for your browser", open: "Waiting for your browser", paste: "Waiting for your browser", code: "Waiting for your browser", checking: "Verifying sign-in" },
+  asking: { wait: "Starting", page: "Waiting for your browser", open: "Waiting for your browser", paste: "Waiting for your browser", code: "Waiting for your browser", key: "Waiting for a key", checking: "Verifying sign-in" },
 };
 
 const draft = (patch: Partial<Draft>): Draft =>
@@ -128,9 +128,9 @@ test("a sign-in shows its panel only when the page needs something entered, read
   expect(askOf({ phase: "waiting", interaction: browser(false) }, false)).toBe("open");
   expect(askOf({ phase: "waiting", interaction: browser(true) }, true)).toBe("paste");
   expect(askOf({ phase: "waiting", interaction: { ...browser(false), kind: "deviceCode", userCode: "QK7P-2MXD" } }, true)).toBe("code");
-  expect(askOf({ phase: "waiting", interaction: { kind: "credentials", id: "code", field: "code", acceptsCallback: false, secret: true } }, true)).toBe("paste");
+  expect(askOf({ phase: "waiting", interaction: { kind: "credentials", id: "apiKey", field: "apiKey", acceptsCallback: false, secret: true } }, true)).toBe("key");
   expect(askOf({ phase: "verifying", interaction: null }, true)).toBe("checking");
-  expect((["wait", "page", "open", "paste", "code", "checking"] as const).filter(asksHere)).toEqual(["open", "paste", "code"]);
+  expect((["wait", "page", "open", "paste", "code", "key", "checking"] as const).filter(asksHere)).toEqual(["open", "paste", "code", "key"]);
 });
 
 test("the chosen agent leads, other usable agents follow, and agents that need work come last", () => {
@@ -169,6 +169,8 @@ test("an agent that needs work takes the key alone and becomes a link beside a u
   const both = actsOf(scene({ agents: [entry("claude", "ready"), signIn] }), false);
   expect(both.key).toEqual({ kind: "enter", live: true });
   expect(both.links).toMatchObject([{ kind: "fix", action: "signIn" }]);
+  expect(actsOf(scene({ agents: [signIn] }), false).links).toMatchObject([{ link: "apiKey" }]);
+  expect(actsOf(scene({ agents: [entry("pi", "signin")] }), false).links).toEqual([]);
   expect(actsOf(scene({ agents: [entry("claude", "ready"), entry("codex", "downloading")] }), false).links).toMatchObject([{ link: "command" }, { link: "cancel" }]);
   expect(stageOf(scene({ agents: [entry("claude", "ready"), entry("codex", "updating"), signIn] }))).toMatchObject({ kind: "fix", agent: { id: "codex", state: "updating" } });
 });
@@ -180,7 +182,7 @@ test("each state offers only links that can do something", () => {
   expect(fixLinks(entry("claude", "unknown"))).toEqual(["locate"]);
   expect(fixLinks(entry("claude", "terminal"))).toEqual(["cancel"]);
   expect(fixLinks(entry("claude", "browser", { ask: "page" }))).toEqual(["reopen", "cancel"]);
-  for (const ask of ["wait", "open", "paste", "code", "checking"] as const) expect(fixLinks(entry("claude", "browser", { ask }))).toEqual(["cancel"]);
+  for (const ask of ["wait", "open", "paste", "code", "key", "checking"] as const) expect(fixLinks(entry("claude", "browser", { ask }))).toEqual(["cancel"]);
   expect(fixLinks(entry("claude", "updating"))).toEqual([]);
   expect(fixLinks(entry("claude", "ready"))).toEqual([]);
 });

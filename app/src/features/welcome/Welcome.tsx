@@ -476,6 +476,7 @@ function Page(props: { intro: boolean }) {
     return view?.interaction?.url ?? view?.authorizationUrl ?? undefined;
   };
   const fixLink: Record<FixLink, (agent: Found) => Link | null> = {
+    apiKey: (agent) => ({ id: "apiKey", label: linkLabels.apiKey(), run: () => hosts().get(agent.id)?.useKey() }),
     reopen: (agent) => {
       const url = authUrl(agent);
       return url ? { id: "reopen", label: linkLabels.reopen(), run: () => void openUrl(url) } : null;

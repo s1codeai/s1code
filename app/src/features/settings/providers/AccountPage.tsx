@@ -23,6 +23,7 @@ import { openSubpage } from "../navigation";
 import { LinkRow, Row, settingText, SwitchRow, Target } from "../rows";
 import { SubpageHeader } from "../SubpageHeader";
 import { accountsOf, sameAccountAs, unusedName } from "./accounts";
+import { API_KEY, takesApiKey } from "./apiKey";
 import { commandRows } from "./CommandPage";
 import { supportsLogin } from "./Login";
 import { ProviderDefaults, ProviderModelList, providerModelRows } from "./Models";
@@ -109,6 +110,9 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
                   <Button variant="outline" label={t("settings.provider.install")} disabled={!props.writable} onPress={() => void setup.runInstall()} testID="provider-install" />
                 </If>
                 <Button variant="outline" label={t("settings.provider.locate")} disabled={!props.writable} onPress={() => locateAgent(id(), env())} testID="provider-locate" />
+              </If>
+              <If when={canSignIn() && signedOut(props.agent) && takesApiKey(props.agent.kind)}>
+                <Button variant="outline" label={t("welcome.link.apiKey")} disabled={!props.writable} onPress={() => void setup.runAuth(API_KEY)} testID="provider-use-key" />
               </If>
               <If when={canSignIn()}>
                 <Button variant="outline" label={known() ? t("settings.provider.switchAccount") : t("settings.provider.signIn")} disabled={!props.writable}
