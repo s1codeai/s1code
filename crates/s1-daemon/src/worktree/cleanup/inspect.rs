@@ -81,6 +81,7 @@ pub(super) async fn inspect_files(
     };
     let index = match command()
         .args(["ls-files", "-v", "--stage", "-z"])
+        .keep_records(needs_index_check)
         .max_output_bytes(INSPECTION_LIMIT)
         .run()
         .await
@@ -131,17 +132,28 @@ pub(super) async fn inspect_files(
     ignored.then_some(IgnoredFiles)
 }
 
+fn hides_changes(record: &[u8]) -> bool {
+    record
+        .first()
+        .is_some_and(|flag| *flag == b'S' || flag.is_ascii_lowercase())
+}
+
+fn is_gitlink(record: &[u8]) -> bool {
+    record.get(2..9) == Some(b"160000 ")
+}
+
+fn needs_index_check(record: &[u8]) -> bool {
+    hides_changes(record) || is_gitlink(record)
+}
+
 fn inspect_index(path: &Path, index: &[u8]) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
     use std::path::Component;
     for record in index.split(|byte| *byte == 0) {
-        if record
-            .first()
-            .is_some_and(|flag| *flag == b'S' || flag.is_ascii_lowercase())
-        {
+        if hides_changes(record) {
             return Some(InspectionFailed);
         }
-        if record.get(2..9) != Some(b"160000 ") {
+        if !is_gitlink(record) {
             continue;
         }
         let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {

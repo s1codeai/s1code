@@ -55,7 +55,7 @@ lint 管不到、靠判断的部分：
 - **静态快检**：`cargo xtask lint`。
 - **日常预览只有一条命令**：`./scripts/dev.sh`。它在本 worktree 启动（或复用）唯一的 Web 预览并打印固定 URL，重复运行不会开新端口，用完 `./scripts/dev.sh stop`。子 Agent 不开预览，只跑定向测试。
 - **不构建原生宿主**：不跑 `./scripts/native.sh`、`./scripts/package-macos.sh`、`nsh run --target macos`、`cargo xtask test-app <file> --target macos`、`./scripts/shots.sh <套件> macos`，除非开发者在当前任务里明确要求。每一条都会在本 worktree 再编一份完整的 macOS 宿主。
-- **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh`。
+- **局部迭代**：只编受影响的目标，`cargo test -p <crate> --lib <用例>` 或 `--test <文件>`；不带目标会链接全部测试文件（`s1-daemon` 有 20 多个）。`cargo test -p <crate>` 留到 push 前 · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh`。
 - **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`，只在复现 CI 失败或开发者要求时本地跑。
 
 push 前按改动补跑 lint 管不到的项（每条都打红过 CI）：

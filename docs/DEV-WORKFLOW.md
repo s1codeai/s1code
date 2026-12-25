@@ -82,9 +82,10 @@ PR 里写清触发条件、修复前后的行为变化和验证范围。如果�
 ## Worktree
 
 - 每个 worktree 一个预览、一个固定端口、一份数据（`.s1dev/`，不进 Git），互不干扰。
-- 仓库根目录的 `t3.json` 给 T3 Code 用：新建 worktree 时自动跑 `scripts/setup-worktree.sh`（检查工具链、预取依赖、登记端口，不编译）；`Dev` 与 `Stop Dev` 两个按钮对应 `./scripts/dev.sh` 和 `./scripts/dev.sh stop`。
+- 仓库根目录的 `t3.json` 给 T3 Code 用：新建 worktree 时自动跑 `scripts/setup-worktree.sh`（检查工具链、预取依赖、登记端口、克隆共享的依赖产物，不编译）；`Dev` 与 `Stop Dev` 两个按钮对应 `./scripts/dev.sh` 和 `./scripts/dev.sh stop`。
 - 删掉 worktree 后，它的预览 30 秒内自己退出。
-- 编译产物仍是每个 worktree 各一份；磁盘清理见 [DEVELOPMENT.md](./DEVELOPMENT.md) §8。
+- 所有 worktree 共用 4 个编译名额，`s1-daemon` 同一时刻只编一个。同时开多个会话时后来的排队，不会挤爆内存。
+- 新 worktree 在 macOS 上从共享缓存克隆第三方依赖的产物，本仓库的 crate 仍各编一份；磁盘清理见 [DEVELOPMENT.md](./DEVELOPMENT.md) §8。
 
 ## 出问题
 

@@ -7,3 +7,4 @@ node_modules/
 *.db-shm
 /docs/research/shots/
 /.s1dev/
+/.cargo/local.toml

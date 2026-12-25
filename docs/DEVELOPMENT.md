@@ -147,7 +147,7 @@ The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE
 - TSX edits patch the open page. Edits under `crates/`, `Cargo.toml`, or `Cargo.lock` rebuild `s1-daemon`; on failure the previous daemon keeps serving and the error shows in `status`. Saving `locales/app.yml` does not reload: save any TSX file.
 - `dev.log` mentions an internal `open in a browser` port. Ignore it; that page cannot reach the daemon.
 - `scripts/web.sh <port> [--fixture schema-v7]` is the disposable variant that `tests/web` uses. Send `SIGUSR1` to its printed PID to cut daemon connections; send it again to resume.
-- `t3.json` registers `Dev`, `Stop Dev`, and a `Setup Worktree` action (`scripts/setup-worktree.sh`: toolchain check, `cargo fetch --locked`, port claim; it builds nothing).
+- `t3.json` registers `Dev`, `Stop Dev`, and a `Setup Worktree` action (`scripts/setup-worktree.sh`: toolchain check, `cargo fetch --locked`, port claim, dependency output cloned from the shared cache on macOS; it builds nothing).
 
 The native workbench loads URLs in a local NSH WebView. On macOS, `s1-native` uses `xcrun swiftc` from the Xcode command line tools to build the WebKit snapshot and appearance bridge and the popup focus fix. The Web client omits the panel. Agent previews run on the thread host. Automatic discovery checks `S1_BROWSER_EXECUTABLE` and installed browsers. The optional managed download uses pinned SHA-256 checksums in `crates/s1-daemon/src/browser/runtime.rs`. Change the version and all archive checksums together. On macOS a full browser app may briefly appear in the Dock. Use an installed `chrome-headless-shell` for isolated tests. The Fake `browser` scenario accepts `probe=http://127.0.0.1:<port>` for an existing local site. Add `open` to request local display through MCP.
 
@@ -283,3 +283,11 @@ Each worktree has its own `target/` and `app/target/`. Check `df -h .` before a 
 - Clean finished worktrees first: from the worktree root, `cargo clean --target-dir ./target` (add `--dry-run` to preview), then the same for `./app/target`.
 - Never delete `~/.s1code`, lockfiles, or tracked files under `app/.nsh`.
 - Stop only processes you started and recorded the PID for.
+
+### 8.1 Build Limits and the Shared Cache
+
+`scripts/lib/toolchain.sh` writes the ignored `.cargo/local.toml`, which `.cargo/config.toml` includes when it exists. CI and Windows never write it, so they build without limits.
+
+- **Machine-wide slots**: every `rustc` runs through `scripts/lib/rustc-slot`, which holds one of four locks in the `slots` directory beside the port registry, plus a lock of its own for `s1_daemon`. The compiler process owns the locks, so a killed build frees them. A build that seems stuck may be waiting for another worktree.
+- **Dependency cache**: `scripts/setup-worktree.sh` collects finished units of published packages from worktrees with the same locked dependencies and clones them into a new worktree with APFS copy-on-write. Workspace crates never enter the cache: Cargo gives them the same hash in every worktree and would accept another branch's output as fresh. The Web build's patched `nsh-*` crates stay out too, because their path differs per worktree.
+- A checkout that predates its first `setup-worktree.sh`, `dev.sh` or browser test has no limits. Run `node scripts/lib/build-cache.mjs configure` once.
