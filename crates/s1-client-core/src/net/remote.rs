@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use futures::future::{Either, MaybeDone, maybe_done, select};
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
@@ -287,6 +290,7 @@ pub struct Status {
     pub connection_epoch: u64,
     rename_access: RenameAccess,
     pub revision: u64,
+    saved: u64,
     pub outcomes: BTreeMap<String, RouteOutcome>,
     pub failed_hop: Option<Hop>,
     pub preferences: Preferences,
@@ -299,6 +303,7 @@ pub struct Status {
     pub retry_at: Option<i64>,
     pub active_route: Option<String>,
     active_address: Option<ActiveAddress>,
+    pub switching: Option<String>,
     pub failure: Option<Failure>,
     pub routes: Vec<Route>,
 }
@@ -313,8 +318,18 @@ impl Status {
     }
 
     pub fn follow(&mut self, entry: &Saved) {
-        let base = entry.status();
+        self.adopt(entry.status());
+    }
+
+    pub fn keep_later_edits(&mut self, shown: &Self) {
+        if shown.saved > self.saved {
+            self.adopt(shown.clone());
+        }
+    }
+
+    fn adopt(&mut self, base: Self) {
         self.revision = base.revision;
+        self.saved = base.saved;
         self.routes = base.routes;
         self.label = base.label;
         self.advertised_label = base.advertised_label;
@@ -323,11 +338,28 @@ impl Status {
         self.ssh_targets = base.ssh_targets;
     }
 
+    pub fn place_for(&self, network: RouteNetwork, connect: bool) -> usize {
+        let mut routes = self.routes.clone();
+        routes.push(Route {
+            connect,
+            learned: true,
+            credential_origin: None,
+            link: None,
+            id: String::new(),
+            origin: String::new(),
+            network,
+        });
+        arrange(&mut routes, &self.preferences.route_order);
+        let place = routes.iter().position(|route| route.id.is_empty());
+        place.unwrap_or(self.routes.len())
+    }
+
     fn connecting(&mut self) {
         self.attempt = self.attempt.saturating_add(1);
         self.phase = Phase::Connecting;
         self.active_route = None;
         self.active_address = None;
+        self.switching = None;
         self.retry_at = None;
         self.failure = None;
         self.failed_hop = None;
@@ -344,6 +376,7 @@ impl Status {
         };
         self.active_route = None;
         self.active_address = None;
+        self.switching = None;
         self.failure = Some(failure);
         self.retry_at = (!blocked).then(|| now() + wait.as_millis() as i64);
     }
@@ -599,6 +632,7 @@ impl Saved {
     pub fn status(&self) -> Status {
         Status {
             revision: self.connection_revision(),
+            saved: self.revision,
             outcomes: Default::default(),
             failed_hop: None,
             preferences: self.preferences.clone(),
@@ -616,6 +650,7 @@ impl Saved {
             retry_at: None,
             active_route: None,
             active_address: None,
+            switching: None,
             failure: None,
             routes: self
                 .routes
@@ -1348,22 +1383,38 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
     list
 }
 
+const fn rank(network: RouteNetwork, connect: bool) -> u8 {
+    if connect {
+        return 5;
+    }
+    match network {
+        RouteNetwork::Loopback => 0,
+        RouteNetwork::Lan => 1,
+        RouteNetwork::Tailnet | RouteNetwork::Vpn => 2,
+        RouteNetwork::Public => 3,
+        RouteNetwork::Ssh => 4,
+    }
+}
+
 fn arrange(routes: &mut [Route], order: &[String]) {
-    routes.sort_by_key(|r| {
-        (
-            order
-                .iter()
-                .position(|id| id == &r.id)
-                .unwrap_or(usize::MAX),
-            r.connect,
-            match r.network {
-                RouteNetwork::Loopback => 0,
-                RouteNetwork::Lan => 1,
-                RouteNetwork::Tailnet | RouteNetwork::Vpn => 2,
-                RouteNetwork::Public => 3,
-                RouteNetwork::Ssh => 4,
-            },
-        )
+    let ranks: Vec<u8> = order
+        .iter()
+        .map(|id| match routes.iter().find(|route| &route.id == id) {
+            Some(route) => rank(route.network, route.connect),
+            None => rank(network(id), false),
+        })
+        .collect();
+    let beside = |own: u8| {
+        let alike = ranks.iter().rposition(|rank| *rank == own);
+        let better = || ranks.iter().rposition(|rank| *rank < own);
+        alike.or_else(better).unwrap_or(ranks.len())
+    };
+    routes.sort_by_key(|route| {
+        let own = rank(route.network, route.connect);
+        match order.iter().position(|id| id == &route.id) {
+            Some(place) => (place, false, own),
+            None => (beside(own), true, own),
+        }
     });
 }
 
@@ -1570,6 +1621,7 @@ async fn dial(
         route: route.clone(),
         descriptor,
         seen: None,
+        outrun: false,
     })
 }
 
@@ -1722,6 +1774,7 @@ struct Lease {
     snapshot: EnvSnapshot,
     removed: Option<Vec<ThreadId>>,
     seen: Option<u64>,
+    outrun: bool,
 }
 async fn renew(client: &Http, entry: &mut Saved, route: &Route) -> Result<(), Failure> {
     match renewed(client, entry, route).await? {
@@ -1908,11 +1961,13 @@ async fn open(
     let candidates = entry.routes.clone();
     let saved = entry.clone();
     let mut probes = FuturesUnordered::new();
+    let mut unanswered = BTreeSet::new();
     for (i, route) in candidates
         .iter()
         .enumerate()
         .filter(|(_, route)| saved.credential_for(route).is_some())
     {
+        unanswered.insert(i);
         let (client, saved) = (&client, &saved);
         probes.push(async move {
             (
@@ -1937,8 +1992,9 @@ async fn open(
             let mut hop = Hop::Discovery;
             let server_version = reached.descriptor.server_version.clone();
             match open_route(&client, entry, &mut hop, reached, &approach.catchup).await {
-                Ok(lease) => {
+                Ok(mut lease) => {
                     status.route_outcome(route, Hop::Live, None);
+                    lease.outrun = unanswered.first().is_some_and(|better| *better < i);
                     return Ok(lease);
                 }
                 Err(error) => {
@@ -1956,6 +2012,7 @@ async fn open(
         tokio::select! {
             _ = &mut head_start, if preferred_pending => preferred_pending = false,
             Some((i, checked)) = probes.next() => {
+                unanswered.remove(&i);
                 if i == 0 { preferred_pending = false; }
                 let checked = checked.and_then(|reached| {
                     if reached.descriptor.environment_id == entry.id { Ok(reached) } else { Err(Failure::IdentityMismatch) }
@@ -2129,6 +2186,7 @@ fn connected(status: &mut Status, entry: &Saved, route: &Route) {
         #[cfg(not(target_arch = "wasm32"))]
         forward: route.link.as_ref().map(ssh::Forward::watch),
     });
+    status.switching = None;
     status.failure = None;
     status.failed_hop = None;
 }
@@ -2179,6 +2237,7 @@ async fn wait_for_network(
         status.maintenance = None;
         status.active_route = None;
         status.active_address = None;
+        status.switching = None;
         status.retry_at = None;
         status.failure = Some(Failure::EndpointUnavailable);
         if updates.send(Update::Remote(status.clone())).await.is_err() {
@@ -2242,6 +2301,7 @@ impl Lease {
             snapshot,
             removed,
             seen,
+            outrun: _,
         } = self;
         learn(entry, &descriptor, &route);
         let mut wire = opening.wire();
@@ -2405,6 +2465,7 @@ impl Supervised {
 
     async fn hold(&mut self, mut lease: Lease) -> Ended {
         self.base = std::mem::take(&mut lease.base);
+        let outrun = lease.outrun;
         let (mut wire, route) = lease.start(&mut self.entry, &self.inbox, &mut self.status);
         journal::note(
             &self.entry.id,
@@ -2423,6 +2484,7 @@ impl Supervised {
             entry: &mut self.entry,
             persisted: &mut self.persisted,
             route: &route,
+            outrun,
             status: &mut self.status,
             updates: &self.updates,
         };
@@ -2765,6 +2827,7 @@ mod tests {
             snapshot: empty_environment(),
             removed: None,
             seen: None,
+            outrun: false,
         }
     }
 
@@ -3302,6 +3365,84 @@ mod tests {
             cloud.credential_for(&routes[1]).unwrap().token,
             "connect-token"
         );
+    }
+
+    #[test]
+    fn a_status_from_before_an_edit_does_not_bring_the_old_choices_back() {
+        let (first, second) = ("https://one.invalid", "https://two.invalid");
+        let mut entry = saved(first);
+        let mut other = entry.routes[0].clone();
+        (other.id, other.origin) = (second.into(), second.into());
+        entry.routes.push(other);
+        let ids = |status: &Status| -> Vec<_> {
+            status.routes.iter().map(|route| route.id.clone()).collect()
+        };
+        let mut late = entry.status();
+        let order = CatalogEdit::Order(vec![second.into(), first.into()]);
+        entry.apply(&order).unwrap();
+        entry.revision += 1;
+        let shown = entry.status();
+        late.phase = Phase::Connected;
+        late.keep_later_edits(&shown);
+        assert_eq!(late.phase, Phase::Connected);
+        assert_eq!(ids(&late), [second, first]);
+        assert_eq!(late.preferences, shown.preferences);
+
+        let known = entry.status();
+        entry.routes.pop();
+        entry.revision += 1;
+        let mut latest = entry.status();
+        latest.keep_later_edits(&known);
+        assert_eq!(ids(&latest), [second]);
+    }
+
+    #[test]
+    fn a_new_address_joins_its_kind_in_the_chosen_order() {
+        let relay = "https://relay.invalid";
+        let route = |origin: &str| Route {
+            connect: origin == relay,
+            learned: true,
+            credential_origin: None,
+            link: None,
+            id: origin.into(),
+            origin: origin.into(),
+            network: network(origin),
+        };
+        let (wifi, moved) = ("http://192.168.1.8:4100", "http://192.168.1.9:4100");
+        let (tailnet, ssh) = ("https://box.tail.ts.net", "ssh://me@box");
+        let place = |known: &[&str], order: &[&str], added: RouteNetwork, connect: bool| {
+            let mut entry = saved("https://unused.invalid");
+            entry.routes = known.iter().copied().map(route).collect();
+            entry.preferences.route_order = order.iter().map(|id| (*id).to_owned()).collect();
+            let place = entry.status().place_for(added, connect);
+            let mut routes = entry.routes.clone();
+            arrange(&mut routes, &entry.preferences.route_order);
+            assert!(
+                routes
+                    .iter()
+                    .map(|r| r.id.as_str())
+                    .eq(known.iter().copied())
+            );
+            place
+        };
+        let (lan, vpn) = (RouteNetwork::Lan, RouteNetwork::Tailnet);
+        assert_eq!(place(&[wifi, ssh, relay], &[], vpn, false), 1);
+        assert_eq!(place(&[wifi, ssh], &[], RouteNetwork::Public, true), 2);
+        assert_eq!(place(&[relay, wifi], &[relay, wifi], vpn, false), 2);
+        assert_eq!(place(&[relay, ssh], &[relay, ssh], lan, false), 2);
+        assert_eq!(
+            place(&[relay, wifi, ssh], &[relay, wifi, ssh], lan, false),
+            2
+        );
+        assert_eq!(
+            place(&[relay, tailnet], &[relay, wifi, tailnet], lan, false),
+            1
+        );
+
+        let mut routes = [route(relay), route(moved), route(tailnet)];
+        let order = [tailnet, wifi, relay].map(str::to_owned);
+        arrange(&mut routes, &order);
+        assert_eq!(routes.map(|route| route.id), [tailnet, moved, relay]);
     }
 
     #[test]

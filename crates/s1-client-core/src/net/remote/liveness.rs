@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use futures::future::Fuse;
+use futures::{future::Fuse, stream::FuturesOrdered};
 use tokio::sync::{Notify, oneshot};
 
 use super::super::session::{Asked, Pulse, SessionHandle, Signs};
@@ -22,6 +22,7 @@ const ROUTE_RECHECK: Duration = Duration::from_secs(30);
 const ROUTE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const ROUTE_FAILURES: u32 = 2;
 const BETTER_ROUTE_TIMEOUT: Duration = Duration::from_millis(2500);
+const BETTER_SSH_TIMEOUT: Duration = Duration::from_secs(20);
 const BETTER_ROUTE_INTERVAL_MS: i64 = 60_000;
 const BETTER_ROUTE_COOLDOWN_MS: i64 = 300_000;
 
@@ -204,36 +205,29 @@ enum Upgrade {
     Unneeded,
     Unreachable,
     Refused,
+    Overtaken,
     Ready(Box<Lease>),
 }
 
-async fn better_route(client: &Http, entry: &mut Saved, route: &Route, base: &Base) -> Upgrade {
-    let Some(preferred) = entry
-        .routes
-        .first()
-        .filter(|p| p.id != route.id && p.network != RouteNetwork::Ssh)
-        .cloned()
-    else {
-        return Upgrade::Unneeded;
-    };
-    let checked = bounded(descriptor(client, &preferred.origin), BETTER_ROUTE_TIMEOUT).await;
-    let Some(desc) = checked.ok().filter(|desc| desc.environment_id == entry.id) else {
-        return Upgrade::Unreachable;
-    };
-    if renew(client, entry, &preferred).await.is_err() {
-        return Upgrade::Refused;
+struct Search {
+    due: i64,
+    ssh: bool,
+}
+
+impl Search {
+    fn begin(at_once: bool) -> Self {
+        let pause = if at_once { 0 } else { BETTER_ROUTE_INTERVAL_MS };
+        Self {
+            due: now() + pause,
+            ssh: at_once,
+        }
     }
-    let ready = Ready {
-        descriptor: desc,
-        ticket: None,
-    };
-    let catchup = Catchup {
-        base,
-        threads: Vec::new(),
-    };
-    match dial(client, entry, &preferred, &mut Hop::Ticket, ready, &catchup).await {
-        Ok(lease) => Upgrade::Ready(Box::new(lease)),
-        Err(_) => Upgrade::Refused,
+
+    fn rest(&mut self, pause: i64) {
+        *self = Self {
+            due: now() + pause,
+            ssh: false,
+        };
     }
 }
 
@@ -252,6 +246,7 @@ pub(super) struct Monitor<'a> {
     pub(super) entry: &'a mut Saved,
     pub(super) persisted: &'a mut Saved,
     pub(super) route: &'a Route,
+    pub(super) outrun: bool,
     pub(super) status: &'a mut Status,
     pub(super) updates: &'a mpsc::Sender<Update>,
 }
@@ -261,16 +256,30 @@ impl Monitor<'_> {
         mut self,
         describe: impl Fn(Route) -> C,
     ) -> Result<Option<Lease>, Failure> {
-        let mut next_route_check = now() + BETTER_ROUTE_INTERVAL_MS;
+        let mut search = Search::begin(self.outrun);
         let (mut restarts, mut surveyed) = {
             let wake = self.wake.borrow();
             (wake.restart, wake.survey)
         };
         let mut outstanding: Option<Probe> = None;
         loop {
+            let ahead = self.ahead();
             let Some(wait) = self.persist().await? else {
                 return Ok(None);
             };
+            if self.ahead() != ahead {
+                search = Search::begin(true);
+            }
+            if now() >= search.due {
+                match self.upgrade(search.ssh).await? {
+                    Upgrade::Ready(lease) => return Ok(Some(*lease)),
+                    Upgrade::Overtaken => (),
+                    Upgrade::Refused => search.rest(BETTER_ROUTE_COOLDOWN_MS),
+                    Upgrade::Unneeded | Upgrade::Unreachable => {
+                        search.rest(BETTER_ROUTE_INTERVAL_MS);
+                    }
+                }
+            }
             let mut probe = match outstanding.take() {
                 Some(probe) => probe,
                 None => {
@@ -278,7 +287,7 @@ impl Monitor<'_> {
                         return Ok(None);
                     };
                     if matches!(limit, WAKE_LIMIT | RESUME_LIMIT) {
-                        next_route_check = now();
+                        search.due = now();
                     }
                     let limit = self.patience(limit);
                     let Some(probe) = Probe::ask(&self.handle, limit, self.pulse.signs()) else {
@@ -290,12 +299,12 @@ impl Monitor<'_> {
             self.check_owner().await?;
             match self.settle(&mut probe, &mut restarts, &describe).await? {
                 Settled::Described(desc) => {
-                    let preferred = self.preferred();
+                    let ahead = self.ahead();
                     if !self.learn(*desc).await? {
                         return Ok(None);
                     }
-                    if self.preferred() != preferred {
-                        next_route_check = now();
+                    if self.ahead() != ahead {
+                        search.due = now();
                     }
                 }
                 Settled::Answered => (),
@@ -310,16 +319,7 @@ impl Monitor<'_> {
             if std::mem::replace(&mut surveyed, survey) != survey {
                 self.survey(&describe).await?;
             }
-            let client = http()?;
-            if now() >= next_route_check {
-                next_route_check = now()
-                    + match better_route(&client, self.entry, self.route, self.base).await {
-                        Upgrade::Ready(lease) => return Ok(Some(*lease)),
-                        Upgrade::Refused => BETTER_ROUTE_COOLDOWN_MS,
-                        Upgrade::Unneeded | Upgrade::Unreachable => BETTER_ROUTE_INTERVAL_MS,
-                    };
-            }
-            if let Err(failure) = renew(&client, self.entry, self.route).await {
+            if let Err(failure) = renew(&http()?, self.entry, self.route).await {
                 journal::note(
                     &self.entry.id,
                     format_args!("renewal failed failure={failure}"),
@@ -361,8 +361,96 @@ impl Monitor<'_> {
             .map_err(|_| Failure::EndpointUnavailable)
     }
 
-    fn preferred(&self) -> Option<String> {
-        self.entry.routes.first().map(|route| route.id.clone())
+    fn ahead(&self) -> Vec<String> {
+        let better = self.entry.routes.iter();
+        better
+            .take_while(|better| better.id != self.route.id)
+            .map(|better| better.id.clone())
+            .collect()
+    }
+
+    async fn upgrade(&mut self, ssh: bool) -> Result<Upgrade, Failure> {
+        let client = http()?;
+        let mut wake = self.wake.clone();
+        let (catalog, restart) = (*self.catalog, wake.borrow().restart);
+        let overtaken = wake
+            .wait_for(|next| next.catalog != catalog || next.restart != restart || !next.online);
+        let found = tokio::select! {
+            found = self.climb(&client, ssh) => found,
+            _ = overtaken => Upgrade::Overtaken,
+        };
+        if self.status.switching.is_some() && !matches!(found, Upgrade::Ready(_)) {
+            self.show_switching(None).await;
+        }
+        Ok(found)
+    }
+
+    async fn climb(&mut self, client: &Http, ssh: bool) -> Upgrade {
+        let saved = self.entry.clone();
+        let better: Vec<_> = saved
+            .routes
+            .iter()
+            .take_while(|better| better.id != self.route.id)
+            .filter(|better| ssh || better.network != RouteNetwork::Ssh)
+            .filter(|better| saved.credential_for(better).is_some())
+            .collect();
+        let mut checks: FuturesOrdered<_> = better
+            .iter()
+            .map(|better| {
+                let limit = if better.network == RouteNetwork::Ssh {
+                    BETTER_SSH_TIMEOUT
+                } else {
+                    BETTER_ROUTE_TIMEOUT
+                };
+                bounded(reach_route(client, &saved, better, true, false), limit)
+            })
+            .collect();
+        let catchup = Catchup {
+            base: self.base,
+            threads: Vec::new(),
+        };
+        let mut found = Upgrade::Unneeded;
+        for route in better {
+            if route.network == RouteNetwork::Ssh {
+                self.show_switching(Some(&route.id)).await;
+            }
+            let Some(reached) = checks.next().await else {
+                break;
+            };
+            let mut hop = Hop::Discovery;
+            let opened = match reached {
+                Ok(reached) if reached.descriptor.environment_id == saved.id => {
+                    self.show_switching(Some(&route.id)).await;
+                    open_route(client, self.entry, &mut hop, reached, &catchup).await
+                }
+                Ok(_) => Err(Failure::IdentityMismatch),
+                Err(failure) => Err(failure),
+            };
+            let failure = match opened {
+                Ok(lease) => return Upgrade::Ready(Box::new(lease)),
+                Err(failure) => failure,
+            };
+            if hop != Hop::Discovery {
+                found = Upgrade::Refused;
+            } else if matches!(found, Upgrade::Unneeded) {
+                found = Upgrade::Unreachable;
+            }
+            let failure = Some(failure);
+            let outcome = RouteOutcome { hop, failure };
+            self.status.outcomes.insert(route.id.clone(), outcome);
+        }
+        found
+    }
+
+    async fn show_switching(&mut self, route: Option<&str>) {
+        self.status.switching = route.map(str::to_owned);
+        let update = Update::Remote(self.status.clone());
+        if self.updates.send(update).await.is_err() {
+            journal::note(
+                &self.entry.id,
+                format_args!("nobody follows the change of route"),
+            );
+        }
     }
 
     async fn persist(&mut self) -> Result<Option<Duration>, Failure> {
@@ -371,6 +459,7 @@ impl Monitor<'_> {
         if catalog != *self.catalog {
             let current = reread(entry, persisted).await?;
             *self.catalog = catalog;
+            self.status.follow(entry);
             return Ok(current.then_some(Duration::ZERO));
         }
         let dirty = entry.routes != persisted.routes
@@ -396,6 +485,7 @@ impl Monitor<'_> {
                 if !reread(entry, persisted).await? {
                     return Ok(None);
                 }
+                self.status.follow(entry);
             }
             Err(_) => return Ok(Some(Duration::from_secs(1))),
         }
@@ -727,6 +817,7 @@ mod tests {
                 entry: &mut entry,
                 persisted: &mut persisted,
                 route: &route,
+                outrun: false,
                 status: &mut status,
                 updates: &updates,
             };
