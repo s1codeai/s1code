@@ -15,6 +15,7 @@ mod host;
 mod html_render;
 mod http;
 mod issues;
+pub mod lifetime;
 pub mod mcp;
 mod process;
 mod pull_requests;

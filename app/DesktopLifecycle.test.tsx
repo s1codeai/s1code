@@ -40,6 +40,28 @@ test("cancelling complete quit or closing its window keeps the app running", asy
   await app.waitUntil(() => app.quit());
 });
 
+type MenuEntry = { label?: string; role?: string; type?: string; disabled?: boolean; submenu?: MenuEntry[] };
+
+for (const [locale, label] of [["en", "Quit completely"], ["zh-CN", "完全退出"]] as const) {
+  test(`the macOS app menu offers complete quit above Quit once the local daemon can stop (${locale})`, async () => {
+    const shown: MenuEntry[][] = [];
+    const app = await open("./DesktopLifecycleHarness.tsx", {
+      reducedMotion: true, platform: "macos", ...wide, storage: { locale },
+      modules: { "nsh/desktop": { "Menu.setApplicationMenu": (items: MenuEntry[]) => { shown.push(items); } } },
+    });
+    await app.waitFor("text:fix parser");
+    const items = () => shown.at(-1)?.[0]?.submenu ?? [];
+    await app.waitUntil(() => items().some((item) => item.label === label && item.disabled === false));
+    expect(items().slice(-2).map((item) => item.label ?? item.role)).toEqual([label, "quit"]);
+    await app.keyboard.press("mod+shift+2");
+    await app.waitFor("id:confirm-cancel");
+    await app.waitUntil(() => items().find((item) => item.label === label)?.disabled === true);
+    await app.press("id:confirm-cancel");
+    await app.waitUntil(() => items().find((item) => item.label === label)?.disabled === false);
+    expect(app.quit()).toBe(false);
+  });
+}
+
 for (const connection of ["connecting", "offline", "reconnecting"] as const) {
   test(`local recovery during ${connection}`, async () => {
     const app = await open("./App.tsx", {
