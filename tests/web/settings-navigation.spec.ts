@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { closeAddMachine, openLinkWay } from "./pairing";
+import { holdUsage } from "./usage";
 
 async function open(page: Page, width: number) {
   await page.setViewportSize({ width, height: 680 });
@@ -149,6 +150,19 @@ test("async settings and empty results keep keyboard focus after their content i
     await expect(target).toBeFocused();
     await expect(target).toBeInViewport();
   }
+});
+
+test("a setting found while its page loads keeps the focus once the answer replaces it", async ({ page }) => {
+  const usage = await holdUsage(page);
+  const input = await open(page, 1100);
+  const row = page.getByTestId("settings-row-usage.trend");
+  await input.fill("Usage trend");
+  await page.getByTestId("settings-result-usage.trend").click();
+  const read = await usage.next();
+  await expect(row).toBeFocused();
+  read.answer(0);
+  await expect(row).toContainText("No usage recorded in this period.");
+  await expect(row).toBeFocused();
 });
 
 test("adding a machine shows one account sign-in, a direct pairing action and the direction of access", async ({ page }) => {

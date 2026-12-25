@@ -22,9 +22,6 @@ export function lightRow(id: string) {
   left.set(false);
 }
 
-export function leaveRow(id: string) {
-  if (untracked(litRow) === id) left.set(true);
-}
 
 export function updateSearch(value: string) {
   returnFocus.set(null);
@@ -140,4 +137,18 @@ export function focusOnRequest(id: () => string, request: () => string | null) {
     return () => { measure(); };
   });
   return (ref: ViewRef) => view.set(ref);
+}
+
+export function litTarget(id: () => string) {
+  const focus = focusOnRequest(id, litRow);
+  let row: ViewRef | undefined;
+  return {
+    ref: (view: ViewRef) => {
+      row = view;
+      focus(view);
+    },
+    onBlur: () => void row?.measure().then((bounds) => {
+      if (bounds && untracked(litRow) === id()) left.set(true);
+    }),
+  };
 }
