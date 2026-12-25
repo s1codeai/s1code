@@ -23,7 +23,7 @@ const LETTER_LEAVES = 540;
 const FOOT = 60;
 const EDGE = 12;
 
-export type LandingColumn = { width: number; left: number; top: number; paper: number; narrow: boolean; middle: number; font: number };
+export type LandingColumn = { width: number; left: number; top: number; paper: number; full: number; narrow: boolean; middle: number; font: number };
 
 export function landingColumn(): LandingColumn {
   const { width, height } = windowSize();
@@ -36,7 +36,8 @@ export function landingColumn(): LandingColumn {
     width: column,
     left: Math.round((width - column) / 2),
     top: Math.round(middle - (3 * line + (narrow ? 100 : 72)) / 2),
-    paper: Math.max(3 * line, line + 88),
+    paper: Math.max(2 * line, line + 56),
+    full: Math.max(3 * line, line + 88),
     narrow,
     middle,
     font,
@@ -46,8 +47,8 @@ export function landingColumn(): LandingColumn {
 const PANEL = { most: 280, least: 120 };
 
 export function landingRoom(): number {
-  const { paper } = landingColumn();
-  return clamp(windowSize().height - titleBarHeight() - paper - 150 - EDGE, PANEL.least, PANEL.most);
+  const { full } = landingColumn();
+  return clamp(windowSize().height - titleBarHeight() - full - 150 - EDGE, PANEL.least, PANEL.most);
 }
 
 export function LandingPage(props: {
