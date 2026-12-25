@@ -2321,6 +2321,14 @@ async fn launched_threads_wake_their_caller_once_when_asked_like_t3() {
         json!({ "title": "Check docs", "message": "Read the docs", "notifyOnCompletion": true }),
     )
     .await;
+    let quiet = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Quiet", "message": "Read the docs" }),
+    )
+    .await;
+    let quiet_id = s1_protocol::ids::ThreadId::from_raw(quiet["threadId"].as_str().unwrap());
     let thread_id = launched["threadId"].as_str().unwrap().to_owned();
     let link = launched["link"].as_str().unwrap().to_owned();
     let expected = format!(
@@ -2346,14 +2354,6 @@ async fn launched_threads_wake_their_caller_once_when_asked_like_t3() {
         queued + delivered
     };
     until_noticed(&mut changes, || noticed(&store) == 1).await;
-    let quiet = call(
-        &h,
-        &token,
-        "s1_thread_launch",
-        json!({ "title": "Quiet", "message": "Read the docs" }),
-    )
-    .await;
-    let quiet_id = s1_protocol::ids::ThreadId::from_raw(quiet["threadId"].as_str().unwrap());
     until_run_ended(&h, &quiet_id).await;
     assert_eq!(noticed(&store), 1);
     assert!(
