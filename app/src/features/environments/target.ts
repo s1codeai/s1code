@@ -8,7 +8,10 @@ const everyMachine = signal(false);
 export const settingsTarget = computed(() => environmentOf(chosen()) ? chosen() : defaultEnvId());
 export const scopedSettings = () => settingsIn(settingsTarget());
 export const settingsWritable = (envId = settingsTarget()) => isLive() && hasPermission(envId, "settingsWrite");
-export const setSettingsTarget = (envId: string) => chosen.set(envId);
+export function setSettingsTarget(envId: string) {
+  everyMachine.set(false);
+  chosen.set(envId);
+}
 
 export const targetsEveryMachine = () => everyMachine() && environments().length > 1;
 export const setEveryMachineTarget = (every: boolean) => everyMachine.set(every);

@@ -155,9 +155,11 @@ pub(super) struct MaintenanceCall {
 
 const RESEND_LIMIT: u32 = 2;
 const RESEND_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
-const SLOW_REPLY: std::time::Duration = std::time::Duration::from_secs(3);
+const SLOW_REPLY: Duration = Duration::from_secs(3);
+const QUIET_STEP: Duration = Duration::from_millis(500);
 const REPLY_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 const READ_DEADLINE: Duration = Duration::from_secs(45);
+const LEAVE_DEADLINE: Duration = Duration::from_secs(3);
 const LONGEST_FRAME_MS: f64 = 180_000.0;
 const WORTH_NOTING_MS: f64 = 1000.0;
 
@@ -219,15 +221,19 @@ impl Presence {
         };
         let stuck = async {
             let mut before = pulse.signs();
-            loop {
-                super::remote::delay(SLOW_REPLY).await;
+            let mut quiet = Duration::ZERO;
+            while quiet < SLOW_REPLY {
+                super::remote::delay(QUIET_STEP).await;
                 let signs = pulse.signs();
-                if signs == before {
-                    self.slow.notify_one();
-                    return std::future::pending().await;
-                }
+                quiet = if signs == before {
+                    quiet + QUIET_STEP
+                } else {
+                    Duration::ZERO
+                };
                 before = signs;
             }
+            self.slow.notify_one();
+            std::future::pending().await
         };
         tokio::select! { () = overdue => (), () = stuck => () }
     }
@@ -318,11 +324,11 @@ fn make_channel(generation: Option<Arc<AtomicU64>>) -> (SessionHandle, SessionIn
     )
 }
 
-fn read_deadline(op: &str) -> Option<Duration> {
+fn reply_deadline(op: &str) -> Option<Duration> {
     use s1_protocol::ops::{
-        ForgeIssueGet, ForgeIssueTimeline, ForgePullRequestActivity, ForgePullRequestDiff,
-        ForgePullRequestGet, GitActionInfoGet, GitCommitsList, GitDiffGet, GitHistoryGet,
-        GitRefsList, GitSummaryGet, IssueCommentsGet, PullRequestPanelGet,
+        DeviceLeave, ForgeIssueGet, ForgeIssueTimeline, ForgePullRequestActivity,
+        ForgePullRequestDiff, ForgePullRequestGet, GitActionInfoGet, GitCommitsList, GitDiffGet,
+        GitHistoryGet, GitRefsList, GitSummaryGet, IssueCommentsGet, PullRequestPanelGet,
         PullRequestPanelStackGet, ThreadIssueGet,
     };
     matches!(
@@ -344,6 +350,7 @@ fn read_deadline(op: &str) -> Option<Duration> {
             | ThreadIssueGet::NAME
     )
     .then_some(READ_DEADLINE)
+    .or_else(|| (op == DeviceLeave::NAME).then_some(LEAVE_DEADLINE))
 }
 
 async fn within<T>(
@@ -483,7 +490,7 @@ impl SessionHandle {
             }
             result
         } else {
-            within(read_deadline(O::NAME), answered).await
+            within(reply_deadline(O::NAME), answered).await
         };
         serde_json::from_value(result?).map_err(RpcError::internal)
     }
@@ -1524,10 +1531,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_unanswered_read_ends_in_a_timeout_and_writes_keep_waiting() {
         use s1_protocol::ops::{GitDiffGet, GitRunStackedAction};
-        assert_eq!(read_deadline(GitDiffGet::NAME), Some(READ_DEADLINE));
-        assert_eq!(read_deadline(GitRunStackedAction::NAME), None);
+        assert_eq!(reply_deadline(GitDiffGet::NAME), Some(READ_DEADLINE));
+        assert_eq!(reply_deadline(GitRunStackedAction::NAME), None);
         let silent = futures::future::pending::<Result<(), RpcError>>();
-        let ended = within(read_deadline(GitDiffGet::NAME), silent).await;
+        let ended = within(reply_deadline(GitDiffGet::NAME), silent).await;
         assert_eq!(ended.unwrap_err().code, ErrorCode::RequestTimeout);
         let write = within(None, futures::future::pending::<Result<(), RpcError>>());
         tokio::pin!(write);

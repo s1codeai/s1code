@@ -380,6 +380,7 @@ fn finish(
                     text: m.text,
                     client_msg_id: None,
                     delegated_from: None,
+                    moved_from: None,
                     attachments: vec![],
                     context: None,
                 }

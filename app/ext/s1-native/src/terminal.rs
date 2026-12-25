@@ -10,8 +10,8 @@ use s1_protocol::ops::{
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{
-    TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
-    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
+    CONPTY_CURSOR_QUERY, TerminalAttachParams, TerminalAttachment, TerminalEvent,
+    TerminalOpenParams, TerminalRef, TerminalResizeParams, TerminalSummary, TerminalWriteParams,
 };
 
 use crate::actions::done_without_detail;
@@ -45,7 +45,21 @@ pub struct TerminalListView {
     pub error: Option<FailureCode>,
 }
 
-fallible!(TerminalView, TerminalListView);
+fallible!(TerminalListView);
+
+impl rpc::Fallible for TerminalView {
+    fn failed(failure: rpc::Failure) -> Self {
+        let code = if failure.code == FailureCode::Internal {
+            FailureCode::TerminalStartFailed
+        } else {
+            failure.code
+        };
+        Self {
+            error: Some(code),
+            ..Self::default()
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct TerminalChunk {
@@ -106,12 +120,16 @@ impl Listener {
                 if at < attachment.data.len() {
                     self.send(
                         TerminalChunkKind::Output,
-                        attachment.data[at..].to_owned(),
+                        replay_text(attachment, at).to_owned(),
                         None,
                     );
                 }
             }
-            None => self.send(TerminalChunkKind::Reset, attachment.data.clone(), None),
+            None => self.send(
+                TerminalChunkKind::Reset,
+                replay_text(attachment, 0).to_owned(),
+                None,
+            ),
         }
         self.cursor = Some(attachment.end());
     }
@@ -136,6 +154,20 @@ impl Listener {
             self.exited = true;
             self.send(TerminalChunkKind::Exit, String::new(), code);
         }
+    }
+}
+
+fn replay_text(attachment: &TerminalAttachment, offset: usize) -> &str {
+    let rest = &attachment.data[offset..];
+    if attachment.start != 0 || offset != 0 {
+        return rest;
+    }
+    let windows = matches!(attachment.terminal.cwd.as_bytes(),
+        [b'a'..=b'z' | b'A'..=b'Z', b':', b'\\' | b'/', ..] | [b'\\', b'\\', ..]);
+    if windows {
+        rest.strip_prefix(CONPTY_CURSOR_QUERY).unwrap_or(rest)
+    } else {
+        rest
     }
 }
 
@@ -342,6 +374,24 @@ pub fn forget(env_id: &str) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn terminal_start_errors_identify_the_failed_action_without_hiding_access_denials() {
+        use crate::rpc::Fallible;
+        let failed = |code: FailureCode| TerminalView::failed(code.into()).error;
+        assert_eq!(
+            failed(FailureCode::Internal),
+            Some(FailureCode::TerminalStartFailed)
+        );
+        assert_eq!(
+            failed(FailureCode::InsufficientScope),
+            Some(FailureCode::InsufficientScope)
+        );
+        assert_eq!(
+            failed(FailureCode::Disconnected),
+            Some(FailureCode::Disconnected)
+        );
+    }
+
     fn attachment(start: u64, data: &str, reset: bool) -> TerminalAttachment {
         TerminalAttachment {
             terminal: TerminalSummary {
@@ -355,6 +405,20 @@ mod tests {
             data: data.into(),
             reset,
         }
+    }
+
+    #[test]
+    fn replay_from_an_older_windows_daemon_skips_only_the_handled_startup_query() {
+        let mut old = attachment(0, "\x1b[6nready\x1b[6n", false);
+        assert_eq!(replay_text(&old, 0), old.data);
+        for cwd in [r"C:\work", r"\\server\share", "D:/project"] {
+            old.terminal.cwd = cwd.into();
+            assert_eq!(replay_text(&old, 0), "ready\x1b[6n");
+            assert_eq!(old.end(), 13);
+            assert_eq!(replay_text(&old, 9), "\x1b[6n");
+        }
+        old.start = 100;
+        assert_eq!(replay_text(&old, 0), old.data);
     }
 
     #[test]

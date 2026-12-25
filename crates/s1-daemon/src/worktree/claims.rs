@@ -75,7 +75,7 @@ impl Engine {
         let roots = self.managed_worktree_roots();
         for claim in self.store().worktree_claims()? {
             let tree = &claim.tree;
-            let associated = threads.iter().any(|thread| {
+            let mut attached = threads.iter().filter(|thread| {
                 (!thread.worktree_removed
                     || thread.worktree_recovery
                         == Some(s1_protocol::worktree::WorktreeRecovery::Restoring))
@@ -84,15 +84,30 @@ impl Engine {
                         .as_deref()
                         .is_some_and(|path| Path::new(path) == tree.path)
             });
+            let associated = attached.clone().next().is_some();
+            let arrived_detached = attached.any(|thread| {
+                thread.branch.is_none()
+                    && thread
+                        .handoff
+                        .as_ref()
+                        .is_some_and(|state| state.phase == s1_protocol::handoff::Phase::Received)
+            });
             if threads.iter().any(|t| {
                 t.worktree_setup.is_some() && t.worktree_path.as_deref() == tree.path.to_str()
             }) {
                 continue;
             }
-            if associated
-                && tree.path.join(".git").is_file()
-                && repo::current_branch(&tree.path).await.is_some()
-            {
+            let ready = if !associated || !tree.path.join(".git").is_file() {
+                false
+            } else if arrived_detached {
+                repo::current_branch(&tree.path).await.is_none()
+                    && repo::head(&tree.path)
+                        .await
+                        .is_ok_and(|head| claim.branch_oid.as_ref() == Some(&head))
+            } else {
+                repo::current_branch(&tree.path).await.is_some()
+            };
+            if ready {
                 if crate::worktree::cleanup::is_managed_checkout_in(&roots, &tree.path)
                     && !self.release_worktree_claim(&claim.repository, tree).await
                 {

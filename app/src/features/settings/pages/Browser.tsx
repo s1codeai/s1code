@@ -34,9 +34,15 @@ const rows = {
   appearance: settingText("browser.appearance"),
   source: sourceEntry,
 };
-export const browserSettingsRows = () => nativeBrowser ? Object.values(rows) : [rows.access, rows.source, rows.profile];
-
 const current = () => scopedSettings().browser;
+const offersProfiles = () => current().source !== "connected" && current().source !== "disabled";
+export const browserSettingsRows = () => [
+  rows.access,
+  ...(current().source !== "disabled" ? [rows.source] : []),
+  ...(offersProfiles() ? [rows.profile] : []),
+  ...(nativeBrowser ? [rows.links, rows.search, rows.viewport, rows.zoom, rows.appearance] : []),
+];
+
 const disabled = () => !settingsWritable() || !supportsBrowser(settingsTarget());
 const save = (patch: Parameters<typeof saveBrowserSettings>[1]) => saveBrowserSettings(settingsTarget(), patch);
 
@@ -185,11 +191,12 @@ function Browsing() {
 function AgentAccess() {
   const allowed = () => current().source !== "disabled" && current().agentAccess;
   const allow = async (enabled: boolean) => {
+    const envId = settingsTarget();
     if (enabled && current().source === "disabled") {
-      const found = await save({ kind: "source", source: "automatic" });
+      const found = await saveBrowserSettings(envId, { kind: "source", source: "automatic" });
       if (!found.ok) return found;
     }
-    return save({ kind: "agent_access", enabled });
+    return saveBrowserSettings(envId, { kind: "agent_access", enabled });
   };
   const profile = () => browserProfiles(current()).find((entry) => entry.id === current().defaultProfile)?.name;
   return (
@@ -197,7 +204,7 @@ function AgentAccess() {
       <SwitchRow entry={rows.access} testID="setting-browser-access" checked={allowed()} disabled={disabled()}
         description={browserAccessHint(settingsTarget()) ?? (settingsWritable() ? undefined : t("browser.noSettingsAccess"))} save={allow} />
       <AgentBrowserSource disabled={disabled()} />
-      <If when={current().source !== "connected" && current().source !== "disabled"}>
+      <If when={offersProfiles()}>
         <LinkRow entry={rows.profile} testID="setting-browser-profile" detail={profile()} onPress={() => openSubpage({ kind: "browserProfiles" })} />
       </If>
     </SettingGroup>

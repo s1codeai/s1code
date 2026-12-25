@@ -10,6 +10,7 @@ mod browser;
 mod client;
 mod clock;
 mod codes;
+mod computers;
 mod connect;
 mod drafts;
 mod forge_list;
@@ -18,6 +19,7 @@ mod host;
 mod issues;
 mod live;
 mod onboarding;
+mod peers;
 #[cfg(target_os = "macos")]
 mod popup;
 mod pr_panel;

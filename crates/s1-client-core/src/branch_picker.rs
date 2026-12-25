@@ -18,6 +18,7 @@ pub fn displayed_branch(thread: &ThreadSummary) -> Option<&str> {
 
 pub fn available(thread: &ThreadSummary) -> bool {
     !thread.archived
+        && !thread.handoff_frozen()
         && !thread.worktree_removed
         && thread.worktree_setup.is_none()
         && (thread.git_status.is_some() || thread.branch.is_some())

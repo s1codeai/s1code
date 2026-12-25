@@ -14,7 +14,7 @@ const MAX_TEXT: usize = 64 * 1024;
 
 type Replay = Vec<(u64, ThreadEvent)>;
 
-pub(super) struct ThreadFollow {
+pub(crate) struct ThreadFollow {
     pub live: broadcast::Receiver<EventFrame>,
     pub cursor: u64,
     pub replay: Replay,
@@ -24,6 +24,17 @@ pub(super) fn open_thread(
     engine: &Engine,
     params: TimelineParams<ThreadSubscribeParams>,
 ) -> Result<(serde_json::Value, ThreadFollow), RpcError> {
+    let (timeline, follow) = read_thread(engine, params)?;
+    Ok((
+        serde_json::to_value(timeline).map_err(RpcError::internal)?,
+        follow,
+    ))
+}
+
+pub(crate) fn read_thread(
+    engine: &Engine,
+    params: TimelineParams<ThreadSubscribeParams>,
+) -> Result<(ThreadSubscription, ThreadFollow), RpcError> {
     let id = &params.read.thread_id;
     let live = engine.hub().subscribe_thread(id);
     let (timeline, cursor, replay) = engine
@@ -76,9 +87,8 @@ pub(super) fn open_thread(
             Ok((timeline, cursor, replay))
         })
         .map_err(|error| page_error(id, error))?;
-    let reply = serde_json::to_value(timeline).map_err(RpcError::internal)?;
     Ok((
-        reply,
+        timeline,
         ThreadFollow {
             live,
             cursor,

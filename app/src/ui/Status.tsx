@@ -1,7 +1,7 @@
-import { View, type JSX } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { Glyph } from "./Glyph";
 import { ProgressRing } from "./motion";
-import { Tip } from "./Tip";
+import { ClipText, Tip } from "./Tip";
 import { LineMark, Txt } from "./Txt";
 import type { Tone } from "./styles";
 
@@ -39,22 +39,34 @@ export function StatusLine(props: {
 }) {
   const shown = (): Status | null => props.status ?? (props.hint ? { tone: "neutral", text: props.hint } : null);
   const clamped = () => props.multiline !== true;
+  const hint = () => clamped() && !props.status ? props.hint : undefined;
+  const asked = signal(false);
+  const cut = signal(false);
+  const tip = () => {
+    const text = hint();
+    if (text) return <Tip label={text} placement="top" shown={[text]} clipped={cut()} onOpenChange={asked.set} />;
+    return clamped() ? fullText(props.status) : undefined;
+  };
   return (
     <If when={shown() || props.leading || props.reserve}>
       <View
         testID={props.testID}
         class="min-w-0 flex-row gap-1.5"
-        classList={{ "h-[18px] items-center": clamped(), "min-h-[18px] items-start": !clamped() }}
-        tooltip={clamped() ? fullText(props.status) : undefined}
+        classList={{ "h-[18px] items-center": clamped(), "min-h-[18px] shrink items-start": !clamped() }}
+        tooltip={tip()}
       >
         {props.leading}
         <If when={shown()}>
           {(line) => (
             <>
               <If when={line().tone === "busy" && line().percent == null}><LineMark size="small"><Glyph kind="spin" /></LineMark></If>
-              <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink tabular={line().percent != null} testID={line().testID}>
-                {line().text}
-              </Txt>
+              <If when={hint()} else={
+                <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink tabular={line().percent != null} testID={line().testID}>
+                  {line().text}
+                </Txt>
+              }>
+                {(text) => <ClipText text={text()} size="small" tone="3" probe={asked()} onClip={cut.set} />}
+              </If>
               <If when={line().percent != null}>
                 <View class="relative h-3.5 w-3.5 shrink-0 self-center" testID="status-progress-ring">
                   <ProgressRing percent={line().percent} thickness={2} />

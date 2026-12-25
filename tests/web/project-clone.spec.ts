@@ -45,7 +45,7 @@ test("clones a project through the command palette with the configured destinati
   await expect(parent).not.toHaveAccessibleName(/github\.com/);
   await expect(leaf).toHaveValue("repo");
   await leaf.fill("web-clone");
-  await id("add-project-submit").click();
+  await leaf.press("Enter");
   await expect(id("add-project")).toBeHidden();
   await expect(id("new-project-menu").filter({ visible: true }).last()).toContainText("web-clone");
   await expect(id("new-worktree-toggle").filter({ visible: true }).last()).toBeVisible();

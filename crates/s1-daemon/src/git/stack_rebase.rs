@@ -1,3 +1,4 @@
+use super::repo::valid_oid;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -5,7 +6,8 @@ use reqwest::Url;
 use s1_protocol::pull_request::PullRequestStackLayer;
 use tempfile::TempDir;
 
-use super::{Git, process::GitOutput};
+use super::Git;
+use super::process::{APP_IDENTITY, GitOutput};
 use crate::forge::pull_requests::{Repository, StackError};
 
 struct StackRemote {
@@ -83,14 +85,15 @@ impl Rebase {
         number: NonZeroU32,
         allow_status: bool,
     ) -> Result<GitOutput, StackError> {
+        let (name, email) = APP_IDENTITY;
         let command = self
             .git
             .command(args)
             .timeout(Duration::from_secs(120))
             .without_credential_prompts()
             .config("http.followRedirects", "false")
-            .config("user.name", "s1code")
-            .config("user.email", "s1code@users.noreply.github.com");
+            .config("user.name", name)
+            .config("user.email", email);
         let command = if allow_status {
             command.allow_non_zero_exit()
         } else {
@@ -240,10 +243,6 @@ fn oid(output: GitOutput, number: NonZeroU32, completed: u32) -> Result<String, 
     valid_oid(&sha)
         .then_some(sha)
         .ok_or(StackError::Git { number, completed })
-}
-
-fn valid_oid(sha: &str) -> bool {
-    matches!(sha.len(), 40 | 64) && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn safe_remote(value: &str, repo: &Repository) -> bool {

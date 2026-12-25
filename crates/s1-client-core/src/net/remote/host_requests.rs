@@ -1,4 +1,4 @@
-use super::{Failure, account::Account};
+use super::{Failure, account::Account, catalog};
 use s1_protocol::connect::host_request::{self, ClientRecord, RequestId};
 use serde::{Deserialize, Serialize};
 
@@ -49,8 +49,8 @@ impl Account {
         })
         .map_err(|_| Failure::InvalidResponse)?;
         let path = format!("{CLIENT_PATH}/{}/approve", request_id.as_str());
-        let _: ClientRecord = self.account_request("POST", &path, body).await?;
-        Ok(())
+        let approved: ClientRecord = self.account_request("POST", &path, body).await?;
+        catalog::readmit(&approved.environment_id).await
     }
 
     pub async fn reject_host_request(&self, request_id: &RequestId) -> Result<(), Failure> {

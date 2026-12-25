@@ -1,6 +1,6 @@
 mod desktop;
 mod preview;
-mod timeline;
+pub(crate) mod timeline;
 
 use timeline::{ThreadFollow, ThreadOutput, forward_thread, open_thread};
 
@@ -35,6 +35,7 @@ use crate::engine::Engine;
 use crate::store::Store;
 
 tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
+tokio::task_local! { pub(crate) static TERMINAL_VIEWER: uuid::Uuid; }
 
 const REPLY_FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 const DETACHED_LIMIT: usize = 128;
@@ -91,15 +92,33 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     s1_protocol::ops::ConnectProof::NAME,
     s1_protocol::ops::ConnectInstall::NAME,
     s1_protocol::ops::ConnectHost::NAME,
+    s1_protocol::ops::PeerCreate::NAME,
+    s1_protocol::ops::PeerList::NAME,
+    s1_protocol::ops::PeerHandoff::NAME,
+    s1_protocol::ops::PeerHandoffOptions::NAME,
+    s1_protocol::ops::PeerAnswer::NAME,
+    s1_protocol::ops::PeerRead::NAME,
+    s1_protocol::ops::PeerNames::NAME,
+    s1_protocol::ops::PeerClose::NAME,
+    s1_protocol::ops::PeerPair::NAME,
+    s1_protocol::ops::PeerIssue::NAME,
+    s1_protocol::ops::PeerRemove::NAME,
     s1_protocol::ops::PairIssue::NAME,
+    s1_protocol::ops::ComputerInvite::NAME,
+    s1_protocol::ops::ComputerClaim::NAME,
+    s1_protocol::ops::ComputerWait::NAME,
+    s1_protocol::ops::ComputerRespond::NAME,
+    s1_protocol::ops::ComputerFinish::NAME,
     s1_protocol::ops::AccessGet::NAME,
     s1_protocol::ops::ServeConfigure::NAME,
     s1_protocol::ops::NetworkAccessConfigure::NAME,
+    s1_protocol::ops::TailnetAccessConfigure::NAME,
     s1_protocol::ops::PairRevoke::NAME,
     s1_protocol::ops::SessionRevoke::NAME,
     s1_protocol::ops::OtherSessionsRevoke::NAME,
     s1_protocol::ops::DevicesList::NAME,
     s1_protocol::ops::DeviceRevoke::NAME,
+    s1_protocol::ops::DeviceLeave::NAME,
     EnvSubscribe::NAME,
     EnvSync::NAME,
     DaemonStop::NAME,
@@ -321,6 +340,8 @@ fn start_client(
         maintenance,
         principal,
         desktop_owner: None,
+        computer_invites: None,
+        terminal_viewer: Default::default(),
         subscriptions: HashMap::new(),
         lagged,
     };
@@ -351,6 +372,8 @@ struct Client {
     maintenance: bool,
     principal: Principal,
     desktop_owner: Option<uuid::Uuid>,
+    computer_invites: Option<crate::remote::computers::Issuer>,
+    terminal_viewer: crate::workbench::terminal::Viewer,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
 }
@@ -383,8 +406,15 @@ fn page_error(thread: &ThreadId, error: crate::store::StoreError) -> RpcError {
 
 fn history_page(store: &Store, request: &Request) -> Result<serde_json::Value, RpcError> {
     let params = request.params::<Timeline<ThreadHistory>>()?;
+    serde_json::to_value(history_for(store, params)?).map_err(RpcError::internal)
+}
+
+pub(crate) fn history_for(
+    store: &Store,
+    params: s1_protocol::ops::TimelineParams<s1_protocol::ops::ThreadHistoryParams>,
+) -> Result<HistoryPage, RpcError> {
     let p = params.read;
-    let page = store
+    store
         .read_timeline(|reader| {
             let (items, has_more) = reader.history_page(
                 &p.thread_id,
@@ -399,8 +429,7 @@ fn history_page(store: &Store, request: &Request) -> Result<serde_json::Value, R
                 has_more,
             })
         })
-        .map_err(|error| page_error(&p.thread_id, error))?;
-    serde_json::to_value(page).map_err(RpcError::internal)
+        .map_err(|error| page_error(&p.thread_id, error))
 }
 
 impl Client {
@@ -513,30 +542,31 @@ impl Client {
             }
         };
         match request.op.as_str() {
-            s1_protocol::ops::ConnectWait::NAME => self.wait_connect(request).await,
+            name if name == s1_protocol::ops::ConnectWait::NAME
+                || name == s1_protocol::ops::ComputerWait::NAME
+                || name == s1_protocol::ops::ComputerRespond::NAME
+                || crate::remote::peer::handles_rpc(name) =>
+            {
+                self.wait_remote(request).await
+            }
             s1_protocol::ops::ConnectProof::NAME
             | s1_protocol::ops::ConnectInstall::NAME
             | s1_protocol::ops::ConnectHost::NAME
             | s1_protocol::ops::PairIssue::NAME
+            | s1_protocol::ops::ComputerInvite::NAME
+            | s1_protocol::ops::ComputerClaim::NAME
+            | s1_protocol::ops::ComputerFinish::NAME
             | s1_protocol::ops::AccessGet::NAME
             | s1_protocol::ops::NetworkAccessConfigure::NAME
+            | s1_protocol::ops::TailnetAccessConfigure::NAME
             | s1_protocol::ops::ServeConfigure::NAME
             | s1_protocol::ops::PairRevoke::NAME
             | s1_protocol::ops::SessionRevoke::NAME
             | s1_protocol::ops::OtherSessionsRevoke::NAME
             | s1_protocol::ops::DevicesList::NAME
-            | s1_protocol::ops::DeviceRevoke::NAME => {
-                let result = match &self.principal {
-                    Principal::LocalOwner => {
-                        crate::remote::admin(&self.engine, &request, None).await
-                    }
-                    Principal::PairedClient { session, grants } => {
-                        let session = session.current();
-                        crate::remote::admin(&self.engine, &request, Some((&session, grants))).await
-                    }
-                    Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
-                };
-                self.reply(&request.id, result).await;
+            | s1_protocol::ops::DeviceRevoke::NAME
+            | s1_protocol::ops::DeviceLeave::NAME => {
+                self.administer(&request).await;
             }
             s1_protocol::ops::EnvironmentDescribe::NAME => {
                 let result = self.describe(&request);
@@ -588,6 +618,7 @@ impl Client {
             TerminalAttach::NAME => self.terminal_attach(&request).await,
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
+                    self.terminal_viewer.detach(&p.terminal_id);
                     self.untrack(&StreamId::Terminal(p.terminal_id));
                     serde_json::json!(Empty {})
                 });
@@ -643,10 +674,12 @@ impl Client {
 
     async fn terminal_attach(&mut self, request: &Request) {
         let attached = request.params::<TerminalAttach>().and_then(|p| {
-            let (attachment, events) =
-                self.engine
-                    .terminals()
-                    .attach(&p.terminal_id, p.after, self.out.clone())?;
+            let (attachment, events) = self.engine.terminals().attach(
+                &p.terminal_id,
+                p.after,
+                self.out.clone(),
+                &mut self.terminal_viewer,
+            )?;
             let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
             Ok((value, StreamId::Terminal(p.terminal_id), events))
         });
@@ -658,12 +691,34 @@ impl Client {
         }
     }
 
-    async fn wait_connect(&self, request: Request) {
-        if self.principal == Principal::DebugWeb {
-            self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()))
-                .await;
-            return;
-        }
+    async fn administer(&mut self, request: &Request) {
+        let result = match &self.principal {
+            Principal::LocalOwner if request.op == s1_protocol::ops::ComputerInvite::NAME => self
+                .computer_invites
+                .get_or_insert_with(|| crate::remote::computers::Issuer::new(self.engine.clone()))
+                .issue(request),
+            Principal::LocalOwner => crate::remote::admin(&self.engine, request, None).await,
+            Principal::PairedClient { session, grants } => {
+                let session = session.current();
+                crate::remote::admin(&self.engine, request, Some((&session, grants))).await
+            }
+            Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
+        };
+        self.reply(&request.id, result).await;
+    }
+
+    async fn wait_remote(&self, request: Request) {
+        let (grants, session) = match &self.principal {
+            Principal::DebugWeb => {
+                self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()))
+                    .await;
+                return;
+            }
+            Principal::PairedClient { grants, session } => {
+                (Some(grants.clone()), Some(session.current()))
+            }
+            Principal::LocalOwner => (None, None),
+        };
         let out = self.control.clone();
         let engine = self.engine.clone();
         let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
@@ -673,8 +728,24 @@ impl Client {
         tokio::spawn(async move {
             let _permits = permits;
             let wait = async {
-                let previous = request.params::<s1_protocol::ops::ConnectWait>()?;
                 let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+                if matches!(
+                    request.op.as_str(),
+                    s1_protocol::ops::ComputerWait::NAME | s1_protocol::ops::ComputerRespond::NAME
+                ) {
+                    return crate::remote::computers::handle(
+                        &engine,
+                        origin,
+                        &request,
+                        session.as_deref(),
+                    )
+                    .await;
+                }
+                if crate::remote::peer::handles_rpc(&request.op) {
+                    return crate::remote::peer::admin(&engine, origin, &request, grants.as_ref())
+                        .await;
+                }
+                let previous = request.params::<s1_protocol::ops::ConnectWait>()?;
                 origin.wait_connect(&engine, &previous).await?;
                 Ok(serde_json::json!({}))
             };
@@ -684,26 +755,7 @@ impl Client {
 
     async fn detach(&mut self, request: Request) {
         let history = request.op == ThreadHistory::NAME;
-        let interactive = matches!(
-            request.op.as_str(),
-            s1_protocol::ops::MessageSend::NAME
-                | s1_protocol::ops::MessageDispatch::NAME
-                | s1_protocol::ops::QueueUpdate::NAME
-                | s1_protocol::ops::AttachmentUpload::NAME
-                | s1_protocol::ops::AttachmentPrepare::NAME
-                | s1_protocol::ops::AttachmentStore::NAME
-                | s1_protocol::ops::AttachmentDiscard::NAME
-                | s1_protocol::ops::ThreadUpdate::NAME
-                | s1_protocol::ops::ThreadDelete::NAME
-                | s1_protocol::ops::TerminalList::NAME
-                | s1_protocol::ops::TerminalOpen::NAME
-                | s1_protocol::ops::TerminalWrite::NAME
-                | s1_protocol::ops::TerminalResize::NAME
-                | s1_protocol::ops::SideLaunch::NAME
-                | s1_protocol::ops::ThreadLaunch::NAME
-                | s1_protocol::ops::ThreadProvision::NAME
-                | s1_protocol::ops::ThreadCreate::NAME
-        );
+        let interactive = crate::rpc::dispatch::interactive(&request.op);
         let (backlog, operations, global) = if history {
             (&self.history_backlog, &self.history, &HISTORY)
         } else if crate::rpc::dispatch::slow_read(&request.op) {
@@ -729,6 +781,7 @@ impl Client {
         let operations = operations.clone();
         let bulk = Arc::downgrade(&self.bulk);
         let ordered = self.order.reserve(&request);
+        let viewer = self.terminal_viewer.id();
         let received = std::time::Instant::now();
         tokio::spawn(async move {
             let _queued = queued;
@@ -753,7 +806,9 @@ impl Client {
                     .await
                     .and_then(|v| v)
             } else {
-                SETUP_OWNER.scope(owner, engine.handle(&request)).await
+                TERMINAL_VIEWER
+                    .scope(viewer, SETUP_OWNER.scope(owner, engine.handle(&request)))
+                    .await
             };
             drop(_daemon);
             drop(turn);
@@ -1039,6 +1094,97 @@ mod admission_tests {
             op: op.into(),
             params,
         }
+    }
+
+    #[tokio::test]
+    async fn a_new_daemon_does_not_advertise_invites_that_lost_their_return_channel() {
+        use s1_protocol::remote::{Grants, PairOptions};
+        let (engine, _) = engine_with_a_thread();
+        let home = tempfile::tempdir().unwrap();
+        let now = engine.clock().now_ms();
+        let seed = |digest: &str| {
+            engine
+                .store()
+                .grant(
+                    digest,
+                    &PairOptions::default(),
+                    &Grants::standard(),
+                    now,
+                    now + 300000,
+                    None,
+                )
+                .unwrap()
+        };
+        let computer = seed("computer:lost");
+        let ordinary = seed("device");
+        let _ready = crate::remote::prepare(&engine, None, home.path())
+            .await
+            .unwrap();
+        let links = engine
+            .store()
+            .access_snapshot(None, &Grants::standard(), now)
+            .unwrap()
+            .links;
+        assert!(!links.iter().any(|link| link.id == computer));
+        assert!(links.iter().any(|link| link.id == ordinary));
+    }
+
+    #[tokio::test]
+    async fn closing_the_inviting_window_only_withdraws_its_unused_computer_links() {
+        use s1_protocol::ops::{ComputerInvite, PairIssue};
+        use s1_protocol::remote::Grants;
+
+        let (engine, _) = engine_with_a_thread();
+        let home = tempfile::tempdir().unwrap();
+        let _ready = crate::remote::prepare(&engine, None, home.path())
+            .await
+            .unwrap();
+        let links = || {
+            engine
+                .store()
+                .access_snapshot(None, &Grants::standard(), engine.clock().now_ms())
+                .unwrap()
+                .links
+        };
+        let (io, _peer) = tokio::io::duplex(65536);
+        let (writer, _reader) = Connection::new(io).split();
+        let (mut first, first_writer) =
+            start_client(engine.clone(), Principal::LocalOwner, false, writer);
+        let (io, _peer2) = tokio::io::duplex(65536);
+        let (writer, _reader2) = Connection::new(io).split();
+        let (mut second, second_writer) =
+            start_client(engine.clone(), Principal::LocalOwner, false, writer);
+        first.greeted = true;
+        second.greeted = true;
+        first
+            .on_request(request(PairIssue::NAME, serde_json::json!({})))
+            .await;
+        let device = links().pop().unwrap().id;
+        second
+            .on_request(request(ComputerInvite::NAME, serde_json::json!({})))
+            .await;
+        let other = links()
+            .into_iter()
+            .find(|link| link.id != device)
+            .unwrap()
+            .id;
+        first
+            .on_request(request(ComputerInvite::NAME, serde_json::json!({})))
+            .await;
+        let mine = links()
+            .into_iter()
+            .find(|link| link.id != device && link.id != other)
+            .unwrap()
+            .id;
+        drop(first);
+        let remaining = links();
+        assert!(!remaining.iter().any(|link| link.id == mine));
+        assert!(remaining.iter().any(|link| link.id == other));
+        drop(second);
+        assert!(!links().iter().any(|link| link.id == other));
+        assert!(links().iter().any(|link| link.id == device));
+        first_writer.abort();
+        second_writer.abort();
     }
 
     #[tokio::test]

@@ -112,6 +112,21 @@ pub fn add(env_id: &str, file: Attachment, source: Option<Source>) -> Attachment
     UPLOADS.with_borrow_mut(|uploads| uploads.add(env_id, file, source, now))
 }
 
+pub fn reupload(env_id: &str, file: &Attachment) -> Attachment {
+    let now = nsh_core::time::unix_ms() as i64;
+    UPLOADS.with_borrow_mut(|uploads| {
+        let data = uploads
+            .get(&file.id)
+            .and_then(|existing| existing.source.clone());
+        let missing = data.is_none();
+        let fresh = uploads.add(env_id, file.clone(), data, now);
+        if missing {
+            uploads.unreadable(&fresh.id, AttachmentRejection::Unavailable);
+        }
+        fresh
+    })
+}
+
 pub fn restore(env_id: &str, file: Attachment, remote: Option<String>) {
     UPLOADS.with_borrow_mut(|uploads| uploads.restore(env_id, file, remote));
 }

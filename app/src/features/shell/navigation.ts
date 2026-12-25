@@ -1,7 +1,7 @@
-import { batch, signal } from "nsh";
+import { batch, computed, signal } from "nsh";
 import { watch } from "../../lib/reactive";
-import { threadOf } from "../../store/session";
-import { currentEnvId, currentThreadId, draftSession, forgePage, isComposingNew, openThread } from "../../store/selection";
+import { catalogReady, environmentOf, threadOf } from "../../store/session";
+import { currentEnvId, currentThreadId, draftSession, forgePage, isComposingNew, openThread, startNewThread } from "../../store/selection";
 import { returnToNewChat } from "../newthread/drafts";
 import { isNarrow, isWide } from "../../ui/layout";
 import { dismissResult } from "../../ui/Result";
@@ -31,6 +31,14 @@ export function trackPlace() {
   watch(here, (place) => {
     if (place) history.update((value) => push(value, place));
   });
+}
+
+export function trackRemovedMachines() {
+  const removed = computed(() => {
+    const envId = currentEnvId();
+    return envId !== null && catalogReady() && !environmentOf(envId);
+  });
+  watch(removed, (gone) => { if (gone) startNewThread(); });
 }
 
 function visit(next: History | null) {

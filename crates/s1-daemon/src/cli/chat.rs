@@ -366,6 +366,8 @@ fn describe(item: &Item) -> String {
         ItemBody::ContextReset { .. } => "· [context_reset]".into(),
         other @ (ItemBody::UserMsg { .. }
         | ItemBody::AgentMsg { .. }
+        | ItemBody::HandoffRequest { .. }
+        | ItemBody::LinkRequest { .. }
         | ItemBody::SentMessage { .. }
         | ItemBody::Thought { .. }
         | ItemBody::ProposedPlan { .. }

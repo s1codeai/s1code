@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, watch, writeFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import test from "node:test";
 import { session as openSession } from "./session.mjs";
 import { peer } from "./peers.mjs";
@@ -8,6 +9,12 @@ import { fakeRelay } from "./relay.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("base64url");
 const base64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+async function untilCleared(path) {
+  for await (const { filename } of watch(dirname(path), { signal: AbortSignal.timeout(30_000) })) {
+    if (filename === basename(path) && (await readFile(path, "utf8")) === "null") return;
+  }
+}
 
 function device() {
   const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -42,6 +49,13 @@ test(
     const [host, viewer] = await Promise.all([peer(t, relay), peer(t, relay, true)]);
     const linked = JSON.parse(await host.cmd("link"));
     await relay.untilReady(linked.environment_id);
+    await mkdir(host.home + "/web", { recursive: true });
+    await writeFile(host.home + "/web/index.html", "<title>Local desktop</title>");
+    const landing = await fetch(linked.endpoint + "/pair");
+    assert.equal(landing.status, 200);
+    assert.equal(landing.headers.get("referrer-policy"), "no-referrer");
+    assert.match(await landing.text(), /id="browser" hidden/);
+    assert.equal((await fetch(linked.endpoint + "/")).status, 404);
     assert.equal((await fetch(linked.endpoint + "/mcp")).status, 404);
     assert.equal(
       (
@@ -195,6 +209,11 @@ test(
     assert.equal(JSON.parse(await host.cmd("status")).tunnel, "unlink_pending");
     await viewer.cmd("unlink", "--environment", linked.environment_id);
     assert.deepEqual(JSON.parse(await viewer.cmd("list")), []);
+    await host.stop();
+    const forgotten = untilCleared(host.home + "/secrets/connect-link.json");
+    await host.restart();
+    await forgotten;
+    assert.equal(JSON.parse(await host.cmd("status")).tunnel, "unlinked");
     await viewer.cmd("logout");
     await assert.rejects(readFile(catalogPath(viewer)), {code: "ENOENT"});
   },
@@ -229,6 +248,31 @@ test("discovery waits for compatibility and sign-out invalidates a pending listi
   check.resolve(1);
   await assert.rejects(stale, /authentication/);
   await assert.rejects(readFile(catalog), {code: "ENOENT"});
+});
+
+test("discovery ignores a status for a different endpoint even if its machine id matches", { timeout: 30000 }, async (t) => {
+  let mismatch;
+  const relay = await fakeRelay({
+    reportStatus: (status) => ({ ...status, endpoint: { ...status.endpoint, ...mismatch } }),
+  });
+  t.after(() => relay.close());
+  const [host, viewer] = await Promise.all([peer(t, relay), peer(t, relay)]);
+  const linked = JSON.parse(await host.cmd("link"));
+  await relay.untilReady(linked.environment_id);
+  const catalog = viewer.home + "/environments/" + linked.environment_id + ".json";
+  for (const change of [
+    { httpBaseUrl: "https://other.invalid/" },
+    { wsBaseUrl: "wss://other.invalid/ws" },
+    { providerKind: "other" },
+  ]) {
+    mismatch = change;
+    await viewer.cmd("list");
+    await assert.rejects(readFile(catalog), { code: "ENOENT" });
+  }
+  mismatch = undefined;
+  await viewer.cmd("list");
+  const saved = JSON.parse(await readFile(catalog, "utf8"));
+  assert.equal(saved.id, linked.environment_id);
 });
 
 test("a host replaces an unavailable relay without reusing its account or approvals", { timeout: 30000 }, async (t) => {

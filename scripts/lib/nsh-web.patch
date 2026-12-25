@@ -90,6 +90,31 @@ diff --git a/crates/nsh-core/src/core/props.rs b/crates/nsh-core/src/core/props.
                      flags |= if label_only {
                          dirty::LABEL
                      } else {
+@@ -2573,6 +2578,6 @@
+                     }
+                     Prop::Secure(secure) => {
+                         c.secure = secure;
+-                        false
++                        true
+                     }
+                     Prop::KeyboardType(keyboard) => {
+diff --git a/crates/nsh-core/src/core/nodes.rs b/crates/nsh-core/src/core/nodes.rs
+--- a/crates/nsh-core/src/core/nodes.rs
++++ b/crates/nsh-core/src/core/nodes.rs
+@@ -719,6 +719,13 @@
+             return;
+         };
+         let shown = input.composing.as_deref().unwrap_or(&input.value);
++        let masked;
++        let shown = if input.config.secure {
++            masked = "•".repeat(shown.chars().count());
++            masked.as_str()
++        } else {
++            shown
++        };
+         let placeholder = shown.is_empty() && !input.config.placeholder.is_empty();
+         let text = self.input_text(
+             key,
 diff --git a/crates/nsh-core/src/core/apply.rs b/crates/nsh-core/src/core/apply.rs
 --- a/crates/nsh-core/src/core/apply.rs
 +++ b/crates/nsh-core/src/core/apply.rs
@@ -181,3 +206,178 @@ diff --git a/crates/nsh-base/src/diff/controller.rs b/crates/nsh-base/src/diff/c
              pending_jump: Rc::default(),
          };
          // Before the texts: with the built-in highlighting off they are
+diff --git a/crates/nsh-core/src/storage.rs b/crates/nsh-core/src/storage.rs
+--- a/crates/nsh-core/src/storage.rs
++++ b/crates/nsh-core/src/storage.rs
+@@ -327,7 +327,14 @@
+
+     /// The value of `key`.
+     pub(crate) fn get(&self, key: &str) -> Option<String> {
+-        self.entries().get(key)
++        self.try_get(key).unwrap_or_else(|e| {
++            log::error!(target: "js", "the app's storage could not be read: {e}");
++            None
++        })
++    }
++
++    pub(crate) fn try_get(&self, key: &str) -> Result<Option<String>, String> {
++        Ok(self.entries().entries()?.get(key).cloned())
+     }
+
+     /// Sets `key` to `value`; fails past [`QUOTA`].
+@@ -356,7 +363,9 @@
+     pub(crate) fn watch(&self) -> Watch {
+         let inbox = Arc::new(Inbox::default());
+         let mut entries = self.entries();
+-        entries.entries();
++        if let Err(e) = entries.entries() {
++            log::error!(target: "js", "the app's storage could not be read: {e}");
++        }
+         entries.watchers.retain(|w| w.inbox.strong_count() > 0);
+         entries.watchers.push(Watcher {
+             view: self.view,
+@@ -410,21 +419,13 @@
+         }
+     }
+
+-    fn entries(&mut self) -> &mut BTreeMap<String, String> {
+-        let backend = &self.backend;
+-        let bytes = &mut self.bytes;
+-        self.entries.get_or_insert_with(|| {
+-            let entries = match backend.as_ref().map(|b| b.load()) {
+-                Some(Ok(entries)) => entries,
+-                Some(Err(e)) => {
+-                    log::error!(target: "js", "the app's storage could not be read: {e}");
+-                    BTreeMap::new()
+-                }
+-                None => BTreeMap::new(),
+-            };
+-            *bytes = entries.iter().map(|(k, v)| k.len() + v.len()).sum();
+-            entries
+-        })
++    fn entries(&mut self) -> Result<&mut BTreeMap<String, String>, String> {
++        if let Some(ref mut entries) = self.entries {
++            return Ok(entries);
++        }
++        let entries = self.backend.as_ref().map(|b| b.load()).transpose()?.unwrap_or_default();
++        self.bytes = entries.iter().map(|(k, v)| k.len() + v.len()).sum();
++        Ok(self.entries.insert(entries))
+     }
+
+     fn write(&self, change: StorageChange) -> Result<(), String> {
+@@ -444,18 +445,15 @@
+         }
+     }
+
+-    /// The value of `key`.
+-    fn get(&mut self, key: &str) -> Option<String> {
+-        self.entries().get(key).cloned()
+-    }
+-
+     /// Sets `key` to `value` for view `from`; fails past [`QUOTA`].
+     fn set(&mut self, key: String, value: String, from: u64) -> Result<(), StorageFull> {
+         // Loaded first: what the device kept counts too.
+-        self.entries();
++        let entries = self.entries().map_err(|_| StorageFull { bytes: 0 })?;
++        if entries.get(&key) == Some(&value) {
++            return Ok(());
++        }
++        let old = entries.get(&key).map_or(0, |v| key.len() + v.len());
+         let bytes = self.bytes;
+-        let entries = self.entries();
+-        let old = entries.get(&key).map_or(0, |v| key.len() + v.len());
+         let new = bytes - old + key.len() + value.len();
+         // Only growth is refused: storage already over the quota (entries
+         // another tab or an edited file made) may still be rewritten or
+@@ -463,9 +461,6 @@
+         if new > QUOTA && new > bytes {
+             return Err(StorageFull { bytes: new });
+         }
+-        if entries.get(&key) == Some(&value) {
+-            return Ok(());
+-        }
+         // Written first, the entries changing only once it is kept: under
+         // the lock, so no other core sees it in between.
+         if let Err(e) = self.write(StorageChange::Set(key.clone(), value.clone())) {
+@@ -475,14 +470,15 @@
+         self.notify(Some(from), || {
+             StorageChange::Set(key.clone(), value.clone())
+         });
+-        self.entries().insert(key, value);
++        self.entries().map_err(|_| StorageFull { bytes: new })?.insert(key, value);
+         self.bytes = new;
+         Ok(())
+     }
+
+     /// Removes `key` for view `from`.
+     fn remove(&mut self, key: &str, from: u64) {
+-        let Some(value) = self.entries().remove(key) else {
++        let Ok(entries) = self.entries() else { return };
++        let Some(value) = entries.remove(key) else {
+             return;
+         };
+         self.bytes -= key.len() + value.len();
+@@ -492,12 +488,12 @@
+
+     /// Every key, in order.
+     fn keys(&mut self) -> Vec<String> {
+-        self.entries().keys().cloned().collect()
++        self.entries().map(|entries| entries.keys().cloned().collect()).unwrap_or_default()
+     }
+
+     /// Removes every entry for view `from`.
+     fn clear(&mut self, from: u64) {
+-        let entries = self.entries();
++        let Ok(entries) = self.entries() else { return };
+         if entries.is_empty() {
+             return;
+         }
+@@ -549,7 +545,11 @@
+                     return;
+                 }
+                 // Read again now, for the watchers to hear what changed.
+-                let new = self.entries().clone();
++                let Ok(new) = self.entries().cloned() else {
++                    self.bytes = old.iter().map(|(k, v)| size(k, v)).sum();
++                    self.entries = Some(old);
++                    return;
++                };
+                 for change in diff(&old, &new) {
+                     self.notify(None, || change);
+                 }
+@@ -733,7 +733,7 @@
+     }
+
+     #[test]
+-    fn a_failed_load_starts_empty() {
++    fn a_failed_load_preserves_stored_entries() {
+         struct Broken;
+         impl StorageBackend for Broken {
+             fn load(&self) -> Result<BTreeMap<String, String>, String> {
+@@ -745,9 +745,9 @@
+             }
+         }
+         let storage = Store::new(Some(Arc::new(Broken)));
+-        assert_eq!(storage.get("a"), None);
+-        storage.set("a".into(), "1".into()).unwrap();
+-        assert_eq!(storage.get("a").as_deref(), Some("1"));
++        assert!(storage.try_get("a").is_err());
++        assert!(storage.set("a".into(), "1".into()).is_err());
++        assert!(storage.try_get("a").is_err());
+     }
+
+     /// Storage that refuses every change, as `localStorage` does when the
+diff --git a/crates/nsh-core/src/runtime/storage.rs b/crates/nsh-core/src/runtime/storage.rs
+--- a/crates/nsh-core/src/runtime/storage.rs
++++ b/crates/nsh-core/src/runtime/storage.rs
+@@ -29,8 +29,8 @@
+ #[module]
+ impl Storage {
+     /// The value of `key`, `null` when it has none.
+-    pub(crate) async fn get_item(key: String) -> Option<String> {
+-        with_storage(|s| s.get(&key))
++    pub(crate) async fn get_item(key: String) -> Result<Option<String>, String> {
++        with_storage(|s| s.try_get(&key))
+     }
+
+     /// Sets `key` to `value`; rejects with `ERR_NSH_QUOTA_EXCEEDED` when

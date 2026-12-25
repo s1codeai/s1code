@@ -403,7 +403,27 @@ const MIGRATIONS: &[(i64, Step)] = &[
     (47, Step::Sql("ALTER TABLE projects ADD COLUMN tracked_folders TEXT NOT NULL DEFAULT '[]';")),
     (48, Step::Sql("ALTER TABLE turns ADD COLUMN stream_tokens INTEGER;")),
     (49, Step::Sql("ALTER TABLE threads ADD COLUMN cloud TEXT;")),
+    (50, Step::Sql("ALTER TABLE pairing_links ADD COLUMN issuer_session TEXT REFERENCES auth_sessions(id) ON DELETE CASCADE;")),
+    (51, Step::Sql("ALTER TABLE delegated_tasks ADD COLUMN remote_child TEXT;
+        ALTER TABLE delegated_tasks ADD COLUMN remote_stop TEXT;
+        CREATE INDEX delegated_remote_open ON delegated_tasks(task_id)
+            WHERE remote_child IS NOT NULL AND completed_at IS NULL;")),
+    (52, Step::Sql("ALTER TABLE threads ADD COLUMN handoff TEXT;
+        ALTER TABLE threads ADD COLUMN handoff_key TEXT;
+        CREATE INDEX handoff_active ON threads(thread_id) WHERE handoff IS NOT NULL;")),
+    (53, Step::Sql("ALTER TABLE threads ADD COLUMN moved_branches TEXT;")),
+    (54, Step::Run(reconcile_thread_origins)),
+    (55, Step::Sql("ALTER TABLE auth_sessions ADD COLUMN peer_access TEXT;")),
 ];
+
+fn reconcile_thread_origins(tx: &Transaction) -> rusqlite::Result<()> {
+    for column in ["peer_session", "cloud"] {
+        if !has_column(tx, "threads", column)? {
+            tx.execute_batch(&format!("ALTER TABLE threads ADD COLUMN {column} TEXT"))?;
+        }
+    }
+    Ok(())
+}
 
 fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {
     for table in ["auth_sessions", "pairing_links"] {
@@ -670,6 +690,7 @@ mod tests {
                  CREATE TABLE thread_queue (thread_id TEXT, client_msg_id TEXT, created_at INTEGER, payload_json TEXT);
                  CREATE TABLE turns (thread_id TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
+                 {SCHEMA_V3}
                  PRAGMA user_version = 25;"
             ))
             .unwrap();
@@ -687,6 +708,145 @@ mod tests {
                 (column == "pull_requests").then_some("[]")
             );
         }
+    }
+
+    #[test]
+    fn local_work_and_pairings_survive_each_machine_link_migration() -> anyhow::Result<()> {
+        use crate::store::Store;
+        use s1_protocol::ids::{TaskId, ThreadId};
+        let grants = |db: &Connection| {
+            db.query_row(
+                "SELECT s.scopes, s.standard_access, p.scopes, p.standard_access
+                 FROM auth_sessions s, pairing_links p
+                 WHERE s.id='fixture-session' AND p.digest='fixture-grant'",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, bool>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, bool>(3)?,
+                    ))
+                },
+            )
+        };
+        let released = (48..=SCHEMA_VERSION).map(|version| (version, false));
+        let preview = (49..=53).map(|version| (version, true));
+        for (stopped_at, peer_preview) in released.chain(preview) {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("fixture.sqlite3");
+            std::fs::write(
+                &path,
+                include_bytes!("../../tests/fixtures/schema-v48.sqlite3"),
+            )?;
+            let mut db = Connection::open(&path)?;
+            configure(&db)?;
+            let original = grants(&db)?;
+            for (version, step) in MIGRATIONS
+                .iter()
+                .filter(|(v, _)| *v > 48 && *v <= stopped_at)
+            {
+                if *version == 49 && peer_preview {
+                    apply(
+                        &mut db,
+                        *version,
+                        &Step::Sql("ALTER TABLE threads ADD COLUMN peer_session TEXT;"),
+                    )?;
+                } else {
+                    apply(&mut db, *version, step)?;
+                }
+            }
+            let cloud = !peer_preview && stopped_at >= 49;
+            let url = "https://example.invalid/run-1";
+            if cloud {
+                db.execute(
+                    "UPDATE threads SET cloud=json_object('url',?1) WHERE thread_id='fixture-thread'",
+                    [url],
+                )?;
+            }
+            assert_eq!(
+                db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+                stopped_at
+            );
+            drop(db);
+
+            let store = Store::open(&path)?;
+            let id = ThreadId::from_raw("fixture-thread");
+            let thread = store.thread(&id)?;
+            assert!(thread.handoff.is_none());
+            assert_eq!(
+                thread.cloud.and_then(|run| run.url).as_deref(),
+                cloud.then_some(url)
+            );
+            assert!(store.peer_session_for_thread(&id)?.is_none());
+            assert!(store.moved_branches(&id)?.is_empty());
+            let task = store
+                .task(&TaskId::from_raw("fixture-local-task"))?
+                .unwrap();
+            assert_eq!(task.summary.as_deref(), Some("Local review finished"));
+            assert!(task.remote_child.is_none() && task.remote_stop.is_none());
+            drop(store);
+
+            let mut db = Connection::open(&path)?;
+            configure(&db)?;
+            assert_eq!(migrate(&mut db)?, SCHEMA_VERSION);
+            assert_eq!(grants(&db)?, original);
+            let access: Option<String> = db.query_row(
+                "SELECT peer_access FROM auth_sessions WHERE id='fixture-session'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert!(access.is_none());
+            assert_eq!(
+                db.execute("DELETE FROM auth_sessions WHERE id='fixture-session'", [])?,
+                1
+            );
+            assert!(db.query_row(
+                "SELECT issuer_session IS NULL FROM pairing_links WHERE digest='fixture-grant'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )?);
+            assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+            assert_eq!(
+                db.pragma_query_value(None, "integrity_check", |r| r.get::<_, String>(0))?,
+                "ok"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_machine_link_preview_keeps_the_handoff_and_its_grant_on_upgrade() -> anyhow::Result<()> {
+        use crate::store::Store;
+        use s1_protocol::ids::ThreadId;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("fixture.sqlite3");
+        std::fs::write(
+            &path,
+            include_bytes!("../../tests/fixtures/schema-v53.sqlite3"),
+        )?;
+        let id = ThreadId::from_raw("fixture-thread");
+        for _ in 0..2 {
+            let store = Store::open(&path)?;
+            let thread = store.thread(&id)?;
+            assert!(thread.cloud.is_none());
+            assert_eq!(thread.handoff.unwrap().id, "move-synthetic");
+            assert_eq!(
+                store.peer_session_for_thread(&id)?.as_deref(),
+                Some("fixture-session")
+            );
+            assert_eq!(store.moved_branches(&id)?, ["review/topic"]);
+            drop(store);
+            let db = Connection::open(&path)?;
+            let issuer: String = db.query_row(
+                "SELECT issuer_session FROM pairing_links WHERE digest='fixture-grant'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(issuer, "fixture-session");
+            assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+        }
+        Ok(())
     }
 
     #[test]

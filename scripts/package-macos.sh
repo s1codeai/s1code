@@ -98,6 +98,22 @@ install -m 755 "$stage/s1-daemon" "$daemon"
 install -m 644 LICENSE "$bundle/Contents/Resources/LICENSE.txt"
 if [[ "$flavor" == demo ]]; then
   rm -f "$bundle/Contents/Resources/assets/nsh-updater.json"
+  python3 - "$bundle/Contents" <<'PYTHON'
+import json
+import plistlib
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+info = root / "Info.plist"
+manifest = root / "Resources/nsh/app.json"
+data = plistlib.loads(info.read_bytes())
+app = json.loads(manifest.read_text(encoding="utf-8"))
+data.pop("CFBundleURLTypes", None)
+app.pop("schemes", None)
+info.write_bytes(plistlib.dumps(data, sort_keys=False))
+manifest.write_text(json.dumps(app, separators=(",", ":")), encoding="utf-8")
+PYTHON
 fi
 if [[ "$flavor" == production ]] && grep -aq S1_FAKE_AGENT_UPDATE_EXIT_CODE "$daemon"; then
   echo "the production daemon must not contain the Fake driver" >&2

@@ -5,7 +5,7 @@ import { desktopText } from "../../i18n/locale";
 import { signal } from "nsh";
 import { task, watch } from "../../lib/reactive";
 import { confirmAndRun } from "../../shared/confirm";
-import { stopLocalForQuit } from "../../store/environments";
+import { closeSshTunnels, stopLocalForQuit } from "../../store/environments";
 import { localOnline } from "../../store/session";
 import { currentDaemonInfo } from "../settings/daemon";
 
@@ -16,7 +16,13 @@ function canStopLocal() {
   return desktopExit && localOnline() && info !== null && !info.stopUnavailable;
 }
 
-export const quitApp = () => Application.quit();
+export const quitApp = task(async () => {
+  try {
+    await closeSshTunnels();
+  } finally {
+    Application.quit();
+  }
+});
 
 const stopping = signal(false);
 
@@ -65,6 +71,9 @@ function stopItem(state: Exits, show: () => void) {
 }
 
 export function installExits(show: () => void) {
+  if (isAvailable && platform.os !== "web") {
+    watch(() => true, () => Application.on("quitRequest", () => { void quitApp(); }));
+  }
   if (platform.os === "windows") {
     watch(exits, (state) => Tray.set({
       tooltip: "s1code",

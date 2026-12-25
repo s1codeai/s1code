@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
-import { agentsIn, canSend, isLive, NO_WORKSPACE, projectKey } from "../../store/session";
+import { agentsIn, canSend, hasPermission, isLive, lacksAgent, NO_WORKSPACE, projectKey } from "../../store/session";
 import {
   clearDraftAgent,
   clearDraftIssue,
@@ -45,6 +45,7 @@ import { ContextToggle } from "../../ui/ContextToggle";
 import { addProjectIn } from "./actions";
 import { initializeGit, type GitInitTarget } from "../workbench/git";
 import { appAccessChip } from "./appAccess";
+import { openMachineAgents } from "../settings/navigation";
 import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 import { applyBranch, RefPalette } from "../workbench/BranchPicker";
@@ -384,18 +385,22 @@ function Compose() {
           </View>
         }
         picker={(panel) => (
-          <ModelPicker
-            panel={panel}
-            owner={draftTarget()}
-            catalog={envAgents()}
-            envId={chosenEnv()}
-            testID="new-agent-menu"
-            agentTestID="new-agent"
-            selection={chosenModel()}
-            permission={chosenMode()}
-            onChoose={choose}
-            onPermission={(mode) => modeChoice.set({ target: draftTarget(), mode })}
-          />
+          <If when={lacksAgent(chosenEnv()) && hasPermission(chosenEnv(), "providersManage")} else={
+            <ModelPicker
+              panel={panel}
+              owner={draftTarget()}
+              catalog={envAgents()}
+              envId={chosenEnv()}
+              testID="new-agent-menu"
+              agentTestID="new-agent"
+              selection={chosenModel()}
+              permission={chosenMode()}
+              onChoose={choose}
+              onPermission={(mode) => modeChoice.set({ target: draftTarget(), mode })}
+            />
+          }>
+            <Button variant="ghost" label={t("add.ready.setUpAgent")} testID="new-set-up-agent" onPress={() => openMachineAgents(chosenEnv())} />
+          </If>
         )}
       />
       <View class="absolute left-0 right-0 top-full gap-2 pt-2">

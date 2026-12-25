@@ -11,8 +11,8 @@ use crate::codes::{
     AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod,
     DiffColorScheme, DiffLayout, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
     OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind,
-    ProviderAuthStatus, ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode,
-    Transport, WorktreeSubmodules,
+    ProviderAuthStatus, ProviderState, ProviderStatusMessage, RouteNetwork,
+    SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -40,6 +40,8 @@ pub struct EnvironmentView {
     pub restore_error: Option<FailureCode>,
     pub diagnosis: Option<ConnectionDiagnosis>,
     pub rename_blocked: Option<RenameBlocked>,
+    pub machine_id: Option<String>,
+    pub thread_handoff: bool,
     pub manage_links: bool,
     pub source_control_write: bool,
     pub watch_pull_requests: bool,
@@ -88,6 +90,7 @@ pub struct RouteView {
     pub last_outcome: Option<RouteOutcomeView>,
     pub learned: bool,
     pub in_use: bool,
+    pub switching: bool,
     pub id: String,
     pub origin: String,
     pub network: RouteNetwork,
@@ -123,9 +126,7 @@ impl From<s1_client_core::net::remote::Hop> for ConnectionHop {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum RecoveryStep {
-    Retry,
     CheckHost,
-    CheckNetwork,
     PairAgain,
     CheckPermissions,
     UpdateClient,
@@ -138,7 +139,7 @@ pub struct ConnectionDiagnosis {
     pub failed_hop: Option<ConnectionHop>,
     pub cause: Option<RemoteFailure>,
     pub retry_at: Option<f64>,
-    pub steps: Vec<RecoveryStep>,
+    pub step: Option<RecoveryStep>,
 }
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SshTargetView {
@@ -150,26 +151,6 @@ pub struct SshTargetView {
 pub enum SshKind {
     Mdns,
     Tailscale,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum RouteNetwork {
-    Vpn,
-    Loopback,
-    Public,
-    Lan,
-    Tailnet,
-}
-impl From<s1_client_core::net::remote::RouteNetwork> for RouteNetwork {
-    fn from(network: s1_client_core::net::remote::RouteNetwork) -> Self {
-        use s1_client_core::net::remote::RouteNetwork as Network;
-        match network {
-            Network::Loopback => Self::Loopback,
-            Network::Vpn => Self::Vpn,
-            Network::Public => Self::Public,
-            Network::Lan => Self::Lan,
-            Network::Tailnet => Self::Tailnet,
-        }
-    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum EnvironmentPhase {
@@ -206,18 +187,26 @@ pub enum RemoteFailure {
     TunnelPending,
     TunnelNotEnabled,
     TunnelLimit,
+    SshTarget,
+    SshMissing,
+    SshAuthentication,
+    SshHostUnknown,
+    SshHostChanged,
+    SshPlatform,
+    SshDownload,
+    SshSetup,
 }
 
-fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<RecoveryStep> {
+fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Option<RecoveryStep> {
     use s1_client_core::net::remote::Failure;
     match failure {
         Some(Failure::Authentication | Failure::IdentityMismatch | Failure::InvalidLink) => {
-            vec![RecoveryStep::PairAgain]
+            Some(RecoveryStep::PairAgain)
         }
-        Some(Failure::Permission | Failure::TunnelLimit) => vec![RecoveryStep::CheckPermissions],
-        Some(Failure::Unsupported) => vec![RecoveryStep::UpdateClient],
-        Some(Failure::ClockSkew) => vec![RecoveryStep::CheckClock],
-        Some(Failure::Storage) => vec![RecoveryStep::CheckStorage, RecoveryStep::Retry],
+        Some(Failure::Permission | Failure::TunnelLimit) => Some(RecoveryStep::CheckPermissions),
+        Some(Failure::Unsupported) => Some(RecoveryStep::UpdateClient),
+        Some(Failure::ClockSkew) => Some(RecoveryStep::CheckClock),
+        Some(Failure::Storage) => Some(RecoveryStep::CheckStorage),
         Some(
             Failure::Dns
             | Failure::Tls
@@ -225,20 +214,28 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
             | Failure::EndpointUnavailable
             | Failure::OriginUnreachable
             | Failure::TunnelDown
-            | Failure::TunnelNotEnabled
-            | Failure::RelayError
             | Failure::Refused
-            | Failure::ApprovalPending
-            | Failure::TunnelPending
-            | Failure::NotLinked
             | Failure::Unknown
             | Failure::InvalidResponse,
-        ) => vec![
-            RecoveryStep::CheckHost,
-            RecoveryStep::CheckNetwork,
-            RecoveryStep::Retry,
-        ],
-        None | Some(Failure::DaemonUpdateRequired | Failure::ClientUpdateRequired) => vec![],
+        ) => Some(RecoveryStep::CheckHost),
+        None
+        | Some(
+            Failure::DaemonUpdateRequired
+            | Failure::ClientUpdateRequired
+            | Failure::ApprovalPending
+            | Failure::TunnelPending
+            | Failure::TunnelNotEnabled
+            | Failure::NotLinked
+            | Failure::RelayError
+            | Failure::SshTarget
+            | Failure::SshMissing
+            | Failure::SshAuthentication
+            | Failure::SshHostUnknown
+            | Failure::SshHostChanged
+            | Failure::SshPlatform
+            | Failure::SshDownload
+            | Failure::SshSetup,
+        ) => None,
     }
 }
 fn connection_permissions(
@@ -278,6 +275,9 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
         Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
         Phase::Connecting => (EnvironmentPhase::Connecting, Connection::Connecting),
         Phase::Connected => (EnvironmentPhase::Connected, Connection::Online),
+        Phase::Backoff if status.server_version.is_none() => {
+            (EnvironmentPhase::Backoff, Connection::Connecting)
+        }
         Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
         Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
     };
@@ -291,10 +291,15 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             failed_hop: status.failed_hop.map(Into::into),
             cause: failure,
             retry_at: status.retry_at.map(|v| v as f64),
-            steps: recovery(status.failure),
+            step: recovery(status.failure),
         }),
         env_id: id.into(),
         rename_blocked: rename_blocked(status.rename_access()),
+        machine_id: Some(id.to_owned()),
+        thread_handoff: status
+            .hello
+            .as_ref()
+            .is_some_and(|hello| hello.capabilities.thread_handoff),
         manage_links: access.is_none_or(|value| value.manage_links),
         source_control_write: access.is_none_or(|value| value.source_control),
         watch_pull_requests: access.is_some_and(|value| value.manage_links),
@@ -350,6 +355,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
                 }),
                 learned: r.learned,
                 in_use: status.active_route.as_ref() == Some(&r.id),
+                switching: status.switching.as_ref() == Some(&r.id),
                 origin: r.origin.clone(),
                 network: r.network.into(),
             })
@@ -760,6 +766,8 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
         permissions: None,
         env_id: env_id.to_owned(),
         rename_blocked: Some(RenameBlocked::NotConnected),
+        machine_id: None,
+        thread_handoff: false,
         manage_links: true,
         source_control_write: true,
         watch_pull_requests: false,
@@ -1127,6 +1135,14 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::TunnelPending => RemoteFailure::TunnelPending,
         Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
         Failure::TunnelLimit => RemoteFailure::TunnelLimit,
+        Failure::SshTarget => RemoteFailure::SshTarget,
+        Failure::SshMissing => RemoteFailure::SshMissing,
+        Failure::SshAuthentication => RemoteFailure::SshAuthentication,
+        Failure::SshHostUnknown => RemoteFailure::SshHostUnknown,
+        Failure::SshHostChanged => RemoteFailure::SshHostChanged,
+        Failure::SshPlatform => RemoteFailure::SshPlatform,
+        Failure::SshDownload => RemoteFailure::SshDownload,
+        Failure::SshSetup => RemoteFailure::SshSetup,
     }
 }
 

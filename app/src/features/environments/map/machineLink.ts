@@ -1,11 +1,12 @@
 import { token } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
+import { isUnlinked } from "../../../shared/connection";
 import { agentsIn, LOCAL, threads } from "../../../store/session";
-import type { EnvironmentView, RouteNetwork } from "../../../store/types";
+import type { EnvironmentView, RouteView } from "../../../store/types";
 import type { Tone } from "../../../ui/styles";
 import { rowState } from "../../sidebar/view";
-import { environmentStatus, isUnlinked } from "../presentation";
+import { agentsText, environmentStatus, routeNetworkName } from "../presentation";
 
 export type LinkState = "up" | "trying" | "refused" | "down" | "off";
 
@@ -38,19 +39,30 @@ export const linkStyles: Record<LinkState, { stroke: () => string; dash: number[
   off: { stroke: () => token("line-2"), dash: [2, 5], port: "border-line-2 bg-raised" },
 };
 
-const networks: Record<RouteNetwork, () => string> = {
-  loopback: () => t("route.loopback"),
-  lan: () => t("machines.lan"),
-  tailnet: () => t("route.tailnet"),
-  vpn: () => t("route.vpn"),
-  public: () => t("route.public"),
-};
-
 export function linkNetwork(env: EnvironmentView): string | undefined {
   if (env.kind === "local") return t("transport.local");
   const route = env.routes.find((entry) => entry.inUse) ?? env.routes[0];
   if (!route) return undefined;
-  return route.connect ? t("route.connect") : networks[route.network]();
+  return routeName(route);
+}
+
+const routeName = (route: RouteView) => !route.connect && route.network === "lan" ? t("machines.lan") : routeNetworkName(route);
+
+export type RouteState = LinkState | "standby";
+
+export function machineRoutes(env: EnvironmentView): { id: string; network?: string; state: RouteState }[] {
+  const state = linkState(env);
+  const routes = env.routes;
+  if (env.kind === "local" || !routes.length) return [{ id: env.envId, network: linkNetwork(env), state }];
+  const main = routes.find((route) => route.inUse) ?? routes[0];
+  return routes.map((route) => {
+    const id = route === main ? env.envId : env.envId + "-" + route.id;
+    const network = routeName(route);
+    if (state === "off" || route === main) return { id, network, state };
+    if (route.signInRefused) return { id, network, state: "refused" };
+    if (route.lastOutcome?.cause) return { id, network, state: "down" };
+    return { id, network, state: state === "up" ? "standby" : state };
+  });
 }
 
 export type MachineWork = { waiting: number; running: number; agents: number };
@@ -69,7 +81,7 @@ const quiet = (text: string): { text: string; tone: Tone } => ({ text, tone: "3"
 function workNote(work: MachineWork): { text: string; tone: Tone } {
   if (work.waiting) return { text: tn("machines.needYou", work.waiting), tone: "warning" };
   if (work.running) return { text: tn("machines.running", work.running), tone: "2" };
-  return quiet(tn("machines.agents", work.agents));
+  return quiet(agentsText(work.agents));
 }
 
 const linkNotes: Record<LinkState, (env: EnvironmentView, work: MachineWork) => { text: string; tone: Tone }> = {

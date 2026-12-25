@@ -35,7 +35,7 @@ impl DaemonLaunch {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.home.join("client-launch.lock"))?;
+            .open(self.home.join(s1_protocol::platform::CLIENT_LAUNCH_LOCK))?;
         if !try_exclusive(&guard)? || occupied(&self.home.join(s1_protocol::platform::DAEMON_LOCK))?
         {
             return Ok(None);
@@ -76,14 +76,19 @@ pub async fn with_application_home<T>(home: PathBuf, task: impl Future<Output = 
 }
 
 pub fn application_home() -> Option<PathBuf> {
-    let with_fake = option_env!("S1_MACOS_PACKAGE") == Some("demo")
-        || (cfg!(windows)
-            && (option_env!("S1_PACKAGE_FLAVOR") == Some("demo")
-                || option_env!("S1_WINDOWS_PACKAGE") == Some("demo")));
+    let with_fake = demo_package(
+        option_env!("S1_PACKAGE_FLAVOR"),
+        option_env!("S1_MACOS_PACKAGE"),
+        option_env!("S1_WINDOWS_PACKAGE"),
+    );
     CLIENT_HOME
         .try_with(Clone::clone)
         .ok()
         .or_else(|| default_home(with_fake))
+}
+
+fn demo_package(flavor: Option<&str>, mac: Option<&str>, windows: Option<&str>) -> bool {
+    flavor == Some("demo") || mac == Some("demo") || (cfg!(windows) && windows == Some("demo"))
 }
 
 pub fn default_home(with_fake: bool) -> Option<PathBuf> {
@@ -209,6 +214,14 @@ mod tests {
                 Some(present)
             );
         }
+    }
+
+    #[test]
+    fn a_portable_demo_uses_the_demo_profile_on_every_desktop() {
+        assert!(demo_package(Some("demo"), None, None));
+        assert!(demo_package(None, Some("demo"), None));
+        assert!(!demo_package(Some("production"), None, None));
+        assert!(!demo_package(None, None, None));
     }
 
     #[test]

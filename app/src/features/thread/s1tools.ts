@@ -110,7 +110,7 @@ const tools: Record<string, Presentation> = {
   preview_wait_for: { verb: "wait", object: "page" },
 };
 
-const standalone = new Set(["send_to_user", "request_secret", "html_render"]);
+const standalone = new Set(["send_to_user", "request_secret", "s1_environment_link", "s1_thread_handoff", "html_render"]);
 
 const SERVERS = new Set(["s1code", "s1code-direct", "s1code_direct", "s1"]);
 const PREFIXED = /^mcp_{1,2}(?:s1code(?:[-_]direct)?|s1)_{1,2}([a-z0-9_]+)$/;

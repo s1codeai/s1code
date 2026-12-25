@@ -74,6 +74,10 @@ function saveDrafts() {
   });
 }
 
+export function followMovedDrafts() {
+  if (composerDrafts.followMoves()) draftsChanged();
+}
+
 export function draftOf(target: DraftTarget | string): string {
   draftRevision();
   const key = typeof target === "string" ? target : keyOf(target);

@@ -1,9 +1,10 @@
+import { previewLinkedThread } from "../environments/linkedView";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatElapsed, formatStamp, joinDots, joinParts, tn } from "../../i18n/format";
 import { pending } from "../../lib/timers";
 import { HoverCard } from "../../ui/Tip";
-import { approvals } from "../../store/session";
+import { hostKey, approvals } from "../../store/session";
 import type { ItemLayout, ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { isNarrow } from "../../ui/layout";
@@ -74,9 +75,10 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const scope = ThreadScopeContext();
   const host = ResultContext();
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
-  const threadId = () => child()?.threadId;
+  const remote = () => props.value?.childEnvironmentId;
+  const threadId = () => child()?.threadId ?? (remote() ? props.value?.childThreadId : undefined);
   const agentId = () => providerId(scope.thread()?.agentId ?? "", props.value, child());
-  const envId = () => child()?.envId ?? scope.thread()?.envId ?? "";
+  const envId = () => child()?.envId ?? remote() ?? scope.thread()?.envId ?? "";
   const cloud = () => child()?.cloud === true;
   const title = () => props.value?.target || child()?.title || agentName(agentId(), envId()) || tn("delegation.group", 1);
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
@@ -95,9 +97,11 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       else localOpen.update((open) => !open);
       return;
     }
-    const envId = child()?.envId ?? scope.envId();
+    const via = scope.envId();
+    const envId = child()?.envId ?? remote() ?? via;
     if (!envId) return;
-    openSideChat(id, envId);
+    if (via && previewLinkedThread(via, envId, id)) return;
+    openSideChat(id, hostKey(envId));
     props.onNavigate?.();
   };
   const statusTone = () => {

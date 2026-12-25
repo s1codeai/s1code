@@ -115,8 +115,8 @@ test("diff options default to an expanded small diff and gate split on pane widt
     await expect(id("diff-layout-split")).toHaveAttribute("aria-checked", "true");
     await id("diff-layout-stacked").click();
     await expect(id("diff-layout-stacked")).toHaveAttribute("aria-checked", "true");
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("nsh:dev.s1code.app:prefs") ?? "{}").diff);
-    expect(saved).toMatchObject({ layout: "stacked", filesCollapsed: false });
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("nsh:dev.s1code.app:prefs") ?? "{}").diff);
+    await expect.poll(saved).toMatchObject({ layout: "stacked", filesCollapsed: false });
   } finally {
     await apply({ layout: "stacked", files_collapsed: true });
     await unlink(path);
@@ -150,7 +150,7 @@ test("Pull reports refusal and success on the action button at a fixed width", a
   await expect(primary).toHaveAccessibleName("Pull");
   const width = (await primary.boundingBox())?.width;
   await primary.click();
-  await expect(primary).toHaveAccessibleDescription("The host is busy. Try again in a moment.");
+  await expect(primary).toHaveAccessibleDescription("This machine is busy. Try again in a moment.");
   expect((await primary.boundingBox())?.width).toBe(width);
   await primary.click();
   await expect(primary).toHaveAccessibleName("Pulled");

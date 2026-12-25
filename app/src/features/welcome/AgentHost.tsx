@@ -78,7 +78,7 @@ export function AgentHost(props: { agent: AgentView; onInstall: () => void; regi
     return {
       install: setup.install()?.phase ?? (starting() === "install" ? "idle" : null),
       auth: asking(),
-      terminal: setup.terminal(),
+      terminal: setup.terminal() !== null,
       failed: setup.failure() !== null,
       update: running ? "running" : stopped,
       checking: checking(),

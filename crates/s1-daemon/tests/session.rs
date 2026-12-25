@@ -137,6 +137,7 @@ struct Client {
     links: Vec<Link>,
     failed: Vec<(ThreadId, ErrorCode)>,
     active_route: Option<String>,
+    switching: Vec<(String, String)>,
     connection_epoch: u64,
     full_listings: usize,
     resumed_listings: usize,
@@ -165,6 +166,7 @@ impl Client {
             links: Vec::new(),
             failed: Vec::new(),
             active_route: None,
+            switching: Vec::new(),
             connection_epoch: 0,
             full_listings: 0,
             resumed_listings: 0,
@@ -183,6 +185,9 @@ impl Client {
                 Update::Remote(status) => {
                     self.remote_label = status.label;
                     self.active_route = status.active_route;
+                    let first = status.routes.into_iter().next().map(|route| route.id);
+                    self.switching.extend(first.zip(status.switching));
+                    self.switching.dedup();
                     self.connection_epoch = status.connection_epoch;
                     use s1_client_core::net::remote::Phase;
                     self.link = match status.phase {
@@ -1292,14 +1297,21 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     assert!(snapshot.links.iter().any(|g| g.id == delegated.id));
     let current = snapshot.clients.iter().find(|c| c.current).unwrap();
     assert!(current.connected);
-    assert!(
-        _reconnected
-            .request::<SessionRevoke>(&s1_protocol::remote::DeviceRef {
-                id: current.id.clone()
-            })
-            .await
-            .is_err()
-    );
+    for target in [
+        s1_protocol::remote::SessionRevocation::Device {
+            id: current.id.clone(),
+        },
+        s1_protocol::remote::SessionRevocation::Session {
+            session_id: current.id.clone(),
+        },
+    ] {
+        assert!(
+            _reconnected
+                .request::<SessionRevoke>(&target)
+                .await
+                .is_err()
+        );
+    }
     _reconnected
         .request::<PairRevoke>(&s1_protocol::remote::DeviceRef { id: delegated.id })
         .await
@@ -1998,6 +2010,75 @@ async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_sock
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_route_order_moves_a_live_connection_to_the_best_answering_route() {
+    let home = tempfile::tempdir().unwrap();
+    let viewer = tempfile::tempdir().unwrap();
+    let socket = home.path().join("d.sock");
+    let (_daemon, address) = Daemon::start_remote(&home.path().join("s1.db"), &socket);
+    let mut local = Client::connect(&socket);
+    local.until("local", |c| c.link == Link::Online).await;
+    let work = async {
+        let mut ways = Vec::new();
+        let mut routes = Vec::new();
+        let mut id = String::new();
+        for _ in 0..3 {
+            let (way, proxy) = loopback::Loopback::tcp(address).await;
+            let blank = Default::default();
+            let code = local
+                .handle
+                .request::<PairIssue>(&blank)
+                .await
+                .unwrap()
+                .code;
+            let pairing = format!("http://{proxy}/pair#token={code}");
+            let invite = remote::preview(&pairing).await.unwrap();
+            let paired = remote::confirm(invite, "Viewer".into()).await.unwrap();
+            id = remote::save_pairing(&paired).await.unwrap().id;
+            ways.push(way);
+            routes.push(format!("http://{proxy}"));
+        }
+        let order = async |places: [usize; 3], live: bool| {
+            let order = places.map(|place| routes[place].clone()).to_vec();
+            remote::edit(&id, remote::CatalogEdit::Order(order), live)
+                .await
+                .unwrap_or_else(|_| panic!("the order was refused"))
+        };
+        let entry = order([0, 1, 2], false).await;
+        let (handle, inbox) = s1_client_core::net::remote_channel();
+        let (updates, rx) = mpsc::channel(128);
+        let (wake, signal) = tokio::sync::watch::channel(remote::Wake::default());
+        let task = tokio::spawn(s1_client_core::net::with_application_home(
+            viewer.path().to_owned(),
+            remote::supervise(entry, inbox, updates, signal),
+        ));
+        let mut client = Client::with_updates(handle, rx);
+        let first = |c: &Client| c.active_route.as_ref() == Some(&routes[0]);
+        client.until("the first route", first).await;
+        client.links.clear();
+
+        ways[2].set_online(false).await;
+        order([2, 1, 0], true).await;
+        wake.send_modify(remote::Wake::reread);
+        let second = |c: &Client| c.active_route.as_ref() == Some(&routes[1]);
+        client.until("the best route that answers", second).await;
+        ways[2].set_online(true).await;
+        order([2, 0, 1], true).await;
+        wake.send_modify(remote::Wake::reread);
+        let third = |c: &Client| c.active_route.as_ref() == Some(&routes[2]);
+        client.until("the route that came back", third).await;
+
+        assert!(client.links.iter().all(|link| *link == Link::Online));
+        let to = |place: usize| (routes[2].clone(), routes[place].clone());
+        assert_eq!(client.switching, [to(1), to(2)]);
+        assert_eq!(client.full_listings, 1);
+        drop((client, wake));
+        task.abort();
+    };
+    s1_client_core::net::with_application_home(viewer.path().to_owned(), work).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_upload_resumes_after_a_lost_connection_and_reaches_the_chat_unchanged() {
     let home = tempfile::tempdir().unwrap();
     let viewer = tempfile::tempdir().unwrap();
@@ -2257,3 +2338,7 @@ async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -
         .await;
     sent(client).unwrap()
 }
+
+#[cfg(unix)]
+#[path = "session/peers.rs"]
+mod peers;

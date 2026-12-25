@@ -1,4 +1,4 @@
-import type { ItemKind, ItemLayout, TurnView } from "../../store/types";
+import type { ItemKind, ItemLayout, MoveOriginView, TurnView } from "../../store/types";
 import { compactPaths, relativePath } from "./paths";
 import { shownElsewhere } from "./s1tools";
 import { isCompactCommand } from "../workbench/compact";
@@ -15,6 +15,7 @@ export type TurnFooter = { itemId: string; endedAt: number };
 
 export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
+  | { kind: "arrival"; key: string; gap: Gap; itemId: string; from: MoveOriginView }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string; setup?: true }
   | { kind: "queued"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; stopped: boolean; open: boolean; itemIds: string[] }
@@ -24,6 +25,8 @@ export type Row =
   | { kind: "explored"; key: string; groupKey: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
   | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
+  | { kind: "handoff"; key: string; gap: Gap; itemId: string }
+  | { kind: "link"; key: string; gap: Gap; itemId: string }
   | { kind: "render"; key: string; gap: Gap; itemId: string }
   | { kind: "renderGap"; key: string; gap: Gap }
   | { kind: "media"; key: string; gap: Gap; itemId: string; itemIds: string[] }
@@ -35,9 +38,11 @@ type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type RowInit = Without<Row, "gap">;
 
 export function queuedRows(queued: ItemLayout[], follows: boolean): Row[] {
-  return queued.map((item, index) => ({
-    kind: "queued", key: `queued:${item.itemId}`, gap: index === 0 && follows ? 24 : 8, itemId: item.itemId,
-  }));
+  return queued.map((item, index) => {
+    const gap = index === 0 && follows ? 24 : 8;
+    if (item.movedFrom) return { kind: "arrival", key: `arrival:${item.itemId}`, itemId: item.itemId, from: item.movedFrom, gap };
+    return { kind: "queued", key: `queued:${item.itemId}`, gap, itemId: item.itemId };
+  });
 }
 
 export type RowInput = {
@@ -65,6 +70,8 @@ const isStep: Record<ItemKind, boolean> = {
   generic: true,
   system: true,
   secretRequest: true,
+  handoffRequest: false,
+  linkRequest: false,
   htmlRender: false,
   sentMessage: false,
 };
@@ -88,6 +95,8 @@ const isTrace: Record<ItemKind, boolean> = {
   generic: true,
   system: false,
   secretRequest: false,
+  handoffRequest: false,
+  linkRequest: false,
   htmlRender: false,
   sentMessage: false,
 };
@@ -101,8 +110,13 @@ function landmark(item: ItemLayout): boolean {
     (item.kind === "system" && item.systemCode === "restartContinuation");
 }
 
+function staysOpen(item: ItemLayout): boolean {
+  return item.kind === "proposedPlan" || item.kind === "htmlRender" || item.kind === "linkRequest" || item.kind === "handoffRequest" ||
+    item.kind === "sentMessage";
+}
+
 function aside(item: ItemLayout): boolean {
-  return item.kind === "plan" || item.kind === "proposedPlan" || item.kind === "htmlRender" || item.kind === "sentMessage" || compaction(item);
+  return item.kind === "plan" || staysOpen(item) || compaction(item);
 }
 
 function asksToCompact(item: ItemLayout | undefined): boolean {
@@ -174,14 +188,14 @@ function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap 
   const { kind } = row;
   if (!previous || kind === "renderGap") return 0;
   if (previous.kind === "bubble") return newTurn ? 8 : 0;
-  if (kind === "rule") return 24;
-  if (previous.kind === "rule") return 16;
+  if (kind === "rule" || kind === "arrival") return 24;
+  if (previous.kind === "rule" || previous.kind === "arrival") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
   if (kind === "bubble") return 16;
   if (previous.kind === "renderGap") return 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking" || kind === "compacting";
   if (row.kind === "text" && row.footer) return 16;
-  if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
+  if (kind === "plan" || kind === "link" || kind === "handoff" || kind === "render" || previous.kind === "render") return 16;
   if (previous.kind === "working" || previous.kind === "worked") return activity ? 4 : 8;
   if (kind === "text") return previous.kind === "step" || previous.kind === "explored" || previous.kind === "text" ? 8 : 16;
   if (previous.kind === "plan") return 12;
@@ -217,7 +231,8 @@ function addDelegation(builder: Builder, value: ItemLayout) {
 
 function addLandmark(builder: Builder, item: ItemLayout) {
   const { itemId } = item;
-  if (item.kind === "userMsg") builder.add({ kind: "bubble", key: bubbleKey(item), itemId });
+  if (item.movedFrom) builder.add({ kind: "arrival", key: `arrival:${itemId}`, itemId, from: item.movedFrom });
+  else if (item.kind === "userMsg") builder.add({ kind: "bubble", key: bubbleKey(item), itemId });
   else if (item.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${itemId}`, itemId });
   else builder.add({ kind: "step", key: `step:${itemId}`, itemId, nested: false });
 }
@@ -297,6 +312,8 @@ function processRows(
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
     } else if (current.kind === "agentMsg" || current.kind === "sentMessage") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.add({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "handoffRequest") builder.add({ kind: "handoff", key: `handoff:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "linkRequest") builder.add({ kind: "link", key: `link:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "htmlRender") builder.add({ kind: "render", key: renderKey(current.itemId), itemId: current.itemId });
     index += 1;
   }
@@ -354,10 +371,13 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
         return !!value && active(value);
       });
     case "worktreeSetup":
+    case "arrival":
     case "bubble":
     case "queued":
     case "worked":
     case "plan":
+    case "handoff":
+    case "link":
     case "render":
     case "renderGap":
     case "media":
@@ -411,7 +431,7 @@ function settled(builder: Builder, input: RowInput, turn: TurnView, ended: numbe
     if (answer) shown.add(answer);
     if (outcome) outcomes.add(outcome);
     for (const [index, item] of part.entries()) {
-      if (item.kind === "htmlRender" || item.kind === "sentMessage" || item.kind === "proposedPlan" || outcomes.has(item)) shown.add(item);
+      if (staysOpen(item) || outcomes.has(item)) shown.add(item);
       if (item.kind === "htmlRender") {
         const before = part[index - 1], after = part[index + 1];
         if (before?.kind === "agentMsg") shown.add(before);
@@ -457,7 +477,7 @@ function openingLength(items: ItemLayout[]): number {
 function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, input: RowInput) {
   const visible = group.items.filter(i => !shownElsewhere(i) && !(i.kind === "system" && i.systemCode === "sideChatContext"));
   const active = (entry: ItemLayout) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
-  const command = visible.slice(0, openingLength(visible)).find(i => i.kind === "userMsg");
+  const command = visible.slice(0, openingLength(visible)).find(i => i.kind === "userMsg" && !i.movedFrom);
   const requested = command !== undefined && asksToCompact(command);
   const reported = requested ? visible.find(compaction) : undefined;
   const receipt = reported && !isLive(reported) ? reported : undefined;

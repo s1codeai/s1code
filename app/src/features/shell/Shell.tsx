@@ -37,16 +37,22 @@ import { catalogReady, environments, localOnline, source } from "../../store/ses
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
-import { PairDialogHost } from "../environments/PairDialog";
+import { HandoffDialogHost } from "../thread/HandoffDialog";
+import { trackMoves } from "../environments/linkedView";
+import { LinkedThreadHost } from "../environments/LinkedConversation";
+import { SshVerificationHost } from "../environments/SshVerification";
+import { AddMachineHost } from "../environments/add/AddMachineDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
-import { ConnectSetupDialog } from "../environments/ConnectSetup";
 import { RenameDialog } from "../environments/RenameDialog";
+import { ImportPage } from "../welcome/ImportPage";
+import { importing, importVisit } from "../welcome/importVisit";
+import { StorageFailed, storageFailed } from "../welcome/StorageFailed";
 import { trackFirstRun, WelcomeLayer, welcomeShown, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { AddProjectHost } from "../newthread/AddProject";
 import { MainTitleBar } from "./Chrome";
-import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
+import { goBack, goForward, toggleSidebar, trackPlace, trackRemovedMachines } from "./navigation";
 import {
   activeSideChat,
   activeWorkbenchPane,
@@ -131,14 +137,17 @@ function Main() {
 }
 
 export function Shell() {
-  const covered = computed(() => settingsOpen() || welcomeVisible());
+  const settingUp = () => welcomeVisible() || storageFailed() || importVisit() !== null;
+  const covered = computed(() => settingsOpen() || settingUp());
   const sidebarHidden = () => covered() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   const floatingUpdates = () => {
     if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "machines") || (isNarrow() && narrowNav()) || !!query();
     return sidebarHidden();
   };
+  trackMoves();
   trackSettling();
   trackPlace();
+  trackRemovedMachines();
   trackDone();
   trackGit();
   trackAutoPull();
@@ -159,20 +168,21 @@ export function Shell() {
     else unwatchSubagent();
   });
   const inThread = (run: () => void) => () => {
-    if (currentThreadId() !== null && !settingsOpen() && !forgePage()) run();
+    if (currentThreadId() !== null && !covered() && !forgePage()) run();
   };
   keymap.bind({
-    [shortcuts.back]: goBack,
-    [shortcuts.forward]: goForward,
-    [shortcuts.toggleSidebar]: toggleSidebar,
-    [shortcuts.search]: toggleSearch,
+    [shortcuts.back]: () => { if (!settingUp()) goBack(); },
+    [shortcuts.forward]: () => { if (!settingUp()) goForward(); },
+    [shortcuts.toggleSidebar]: () => { if (!settingUp()) toggleSidebar(); },
+    [shortcuts.search]: () => { if (!settingUp()) toggleSearch(); },
     [shortcuts.newChat]: () => {
-      if (source() === "pending") return;
+      if (source() === "pending" || settingUp()) return;
       setDrawerOpen(false);
       closeSettings();
       startNewThreadHere();
     },
     [shortcuts.settings]: () => {
+      if (importing()) return;
       setDrawerOpen(false);
       openSettings();
     },
@@ -185,7 +195,7 @@ export function Shell() {
     [shortcuts.sideChat]: inThread(newSideChatFromSelection),
     [shortcuts.closePane]: () => {
       const pane = activeWorkbenchPane();
-      if (settingsOpen() || forgePage() || !pane) return;
+      if (covered() || forgePage() || !pane) return;
       void closePane(pane);
     },
     [shortcuts.reopenPane]: inThread(reopenClosedPane),
@@ -201,19 +211,23 @@ export function Shell() {
       }}
     >
       <If when={settingsOpen()}><SettingsView /></If>
+      <If when={!settingsOpen() && storageFailed()}><StorageFailed /></If>
+      <If when={!settingsOpen() ? importVisit() : null}>{(visit) => <ImportPage visit={visit()} />}</If>
       <Workspace covered={covered()} />
       <If when={!settingsOpen() && welcomeShown()}><WelcomeLayer /></If>
       <SearchPalette />
-      <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
+      <FloatingUpdate shown={!settingUp() && floatingUpdates()} sidebarHidden={sidebarHidden()} />
       <WhatsNewHost />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />
       <IssueDialogHost />
-      <PairDialogHost />
+      <AddMachineHost />
+      <SshVerificationHost />
+      <HandoffDialogHost />
+      <LinkedThreadHost />
       <SignInDialog />
       <AccountDialog />
-      <ConnectSetupDialog />
       <RenameDialog />
       <DeviceApprovalHost />
       <AddProjectHost />

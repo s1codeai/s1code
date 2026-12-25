@@ -35,7 +35,7 @@ pub fn first_run<'a>(
         live_evidence &= *link == Link::Online || (projects == 0 && rows == 0);
         count += projects;
         threads += rows;
-        fresh &= projects == 0 && rows == 0;
+        fresh &= projects == 0 && rows == 0 && *link != Link::Online;
     }
     if count > 1 || threads > 1 {
         return (FirstRunDecision::App, bootstrapped && live_evidence);
@@ -60,6 +60,23 @@ mod tests {
         let snap:EnvSnapshot=serde_json::from_value(serde_json::json!({"env_seq":0,"agents":[],"permissions":[],"threads":[],"projects":projects})).unwrap();
         EnvState::from_snapshot(snap)
     }
+
+    #[test]
+    fn a_restored_online_computer_is_setup_even_before_either_side_adds_a_project() {
+        let local = workspace(None);
+        let remote = workspace(None);
+        assert_eq!(
+            first_run(
+                true,
+                true,
+                false,
+                Some((&local, &Link::Online)),
+                [(&remote, &Link::Online, false)].into_iter()
+            ),
+            (FirstRunDecision::App, true)
+        );
+    }
+
     #[test]
     fn waits_for_catalog_and_primary_then_accepts_only_the_empty_primary_scratch_workspace() {
         let scratch = workspace(Some("scratch"));

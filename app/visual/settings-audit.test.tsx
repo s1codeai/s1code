@@ -46,7 +46,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:env-map-node-build");
     await app.waitFor("id:env-map-details >> id:env-diagnosis-build");
     await app.screenshot(`${shots}-map-selected-${locale}.png`);
-    await app.press("id:env-map-node-add");
+    await app.press("id:machines-add");
     await app.waitFor("id:add-machine");
     await app.screenshot(`${shots}-map-add-${locale}.png`);
   }, 60000);

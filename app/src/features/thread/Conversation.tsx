@@ -23,6 +23,9 @@ import { Bubble, QueuedBubble } from "./Bubble";
 import { MessageSlot } from "./MessageStatus";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { PlanCard } from "./PlanCard";
+import { MoveDivider } from "./MoveDivider";
+import { HandoffCard } from "./Handoff";
+import { LinkCard } from "./LinkCard";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
@@ -68,6 +71,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
   switch (kind) {
     case "worktreeSetup":
       return <MessageSlot><WorktreeSetup /></MessageSlot>;
+    case "arrival":
+      return <MoveDivider from={as<"arrival">().from} destination={scope.envId() ?? undefined} testID={scopedTestId(scope, "move-divider")} />;
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} setup={as<"bubble">().setup === true} fresh={fresh} bound={bound} />;
     case "queued":
@@ -86,6 +91,10 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
       return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} bound={bound} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
+    case "handoff":
+      return <HandoffCard itemId={as<"handoff">().itemId} />;
+    case "link":
+      return <LinkCard itemId={as<"link">().itemId} />;
     case "render":
       return <HtmlRenderBlock itemId={as<"render">().itemId} />;
     case "renderGap":

@@ -2,10 +2,8 @@ import { mount, signal } from "nsh";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Head } from "nsh/web";
-import { prefs, restorePrefs } from "./src/features/settings/prefs";
-import { initAppUpdater } from "./src/store/updates";
-import { announceUpgrade, runFailures, watchUpdateResults } from "./src/features/updates/results";
-import { restoreSeen } from "./src/features/sidebar/view";
+import { watchUpdateResults } from "./src/features/updates/results";
+import { restoreClientStorage } from "./src/features/shell/storage";
 import { watchApprovals, watchDeliveryFailures, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
@@ -13,22 +11,15 @@ import { installExits } from "./src/features/shell/lifecycle";
 import { watchDaemonInfo } from "./src/features/settings/daemon";
 import { cancelPendingConfirmation } from "./src/shared/confirm";
 import { watchProblems } from "./src/shared/feedback";
-import { restoreDrafts } from "./src/shared/drafts";
-import { restoreLocale } from "./src/i18n/locale";
-import { restorePersisted } from "./src/lib/persisted";
 import { boot, refreshCurrentGitStatus } from "./src/store/selection";
-import { restoreTheme, trackCodeFont } from "./src/ui/appearance";
+import { trackCodeFont } from "./src/ui/appearance";
 
 const windowOpen = signal(true);
 
-restoreLocale();
-restoreTheme();
+void restoreClientStorage("launch").then(boot);
 trackCodeFont();
 watchUpdateResults();
 watchDaemonInfo();
-void restorePrefs().then(() => initAppUpdater(prefs().updateChannel, { upgraded: announceUpgrade, failures: runFailures }));
-void restoreSeen();
-void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 
 watchGuideNotifications(() => windowOpen.set(true), isAvailable);
 watchDeliveryFailures();

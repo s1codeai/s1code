@@ -347,7 +347,7 @@ for (const platform of ["macos", "windows"] as const) {
     await app.reopen();
     expect(app.windowIds()).toEqual(["main"]);
     expect(app.window("main").state()?.focused).toBe(true);
-    expect(app.shows("id:pair-dialog")).toBe(false);
+    expect(app.shows("id:add-machine")).toBe(false);
   });
 }
 

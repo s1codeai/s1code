@@ -23,7 +23,7 @@ import type { ThreadRef } from "../../store/types";
 
 export function outputLinks(text: string): string[] {
   if (!text.includes(":")) return [];
-  const plain = stripAnsi(text);
+  const plain = stripAnsi(text, true);
   const urls = new Set<string>();
   for (const match of webAddresses(plain)) {
     const address = externalWebLink(match);

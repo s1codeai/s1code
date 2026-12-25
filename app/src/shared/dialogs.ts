@@ -19,7 +19,7 @@ export type SettingsPage =
 
 export type SettingsSubpage =
   | { kind: "addAgent"; driver?: AgentKind }
-  | { kind: "agent"; id: string; action?: "signIn" | "new" }
+  | { kind: "agent"; id: string; action?: "install" | "signIn" | "new" }
   | { kind: "agentCommand"; id: string }
   | { kind: "browserProfiles" }
   | { kind: "project"; envId: string; projectId: string }
@@ -29,6 +29,7 @@ export type SettingsSubpage =
 const drawer = signal(false);
 const searchDialog = signal(false);
 const settingsDialog = signal(false);
+export const narrowNav = signal(true);
 const settingsSection = signal<SettingsPage>("general");
 
 export const drawerOpen = () => drawer();
@@ -55,14 +56,20 @@ export const settingsSubpage = () => subpage();
 export const setSettingsSubpage = (next: SettingsSubpage | null) => subpage.set(next);
 
 export const setSettingsOpen = (open: boolean) => {
-  if (!open) usageFocus.set(null);
+  if (!open) {
+    usageFocus.set(null);
+    narrowNav.set(true);
+  }
   settingsDialog.set(open);
 };
 
 export const settingsPage = () => settingsSection();
 
 export function openSettings(page?: SettingsPage, next: SettingsSubpage | null = null) {
-  if (page) setSettingsPage(page, next);
+  if (page) {
+    narrowNav.set(false);
+    setSettingsPage(page, next);
+  }
   settingsDialog.set(true);
 }
 

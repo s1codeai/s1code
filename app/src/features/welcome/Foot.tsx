@@ -9,7 +9,7 @@ import { Spinner } from "../../ui/motion";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { signedIn, signIn, signInError } from "../environments/accountState";
-import { openPairDialog } from "../environments/actions";
+import { openAddMachineBy, sshAvailable } from "../environments/actions";
 import type { Machine } from "./model";
 
 const single: Record<Machine["state"], (name: string) => string> = {
@@ -22,7 +22,7 @@ const single: Record<Machine["state"], (name: string) => string> = {
 
 const hints: Record<string, () => string> = {
   connect: () => t("welcome.foot.connectHint"),
-  pair: () => t("welcome.foot.pairHint"),
+  pair: () => sshAvailable() ? t("welcome.foot.sshHint") : t("welcome.foot.pairHint"),
 };
 
 export function WelcomeFoot(props: { machines: Machine[]; hover: string | null; onPeek: (id: string | null) => void; onManage: () => void }) {
@@ -40,12 +40,13 @@ export function WelcomeFoot(props: { machines: Machine[]; hover: string | null; 
         <View class="-ml-2.5 shrink-0 flex-row items-center gap-1">
           <If when={connectConfigured()}>
             <LandingPeek id="connect" onPeek={props.onPeek}>
-              <Button icon="cloud" quiet="3" label={t("machines.signIn")} busy={signIn.busy()} disabled={signIn.busy()} testID="welcome-connect"
+              <Button icon="cloud" quiet="3" label={t("connect.signInTitle")} busy={signIn.busy()} disabled={signIn.busy()} testID="welcome-connect"
                 onPress={() => void signIn()} />
             </LandingPeek>
           </If>
           <LandingPeek id="pair" onPeek={props.onPeek}>
-            <Button quiet="4" label={t("welcome.foot.pair")} testID="welcome-pair" onPress={openPairDialog} />
+            <Button quiet="4" label={sshAvailable() ? t("welcome.foot.ssh") : t("welcome.foot.pair")} testID="welcome-pair"
+              onPress={() => openAddMachineBy(sshAvailable() ? "ssh" : "link")} />
           </LandingPeek>
         </View>
         <View class="ml-3 min-w-0 shrink">

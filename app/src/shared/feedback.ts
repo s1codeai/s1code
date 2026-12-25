@@ -2,6 +2,7 @@ import { Clipboard, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { logProblem, logShownFailure, onProblem, problemText, type Problem } from "../lib/problems";
 import { pending } from "../lib/timers";
+import { PreferenceError } from "../lib/persisted";
 import { revealPath } from "../store/threads";
 import type { ActionResult, FailureCode } from "../store/types";
 import { pressedSlot, type FailureSlot } from "../ui/failure";
@@ -24,7 +25,7 @@ export function reportAsync(pending: Promise<ActionResult>, wording: FailureWord
   const slot = pressedSlot();
   return pending.then((result) => report(result, wording, slot)).catch((error: unknown) => {
     logShownFailure("Action failed", error);
-    report({ ok: false }, wording, slot);
+    report({ ok: false }, error instanceof PreferenceError ? () => t("settings.saveDeviceFailed") : wording, slot);
   });
 }
 

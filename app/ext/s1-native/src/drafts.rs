@@ -40,6 +40,59 @@ fn env_of(key: &str) -> &str {
         .unwrap_or(LOCAL)
 }
 
+pub fn follow_moves() -> bool {
+    let moved = DRAFTS.with_borrow_mut(|drafts| {
+        let routes = STATE.with_borrow(|state| {
+            let local = state
+                .primary
+                .as_ref()
+                .and_then(|p| p.environment_id.as_deref());
+            drafts
+                .keys()
+                .filter_map(|from| {
+                    let (env, id) = from.split_once('/').unwrap_or((LOCAL, from));
+                    if !id.starts_with(ThreadId::PREFIX) {
+                        return None;
+                    }
+                    let thread = state
+                        .slots
+                        .get(env)?
+                        .store
+                        .env()
+                        .thread(&ThreadId::from_raw(id))?;
+                    let handoff = thread.handoff.as_deref()?;
+                    if handoff.phase != s1_protocol::handoff::Phase::Moved {
+                        return None;
+                    }
+                    let destination = if local == Some(&handoff.environment_id) {
+                        LOCAL
+                    } else {
+                        &handoff.environment_id
+                    };
+                    if state
+                        .slots
+                        .get(destination)
+                        .is_some_and(|slot| !slot.enabled())
+                    {
+                        return None;
+                    }
+                    let to = key(destination, handoff.other_thread.as_ref()?.as_str());
+                    Some((from.to_owned(), destination.to_owned(), to))
+                })
+                .collect::<Vec<_>>()
+        });
+        let mut moved = false;
+        for (from, env, to) in routes {
+            moved |= drafts.move_content(&from, &to, |file| uploads::reupload(&env, file));
+        }
+        moved
+    });
+    if moved {
+        uploads::sweep();
+    }
+    moved
+}
+
 pub fn forget(env_id: &str) {
     let prefix = format!("{env_id}/");
     DRAFTS.with_borrow_mut(|drafts| drafts.forget_prefix(&prefix));

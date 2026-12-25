@@ -30,7 +30,8 @@ win32job.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 command-fds.workspace = true
-nix.workspace = true
+nix = { workspace = true, features = ["poll"] }
+process-wrap = { workspace = true, features = ["std", "process-session"] }
 
 [dev-dependencies]
 tempfile.workspace = true

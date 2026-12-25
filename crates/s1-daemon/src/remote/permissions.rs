@@ -17,22 +17,9 @@ enum Access {
 fn access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
-        Hello::NAME | EnvironmentDescribe::NAME | RemoteEcho::NAME => Access::Session,
-        AccessGet::NAME | DevicesList::NAME => Access::Scope(AccessRead),
-        PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
-            Access::Scope(AccessWrite)
+        Hello::NAME | EnvironmentDescribe::NAME | RemoteEcho::NAME | DeviceLeave::NAME => {
+            Access::Session
         }
-        ConnectInstall::NAME | ConnectProof::NAME => Access::Scope(RelayConfigure),
-        ConnectWait::NAME => Access::Scope(RelayRead),
-        ConnectHost::NAME => Access::Connect,
-        NetworkAccessConfigure::NAME
-        | ServeConfigure::NAME
-        | DeviceRevoke::NAME
-        | DaemonRestart::NAME
-        | DaemonStop::NAME
-        | AttachmentStore::NAME
-        | DesktopUpdateRegister::NAME
-        | DesktopUpdateReport::NAME => Access::Owner,
         EnvSync::NAME
         | EnvSubscribe::NAME
         | AgentList::NAME
@@ -108,10 +95,45 @@ fn access(op: &str) -> Option<Access> {
         | AttachmentImageRead::NAME
         | WorktreeBulkPreview::NAME => Access::Scope(FilesRead),
         _unknown => {
-            return terminal_access(op)
+            return machine_access(op)
+                .or_else(|| terminal_access(op))
                 .or_else(|| maintenance_access(op))
                 .or_else(|| source_control_access(op));
         }
+    })
+}
+
+fn machine_access(op: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match op {
+        AccessGet::NAME | DevicesList::NAME | PeerList::NAME | PeerHandoffOptions::NAME => {
+            Access::Scope(AccessRead)
+        }
+        PeerNames::NAME | PeerRead::NAME | PeerClose::NAME => Access::Scope(Read),
+        name if super::peer::handles_rpc(name) => Access::Scope(AccessWrite),
+        ComputerClaim::NAME
+        | ComputerRespond::NAME
+        | PairIssue::NAME
+        | PairRevoke::NAME
+        | SessionRevoke::NAME
+        | OtherSessionsRevoke::NAME => Access::Scope(AccessWrite),
+        ConnectInstall::NAME | ConnectProof::NAME | TailnetAccessConfigure::NAME => {
+            Access::Scope(RelayConfigure)
+        }
+        ConnectWait::NAME => Access::Scope(RelayRead),
+        ConnectHost::NAME => Access::Connect,
+        ComputerInvite::NAME
+        | ComputerWait::NAME
+        | ComputerFinish::NAME
+        | NetworkAccessConfigure::NAME
+        | ServeConfigure::NAME
+        | DeviceRevoke::NAME
+        | DaemonRestart::NAME
+        | DaemonStop::NAME
+        | AttachmentStore::NAME
+        | DesktopUpdateRegister::NAME
+        | DesktopUpdateReport::NAME => Access::Owner,
+        _unknown => return None,
     })
 }
 
@@ -340,6 +362,8 @@ mod tests {
             (AccessGet::NAME, Scope::AccessRead),
             (PairIssue::NAME, Scope::AccessWrite),
             (SessionRevoke::NAME, Scope::AccessWrite),
+            (ConnectInstall::NAME, Scope::RelayConfigure),
+            (TailnetAccessConfigure::NAME, Scope::RelayConfigure),
         ] {
             assert!(
                 matches!(access(op),Some(Access::Scope(s)) if s==expected),

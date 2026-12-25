@@ -104,6 +104,7 @@ impl Store {
         at: Timestamp,
         restart_losses: u32,
     ) -> StoreResult<()> {
+        super::handoff::writable(conn, thread)?;
         conn.execute(
             "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id, model_id, restart_losses)
              VALUES (?1, ?2, ?3, ?4, (SELECT agent_id FROM threads WHERE thread_id = ?2),

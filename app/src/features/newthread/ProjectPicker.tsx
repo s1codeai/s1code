@@ -7,7 +7,7 @@ import { connectionDetail } from "../../shared/connection";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName } from "../../shared/names";
 import { MicroButton } from "../../ui/IconButton";
-import { openPairDialog } from "../environments/actions";
+import { openAddMachine } from "../environments/actions";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -192,7 +192,7 @@ export function ProjectPicker(props: {
       scratch: (value) => chooseScratch(value.envId),
       offline: () => offlineOpen.set(!offlineOpen()),
       place: () => undefined,
-      pair: () => closeThen(openPairDialog),
+      pair: () => closeThen(openAddMachine),
     };
     (actions[row.kind] as (value: Row) => void)(row);
   };

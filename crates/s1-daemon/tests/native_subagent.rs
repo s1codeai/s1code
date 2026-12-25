@@ -1630,6 +1630,8 @@ async fn a_delegated_child_the_user_continues_wakes_its_parent_again() {
         .thread_id;
     h.store
         .insert_task(&s1_daemon::store::DelegatedTask {
+            remote_child: None,
+            remote_stop: None,
             task_id: s1_protocol::ids::TaskId::new(),
             parent_thread_id: h.thread.clone(),
             parent_run_id: None,

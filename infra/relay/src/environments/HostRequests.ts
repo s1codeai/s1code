@@ -616,23 +616,41 @@ const make = Effect.gen(function* () {
       });
       if (challenge === null) return yield* invalidProof();
 
-      const spent = yield* store.transition({
-        requestId: row.requestId,
-        from: ["approved"],
-        to: "linked",
-        now: yield* nowIso,
-        match: {
-          approverUserId,
-          environmentId: row.environmentId,
-          hostKeyThumbprint: row.hostKeyThumbprint,
-        },
+      const move = Effect.fnUntraced(function* (
+        from: RelayHostRequestStatus,
+        to: RelayHostRequestStatus,
+      ) {
+        return yield* store.transition({
+          requestId: row.requestId,
+          from: [from],
+          to,
+          now: yield* nowIso,
+          match: {
+            approverUserId,
+            environmentId: row.environmentId,
+            hostKeyThumbprint: row.hostKeyThumbprint,
+          },
+        });
       });
-      if (spent === null) return yield* conflict(row.requestId);
+      if ((yield* move("approved", "linked")) === null) return yield* conflict(row.requestId);
 
-      const result = yield* linker.link({
-        userId: approverUserId,
-        request: { proof: input.proof, ...challengeRequest(row) },
-      });
+      const result = yield* linker
+        .link({
+          userId: approverUserId,
+          request: { proof: input.proof, ...challengeRequest(row) },
+        })
+        .pipe(
+          Effect.onError(() =>
+            move("linked", "approved").pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Failed to restore the approval of an unfinished link", {
+                  requestId: row.requestId,
+                  error: error.message,
+                }),
+              ),
+            ),
+          ),
+        );
       return {
         cloudUserId: approverUserId,
         environmentId: result.environmentId,

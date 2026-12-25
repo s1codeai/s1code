@@ -1,10 +1,12 @@
-import { computed, openUrl, signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { joinDots } from "../../../i18n/format";
 import { watch } from "../../../lib/reactive";
 import { pending } from "../../../lib/timers";
 import { confirmAndRun } from "../../../shared/confirm";
 import { persist } from "../../../shared/feedback";
-import { hasPermission, projectKey, workspacesIn } from "../../../store/session";
+import { machineName } from "../../../shared/names";
+import { environmentOf, hasPermission, projectKey, remoteEnvironments, workspacesIn } from "../../../store/session";
 import { agentSettings, refreshProvider, removeProvider, saveProvider } from "../../../store/settings";
 import { setProjectAgent } from "../../../store/threads";
 import type { AgentSettingsView, AgentView } from "../../../store/types";
@@ -16,7 +18,9 @@ import { InlineInput } from "../../../ui/InlineInput";
 import { Menu, MenuItem } from "../../../ui/Menu";
 import { AddRow, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { errorStatus, warningStatus } from "../../../ui/Status";
+import { Txt } from "../../../ui/Txt";
 import { settingsTarget as env } from "../../environments/target";
+import { startProjectIn } from "../../newthread/actions";
 import { AgentUpdates } from "../../updates/SettingsUpdates";
 import { LimitMeters } from "../../usage/LimitMeters";
 import { openSubpage } from "../navigation";
@@ -27,10 +31,10 @@ import { API_KEY, takesApiKey } from "./apiKey";
 import { commandRows } from "./CommandPage";
 import { supportsLogin } from "./Login";
 import { ProviderDefaults, ProviderModelList, providerModelRows } from "./Models";
-import { drivers, driverName } from "./runtime";
+import { driverName } from "./runtime";
 import { forProvider, locateAgent } from "./selection";
-import { agentSetup, browserSignIn, installGuides, SetupPanel } from "./Setup";
-import { accountProblem, accountTitle, checkedLabel, missing, providerPlan, providerVersion, signedOut } from "./status";
+import { agentSetup, browserSignIn, InstallButton, SetupPanel } from "./Setup";
+import { accountProblem, accountTitle, checkedLabel, knownAccount, missing, notInstalled, providerPlan, providerVersion, signedOut } from "./status";
 
 function pageRows(agent: AgentView) {
   return {
@@ -59,7 +63,9 @@ export function accountRows(agent: AgentView) {
   ];
 }
 
-function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writable: boolean; save: (change: Partial<AgentSettingsView>) => void }) {
+type Action = "install" | "signIn" | "new";
+
+function AccountGroup(props: { agent: AgentView; action?: Action; writable: boolean; save: (change: Partial<AgentSettingsView>) => void }) {
   const id = () => props.agent.agentId;
   const entries = () => pageRows(props.agent);
   const setup = agentSetup(() => ({ envId: env(), agentId: id() }));
@@ -73,14 +79,14 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
     started = true;
     signIn();
   });
-  const driver = () => drivers.find((kind) => kind === props.agent.kind);
-  const installable = () => browserSignIn(props.agent.kind) && !agentSettings(id(), env()).binaryPath.trim();
+  if (props.action === "install" && notInstalled(props.agent, env())) void setup.runInstall();
   const hint = () => {
+    if (notInstalled(props.agent, env())) return t("settings.status.missing");
     if (props.agent.kind === "dsh" && !known()) return t("settings.provider.deepSeekAuth");
     if (props.agent.kind === "acp" && !known()) return t("settings.provider.externalAuth");
     const health = props.agent.health;
     if (health?.email) return health.email;
-    const account = known() && !providerPlan(props.agent) ? t("settings.provider.authenticated") : "";
+    const account = known() && !providerPlan(props.agent) ? knownAccount(props.agent) : "";
     return [account, health?.configDir].filter(Boolean).join(" · ") || undefined;
   };
   return (
@@ -96,23 +102,22 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
         <SettingRow
           testID="provider-account"
           title={accountTitle(props.agent)}
-          status={errorStatus(setup.failure()) ?? setup.progress() ?? accountProblem(props.agent)}
+          status={errorStatus(setup.failure()) ?? setup.progress() ?? accountProblem(props.agent, env())}
           description={hint()}
         >
           <If when={setup.busy()} else={
             <>
               <If when={missing(props.agent)}>
-                <If when={installable()} else={
-                  <If when={driver()}>
-                    {(kind) => <Button variant="outline" icon="external" label={t("settings.provider.installGuide")} onPress={() => void openUrl(installGuides[kind()])} />}
-                  </If>
-                }>
-                  <Button variant="outline" label={t("settings.provider.install")} disabled={!props.writable} onPress={() => void setup.runInstall()} testID="provider-install" />
+                <If when={notInstalled(props.agent, env())}>
+                  <InstallButton agent={props.agent} variant="outline" disabled={!props.writable} testID="provider-install" onPress={() => void setup.runInstall()} />
                 </If>
                 <Button variant="outline" label={t("settings.provider.locate")} disabled={!props.writable} onPress={() => locateAgent(id(), env())} testID="provider-locate" />
               </If>
               <If when={canSignIn() && signedOut(props.agent) && takesApiKey(props.agent.kind)}>
                 <Button variant="outline" label={t("welcome.link.apiKey")} disabled={!props.writable} onPress={() => void setup.runAuth(API_KEY)} testID="provider-use-key" />
+              </If>
+              <If when={props.agent.available && hasPermission(env(), "operate") && workspacesIn(env()).length === 0}>
+                <Button variant="solid" label={t("new.addProject")} onPress={() => startProjectIn(env())} testID="provider-add-project" />
               </If>
               <If when={canSignIn()}>
                 <Button variant="outline" label={known() ? t("settings.provider.switchAccount") : t("settings.provider.signIn")} disabled={!props.writable}
@@ -120,7 +125,7 @@ function AccountGroup(props: { agent: AgentView; action?: "signIn" | "new"; writ
               </If>
             </>
           }>
-            <RowEnd><Button label={t("common.cancel")} onPress={setup.cancel} testID="provider-sign-in-cancel" /></RowEnd>
+            <RowEnd><Button label={setup.cancelLabel()} onPress={setup.cancel} testID="provider-sign-in-cancel" /></RowEnd>
           </If>
         </SettingRow>
       </Target>
@@ -205,7 +210,7 @@ function SetupGroup(props: { agent: AgentView; writable: boolean }) {
   );
 }
 
-export function AccountPage(props: { agent: AgentView; action?: "signIn" | "new" }) {
+export function AccountPage(props: { agent: AgentView; action?: Action }) {
   const now = signal(Date.now());
   const renaming = signal(false);
   const writable = () => hasPermission(env(), "providersManage");
@@ -227,18 +232,19 @@ export function AccountPage(props: { agent: AgentView; action?: "signIn" | "new"
   const about = () => {
     const version = props.agent.version && providerVersion(props.agent.version);
     const driver = props.agent.name === driverName(props.agent.kind) ? "" : driverName(props.agent.kind);
-    return [driver, version].filter(Boolean).join(" ");
+    const machine = remoteEnvironments().length > 0 ? machineName(environmentOf(env())) : "";
+    return joinDots([[driver, version].filter(Boolean).join(" "), machine].filter(Boolean));
   };
   return (
     <View testID={`provider-detail-${props.agent.agentId}`}>
       <SubpageHeader
         parent={t("settings.page.agents")}
         title={props.agent.name}
-        description={about()}
         lead={<AgentLogo kind={props.agent.kind} size={18} />}
         editor={renaming() ? (
           <InlineInput testID="provider-display-name" value={props.agent.name} label={t("settings.agents.rename")} onDone={finishRename} />
         ) : undefined}
+        titleTrailing={<If when={about()}>{(text) => <Txt tone="3" lines={1} shrink>{text()}</Txt>}</If>}
         trailing={<Button variant="outline" label={t("settings.agents.rename")} disabled={!writable()} onPress={() => renaming.set(true)} testID="provider-rename" />}
       />
       <AccountGroup agent={props.agent} action={props.action} writable={writable()} save={save} />

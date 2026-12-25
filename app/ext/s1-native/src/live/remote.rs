@@ -13,7 +13,11 @@ use s1_client_core::{
         remote::{self, Failure, Invitation, Phase, Saved, Status},
     },
 };
-use s1_protocol::update::ProtocolMismatchData;
+use s1_protocol::{
+    ErrorCode,
+    ops::{DeviceLeave, Empty},
+    update::ProtocolMismatchData,
+};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -26,11 +30,40 @@ pub struct Entry {
     pub status: Status,
     pub pinned: bool,
     wake: watch::Sender<remote::Wake>,
+    updates: mpsc::WeakSender<Update>,
     ready: watch::Sender<Option<Result<(), Failure>>>,
+}
+
+impl Entry {
+    fn interrupted(&self) -> bool {
+        self.status.preferences.enabled && self.updates.upgrade().is_none_or(|tx| tx.is_closed())
+    }
+
+    fn follow(&mut self, row: &Saved) -> bool {
+        let pinned = std::mem::replace(&mut self.pinned, row.preferences.pinned);
+        let mut changed = pinned != row.preferences.pinned;
+        if self.status.revision == row.connection_revision()
+            && (!chosen(&self.status.routes).eq(chosen(&row.routes))
+                || self.status.preferences != row.preferences)
+        {
+            self.status.follow(row);
+            self.wake.send_modify(remote::Wake::reread);
+            changed = true;
+        }
+        changed
+    }
+}
+
+fn chosen(routes: &[remote::Route]) -> impl Iterator<Item = &str> {
+    routes
+        .iter()
+        .filter(|route| !route.learned)
+        .map(|route| route.id.as_str())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct PairingPreview {
+    pub computer: bool,
     pub attempt_id: Option<String>,
     pub env_id: Option<String>,
     pub label: Option<String>,
@@ -38,14 +71,75 @@ pub struct PairingPreview {
     pub code: Option<FailureCode>,
 }
 
+#[derive(Clone, JsObject)]
+pub struct SshPromptView {
+    pub id: String,
+    pub destination: String,
+    pub attempt: u32,
+    pub fingerprint: Option<String>,
+    pub changed: bool,
+    pub adding: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl From<&remote::ssh::Prompt> for SshPromptView {
+    fn from(prompt: &remote::ssh::Prompt) -> Self {
+        use remote::ssh::Question;
+        let (attempt, fingerprint, changed) = match &prompt.question {
+            Question::Password { attempt } => (u32::from(*attempt), None, false),
+            Question::Identity {
+                fingerprint,
+                changed,
+            } => (0, Some(fingerprint.clone()), *changed),
+        };
+        Self {
+            id: prompt.id.clone(),
+            destination: prompt.destination.clone(),
+            attempt,
+            fingerprint,
+            changed,
+            adding: prompt.adding,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
+pub enum SshStage {
+    Reaching,
+    Checking,
+    Installing,
+    Starting,
+    Connecting,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl From<remote::ssh::Stage> for SshStage {
+    fn from(stage: remote::ssh::Stage) -> Self {
+        use remote::ssh::Stage;
+        match stage {
+            Stage::Reaching => Self::Reaching,
+            Stage::Checking => Self::Checking,
+            Stage::Installing => Self::Installing,
+            Stage::Starting => Self::Starting,
+            Stage::Connecting => Self::Connecting,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Attempt {
     Preview(Invitation),
-    Issued(Saved),
-    Registered(String),
+    Issued(Saved, bool),
+    Registered {
+        env: String,
+        computer: bool,
+        undo: bool,
+    },
 }
 
 thread_local! {
+    #[cfg(not(target_arch = "wasm32"))]
+    static PREPARING: RefCell<Option<tokio::sync::oneshot::Sender<()>>> = const { RefCell::new(None) };
     static INVITES:RefCell<HashMap<String,Attempt>>=RefCell::new(HashMap::new());
     static EDIT:Rc<futures::lock::Mutex<()>>=Rc::new(futures::lock::Mutex::new(()));
     static ONLINE:Cell<bool>=const{Cell::new(true)};
@@ -78,6 +172,14 @@ pub fn code(failure: Failure) -> FailureCode {
         Failure::TunnelPending => FailureCode::TunnelPending,
         Failure::TunnelNotEnabled => FailureCode::TunnelNotEnabled,
         Failure::TunnelLimit => FailureCode::TunnelLimit,
+        Failure::SshTarget => FailureCode::SshTarget,
+        Failure::SshMissing => FailureCode::SshMissing,
+        Failure::SshAuthentication => FailureCode::SshAuthentication,
+        Failure::SshHostUnknown => FailureCode::SshHostUnknown,
+        Failure::SshHostChanged => FailureCode::SshHostChanged,
+        Failure::SshPlatform => FailureCode::SshPlatform,
+        Failure::SshDownload => FailureCode::SshDownload,
+        Failure::SshSetup => FailureCode::SshSetup,
         Failure::Unknown => FailureCode::Disconnected,
     }
 }
@@ -157,6 +259,7 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
         status: saved.status(),
         pinned: saved.preferences.pinned,
         wake,
+        updates: tx.downgrade(),
     };
     let enabled = saved.preferences.enabled;
     let session = if enabled {
@@ -164,7 +267,7 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
         #[cfg(not(target_arch = "wasm32"))]
         worker()?.spawn(run);
         #[cfg(target_arch = "wasm32")]
-        spawn(run);
+        crate::background::run(run);
         Some(Session::Network(session))
     } else {
         None
@@ -187,12 +290,14 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
     for thread in topics::watched_threads(&id) {
         super::watch(&id, &thread)
     }
-    spawn(pump(id, generation, rx));
+    if enabled {
+        crate::background::run(pump(id, generation, rx));
+    }
     Ok(ack)
 }
 
 pub fn start_restore() {
-    spawn(async {
+    crate::background::run(async {
         restore().await;
     });
 }
@@ -201,19 +306,33 @@ pub async fn restore() -> ActionResult {
     reconcile(false).await
 }
 pub async fn reconcile(force: bool) -> ActionResult {
+    reconcile_with(force, perform(remote::load_report())).await
+}
+
+async fn reconcile_with(
+    force: bool,
+    load: impl Future<Output = Result<remote::Catalog, Failure>>,
+) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
+    let force = force
+        || STATE.with_borrow(|state| {
+            state
+                .slots
+                .values()
+                .any(|live| live.remote.as_ref().is_some_and(Entry::interrupted))
+        });
     if !force && RESTORED.get() {
         return ActionResult::ok();
     }
-    let result = match perform(remote::load_report()).await {
+    let result = match load.await {
         Ok(report) => {
             let primary = match crate::state::primary_id() {
                 Ok(id) => id,
                 Err(code) => return ActionResult::failed(code),
             };
             let pinned = report.local_pin.is_some_and(|(value, _)| value);
-            let mut pins_changed =
+            let mut changed =
                 STATE.with_borrow_mut(|s| std::mem::replace(&mut s.local_pinned, pinned) != pinned);
             let mut invalid = report.invalid;
             let mut present = std::collections::HashSet::new();
@@ -223,11 +342,13 @@ pub async fn reconcile(force: bool) -> ActionResult {
                 }
                 present.insert(row.id.clone());
                 let installed = super::with_live(&row.id, |live| {
-                    live.remote.as_mut().map(|e| {
-                        pins_changed |= e.pinned != row.preferences.pinned;
-                        e.pinned = row.preferences.pinned;
-                        e.status.revision
-                    })
+                    live.remote
+                        .as_mut()
+                        .filter(|entry| !entry.interrupted())
+                        .map(|entry| {
+                            changed |= entry.follow(&row);
+                            entry.status.revision
+                        })
                 })
                 .flatten();
                 if installed.is_some_and(|rev| !force || rev == row.connection_revision()) {
@@ -237,7 +358,7 @@ pub async fn reconcile(force: bool) -> ActionResult {
                     invalid = true
                 }
             }
-            if pins_changed {
+            if changed {
                 topics::post_environments();
             }
             if force && !invalid {
@@ -292,6 +413,106 @@ pub async fn preview(
         }
     })
     .await;
+    previewed(preview, expected)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn follow<T: 'static>(mut source: watch::Receiver<T>, mut show: impl FnMut(&T) + 'static) -> Stop {
+    let task = crate::background::run(async move {
+        loop {
+            show(&source.borrow_and_update());
+            if source.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+    Stop::new(move || task.cancel())
+}
+
+pub fn listen_ssh(listener: Callback<Vec<SshPromptView>>) -> Stop {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = listener;
+        Stop::new(|| {})
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    follow(remote::ssh::prompts(), move |prompt| {
+        listener.post(prompt.iter().map(|p| SshPromptView::from(&**p)).collect());
+    })
+}
+
+pub fn listen_ssh_stage(listener: Callback<Option<SshStage>>) -> Stop {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = listener;
+        Stop::new(|| {})
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    follow(remote::ssh::stages(), move |stage| {
+        listener.post(stage.map(SshStage::from));
+    })
+}
+
+pub fn cancel_ssh_preview() {
+    #[cfg(not(target_arch = "wasm32"))]
+    PREPARING.take();
+}
+
+pub async fn preview_ssh(
+    target: String,
+    user: String,
+    port: String,
+    expected: Option<String>,
+) -> PairingPreview {
+    #[cfg(target_arch = "wasm32")]
+    let preview = {
+        let _ = (target, user, port);
+        Err(Failure::Unsupported)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let preview = {
+        let (cancel, stop) = tokio::sync::oneshot::channel();
+        PREPARING.replace(Some(cancel));
+        let request = offload_abortable(async move {
+            let target = remote::ssh::Target::parse_fields(&target, &user, &port)?;
+            remote::preview_ssh(&target.to_string()).await
+        });
+        tokio::select! {
+            biased;
+            _ = stop => Err(Failure::SshAuthentication),
+            reply = request => {
+                PREPARING.take();
+                reply.unwrap_or(Err(Failure::EndpointUnavailable))
+            }
+        }
+    };
+    previewed(preview, expected)
+}
+
+pub async fn ssh_hosts() -> Vec<String> {
+    #[cfg(target_arch = "wasm32")]
+    return Vec::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    offload(async {
+        tokio::task::spawn_blocking(|| {
+            std::env::home_dir().map_or_else(Vec::new, |home| {
+                remote::ssh::discover(&home)
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect()
+            })
+        })
+        .await
+        .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+pub(crate) fn previewed(
+    preview: Result<Invitation, Failure>,
+    expected: Option<String>,
+) -> PairingPreview {
     match preview {
         Ok(invite)
             if expected
@@ -312,6 +533,7 @@ pub async fn preview(
             }
             let id = next_attempt();
             let result = PairingPreview {
+                computer: invite.computer,
                 attempt_id: Some(id.clone()),
                 env_id: Some(invite.descriptor.environment_id.clone()),
                 label: Some(invite.descriptor.label.clone()),
@@ -327,15 +549,45 @@ pub async fn preview(
         },
     }
 }
+fn close_attempt(id: &str) -> Option<Attempt> {
+    INVITES.with_borrow_mut(|invites| invites.remove(id))
+}
+
+fn advance(id: &str, next: Attempt) -> bool {
+    INVITES.with_borrow_mut(|invites| match invites.get_mut(id) {
+        Some(attempt) => {
+            *attempt = next;
+            true
+        }
+        None => false,
+    })
+}
+
 pub fn cancel(id: &str) {
-    INVITES.with_borrow_mut(|invites| invites.remove(id));
+    if let Some(Attempt::Registered {
+        env, undo: true, ..
+    }) = close_attempt(id)
+    {
+        crate::background::run(take_back(env));
+    }
+}
+
+async fn take_back(env: String) {
+    if let Some(code) = forget(env).await.code {
+        eprintln!("Could not take back a machine whose pairing was cancelled: {code:?}");
+    }
 }
 
 pub(crate) async fn register_connect(issued: Saved) -> ActionResult {
     let id = next_attempt();
-    INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued)));
-    let result = confirm(id.clone(), String::new()).await;
-    cancel(&id);
+    INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued, false)));
+    let result = confirm(
+        id.clone(),
+        String::new(),
+        crate::computers::ComputerAccess::OneWay,
+    )
+    .await;
+    close_attempt(&id);
     result
 }
 
@@ -352,78 +604,203 @@ pub(crate) fn account_changed() {
     wake_system(ONLINE.get(), true);
 }
 
-pub async fn confirm(id: String, label: String) -> ActionResult {
+type Ready = watch::Receiver<Option<Result<(), Failure>>>;
+
+async fn redeem(
+    id: &str,
+    invite: Invitation,
+    label: String,
+    computer: bool,
+) -> Result<Saved, ActionResult> {
+    match perform(remote::confirm(invite, label)).await {
+        Ok(issued) if advance(id, Attempt::Issued(issued.clone(), computer)) => Ok(issued),
+        Ok(_) => Err(ActionResult::failed(FailureCode::PairingExpired)),
+        Err(Failure::Authentication) => {
+            close_attempt(id);
+            Err(ActionResult::failed(FailureCode::PairingExpired))
+        }
+        Err(e) => Err(ActionResult::failed(code(e))),
+    }
+}
+
+async fn register(
+    id: &str,
+    issued: Saved,
+    computer: bool,
+) -> Result<(String, Ready), ActionResult> {
+    if let Some(result) = crate::state::primary_action(&issued.id) {
+        close_attempt(id);
+        return Err(result);
+    }
+    let undo = !crate::state::known(&issued.id);
+    let failed = |e| ActionResult::failed(code(e));
+    let saved = perform(async move { remote::save_pairing(&issued).await })
+        .await
+        .map_err(failed)?;
+    let env = saved.id.clone();
+    let ready = start(saved).map_err(failed)?;
+    let registered = Attempt::Registered {
+        env: env.clone(),
+        computer,
+        undo,
+    };
+    if advance(id, registered) {
+        return Ok((env, ready));
+    }
+    if undo {
+        crate::background::run(take_back(env));
+    }
+    Err(ActionResult::failed(FailureCode::PairingExpired))
+}
+
+fn reconnect(env: String) -> Result<(String, Ready), ActionResult> {
+    let ready = super::with_live(&env, |l| {
+        l.remote.as_ref().map(|e| {
+            if e.status.phase != Phase::Connected {
+                e.ready.send_replace(None);
+                e.wake.send_modify(remote::Wake::nudge);
+            }
+            e.ready.subscribe()
+        })
+    })
+    .flatten()
+    .ok_or_else(|| ActionResult::failed(FailureCode::UnknownEnvironment))?;
+    Ok((env, ready))
+}
+
+pub async fn confirm(
+    id: String,
+    label: String,
+    access: crate::computers::ComputerAccess,
+) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
     let attempt = INVITES.with_borrow(|invites| invites.get(&id).cloned());
-    let issued = match attempt {
-        Some(Attempt::Preview(invite)) => {
-            if let Some(result) = crate::state::primary_action(&invite.descriptor.environment_id) {
-                cancel(&id);
-                return result;
-            }
-            match perform(remote::confirm(invite, label)).await {
-                Ok(issued) => {
-                    INVITES
-                        .with_borrow_mut(|m| m.insert(id.clone(), Attempt::Issued(issued.clone())));
-                    Some(issued)
-                }
-                Err(Failure::Authentication) => {
-                    cancel(&id);
-                    return ActionResult::failed(FailureCode::PairingExpired);
-                }
-                Err(e) => return ActionResult::failed(code(e)),
-            }
-        }
-        Some(Attempt::Issued(issued)) => Some(issued),
-        Some(Attempt::Registered(_)) => None,
+    let computer = match &attempt {
+        Some(Attempt::Preview(invite)) => invite.computer,
+        Some(Attempt::Issued(_, computer) | Attempt::Registered { computer, .. }) => *computer,
         None => return ActionResult::failed(FailureCode::PairingExpired),
     };
-    let (env, ready) = if let Some(issued) = issued {
-        if let Some(result) = crate::state::primary_action(&issued.id) {
-            cancel(&id);
-            return result;
-        }
-        let saved = match perform(async move { remote::save_pairing(&issued).await }).await {
-            Ok(s) => s,
-            Err(e) => return ActionResult::failed(code(e)),
-        };
-        let env = saved.id.clone();
-        let ready = match start(saved) {
-            Ok(rx) => rx,
-            Err(e) => return ActionResult::failed(code(e)),
-        };
-        INVITES.with_borrow_mut(|m| m.insert(id.clone(), Attempt::Registered(env.clone())));
-        (env, ready)
-    } else {
-        let Some(Attempt::Registered(env)) = INVITES.with_borrow(|m| m.get(&id).cloned()) else {
-            return ActionResult::failed(FailureCode::PairingExpired);
-        };
-        let Some(ready) = super::with_live(&env, |l| {
-            l.remote.as_ref().map(|e| {
-                if e.status.phase != Phase::Connected {
-                    e.ready.send_replace(None);
-                    e.wake.send_modify(remote::Wake::nudge);
-                }
-                e.ready.subscribe()
+    if !computer && access != crate::computers::ComputerAccess::OneWay {
+        return ActionResult::failed(FailureCode::InvalidPairingLink);
+    }
+    let reached = match attempt {
+        Some(Attempt::Preview(invite)) => {
+            if let Some(result) = crate::state::primary_action(&invite.descriptor.environment_id) {
+                close_attempt(&id);
+                return result;
+            }
+            let env = &invite.descriptor.environment_id;
+            if let Some(claim) = super::with_live(env, |live| {
+                invite.claim(&live.remote.as_ref()?.status, &label)
             })
-        })
-        .flatten() else {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        };
-        (env, ready)
+            .flatten()
+            {
+                let claimed =
+                    crate::rpc::call::<s1_protocol::ops::ComputerClaim>(env, &claim).await;
+                if let Err(error) = claimed {
+                    if error.code == FailureCode::PermissionExpired {
+                        close_attempt(&id);
+                        return ActionResult::failed(FailureCode::PairingExpired);
+                    }
+                    return ActionResult::failed(error.code);
+                }
+                close_attempt(&id);
+                drop(_guard);
+                return crate::computers::respond(env.clone(), access).await;
+            }
+            match redeem(&id, invite, label, computer).await {
+                Ok(issued) => register(&id, issued, computer).await,
+                Err(refused) => Err(refused),
+            }
+        }
+        Some(Attempt::Issued(issued, _)) => register(&id, issued, computer).await,
+        Some(Attempt::Registered { env, .. }) => reconnect(env),
+        None => return ActionResult::failed(FailureCode::PairingExpired),
+    };
+    let (env, ready) = match reached {
+        Ok(reached) => reached,
+        Err(refused) => return refused,
     };
     drop(_guard);
-    let mut ready = ready;
+    let result = first_snapshot(env.clone(), ready, Some(&id)).await;
+    if !result.ok {
+        let undo = false;
+        let kept = Attempt::Registered {
+            env,
+            computer,
+            undo,
+        };
+        advance(&id, kept);
+        return result;
+    }
+    if computer {
+        return crate::computers::respond(env, access).await;
+    }
+    result
+}
+
+async fn first_snapshot(
+    env: String,
+    mut ready: watch::Receiver<Option<Result<(), Failure>>>,
+    attempt: Option<&str>,
+) -> ActionResult {
     let result = ready.wait_for(Option::is_some).await.ok().and_then(|v| *v);
     match result {
         Some(Ok(())) => {
-            cancel(&id);
+            if let Some(id) = attempt {
+                close_attempt(id);
+            }
             ActionResult::with_id(env)
         }
         Some(Err(e)) => ActionResult::failed(code(e)),
         None => ActionResult::failed(FailureCode::Disconnected),
     }
+}
+
+pub(crate) async fn accept_return(
+    address: s1_protocol::remote::ComputerAddress,
+    label: String,
+    returns: remote::pairing::Returns,
+) -> ActionResult {
+    let env = address.environment_id.clone();
+    if let Some(result) = crate::state::primary_action(&env) {
+        return ActionResult::failed(result.code.unwrap_or(FailureCode::EnvironmentMismatch));
+    }
+    let edit = EDIT.with(Clone::clone);
+    let guard = edit.lock().await;
+    if let Some(matches) = super::with_live(&env, |live| {
+        live.remote
+            .as_ref()
+            .is_some_and(|entry| remote::pairing::connected(&entry.status, &env, &address.origins))
+    }) {
+        if !matches {
+            return ActionResult::failed(FailureCode::AlreadyExists);
+        }
+        let check =
+            crate::rpc::call::<s1_protocol::ops::RemoteEcho>(&env, &s1_protocol::ops::Empty {})
+                .await;
+        return match check {
+            Ok(_) => ActionResult::with_id(env),
+            Err(error) => ActionResult::failed(error.code),
+        };
+    }
+    let saved = perform(async move {
+        let invite = remote::pairing::preview_return(address).await?;
+        let issued = remote::confirm(invite, label).await?;
+        returns.save(issued).await
+    })
+    .await;
+    let ready = match saved {
+        Ok(Some(entry)) => match start(entry) {
+            Ok(ready) => ready,
+            Err(err) => return ActionResult::failed(code(err)),
+        },
+        Ok(None) => return ActionResult::failed(FailureCode::AlreadyExists),
+        Err(err) => return ActionResult::failed(code(err)),
+    };
+    drop(guard);
+    first_snapshot(env, ready, None).await
 }
 
 pub async fn set_pinned(env: String, pinned: bool) -> ActionResult {
@@ -451,8 +828,8 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     }
     let lock = EDIT.with(Clone::clone);
     let _guard = lock.lock().await;
-    let pin_only = matches!(edit, remote::CatalogEdit::Pinned(_));
-    let result = perform(async move { Ok(remote::edit(&env, edit).await) }).await;
+    let live = keeps_connection(&env, &edit);
+    let result = perform(async move { Ok(remote::edit(&env, edit, live).await) }).await;
     let saved = match result {
         Ok(Ok(saved)) => saved,
         Ok(Err(remote::EditFailure::Storage(e))) | Err(e) => return ActionResult::failed(code(e)),
@@ -469,19 +846,100 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
             return ActionResult::failed(FailureCode::LastEnvironmentRoute);
         }
     };
-    if pin_only {
+    #[cfg(not(target_arch = "wasm32"))]
+    let retiring = retiring_ssh(&saved.id, Some(&saved));
+    let applied = if live {
         super::with_live(&saved.id, |live| {
-            if let Some(entry) = &mut live.remote {
-                entry.pinned = saved.preferences.pinned;
-            }
+            live.remote
+                .as_mut()
+                .is_some_and(|entry| entry.follow(&saved))
         });
         topics::post_environments();
-        return ActionResult::ok();
-    }
-    match start(saved) {
-        Ok(_) => ActionResult::ok(),
+        Ok(())
+    } else {
+        start(saved).map(|_| ())
+    };
+    match applied {
+        Ok(()) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                drop(_guard);
+                if !finish_ssh(retiring).await {
+                    return ActionResult::failed(FailureCode::SshReleaseUnconfirmed);
+                }
+            }
+            ActionResult::ok()
+        }
         Err(e) => ActionResult::failed(code(e)),
     }
+}
+
+pub(crate) fn route_in_use<T>(id: &str, read: impl FnOnce(&remote::Route) -> T) -> Option<T> {
+    super::with_live(id, |live| {
+        let status = &live.remote.as_ref()?.status;
+        let active = status.active_route.as_ref()?;
+        let route = status.routes.iter().find(|route| &route.id == active)?;
+        Some(read(route))
+    })
+    .flatten()
+}
+
+pub(crate) fn reached_over_connect(id: &str) -> bool {
+    super::with_live(id, |live| {
+        let entry = live.remote.as_ref()?;
+        Some(entry.status.routes.iter().any(|route| route.connect))
+    })
+    .flatten()
+    .unwrap_or(false)
+}
+
+fn keeps_connection(id: &str, edit: &remote::CatalogEdit) -> bool {
+    let active = route_in_use(id, |route| (route.id.clone(), route.network, route.connect));
+    match edit {
+        remote::CatalogEdit::Pinned(_) | remote::CatalogEdit::SshAlias(_) => true,
+        remote::CatalogEdit::Enabled(_) => false,
+        remote::CatalogEdit::RemoveRoute(id) => active.is_some_and(|(route, ..)| &route != id),
+        remote::CatalogEdit::LeaveConnect => active.is_some_and(|(.., connect)| !connect),
+        remote::CatalogEdit::Order(_) => active.is_some(),
+    }
+}
+
+pub(crate) fn network_available() -> bool {
+    ONLINE.get()
+}
+
+pub(crate) fn place_for(id: &str, network: remote::RouteNetwork, connect: bool) -> u32 {
+    STATE.with_borrow(|s| {
+        let live = s.slots.get(id).and_then(|live| live.remote.as_ref());
+        live.map_or(0, |entry| {
+            let place = entry.status.place_for(network, connect);
+            u32::try_from(place).unwrap_or(u32::MAX)
+        })
+    })
+}
+
+pub fn survey(id: &str) {
+    STATE.with_borrow(|s| {
+        if let Some(entry) = s.slots.get(id).and_then(|live| live.remote.as_ref()) {
+            entry.wake.send_modify(remote::Wake::survey);
+        }
+    });
+}
+
+pub(crate) fn discovered_online(id: &str, revision: u64) {
+    if !network_available() {
+        return;
+    }
+    STATE.with_borrow(|s| {
+        if let Some(entry) = s.slots.get(id).and_then(|live| live.remote.as_ref())
+            && entry.status.revision == revision
+            && entry.status.phase == Phase::Backoff
+            && entry.status.preferences.enabled
+            && entry.status.routes.iter().any(|route| route.connect)
+        {
+            entry.wake.send_modify(remote::Wake::nudge);
+        }
+    });
 }
 
 pub fn wake_system(online: bool, restart: bool) {
@@ -532,22 +990,66 @@ pub async fn forget(id: String) -> ActionResult {
     if let Err(error) = perform(async move { remote::remove(&key).await }).await {
         return ActionResult::failed(code(error));
     }
-    uninstall(&id);
+    #[cfg(not(target_arch = "wasm32"))]
+    let retiring = retiring_ssh(&id, None);
+    let session = crate::rpc::session(&id).ok();
+    let connected = uninstall(&id);
     crate::thread_cache::forget_environment(&id);
+    if let Some(session) = session {
+        leave(session).await;
+    }
+    drop(connected);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        drop(_guard);
+        if !finish_ssh(retiring).await {
+            return ActionResult::failed(FailureCode::SshReleaseUnconfirmed);
+        }
+    }
     ActionResult::ok()
 }
 
-fn uninstall(id: &str) {
+#[cfg(not(target_arch = "wasm32"))]
+fn retiring_ssh(id: &str, next: Option<&Saved>) -> (String, Vec<String>) {
+    let origins = super::with_live(id, |live| {
+        live.remote
+            .as_ref()
+            .map(|entry| remote::ssh::retiring(&entry.status, next))
+    })
+    .flatten()
+    .unwrap_or_default();
+    (id.to_owned(), origins)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn finish_ssh((id, origins): (String, Vec<String>)) -> bool {
+    origins.is_empty()
+        || matches!(
+            offload(async move { remote::ssh::retire(&id, origins).await }).await,
+            Some(Ok(()))
+        )
+}
+
+async fn leave(session: Session) {
+    if let Err(error) = session.request::<DeviceLeave>(&Empty {}).await
+        && !matches!(error.code, ErrorCode::Disconnected | ErrorCode::UnknownOp)
+    {
+        eprintln!("Could not withdraw this device's access: {}", error.code);
+    }
+}
+
+fn uninstall(id: &str) -> Option<Live> {
     crate::assets::disconnect(id);
     crate::browser::forget(id);
     crate::terminal::forget(id);
     crate::drafts::forget(id);
     let previous = topics::previous_threads(id);
-    STATE.with_borrow_mut(|s| s.slots.remove(id));
+    let removed = STATE.with_borrow_mut(|s| s.slots.remove(id));
     topics::publish_reset(id, previous);
     topics::post_drafts();
     crate::uploads::sweep();
     crate::uploads::forget(id);
+    removed
 }
 
 fn apply_link(
@@ -576,8 +1078,9 @@ fn apply_link(
     (changed, connected)
 }
 
-fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
+fn apply_remote(live: &mut Live, mut status: Status) -> Option<(bool, bool)> {
     let remote = live.remote.as_mut()?;
+    status.keep_later_edits(&remote.status);
     let online = status.phase == Phase::Connected
         && (remote.status.phase != Phase::Connected
             || remote.status.connection_epoch != status.connection_epoch);
@@ -742,6 +1245,131 @@ mod tests {
         crate::state::replace(id, live)
     }
 
+    #[tokio::test]
+    async fn restoring_after_a_ui_reload_replaces_only_lost_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        net::with_application_home(dir.path().to_owned(), async {
+            let id = "0521b66e-0e3e-4094-8abf-f50416cf9005";
+            let off = "6262f345-72dc-4681-8b2f-6ffdbacfc8ee";
+            let saved: Saved = serde_json::from_value(serde_json::json!({
+                "id":id,"label":"Office","paired_origin":"https://office.invalid","token":"test",
+                "routes":[{"id":"https://office.invalid","origin":"https://office.invalid","network":"public"}]
+            })).unwrap();
+            let mut disabled = saved.clone();
+            disabled.id = off.into();
+            disabled.preferences.enabled = false;
+            let restore = || reconcile_with(false, std::future::ready(Ok(remote::Catalog {
+                entries: vec![saved.clone(), disabled.clone()],
+                ..Default::default()
+            })));
+            let generation = |key: &str| super::super::with_live(key, |live| live.generation);
+            ONLINE.set(false);
+            assert!(restore().await.ok);
+            let first = generation(id).unwrap();
+            let idle = generation(off).unwrap();
+            assert!(restore().await.ok);
+            assert_eq!(generation(id), Some(first));
+            let previous = super::super::with_live(id, |live| live.remote.as_ref().unwrap().wake.clone()).unwrap();
+            crate::background::run_queued();
+            assert!(restore().await.ok);
+            assert_ne!(generation(id), Some(first));
+            assert!(super::super::session(id).is_some());
+            assert_eq!(generation(off), Some(idle));
+            assert!(super::super::session(off).is_none());
+            previous.closed().await;
+            uninstall(id);
+            uninstall(off);
+            crate::background::run_queued();
+            ONLINE.set(true);
+            RESTORED.set(false);
+        }).await;
+    }
+
+    #[tokio::test]
+    async fn another_way_to_reach_a_machine_joins_its_live_session() {
+        let id = "7d2c8c5e-3f0b-4c39-9a57-5b8f2a6c1d10";
+        let (ssh, relay) = ("ssh://dev@office.invalid", "https://relay.invalid");
+        let row = |routes: &[&str]| -> Saved {
+            let routes: Vec<_> = routes
+                .iter()
+                .map(|origin| {
+                    let network = if *origin == ssh { "ssh" } else { "public" };
+                    serde_json::json!({
+                        "id": origin, "origin": origin, "network": network, "connect": *origin == relay
+                    })
+                })
+                .collect();
+            serde_json::from_value(serde_json::json!({
+                "id": id, "label": "Office", "paired_origin": ssh, "token": "test",
+                "connection_revision": 3, "revision": 3 + routes.len(), "routes": routes
+            }))
+            .unwrap()
+        };
+        let mut status = row(&[ssh]).status();
+        status.phase = Phase::Connected;
+        status.active_route = Some(ssh.into());
+        let (wake, seen) = watch::channel(remote::Wake::default());
+        let (updates, _open) = mpsc::channel(1);
+        let generation = install(id, ClientStore::default());
+        STATE.with_borrow_mut(|s| {
+            s.slots.get_mut(id).unwrap().remote = Some(Entry {
+                label: "Office".into(),
+                status,
+                pinned: false,
+                wake,
+                updates: updates.downgrade(),
+                ready: watch::channel(None).0,
+            })
+        });
+        let catalog = remote::Catalog {
+            entries: vec![row(&[ssh, relay])],
+            ..Default::default()
+        };
+        assert!(
+            reconcile_with(true, std::future::ready(Ok(catalog)))
+                .await
+                .ok
+        );
+        let mut late = row(&[ssh]).status();
+        late.phase = Phase::Connected;
+        late.active_route = Some(ssh.into());
+        let (routes, current) = super::super::with_live(id, |live| {
+            apply_remote(live, late).unwrap();
+            let status = &live.remote.as_ref().unwrap().status;
+            (status.routes.len(), live.generation)
+        })
+        .unwrap();
+        assert_eq!((routes, current), (2, generation));
+        assert_eq!(seen.borrow().catalog, 1);
+        let over_connect = || route_in_use(id, |route| route.connect);
+        assert!(reached_over_connect(id) && !reached_over_connect("absent"));
+        assert_eq!(over_connect(), Some(false));
+
+        let keeps = |edit| keeps_connection(id, &edit);
+        assert!(keeps(remote::CatalogEdit::RemoveRoute(relay.into())));
+        assert!(keeps(remote::CatalogEdit::LeaveConnect));
+        assert!(!keeps(remote::CatalogEdit::RemoveRoute(ssh.into())));
+        assert!(keeps(remote::CatalogEdit::Order(vec![
+            relay.into(),
+            ssh.into()
+        ])));
+        assert!(keeps(remote::CatalogEdit::Order(vec![
+            ssh.into(),
+            relay.into()
+        ])));
+        super::super::with_live(id, |live| {
+            live.remote.as_mut().unwrap().status.active_route = Some(relay.into());
+        });
+        assert_eq!(over_connect(), Some(true));
+        assert!(!keeps(remote::CatalogEdit::LeaveConnect));
+        assert!(keeps(remote::CatalogEdit::Order(vec![
+            ssh.into(),
+            relay.into()
+        ])));
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+        RESTORED.set(false);
+    }
+
     #[test]
     fn turning_an_environment_off_and_on_keeps_what_was_not_sent() {
         let id = "switched";
@@ -757,6 +1385,56 @@ mod tests {
             install(id, store);
             assert!(crate::drafts::snapshot().unwrap().contains("later"));
         }
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+    }
+
+    #[test]
+    fn a_fresh_online_check_wakes_only_the_same_enabled_relay_route_in_backoff() {
+        let id = "recent";
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "id":id,"label":"Office","paired_origin":"https://office.invalid","token":"test","revision":7,
+            "routes":[{"id":"https://office.invalid","origin":"https://office.invalid","network":"public","connect":true}]
+        })).unwrap();
+        let mut state = saved.status();
+        state.phase = Phase::Backoff;
+        let (wake, mut rx) = watch::channel(remote::Wake::default());
+        let (ready, _) = watch::channel(None);
+        install(id, ClientStore::default());
+        STATE.with_borrow_mut(|s| {
+            s.slots.get_mut(id).unwrap().remote = Some(Entry {
+                label: saved.label.clone(),
+                status: state,
+                pinned: false,
+                wake,
+                updates: mpsc::channel(1).0.downgrade(),
+                ready,
+            })
+        });
+        let set = |phase, enabled, relay| {
+            STATE.with_borrow_mut(|s| {
+                let entry = s.slots.get_mut(id).unwrap().remote.as_mut().unwrap();
+                entry.status.phase = phase;
+                entry.status.preferences.enabled = enabled;
+                entry.status.routes[0].connect = relay;
+            });
+        };
+        for (phase, enabled, relay, revision) in [
+            (Phase::Connected, true, true, 7),
+            (Phase::Blocked, true, true, 7),
+            (Phase::Connecting, true, true, 7),
+            (Phase::Backoff, false, true, 7),
+            (Phase::Backoff, true, false, 7),
+            (Phase::Backoff, true, true, 6),
+        ] {
+            set(phase, enabled, relay);
+            discovered_online(id, revision);
+            assert!(!rx.has_changed().unwrap());
+        }
+        set(Phase::Backoff, true, true);
+        discovered_online(id, 7);
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(rx.borrow_and_update().revision, 1);
+        assert_eq!(rx.borrow().restart, 0);
         STATE.with_borrow_mut(|s| s.slots.remove(id));
     }
 

@@ -24,7 +24,9 @@ pub(crate) mod background;
 mod checkpoints;
 mod connect;
 mod events;
+pub(crate) mod handoff;
 mod history;
+mod link_cards;
 mod permissions;
 mod projects;
 mod queue;
@@ -48,9 +50,9 @@ pub(crate) use events::TimelinePage;
 pub use queue::{Dispatch, Enqueued, NewMessage, Placement, QueuedMessage, QueuedTransition};
 pub(crate) use queue::{QueueMutation, RemovedMessage};
 pub(crate) use readers::TimelineReader;
-pub use tasks::{DelegatedTask, TaskUpdate};
+pub use tasks::{DelegatedTask, RemoteChild, TaskUpdate};
 pub use threads::UpdatedAt;
-pub(crate) use threads::{BranchName, Launch, ThreadInitialization};
+pub(crate) use threads::{BranchName, Launch, PEER_SESSION, ThreadInitialization};
 pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]
@@ -255,7 +257,7 @@ const THREAD_SELECT: &str =
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
            AND (threads.status = 'waiting_approval' OR json_extract(payload_json, '$.by_message'))
-         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, cloud
+         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, cloud, handoff
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -292,6 +294,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
         worktree_recovery: r.json_opt(32)?,
+        handoff: r.json_opt(43)?,
         worktree_setup: r.parsed_opt(33, WorktreeSetup::parse)?,
         branch: r.get(11)?,
         local_checkout_branch: r.get(35)?,
@@ -336,7 +339,9 @@ pub(crate) fn setup_in_progress(thread: &ThreadSummary) -> bool {
 fn setup_busy(tx: &rusqlite::Transaction<'_>, column: &str, id: &str) -> StoreResult<bool> {
     Ok(tx.query_row(
         &format!(
-            "SELECT EXISTS(SELECT 1 FROM threads WHERE {column}=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled','sparse_patterns_unavailable')))"
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE {column}=?1 AND
+            ((worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled','sparse_patterns_unavailable')))
+             OR json_extract(handoff,'$.phase') IN ('waiting','preparing','sending','checking')))"
         ),
         [id],
         |row| row.get::<_, bool>(0),
@@ -436,13 +441,15 @@ pub(super) fn bump_thread(
 
 #[cfg(test)]
 pub(crate) mod fixtures {
-    use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
-    use s1_protocol::item::ActionCode;
+    use s1_protocol::ids::{ProjectId, RequestId, TaskId, ThreadId};
+    use s1_protocol::item::{ActionCode, DelegationStatus};
     use s1_protocol::model::{Actor, CreationSource, PendingPermission};
     use s1_protocol::permission::PermissionMode;
-    use s1_protocol::task::InteractionMode;
+    use s1_protocol::task::{
+        CompletionWake, DelegationMode, InteractionMode, Isolation, ProviderOption,
+    };
 
-    use super::NewThread;
+    use super::{DelegatedTask, NewThread};
 
     pub(crate) fn new_thread(project_id: ProjectId) -> NewThread {
         NewThread {
@@ -457,6 +464,38 @@ pub(crate) mod fixtures {
             interaction_mode: InteractionMode::default(),
             created_by: Actor::default(),
             creation_source: CreationSource::default(),
+        }
+    }
+
+    pub(crate) fn delegated_task(parent: &ThreadId) -> DelegatedTask {
+        DelegatedTask {
+            remote_child: None,
+            remote_stop: None,
+            task_id: TaskId::new(),
+            parent_thread_id: parent.clone(),
+            parent_run_id: None,
+            child_thread_id: None,
+            title: "Review".into(),
+            task: "Review the auth flow".into(),
+            role: Some("review".into()),
+            isolation: Isolation::Worktree,
+            mode: DelegationMode::Async,
+            provider_instance_id: "codex".into(),
+            model: None,
+            options: vec![ProviderOption {
+                id: "reasoningEffort".into(),
+                value: "high".into(),
+            }],
+            runtime_mode: PermissionMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            status: DelegationStatus::Starting,
+            completion_wake: CompletionWake::Always,
+            completion_delivery: None,
+            summary: None,
+            client_request_id: Some("req-1".into()),
+            created_at: 1,
+            updated_at: 1,
+            completed_at: None,
         }
     }
 
@@ -495,6 +534,75 @@ mod tests {
             )
             .unwrap();
         (store, thread)
+    }
+
+    #[test]
+    fn a_departing_thread_cannot_dispatch_restart_or_roll_back_until_the_result_is_known() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let token = ClientMsgId::new();
+        let status = |state: &str| {
+            let encoded = serde_json::json!({"id":"test","environment_id":"peer","label":"work","phase":state});
+            store
+                .conn
+                .locked()
+                .execute(
+                    "UPDATE threads SET handoff=?1 WHERE thread_id=?2",
+                    params![encoded.to_string(), id.as_str()],
+                )
+                .unwrap();
+        };
+
+        for phase in ["preparing", "sending", "checking", "moved"] {
+            status(phase);
+            assert_eq!(
+                store
+                    .listed_threads(None, false)
+                    .unwrap()
+                    .iter()
+                    .any(|t| &t.thread_id == id),
+                phase != "moved"
+            );
+            assert_eq!(&store.thread(id).unwrap().thread_id, id);
+            assert!(
+                matches!(
+                    store.enqueue_message(id, &token, "late", 1),
+                    Err(StoreError::ThreadBusy)
+                ),
+                "{phase}"
+            );
+            assert!(
+                matches!(
+                    store.start_turn(id, &TurnId::new(), TurnTrigger::User, 2),
+                    Err(StoreError::ThreadBusy)
+                ),
+                "{phase}"
+            );
+            assert!(
+                matches!(store.roll_back(id, 0, None, 3), Err(StoreError::ThreadBusy)),
+                "{phase}"
+            );
+            if phase != "moved" {
+                assert!(matches!(
+                    store.delete_thread(id),
+                    Err(StoreError::ThreadBusy)
+                ));
+                assert!(matches!(
+                    store.remove_project(&thread.project_id),
+                    Err(StoreError::ThreadBusy)
+                ));
+            }
+        }
+        status("failed");
+        assert!(
+            store
+                .listed_threads(None, false)
+                .unwrap()
+                .iter()
+                .any(|t| &t.thread_id == id)
+        );
+        store.enqueue_message(id, &token, "here", 4).unwrap();
+        assert_eq!(store.queue_len(id).unwrap(), 1);
     }
 
     #[test]

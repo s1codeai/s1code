@@ -1,12 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
+import { paste, pixel } from "./paste";
 import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
 
 type Frame = { id: string; op: string; params: Record<string, unknown> };
 type Sent = { key: unknown; text: unknown; files: string[] };
 type Wire = { forward: () => void; refuse: (code: string, params?: object) => void; drop: () => Promise<void> };
-
-const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 async function intercept(page: Page, handle: (frame: Frame, wire: Wire) => void) {
   const sent: Sent[] = [];
@@ -43,15 +42,6 @@ function held() {
       else arrivals.push(resolve);
     }),
   };
-}
-
-async function paste(editor: Locator, name: string) {
-  await editor.locator("textarea").evaluate((input, [file, encoded]) => {
-    const data = new DataTransfer();
-    const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
-    data.items.add(new File([bytes], file, { type: "image/png" }));
-    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
-  }, [name, pixel]);
 }
 
 async function clear(page: Page, editor: Locator) {
@@ -305,7 +295,7 @@ test("two new chats start in parallel and a refused one returns to the composer"
   const rows = pendingChats(page);
   await expect(rows).toHaveCount(2);
   second.refuse("server_busy");
-  await expect(page.getByTestId("new-launch-error")).toContainText("The host is busy");
+  await expect(page.getByTestId("new-launch-error")).toContainText("This machine is busy");
   await expect(page.getByTestId("new-input")).toContainText("Parallel chat two");
   await expect(rows).toHaveCount(1);
   await page.getByTestId("new-launch-error").getByRole("button", { name: "Retry" }).click();
@@ -316,7 +306,7 @@ test("two new chats start in parallel and a refused one returns to the composer"
   await expect(rows).toHaveCount(1);
   await rows.click();
   await expect(page.getByTestId("new-input")).toContainText("Parallel chat one");
-  await expect(page.getByTestId("new-launch-error")).toContainText("The host is busy");
+  await expect(page.getByTestId("new-launch-error")).toContainText("This machine is busy");
   await clear(page, page.getByTestId("new-input"));
   await deleteThread(page, "Parallel chat two");
 });
@@ -413,6 +403,7 @@ test("a side question leaves the composer at once, comes back when refused and t
   await expect(side.getByRole("img", { name: "detail.png" }).filter({ visible: true })).toHaveCount(1);
   await expect.poll(() => sent).toEqual([{ key: expect.any(String), text: expect.stringContaining(question), files: ["detail.png"] }]);
   expect(sent[0].text).not.toContain("/side");
+  await expect(side.getByTestId("side-copy-answer")).toBeVisible();
   await expect(editor).toContainText("Meanwhile in the main chat");
   await clear(page, editor);
   await markDone(page, parent);
@@ -456,6 +447,7 @@ test("closing a side chat before the host confirms its first message keeps the c
   first.forward();
   await page.getByTestId("details-side").click();
   await expect(side.getByTestId(/bubble-text-/)).toHaveText(question);
+  await expect(side.getByTestId("side-copy-answer")).toBeVisible();
   expect(removed).toEqual([]);
   await markDone(page, parent);
 });

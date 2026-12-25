@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use futures::future::Fuse;
+use futures::{future::Fuse, stream::FuturesOrdered};
 use tokio::sync::{Notify, oneshot};
 
 use super::super::session::{Asked, Pulse, SessionHandle, Signs};
@@ -9,6 +9,7 @@ use super::*;
 const PROBE_INTERVAL: Duration = Duration::from_secs(20);
 const SLOW_LIMIT: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
+const SPARE_LIMIT: Duration = Duration::from_secs(5);
 const WAKE_LIMIT: Duration = Duration::from_secs(15);
 const RESUME_LIMIT: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_secs(1);
@@ -21,6 +22,7 @@ const ROUTE_RECHECK: Duration = Duration::from_secs(30);
 const ROUTE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const ROUTE_FAILURES: u32 = 2;
 const BETTER_ROUTE_TIMEOUT: Duration = Duration::from_millis(2500);
+const BETTER_SSH_TIMEOUT: Duration = Duration::from_secs(20);
 const BETTER_ROUTE_INTERVAL_MS: i64 = 60_000;
 const BETTER_ROUTE_COOLDOWN_MS: i64 = 300_000;
 
@@ -203,36 +205,35 @@ enum Upgrade {
     Unneeded,
     Unreachable,
     Refused,
+    Overtaken,
     Ready(Box<Lease>),
 }
 
-async fn better_route(client: &Http, entry: &mut Saved, route: &Route, base: &Base) -> Upgrade {
-    let Some(preferred) = entry.routes.first().filter(|p| p.id != route.id).cloned() else {
-        return Upgrade::Unneeded;
-    };
-    let checked = bounded(descriptor(client, &preferred.origin), BETTER_ROUTE_TIMEOUT).await;
-    let Some(desc) = checked.ok().filter(|desc| desc.environment_id == entry.id) else {
-        return Upgrade::Unreachable;
-    };
-    if renew(client, entry, &preferred).await.is_err() {
-        return Upgrade::Refused;
+struct Search {
+    due: i64,
+    ssh: bool,
+}
+
+impl Search {
+    fn begin(at_once: bool) -> Self {
+        let pause = if at_once { 0 } else { BETTER_ROUTE_INTERVAL_MS };
+        Self {
+            due: now() + pause,
+            ssh: at_once,
+        }
     }
-    let ready = Ready {
-        descriptor: desc,
-        ticket: None,
-    };
-    let catchup = Catchup {
-        base,
-        threads: Vec::new(),
-    };
-    match dial(client, entry, &preferred, &mut Hop::Ticket, ready, &catchup).await {
-        Ok(lease) => Upgrade::Ready(Box::new(lease)),
-        Err(_) => Upgrade::Refused,
+
+    fn rest(&mut self, pause: i64) {
+        *self = Self {
+            due: now() + pause,
+            ssh: false,
+        };
     }
 }
 
 pub(super) async fn describe_route(route: Route) -> Result<Descriptor, Failure> {
-    bounded(descriptor(&http()?, &route.origin), ROUTE_CHECK_TIMEOUT).await
+    route.check_forward()?;
+    bounded(descriptor(&http()?, route.address()), ROUTE_CHECK_TIMEOUT).await
 }
 
 pub(super) struct Monitor<'a> {
@@ -241,9 +242,11 @@ pub(super) struct Monitor<'a> {
     pub(super) descriptor_changed: Arc<Notify>,
     pub(super) pulse: Pulse,
     pub(super) wake: &'a mut watch::Receiver<Wake>,
+    pub(super) catalog: &'a mut u64,
     pub(super) entry: &'a mut Saved,
     pub(super) persisted: &'a mut Saved,
     pub(super) route: &'a Route,
+    pub(super) outrun: bool,
     pub(super) status: &'a mut Status,
     pub(super) updates: &'a mpsc::Sender<Update>,
 }
@@ -253,13 +256,30 @@ impl Monitor<'_> {
         mut self,
         describe: impl Fn(Route) -> C,
     ) -> Result<Option<Lease>, Failure> {
-        let mut next_route_check = now() + BETTER_ROUTE_INTERVAL_MS;
-        let mut restarts = self.wake.borrow().restart;
+        let mut search = Search::begin(self.outrun);
+        let (mut restarts, mut surveyed) = {
+            let wake = self.wake.borrow();
+            (wake.restart, wake.survey)
+        };
         let mut outstanding: Option<Probe> = None;
         loop {
+            let ahead = self.ahead();
             let Some(wait) = self.persist().await? else {
                 return Ok(None);
             };
+            if self.ahead() != ahead {
+                search = Search::begin(true);
+            }
+            if now() >= search.due {
+                match self.upgrade(search.ssh).await? {
+                    Upgrade::Ready(lease) => return Ok(Some(*lease)),
+                    Upgrade::Overtaken => (),
+                    Upgrade::Refused => search.rest(BETTER_ROUTE_COOLDOWN_MS),
+                    Upgrade::Unneeded | Upgrade::Unreachable => {
+                        search.rest(BETTER_ROUTE_INTERVAL_MS);
+                    }
+                }
+            }
             let mut probe = match outstanding.take() {
                 Some(probe) => probe,
                 None => {
@@ -267,8 +287,9 @@ impl Monitor<'_> {
                         return Ok(None);
                     };
                     if matches!(limit, WAKE_LIMIT | RESUME_LIMIT) {
-                        next_route_check = now();
+                        search.due = now();
                     }
+                    let limit = self.patience(limit);
                     let Some(probe) = Probe::ask(&self.handle, limit, self.pulse.signs()) else {
                         continue;
                     };
@@ -278,8 +299,12 @@ impl Monitor<'_> {
             self.check_owner().await?;
             match self.settle(&mut probe, &mut restarts, &describe).await? {
                 Settled::Described(desc) => {
+                    let ahead = self.ahead();
                     if !self.learn(*desc).await? {
                         return Ok(None);
+                    }
+                    if self.ahead() != ahead {
+                        search.due = now();
                     }
                 }
                 Settled::Answered => (),
@@ -290,16 +315,11 @@ impl Monitor<'_> {
                 }
                 Settled::Closed => return Ok(None),
             }
-            let client = http()?;
-            if now() >= next_route_check {
-                next_route_check = now()
-                    + match better_route(&client, self.entry, self.route, self.base).await {
-                        Upgrade::Ready(lease) => return Ok(Some(*lease)),
-                        Upgrade::Refused => BETTER_ROUTE_COOLDOWN_MS,
-                        Upgrade::Unneeded | Upgrade::Unreachable => BETTER_ROUTE_INTERVAL_MS,
-                    };
+            let survey = self.wake.borrow().survey;
+            if std::mem::replace(&mut surveyed, survey) != survey {
+                self.survey(&describe).await?;
             }
-            if let Err(failure) = renew(&client, self.entry, self.route).await {
+            if let Err(failure) = renew(&http()?, self.entry, self.route).await {
                 journal::note(
                     &self.entry.id,
                     format_args!("renewal failed failure={failure}"),
@@ -308,8 +328,140 @@ impl Monitor<'_> {
         }
     }
 
+    async fn survey<C: Future<Output = Result<Descriptor, Failure>>>(
+        &mut self,
+        describe: &impl Fn(Route) -> C,
+    ) -> Result<(), Failure> {
+        let spare = self
+            .entry
+            .routes
+            .iter()
+            .filter(|route| route.id != self.route.id && route.network != RouteNetwork::Ssh);
+        let checks = spare.map(|route| async {
+            let failure = self.same_host(describe(route.clone()).await).err();
+            (route.id.clone(), failure)
+        });
+        let checked = futures::future::join_all(checks).await;
+        if self.wake.borrow().catalog != *self.catalog {
+            return Ok(());
+        }
+        for (id, failure) in checked {
+            let known = self.status.outcomes.get(&id).and_then(|seen| seen.failure);
+            if known != Some(Failure::Authentication) {
+                let hop = Hop::Discovery;
+                self.status
+                    .outcomes
+                    .insert(id, RouteOutcome { hop, failure });
+            }
+        }
+        let update = Update::Remote(self.status.clone());
+        self.updates
+            .send(update)
+            .await
+            .map_err(|_| Failure::EndpointUnavailable)
+    }
+
+    fn ahead(&self) -> Vec<String> {
+        let better = self.entry.routes.iter();
+        better
+            .take_while(|better| better.id != self.route.id)
+            .map(|better| better.id.clone())
+            .collect()
+    }
+
+    async fn upgrade(&mut self, ssh: bool) -> Result<Upgrade, Failure> {
+        let client = http()?;
+        let mut wake = self.wake.clone();
+        let (catalog, restart) = (*self.catalog, wake.borrow().restart);
+        let overtaken = wake
+            .wait_for(|next| next.catalog != catalog || next.restart != restart || !next.online);
+        let found = tokio::select! {
+            found = self.climb(&client, ssh) => found,
+            _ = overtaken => Upgrade::Overtaken,
+        };
+        if self.status.switching.is_some() && !matches!(found, Upgrade::Ready(_)) {
+            self.show_switching(None).await;
+        }
+        Ok(found)
+    }
+
+    async fn climb(&mut self, client: &Http, ssh: bool) -> Upgrade {
+        let saved = self.entry.clone();
+        let better: Vec<_> = saved
+            .routes
+            .iter()
+            .take_while(|better| better.id != self.route.id)
+            .filter(|better| ssh || better.network != RouteNetwork::Ssh)
+            .filter(|better| saved.credential_for(better).is_some())
+            .collect();
+        let mut checks: FuturesOrdered<_> = better
+            .iter()
+            .map(|better| {
+                let limit = if better.network == RouteNetwork::Ssh {
+                    BETTER_SSH_TIMEOUT
+                } else {
+                    BETTER_ROUTE_TIMEOUT
+                };
+                bounded(reach_route(client, &saved, better, true, false), limit)
+            })
+            .collect();
+        let catchup = Catchup {
+            base: self.base,
+            threads: Vec::new(),
+        };
+        let mut found = Upgrade::Unneeded;
+        for route in better {
+            if route.network == RouteNetwork::Ssh {
+                self.show_switching(Some(&route.id)).await;
+            }
+            let Some(reached) = checks.next().await else {
+                break;
+            };
+            let mut hop = Hop::Discovery;
+            let opened = match reached {
+                Ok(reached) if reached.descriptor.environment_id == saved.id => {
+                    self.show_switching(Some(&route.id)).await;
+                    open_route(client, self.entry, &mut hop, reached, &catchup).await
+                }
+                Ok(_) => Err(Failure::IdentityMismatch),
+                Err(failure) => Err(failure),
+            };
+            let failure = match opened {
+                Ok(lease) => return Upgrade::Ready(Box::new(lease)),
+                Err(failure) => failure,
+            };
+            if hop != Hop::Discovery {
+                found = Upgrade::Refused;
+            } else if matches!(found, Upgrade::Unneeded) {
+                found = Upgrade::Unreachable;
+            }
+            let failure = Some(failure);
+            let outcome = RouteOutcome { hop, failure };
+            self.status.outcomes.insert(route.id.clone(), outcome);
+        }
+        found
+    }
+
+    async fn show_switching(&mut self, route: Option<&str>) {
+        self.status.switching = route.map(str::to_owned);
+        let update = Update::Remote(self.status.clone());
+        if self.updates.send(update).await.is_err() {
+            journal::note(
+                &self.entry.id,
+                format_args!("nobody follows the change of route"),
+            );
+        }
+    }
+
     async fn persist(&mut self) -> Result<Option<Duration>, Failure> {
+        let catalog = self.wake.borrow().catalog;
         let (entry, persisted) = (&mut *self.entry, &mut *self.persisted);
+        if catalog != *self.catalog {
+            let current = reread(entry, persisted).await?;
+            *self.catalog = catalog;
+            self.status.follow(entry);
+            return Ok(current.then_some(Duration::ZERO));
+        }
         let dirty = entry.routes != persisted.routes
             || entry.label != persisted.label
             || entry.ssh_targets != persisted.ssh_targets
@@ -323,22 +475,17 @@ impl Monitor<'_> {
             Ok(true) => {
                 *persisted = candidate.clone();
                 *entry = candidate;
-            }
-            Ok(false) => {
-                let current = load_report()
-                    .await?
-                    .entries
-                    .into_iter()
-                    .find(|saved| saved.id == entry.id);
-                if let Some(current) = current {
-                    if !current.preferences.enabled {
-                        return Ok(None);
-                    }
-                    *persisted = current.clone();
-                    *entry = current;
-                } else if persisted.revision > 0 {
+                self.status.follow(entry);
+                let update = Update::Remote(self.status.clone());
+                if self.updates.send(update).await.is_err() {
                     return Ok(None);
                 }
+            }
+            Ok(false) => {
+                if !reread(entry, persisted).await? {
+                    return Ok(None);
+                }
+                self.status.follow(entry);
             }
             Err(_) => return Ok(Some(Duration::from_secs(1))),
         }
@@ -360,6 +507,14 @@ impl Monitor<'_> {
                 woken.ok()?;
                 Some(self.woken(restarts))
             }
+        }
+    }
+
+    fn patience(&self, limit: Duration) -> Duration {
+        if self.entry.routes.len() > 1 {
+            limit.min(SPARE_LIMIT)
+        } else {
+            limit
         }
     }
 
@@ -413,11 +568,11 @@ impl Monitor<'_> {
                         return Ok(Settled::Closed);
                     }
                     let limit = self.woken(restarts);
-                    probe.vigil.tighten(limit);
+                    probe.vigil.tighten(self.patience(limit));
                     continue;
                 }
                 () = self.handle.slow_request() => {
-                    probe.vigil.tighten(SLOW_LIMIT);
+                    probe.vigil.tighten(self.patience(SLOW_LIMIT));
                     continue;
                 }
                 checked = &mut checking => probe.vigil.route_answered(self.same_host(checked)),
@@ -529,7 +684,10 @@ mod tests {
         passages: Passages,
         events: mpsc::UnboundedSender<ServerMessage>,
         wake: watch::Sender<Wake>,
+        status: watch::Sender<Status>,
         reachable: Result<(), Failure>,
+        checks: Option<mpsc::UnboundedSender<oneshot::Sender<Result<(), Failure>>>>,
+        spare: bool,
     }
 
     fn described() -> Descriptor {
@@ -616,7 +774,10 @@ mod tests {
             passages,
             events,
             wake: watch::channel(Wake::default()).0,
+            status: watch::channel(paired().status()).0,
             reachable: Ok(()),
+            checks: None,
+            spare: false,
         }
     }
 
@@ -632,28 +793,31 @@ mod tests {
 
         async fn until<T>(&mut self, work: impl Future<Output = T>) -> Result<T, Failure> {
             let home = tempfile::tempdir().unwrap();
-            let mut entry: Saved = serde_json::from_value(serde_json::json!({
-                "id": ENVIRONMENT, "label": "Host", "paired_origin": "https://host.invalid",
-                "token": "unit",
-                "routes": [{ "id": "https://host.invalid", "origin": "https://host.invalid", "network": "public" }]
-            }))
-            .unwrap();
+            let mut entry = paired();
+            if self.spare {
+                let mut spare = entry.routes[0].clone();
+                spare.id = "https://spare.invalid".into();
+                spare.origin.clone_from(&spare.id);
+                entry.routes.push(spare);
+            }
             let mut persisted = entry.clone();
             let mut status = entry.status();
             let route = entry.routes[0].clone();
             let (updates, mut seen) = mpsc::channel(64);
             let mut wake = self.wake.subscribe();
             let mut watched = Watched::new();
-            let reachable = self.reachable;
+            let (reachable, checks) = (self.reachable, self.checks.clone());
             let monitor = Monitor {
                 base: &Base::default(),
                 handle: self.inbox.probe_handle().unwrap(),
                 descriptor_changed: self.wire.descriptor_changed.clone(),
                 pulse: self.wire.pulse.clone(),
                 wake: &mut wake,
+                catalog: &mut 0,
                 entry: &mut entry,
                 persisted: &mut persisted,
                 route: &route,
+                outrun: false,
                 status: &mut status,
                 updates: &updates,
             };
@@ -663,8 +827,27 @@ mod tests {
                     _ = self.wire.serve(&mut self.inbox, &updates, &mut watched) => {
                         panic!("the connection closed by itself")
                     }
-                    _ = async { while seen.recv().await.is_some() {} } => unreachable!(),
-                    lost = monitor.run(|_| async move { reachable.map(|()| described()) }) => {
+                    () = async {
+                        while let Some(update) = seen.recv().await {
+                            if let Update::Remote(status) = update {
+                                self.status.send_replace(status);
+                            }
+                        }
+                    } => unreachable!(),
+                    lost = monitor.run(|_| {
+                        let asked = checks.as_ref().map(|checks| {
+                            let (answer, answered) = oneshot::channel();
+                            checks.send(answer).unwrap();
+                            answered
+                        });
+                        async move {
+                            let reached = match asked {
+                                Some(answered) => answered.await.unwrap(),
+                                None => reachable,
+                            };
+                            reached.map(|()| described())
+                        }
+                    }) => {
                         Err(lost.err().expect("the monitor only ends on a failure"))
                     }
                     done = work => Ok(done),
@@ -672,6 +855,15 @@ mod tests {
             };
             super::super::super::with_application_home(home.path().to_owned(), running).await
         }
+    }
+
+    fn paired() -> Saved {
+        serde_json::from_value(serde_json::json!({
+            "id": ENVIRONMENT, "label": "Host", "paired_origin": "https://host.invalid",
+            "token": "unit",
+            "routes": [{ "id": "https://host.invalid", "origin": "https://host.invalid", "network": "public" }]
+        }))
+        .unwrap()
     }
 
     async fn online(handle: &SessionHandle) {
@@ -713,6 +905,58 @@ mod tests {
         stirred: &[],
         woken: false,
     };
+
+    #[tokio::test(start_paused = true)]
+    async fn a_live_connection_learns_a_route_saved_by_someone_else_and_checks_it_on_request() {
+        let mut rig = rig(MBIT);
+        let (asked, mut checks) = mpsc::unbounded_channel();
+        rig.checks = Some(asked);
+        let (handle, wake) = (rig.handle.clone(), rig.wake.clone());
+        let mut status = rig.status.subscribe();
+        let relay = "https://relay.invalid";
+        rig.until(async move {
+            online(&handle).await;
+            let mut saved = paired();
+            saved.routes.push(Route {
+                connect: true,
+                credential_origin: Some(relay.into()),
+                id: relay.into(),
+                origin: relay.into(),
+                ..saved.routes[0].clone()
+            });
+            let credential = saved.credential.clone();
+            saved.alternates.insert(relay.into(), credential);
+            assert!(catalog::save(None, &mut saved, Some(0)).await.unwrap());
+            wake.send_modify(Wake::reread);
+            let learned = status
+                .wait_for(|seen| seen.routes.len() == 2)
+                .await
+                .unwrap();
+            assert_eq!(learned.routes[1].id, relay);
+            drop(learned);
+            wake.send_modify(Wake::survey);
+            let answer = checks.recv().await.unwrap();
+            answer.send(Err(Failure::Refused)).unwrap();
+            let checked = status.wait_for(|seen| seen.outcomes.contains_key(relay));
+            let outcomes = checked.await.unwrap().outcomes.clone();
+            assert_eq!(outcomes.len(), 1);
+            assert_eq!(outcomes[relay].failure, Some(Failure::Refused));
+
+            wake.send_modify(Wake::survey);
+            let answer = checks.recv().await.unwrap();
+            saved.routes.pop();
+            let before = Some(saved.revision);
+            assert!(catalog::save(before, &mut saved, Some(0)).await.unwrap());
+            wake.send_modify(Wake::reread);
+            answer.send(Ok(())).unwrap();
+            while status.borrow_and_update().routes.len() == 2 {
+                assert_eq!(status.borrow().outcomes, outcomes);
+                status.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_moving_upload_is_never_taken_for_a_dead_connection() {
@@ -960,15 +1204,14 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_wake_or_a_waiting_request_shortens_the_wait_on_a_dead_connection() {
-        for (name, limit, woken) in [
-            ("resume", RESUME_LIMIT, true),
-            (
-                "waiting request",
-                SLOW_LIMIT + Duration::from_secs(6),
-                false,
-            ),
+        let noticed = Duration::from_secs(6);
+        for (name, limit, woken, spare) in [
+            ("resume", RESUME_LIMIT, true, false),
+            ("waiting request", SLOW_LIMIT + noticed, false, false),
+            ("with another route", SPARE_LIMIT + noticed, false, true),
         ] {
             let mut rig = rig(2 * MBIT);
+            rig.spare = spare;
             let handle = rig.handle.clone();
             rig.passages.strike(Fault::Frozen);
             let wake = rig.wake.clone();

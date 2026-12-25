@@ -44,6 +44,8 @@ jobs:
       CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
       CLERK_JWT_AUDIENCE: ${{ vars.CLERK_JWT_AUDIENCE }}
       S1CODE_CLERK_CLIENT_ID: ${{ vars.S1CODE_CLERK_CLIENT_ID }}
+      S1CODE_RELAY_TUNNEL_CLEANUP_MODE: ${{ vars.S1CODE_RELAY_TUNNEL_CLEANUP_MODE }}
+      S1CODE_RELAY_LEGACY_TUNNEL_CLEANUP_MODE: ${{ vars.S1CODE_RELAY_LEGACY_TUNNEL_CLEANUP_MODE }}
       S1CODE_RELAY_HYPERDRIVE_ID: ${{ vars.S1CODE_RELAY_HYPERDRIVE_ID }}
     steps:
       - uses: actions/checkout@v5
@@ -53,6 +55,13 @@ jobs:
           cache: npm
           cache-dependency-path: infra/relay/package-lock.json
       - run: npm ci --ignore-scripts
+      - if: inputs.action != 'destroy'
+        run: npm run typecheck && npm test
+      - name: Inventory production tunnels before deployment
+        if: inputs.action == 'deploy' && inputs.stage == 'prod'
+        run: npm run tunnels:census -- prod
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - if: inputs.action != 'destroy'
         run: npm run migrate
         env:
@@ -64,6 +73,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           CLERK_WEBHOOK_SIGNING_SECRET: ${{ secrets.CLERK_WEBHOOK_SIGNING_SECRET }}
+      - name: Verify the installed trigger and database health
+        if: inputs.action == 'deploy'
+        run: node scripts/verify-deployment.ts ${{ inputs.stage }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Inventory production tunnels after deployment
+        if: inputs.action == 'deploy' && inputs.stage == 'prod'
+        run: npm run tunnels:census -- prod
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - if: inputs.action == 'destroy'
         run: npm run destroy -- --stage ${{ inputs.stage }} --yes --no-input
         env:

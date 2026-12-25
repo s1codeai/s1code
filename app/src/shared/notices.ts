@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { tn } from "../i18n/format";
 import { showNotice } from "../ui/TopNotice";
 import type { IconName } from "../ui/icons";
 
@@ -22,6 +23,25 @@ const copied: Record<CopiedThing, () => string> = {
 
 export function noticeCopied(what: CopiedThing) {
   showNotice({ kind: "copied", key: "copied", icon: "check", text: copied[what], parts: [{}] });
+}
+
+export function pairedNotice(name: string, view?: () => void) {
+  showNotice({
+    kind: "success", key: "computer", icon: "check", text: () => t("machines.bothConnected", { name }),
+    action: view ? () => t("machines.showComputer") : undefined, parts: [{ act: view }],
+  });
+}
+
+export function linkedNotice(source: string, target: string | undefined, both: boolean) {
+  const text = () => {
+    if (!target) return t("peer.linkedFrom", { source });
+    return both ? t("peer.linkedBoth", { source, target }) : t("peer.linked", { name: source, target });
+  };
+  showNotice({ kind: "success", key: "agentLink", icon: "check", text, parts: [{}] });
+}
+
+export function noticeImported(count: number) {
+  if (count > 0) showNotice({ kind: "success", key: "history", icon: "check", text: () => tn("welcome.importCount", count), parts: [{}] });
 }
 
 export function noticeFailed(text: () => string) {

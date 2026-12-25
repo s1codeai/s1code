@@ -203,7 +203,7 @@ impl Host for Browser {
         nsh_core::element::timer(time).boxed_local()
     }
     fn spawn(&self, task: LocalBoxFuture<'static, ()>) {
-        spawn(task);
+        crate::background::run(task);
     }
     fn now(&self) -> i64 {
         nsh_core::time::unix_ms() as i64

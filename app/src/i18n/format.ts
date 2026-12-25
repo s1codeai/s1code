@@ -54,13 +54,17 @@ export function joinDots(parts: string[]): string {
   return parts.join(` ${t("list.dot")} `);
 }
 
-export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = Date.now()): string {
+export function joinSentences(parts: string[]): string {
+  return parts.filter(Boolean).reduce((text, next) => !text || /[。！？]$/.test(text) ? text + next : `${text} ${next}`, "");
+}
+
+export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = Date.now(), dateStyle: "always" | "auto" = "auto"): string {
   const at = new Date(atMs);
   const now = new Date(nowMs);
   const tag = locale();
   const time = new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit", hour12: mode === "12h" }).format(at);
-  if (at.toDateString() === now.toDateString()) return time;
-  const sameYear = at.getFullYear() === now.getFullYear();
+  if (dateStyle === "auto" && at.toDateString() === now.toDateString()) return time;
+  const sameYear = dateStyle === "auto" && at.getFullYear() === now.getFullYear();
   const date = new Intl.DateTimeFormat(tag, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" }).format(at);
   return t("time.dateTime", { date, time });
 }

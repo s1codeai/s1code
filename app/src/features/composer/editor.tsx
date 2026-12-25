@@ -294,7 +294,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     choose: (entry) => {
       const active = mention();
       if (!active) return;
-      if (entry.kind === "model" || entry.kind === "thread" || entry.kind === "file") {
+      if (entry.kind === "model" || entry.kind === "machine" || entry.kind === "thread" || entry.kind === "file") {
         session.run(insertMention(active.range, mentionId(entry.token), mentionLabel(entry.token, entry.label)));
       } else if (entry.token) {
         session.run(insertMention(active.range, invocationId(entry.kind, entry.token), entry.token));

@@ -153,6 +153,36 @@ async fn stalled_clone_is_visible_in_snapshots_and_can_be_cancelled_and_retried(
 }
 
 #[tokio::test]
+async fn a_new_clone_is_known_before_its_project_appears() {
+    let temp = tempfile::tempdir().unwrap();
+    let params = start(&temp.path().join("missing"), &temp.path().join("copy"));
+    let engine = Engine::new(
+        std::sync::Arc::new(Store::open_in_memory().unwrap()),
+        common::fake_launcher(Duration::ZERO),
+        "clone",
+    );
+    let mut events = engine.hub().subscribe_env();
+    let request = Request::new::<ProjectCloneStart>("start", &params).unwrap();
+    engine.handle(&request).await.unwrap();
+    let mut cloning = false;
+    loop {
+        match events.recv().await.unwrap().env_event() {
+            Some(EnvEvent::ProjectClonesChanged { clones }) => {
+                cloning = clones
+                    .iter()
+                    .any(|clone| clone.project_id == params.project_id);
+            }
+            Some(EnvEvent::ProjectUpserted { project }) => {
+                assert_eq!(project.project_id, params.project_id);
+                break;
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert!(cloning);
+}
+
+#[tokio::test]
 async fn clone_rejects_nonempty_folders_and_removes_failed_snapshots_with_the_project() {
     let temp = tempfile::tempdir().unwrap();
     let destination = temp.path().join("target");

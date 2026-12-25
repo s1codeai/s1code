@@ -7,10 +7,12 @@ import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Txt } from "../../ui/Txt";
 import { errorStatus } from "../../ui/Status";
-import { Row } from "../settings/rows";
+import { Row, settingText } from "../settings/rows";
 import { defaultDeviceName } from "./actions";
-import { cloudEntry, refreshCloudEnvironments } from "./CloudRows";
+import { refreshAccountMachines } from "./accountMachines";
 import { relayStatus, type RelayAvailability } from "./map/relayAvailability";
+
+const cloudEntry = (env: ConnectEnvironmentView) => settingText("connect.title", { scope: env.envId, label: env.label });
 
 export function CloudRow(props: { env: ConnectEnvironmentView; availability?: RelayAvailability }) {
   const busy = signal(false);
@@ -23,7 +25,7 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
       const result = await connectEnvironment(props.env.envId, defaultDeviceName());
       if (result.ok) {
         waiting.set(null);
-        refreshCloudEnvironments();
+        refreshAccountMachines();
       } else if (result.code === "approvalPending") waiting.set(result.detail ?? "");
       else error.set(failureText(result.code));
     } catch {

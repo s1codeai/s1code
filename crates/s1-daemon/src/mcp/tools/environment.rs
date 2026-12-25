@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use super::Context;
 use super::text::cut_graphemes;
-use crate::mcp::LOCAL_ENVIRONMENT;
 use crate::mcp::error::{ToolResult, ensure_local};
 
 const INSTRUCTIONS_LIMIT: usize = 4000;
@@ -38,7 +37,7 @@ pub struct WritingStylePatch {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Environment {
-    environment_id: &'static str,
+    environment_id: String,
     label: String,
     server_version: &'static str,
     platform: Platform,
@@ -95,7 +94,7 @@ impl Preferences {
 pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<Environment> {
     ensure_local(args.environment_id.as_deref())?;
     Ok(Environment {
-        environment_id: LOCAL_ENVIRONMENT,
+        environment_id: crate::mcp::host_id(),
         label: cx.engine.name(),
         server_version: crate::service::update::VERSION,
         platform: Platform {

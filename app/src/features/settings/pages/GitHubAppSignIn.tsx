@@ -14,7 +14,7 @@ import { Button } from "../../../ui/Button";
 import { RowEnd } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { errorStatus } from "../../../ui/Status";
-import { Row, settingText } from "../rows";
+import { Row, settingText, type SettingEntry } from "../rows";
 import { CopyButton } from "../../../shared/CopyButton";
 
 export const githubAppEntry = settingText("settings.githubApp.name", { aliases: ["settings.githubApp.signIn"], keywords: ["GitHub", "device code"] });
@@ -58,7 +58,7 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
   );
 }
 
-export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; account?: string | null; onChanged: () => void }) {
+export function GitHubAppSignIn(props: { envId: string; entry: SettingEntry; signedIn: boolean; account?: string | null; onChanged: () => void }) {
   const prompt = signal<AppDevicePromptView | null>(null);
   const error = signal<AppSignInView | null>(null);
   const failure = () => {
@@ -97,7 +97,7 @@ export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; accou
       : t("settings.githubApp.rateLimit");
   };
   return (
-    <Row entry={githubAppEntry} testID="settings-github-app" description={summary()}
+    <Row entry={props.entry} title={githubAppEntry.label()} testID="settings-github-app" description={summary()}
       status={errorStatus(failure(), { testID: "github-app-error" })} detail={
       <View class="gap-2">
         <If when={prompt()}>{(value) => <DevicePrompt prompt={value()} />}</If>

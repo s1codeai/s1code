@@ -1,13 +1,15 @@
 import { effect, signal, untracked, type ViewRef } from "nsh";
+import { latest } from "../../lib/reactive";
 import { revealAndFocus } from "../../lib/input";
 import { setSettingsTarget } from "../environments/target";
 import {
-  setSettingsOpen, setSettingsPage, setSettingsSubpage, settingsSubpage, type SettingsPage, type SettingsSubpage,
+  narrowNav, setSettingsOpen, setSettingsPage, setSettingsSubpage, settingsSubpage, type SettingsPage, type SettingsSubpage,
 } from "../../shared/dialogs";
 import type { SettingEntry } from "./rows";
 
 export const query = signal("");
-export const narrowNav = signal(true);
+export { narrowNav };
+export const searchCursor = signal<string | null>(null);
 export const targetRow = signal<string | null>(null);
 export const returnFocus = signal<string | null>(null);
 let origin: { id: string; query: string } | null = null;
@@ -20,18 +22,17 @@ export function lightRow(id: string) {
   left.set(false);
 }
 
-export function leaveRow(id: string) {
-  if (untracked(litRow) === id) left.set(true);
-}
 
 export function updateSearch(value: string) {
   returnFocus.set(null);
   targetRow.set(null);
+  searchCursor.set(null);
   query.set(value);
 }
 
 export function openSetting(page: SettingsPage, row?: string, from?: string, subpage: SettingsSubpage | null = null) {
-  if (from) origin = { id: from, query: row ? query() : "" };
+  origin = from ? { id: from, query: row ? query() : "" } : null;
+  searchCursor.set(null);
   returnFocus.set(null);
   narrowNav.set(false);
   left.set(false);
@@ -41,7 +42,9 @@ export function openSetting(page: SettingsPage, row?: string, from?: string, sub
 }
 
 export function openSettingEntry(page: SettingsPage, entry: SettingEntry, from?: string) {
+  if (entry.envId) setSettingsTarget(entry.envId);
   openSetting(page, entry.id, from, entry.subpage);
+  entry.run?.();
 }
 
 export function openSubpage(next: SettingsSubpage | null) {
@@ -66,13 +69,17 @@ export function leaveSubpage(): boolean {
   return true;
 }
 
-export function openMachine(envId: string) {
+function openFor(envId: string, page: SettingsPage) {
   setSettingsTarget(envId);
-  openSetting("machines");
+  openSetting(page);
   setSettingsOpen(true);
 }
 
+export const openMachine = (envId: string) => openFor(envId, "machines");
+export const openMachineAgents = (envId: string) => openFor(envId, "agents");
+
 export function openProjectSettings(envId: string, projectId: string) {
+  setSettingsTarget(envId);
   openSetting("projects", undefined, undefined, { kind: "project", envId, projectId });
   setSettingsOpen(true);
 }
@@ -91,11 +98,13 @@ export function backToSettingsNav() {
 }
 
 export function closeSettings() {
+  const subpage = settingsSubpage();
+  if (subpage?.kind === "agent" && subpage.action) setSettingsSubpage({ kind: "agent", id: subpage.id });
   query.set("");
+  searchCursor.set(null);
   origin = null;
   returnFocus.set(null);
   targetRow.set(null);
-  narrowNav.set(true);
   setSettingsOpen(false);
 }
 
@@ -104,13 +113,42 @@ export function initialFocusIndex<T>(items: T[], target: string | null, id: (ite
   return index < 0 ? undefined : index;
 }
 
+const contentHeight = signal(0);
+export const settingsHeightChanged = (height: number) => contentHeight.set(height);
+
 export function focusOnRequest(id: () => string, request: () => string | null) {
   const view = signal<ViewRef | undefined>(undefined);
+  const measure = latest();
   let handled: ViewRef | undefined;
   effect(() => {
     const target = request() === id() ? view() : undefined;
-    if (target && target !== handled) revealAndFocus(target);
-    handled = target;
+    if (!target) {
+      handled = undefined;
+      return;
+    }
+    if (request === litRow) contentHeight();
+    const current = measure();
+    void target.measure().then((bounds) => {
+      if (!current() || !bounds) return;
+      if (target !== handled) revealAndFocus(target);
+      else target.reveal({ vertical: "nearest", animated: false });
+      handled = target;
+    });
+    return () => { measure(); };
   });
   return (ref: ViewRef) => view.set(ref);
+}
+
+export function litTarget(id: () => string) {
+  const focus = focusOnRequest(id, litRow);
+  let row: ViewRef | undefined;
+  return {
+    ref: (view: ViewRef) => {
+      row = view;
+      focus(view);
+    },
+    onBlur: () => void row?.measure().then((bounds) => {
+      if (bounds && untracked(litRow) === id()) left.set(true);
+    }),
+  };
 }

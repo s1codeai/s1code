@@ -21,7 +21,7 @@ mod proof;
 mod tunnel;
 mod tunnel_policy;
 
-use s1_protocol::connect::{Link, Runtime};
+use s1_protocol::connect::{Link, PROVISIONING_LIMIT, Runtime};
 
 pub(super) struct Host {
     binding: Binding,
@@ -32,6 +32,7 @@ pub(super) struct Host {
     status: watch::Sender<TunnelStatus>,
     revision: watch::Sender<String>,
     pub(super) gate: Mutex<()>,
+    recheck: tokio::sync::Notify,
     http: reqwest::Client,
 }
 
@@ -212,6 +213,7 @@ impl Host {
             addr,
             http,
             gate: Mutex::default(),
+            recheck: tokio::sync::Notify::new(),
             revision: watch::Sender::new(uuid::Uuid::new_v4().to_string()),
             change: watch::Sender::new(link),
             status: watch::Sender::new(TunnelStatus::Starting),
@@ -281,6 +283,12 @@ impl Host {
             .map(|l| l.endpoint.http_base_url.clone())
     }
 
+    pub(super) fn online_endpoint(&self) -> Option<String> {
+        (*self.status.borrow() == TunnelStatus::Online)
+            .then(|| self.endpoint())
+            .flatten()
+    }
+
     fn platform() -> (&'static str, &'static str) {
         let os = match std::env::consts::OS {
             "macos" => "darwin",
@@ -308,7 +316,7 @@ impl Host {
             .change
             .borrow()
             .as_ref()
-            .is_some_and(|link| link.relay_issuer == relay)
+            .is_some_and(|link| !link.disabled && link.relay_issuer == relay)
         {
             return Err(ErrorCode::AlreadyExists.into());
         }
@@ -338,6 +346,7 @@ impl Host {
         let link: Link = receive(
             self.http
                 .post(format!("{relay}/v1/client/environment-links"))
+                .timeout(PROVISIONING_LIMIT)
                 .bearer_auth(bearer)
                 .json(&json!({"proof":proof,"managedTunnelsEnabled":true})),
         )
@@ -437,17 +446,18 @@ impl Host {
         let store = engine.store();
         let changed = !matches!(action, HostAction::Status);
         match action {
-            HostAction::Status => (),
+            HostAction::Status => {
+                self.enrollment.look_now();
+                self.recheck.notify_waiters();
+            }
             HostAction::ConfirmUnlink { relay } => {
-                let ok = self
-                    .change
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|l| l.disabled && l.relay_issuer == relay);
-                if !ok {
-                    return Err(invalid());
+                let held = self.change.borrow().clone();
+                if let Some(link) = held {
+                    if !link.disabled || link.relay_issuer != relay {
+                        return Err(invalid());
+                    }
+                    self.save(None)?;
                 }
-                self.save(None)?;
             }
             HostAction::Link { relay, bearer } => {
                 self.link(engine, origin, &relay, &bearer).await?
@@ -549,13 +559,13 @@ impl Host {
                 None => {
                     let grant = origin.grant(
                         engine,
-                        &Grants::standard(),
+                        &Grants::owner(),
                         &PairOptions {
                             ttl_seconds: Some(if wait { 600 } else { 120 }),
                             label: Some("S1 Connect".into()),
                             ..PairOptions::default()
                         },
-                        Some((&key, wait)),
+                        super::GrantKind::Connect(&key, wait),
                     )?;
                     (grant.code, grant.expires_at)
                 }

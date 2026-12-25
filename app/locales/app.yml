@@ -104,6 +104,10 @@ env.local:
   en: "This Mac"
   zh-CN: "本机"
 
+env.webHost:
+  en: "Host computer"
+  zh-CN: "宿主机"
+
 env.thisPC:
   en: "This PC"
   zh-CN: "此电脑"
@@ -369,8 +373,8 @@ attachment.open:
   zh-CN: "打开 %{name}"
 
 attachment.rejected.unsupportedType:
-  en: "The host can't receive %{name}. Update s1code there, then try again."
-  zh-CN: "主机无法接收 %{name}，请先更新主机上的 s1code。"
+  en: "This machine can't receive %{name}. Update s1code there, then try again."
+  zh-CN: "这台机器无法接收 %{name}，请先更新上面的 s1code。"
 
 attachment.rejected.folder:
   en: "%{name} is a folder. Attach the files inside it instead."
@@ -405,12 +409,12 @@ attachment.rejected.persistFailed:
   zh-CN: "无法保存 %{name}。"
 
 attachment.rejected.diskFull:
-  en: "The host's disk is full. Free some space, then try again."
-  zh-CN: "主机磁盘已满，请清理空间后重试。"
+  en: "This machine's disk is full. Free some space, then try again."
+  zh-CN: "这台机器的磁盘已满，请清理空间后重试。"
 
 attachment.rejected.quota:
-  en: "Too many unsent attachments on the host. Send or remove some, then try again."
-  zh-CN: "主机上未发送的附件太多，请先发送或移除一些再重试。"
+  en: "Too many unsent attachments on this machine. Send or remove some, then try again."
+  zh-CN: "这台机器上未发送的附件太多，请先发送或移除一些再重试。"
 
 plan.proposed:
   en: "Plan"
@@ -612,6 +616,18 @@ list.dot:
   en: "·"
   zh-CN: "·"
 
+list.drag:
+  en: "Drag to reorder"
+  zh-CN: "拖动调整顺序"
+
+list.order:
+  en: "Order of %{name}"
+  zh-CN: "%{name} 的顺序"
+
+list.place:
+  en: "%{place} of %{count}"
+  zh-CN: "第 %{place} 个，共 %{count} 个"
+
 delegation.group.one:
   en: "%{count} subagent"
   zh-CN: "%{count} 个子智能体"
@@ -681,8 +697,8 @@ system.interrupted:
   zh-CN: "已中断，Agent 尚未完成"
 
 system.restartContinuation:
-  en: "Resumed after the daemon restarted"
-  zh-CN: "守护进程重启后已继续对话"
+  en: "Resumed after s1code restarted"
+  zh-CN: "s1code 重启后已继续对话"
 
 system.agentExited:
   en: "The agent exited"
@@ -1185,6 +1201,10 @@ failure.unknownThread:
   en: "This chat is no longer available"
   zh-CN: "这个对话已不可用"
 
+failure.terminalStart:
+  en: "Couldn’t start a terminal. Check the shell and workspace folder on the computer running this chat."
+  zh-CN: "终端启动失败。请在运行此对话的电脑上检查 Shell 和工作目录。"
+
 failure.generic:
   en: "Something went wrong"
   zh-CN: "出了点问题"
@@ -1244,6 +1264,10 @@ new.project:
 new.addProject:
   en: "Add project"
   zh-CN: "添加项目"
+
+new.addProjectOn:
+  en: "Add a project on %{name}"
+  zh-CN: "在 %{name} 上添加项目"
 
 addProject.title:
   en: "New project"
@@ -1741,24 +1765,24 @@ connection.offline:
   zh-CN: "已断开，正在重连"
 
 connection.daemonMissing:
-  en: "s1-daemon not found"
-  zh-CN: "找不到 s1-daemon"
+  en: "s1code's background service is missing. Reinstall s1code."
+  zh-CN: "找不到 s1code 的后台服务，请重新安装 s1code。"
 
 connection.daemonStartFailed:
-  en: "Could not start s1-daemon"
-  zh-CN: "无法启动 s1-daemon"
+  en: "Could not start s1code's background service"
+  zh-CN: "无法启动 s1code 的后台服务"
 
 connection.daemonStartTimeout:
-  en: "Timed out waiting for the local daemon to start."
-  zh-CN: "等待本机 Daemon 启动超时。"
+  en: "s1code's background service took too long to start."
+  zh-CN: "s1code 的后台服务启动超时。"
 
 connection.daemonBusy:
-  en: "Another process is using this computer's daemon. Check for another copy of s1code."
-  zh-CN: "本机 Daemon 正被其他进程占用，请检查是否还在运行另一份 s1code。"
+  en: "Another copy of s1code is using this computer. Close it, then try again."
+  zh-CN: "另一份 s1code 正在使用这台电脑，请关闭它后重试。"
 
 connection.daemonUnreachable:
-  en: "Cannot connect to the local daemon."
-  zh-CN: "无法连接本机 Daemon。"
+  en: "Cannot connect to s1code's background service."
+  zh-CN: "无法连接 s1code 的后台服务。"
 
 desktop.show:
   en: "Show s1code"
@@ -1777,16 +1801,16 @@ desktop.quitAllTitle:
   zh-CN: "停止本机任务并退出？"
 
 desktop.quitAllBody:
-  en: "This stops active agents and closes terminals on this computer. Other devices will lose access to this daemon. Tasks on remote computers will continue."
-  zh-CN: "将停止本机正在运行的智能体并关闭终端，其他设备也将与本机 Daemon 断开。远程电脑上的任务会继续运行。"
+  en: "This stops active agents and closes terminals on this computer. Other devices can no longer reach it. Tasks on remote computers will continue."
+  zh-CN: "将停止本机正在运行的智能体并关闭终端，其他设备也无法再连接本机。远程电脑上的任务会继续运行。"
 
 connection.protocolMismatch:
-  en: "Incompatible protocol versions. Update the older client or daemon on its machine."
-  zh-CN: "协议版本不兼容。请在相应机器上更新版本较旧的客户端或 Daemon。"
+  en: "The two s1code versions don't work together. Update the older one."
+  zh-CN: "两边的 s1code 版本不兼容，请更新较旧的一边。"
 
 connection.daemonUpdateRequired:
-  en: "This machine needs a daemon update."
-  zh-CN: "此机器需要更新 Daemon。"
+  en: "s1code on this machine needs an update."
+  zh-CN: "这台机器上的 s1code 需要更新。"
 
 connection.clientUpdateRequired:
   en: "Update this app to connect to this machine."
@@ -1801,8 +1825,8 @@ notify.approvalBody:
   zh-CN: "%{thread} · %{subject}"
 
 failure.disconnected:
-  en: "Not connected to the daemon"
-  zh-CN: "未连接到 Daemon"
+  en: "Not connected. Try again in a moment."
+  zh-CN: "没有连接上，请稍后再试。"
 failure.requestTimeout:
   en: "No answer in time. Try again."
   zh-CN: "没有及时响应，请重试。"
@@ -1841,16 +1865,16 @@ delivery.uploadingPercent:
   zh-CN: "正在上传 %{percent}%"
 
 delivery.sending:
-  en: "Waiting for host to confirm"
-  zh-CN: "等待主机确认"
+  en: "Sending…"
+  zh-CN: "正在发送…"
 
 delivery.accepted:
-  en: "Received by host"
-  zh-CN: "主机已接收"
+  en: "Delivered"
+  zh-CN: "已送达"
 
 delivery.unconfirmed:
-  en: "Delivery unconfirmed"
-  zh-CN: "送达状态未知"
+  en: "May not have been delivered"
+  zh-CN: "可能没有送达"
 
 delivery.rejected:
   en: "Not sent"
@@ -1869,12 +1893,12 @@ delivery.retry:
   zh-CN: "重新投递"
 
 new.unknown:
-  en: "The host may have created this chat. Check the sidebar before starting another."
-  zh-CN: "主机可能已创建对话，请先在侧栏核对。"
+  en: "The chat may already exist on that machine. Check the sidebar before starting another."
+  zh-CN: "那台机器可能已创建对话，请先在侧栏核对。"
 
 failure.serverBusy:
-  en: "The host is busy. Try again in a moment."
-  zh-CN: "主机繁忙，请稍后重试。"
+  en: "This machine is busy. Try again in a moment."
+  zh-CN: "这台机器正忙，请稍后重试。"
 
 failure.threadBusy:
   en: "The chat is still running"
@@ -1969,8 +1993,8 @@ failure.invalidSetting:
   zh-CN: "这个值无效"
 
 failure.restartUnsupported:
-  en: "This daemon was started by hand, so restart it where you started it"
-  zh-CN: "这个 Daemon 是手动启动的，请在启动它的地方重启"
+  en: "s1code was started by hand here, so restart it where you started it"
+  zh-CN: "这里的 s1code 是手动启动的，请在启动它的地方重启"
 
 failure.updateUnsupported:
   en: "This machine can't update itself. Update it where it was installed"
@@ -2089,8 +2113,8 @@ settings.env.online:
   zh-CN: "在线"
 
 settings.env.restart:
-  en: "Restart daemon"
-  zh-CN: "重启 Daemon"
+  en: "Restart background service"
+  zh-CN: "重启后台服务"
 
 settings.env.reveal:
   en: "Show in Finder"
@@ -2331,6 +2355,14 @@ settings.commit.customPlaceholder:
 settings.results:
   en: "Results"
   zh-CN: "结果"
+
+settings.saveDeviceFailed:
+  en: "This device couldn't save the change. The previous setting is still in use."
+  zh-CN: "此设备未能保存更改，仍在使用原设置。"
+
+settings.clearSearch:
+  en: "Clear settings search"
+  zh-CN: "清空设置搜索"
 
 settings.search:
   en: "Search settings"
@@ -5250,6 +5282,9 @@ git.action.generate:
 git.action.error.indexLocked:
   en: "Git's index is locked. Wait for other Git operations to finish, then try again."
   zh-CN: "Git 索引已锁定。请在其他 Git 操作完成后重试。"
+git.action.error.identity:
+  en: "This machine has no Git name and email yet. Ask the agent to set them, then commit again."
+  zh-CN: "这台机器还没有设置 Git 的姓名和邮箱。让智能体帮你设置好，再提交一次。"
 git.action.error.noChanges:
   en: "Staging found no changes."
   zh-CN: "没有可提交的改动。"
@@ -6198,6 +6233,10 @@ usage.modelSpeed:
   en: "Model output speed"
   zh-CN: "模型输出速度"
 
+usage.noSpeed:
+  en: "No timed responses in this period. Try a longer date range."
+  zh-CN: "这段时间没有记录回复耗时，试试更长的时间范围。"
+
 usage.trend:
   en: "Usage trend"
   zh-CN: "用量趋势"
@@ -6319,8 +6358,8 @@ settings.provider.unavailable:
   zh-CN: "不可用"
 
 settings.provider.available:
-  en: "Available"
-  zh-CN: "可用"
+  en: "Ready to use"
+  zh-CN: "可以使用"
 
 settings.provider.signInUnchecked:
   en: "Installed · Could not verify sign-in"
@@ -6341,6 +6380,10 @@ settings.provider.customEndpoint:
 settings.provider.deepSeekAuth:
   en: "Set DEEPSEEK_API_KEY in Environment variables or in the configured DSH_HOME."
   zh-CN: "请在环境变量或配置的 DSH_HOME 中设置 DEEPSEEK_API_KEY。"
+
+settings.provider.terminalInstall:
+  en: "Press Enter to accept each step."
+  zh-CN: "每一步按回车确认即可。"
 
 settings.provider.terminalSignIn:
   en: "Choose with the arrow keys and Enter. This closes by itself when you're done."
@@ -6518,8 +6561,8 @@ settings.registry.empty:
   zh-CN: "没有匹配的智能体"
 
 settings.registry.disconnected:
-  en: "Not connected to the daemon."
-  zh-CN: "未连接到 Daemon。"
+  en: "Not connected to this machine."
+  zh-CN: "没有连接到这台机器。"
 
 settings.registry.unavailable:
   en: "The ACP Registry is unavailable."
@@ -6538,8 +6581,8 @@ settings.registry.requiresRunner:
   zh-CN: "需要 %{runner}"
 
 settings.registry.runnerUnavailable:
-  en: "Could not find the package manager in the daemon's PATH."
-  zh-CN: "Daemon 的 PATH 中找不到所需的包管理器。"
+  en: "This agent needs a package manager that s1code can't find on this machine."
+  zh-CN: "这个智能体需要的包管理器在这台机器上找不到。"
 
 settings.registry.downloadFailed:
   en: "Could not download this version."
@@ -6585,9 +6628,13 @@ route.public:
   en: "Internet"
   zh-CN: "公网"
 
+route.ssh:
+  en: "SSH"
+  zh-CN: "SSH"
+
 route.via:
   en: "Connected via %{network}"
-  zh-CN: "已通过%{network}连接"
+  zh-CN: "已连接 · %{network}"
 
 connection.available:
   en: "Not connected"
@@ -6606,20 +6653,20 @@ remote.failure.unreachable:
   zh-CN: "无法连接到该机器"
 
 remote.failure.relay:
-  en: "Relay unavailable"
-  zh-CN: "中继不可用"
+  en: "S1 Connect can’t be reached right now"
+  zh-CN: "暂时连不上 S1 Connect"
 
 remote.failure.permission:
   en: "Permission denied"
   zh-CN: "没有权限"
 
 remote.failure.refused:
-  en: "The host refused the connection"
-  zh-CN: "主机拒绝了连接"
+  en: "The machine refused the connection"
+  zh-CN: "机器拒绝了连接"
 
 remote.failure.dns:
-  en: "Host name not found"
-  zh-CN: "找不到主机名"
+  en: "Address not found"
+  zh-CN: "找不到这个地址"
 
 remote.failure.tls:
   en: "Secure connection failed"
@@ -6634,8 +6681,8 @@ remote.failure.clockSkew:
   zh-CN: "两台机器的时间相差过大"
 
 remote.failure.approvalPending:
-  en: "Waiting for approval on the host"
-  zh-CN: "等待宿主机批准"
+  en: "Waiting for approval on that machine"
+  zh-CN: "等待那台机器批准"
 
 remote.failure.invalidResponse:
   en: "Unexpected response from the machine"
@@ -6646,12 +6693,12 @@ failure.unknownEnvironment:
   zh-CN: "该机器已不再配对"
 
 failure.learnedEnvironmentRoute:
-  en: "This route is advertised by the host"
-  zh-CN: "此路由由主机公布"
+  en: "This connection was found automatically"
+  zh-CN: "这种连接方式是自动发现的"
 
 failure.lastEnvironmentRoute:
-  en: "Keep at least one paired route for this machine"
-  zh-CN: "此机器至少需要保留一条配对路由"
+  en: "Keep at least one way to reach this machine"
+  zh-CN: "至少保留一种连接这台机器的方式"
 
 failure.pairingExpired:
   en: This pairing code has expired or was already used
@@ -6662,8 +6709,12 @@ failure.invalidPairingLink:
   zh-CN: "这不是有效的配对链接"
 
 failure.remoteAuthentication:
-  en: "The pairing code is invalid, expired, or revoked. Create a new one on the host."
-  zh-CN: "配对码无效、已过期或已被撤销，请在宿主机上重新生成。"
+  en: "This code is invalid, expired or already used. Create a new one on the other machine."
+  zh-CN: "这个码无效、已过期或已被使用，请在另一台机器上重新生成。"
+
+failure.connectSignedOut:
+  en: "Sign in to S1 Connect again."
+  zh-CN: "请重新登录 S1 Connect。"
 
 failure.environmentMismatch:
   en: "A different machine answers at this address"
@@ -6678,8 +6729,8 @@ failure.insufficientScope:
   zh-CN: "此设备无权执行该操作"
 
 failure.localOwnerRequired:
-  en: "Only the host machine can do that"
-  zh-CN: "只有宿主机本身能执行该操作"
+  en: "Only that machine itself can do this"
+  zh-CN: "只有那台机器本身能执行该操作"
 
 failure.tailnetUnavailable:
   en: "Tailscale is not available"
@@ -6693,29 +6744,21 @@ remote.retry:
   en: "Reconnect"
   zh-CN: "重新连接"
 
+remote.addAgain:
+  en: "Add again"
+  zh-CN: "重新添加"
+
 remote.forget.title:
-  en: "Remove %{name} from this device?"
-  zh-CN: "从此设备移除 %{name}？"
+  en: "Remove %{name}?"
+  zh-CN: "移除 %{name}？"
 
 remote.forget.body:
-  en: "Clears pairing, credentials, and cached chats on this device. Turn it off instead to keep it saved."
-  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。如需保留，改为关闭即可。"
+  en: "Chats and files stay on %{name}. You can add it again at any time."
+  zh-CN: "对话和文件都会留在 %{name} 上，之后可以随时重新添加。"
 
 remote.forget.action:
-  en: "Remove from this device"
-  zh-CN: "从此设备移除"
-
-remote.pair.title:
-  en: "Add machine"
-  zh-CN: "添加机器"
-
-remote.pair.confirmTitle:
-  en: "Connect to this machine?"
-  zh-CN: "连接到这台机器？"
-
-remote.pair.continue:
-  en: "Continue"
-  zh-CN: "继续"
+  en: "Remove"
+  zh-CN: "移除"
 
 remote.pair.back:
   en: "Back"
@@ -6733,17 +6776,645 @@ remote.pair.linkPlaceholder:
   en: "Pairing link or address"
   zh-CN: "配对链接或地址"
 
-remote.pair.linkHint:
-  en: "Paste a link from Settings › Machines › Add device on the other machine, or enter its address and code. Links expire in 5 minutes."
-  zh-CN: "粘贴对方机器「设置 › 机器 › 添加设备」生成的链接，或输入地址和配对码。链接 5 分钟后失效。"
+peer.expires:
+  en: "Expires %{date}"
+  zh-CN: "%{date} 到期"
 
-remote.pair.deviceName:
-  en: "Device name"
-  zh-CN: "设备名称"
+peer.bothHint:
+  en: "Agents on %{source} and %{target} will have the same permission on each other’s machine."
+  zh-CN: "%{source} 和 %{target} 上的智能体将以相同权限互相访问。"
 
-remote.pair.deviceHint:
-  en: "The other machine lists this device under this name and can revoke it."
-  zh-CN: "对方机器会以此名称列出本设备，并可随时撤销。"
+move.connect:
+  en: "Connect with a code"
+  zh-CN: "用配对码连接"
+
+move.takeOver:
+  en: "You already have access there. This device will take ownership of the conversation without raising its approval level."
+  zh-CN: "你已连接目标机。此设备会接管对话，审批权限保持不变。"
+
+move.auto:
+  en: "This device will try to connect using the full-access link."
+  zh-CN: "此设备会尝试通过完全访问的关联直接连接到目标机。"
+
+move.from:
+  en: "Moved from %{name}"
+  zh-CN: "从 %{name} 移交"
+
+move.original:
+  en: "Open original conversation"
+  zh-CN: "查看原对话"
+
+move.instructions:
+  en: "Instructions the agent will receive"
+  zh-CN: "目标机上的 Agent 将收到以下指令"
+
+move.title:
+  en: "Continue on another machine"
+  zh-CN: "在其他机器上继续"
+
+move.hint:
+  en: "Move the conversation, unpushed commits and uncommitted changes. The copy here will become read-only."
+  zh-CN: "带上对话、未推送的提交和未提交的改动。移交成功后，这里的对话将变为只读。"
+
+move.scratch:
+  en: "Move the conversation and its own folder. Ignored files, .env files and node_modules stay here. This copy will become read-only."
+  zh-CN: "带上对话及其独立目录。忽略项、.env 文件和 node_modules 留在原机。移交成功后，这里的对话将变为只读。"
+
+move.busy:
+  en: "Finish the current turn, clear the queue and wait for workspace setup to finish."
+  zh-CN: "请先结束当前轮次、处理排队消息，等工作区准备好。"
+
+move.children:
+  en: "Wait for background work and subagents to finish, or stop them first."
+  zh-CN: "请先等待后台任务和子 Agent 完成，或停止它们。"
+
+move.linkRequiresWrite:
+  en: "Moving a conversation requires permission to start a chat. Choose what agents can do on the destination."
+  zh-CN: "移交对话需要在目标机器上新建对话，请选择允许智能体执行的操作。"
+
+move.readOnly:
+  en: "This link is read-only."
+  zh-CN: "这条关联只允许读取。"
+
+move.cloudWorkspace:
+  en: "This conversation uses a cloud workspace. Only workspaces on this machine can be moved."
+  zh-CN: "这条对话使用云端工作区，只能移交当前机器上的工作区。"
+
+move.fenced:
+  en: "Take ownership on this machine before moving the conversation again."
+  zh-CN: "请先在本机接管这条对话，再移交到其他机器。"
+
+move.invalid:
+  en: "The destination could not verify this transfer."
+  zh-CN: "目标机器无法验证这次移交。"
+
+move.changed:
+  en: "The conversation or its workspace changed. Check the latest messages and try again."
+  zh-CN: "对话或工作区已发生变化，请检查最新消息后重试。"
+
+move.projectMissing:
+  en: "Add this repository to the other machine first."
+  zh-CN: "请先在对方机器上添加这个仓库。"
+
+move.projectFailed:
+  en: "Project setup did not finish. The conversation stayed here."
+  zh-CN: "项目未准备好，对话仍留在这里。"
+
+move.incompatible:
+  en: "Update s1code on the other machine to move conversations."
+  zh-CN: "请更新对方机器上的 s1code 后再移交对话。"
+
+move.noAccess:
+  en: "Check the link and permission on both machines."
+  zh-CN: "请检查两台机器的关联和权限。"
+
+move.gitError:
+  en: "Git could not transfer the checkout. Check both repositories."
+  zh-CN: "Git 无法移交工作区，请检查两边的仓库。"
+
+move.notRepository:
+  en: "This folder needs a Git repository with at least one commit."
+  zh-CN: "这个目录需要是 Git 仓库，并且至少有一次提交。"
+
+move.conflict:
+  en: "Finish the merge, rebase or other Git operation before moving."
+  zh-CN: "请先完成合并、变基或其他进行中的 Git 操作。"
+
+move.diverged:
+  en: "The destination branch has its own changes. Resolve the difference before moving."
+  zh-CN: "目标分支有独立改动。请先处理分支差异，再移交。"
+
+move.base:
+  en: "The destination is missing a base commit. Fetch it there or push the branch first."
+  zh-CN: "目标机缺少基础提交。请先在对方拉取，或推送本地分支。"
+
+move.submodule:
+  en: "Check submodule changes and access before moving this checkout."
+  zh-CN: "请检查子模块的改动和访问权限，再移交工作区。"
+
+move.lfs:
+  en: "Push the Git LFS objects to a trusted remote before moving."
+  zh-CN: "请先将 Git LFS 对象推送到可信远端。"
+
+move.tracked:
+  en: "Another tracked folder has work that cannot travel with this repository."
+  zh-CN: "其他跟踪目录有无法随当前仓库移交的工作。"
+
+move.unsafe:
+  en: "This folder cannot be moved safely. Check for links, nested repositories or unsupported file names."
+  zh-CN: "无法安全移交此目录。请检查链接、嵌套仓库或不支持的文件名。"
+
+move.large:
+  en: "A move can carry up to 50 MiB. Push commits or reduce the files first. A folder without a project can have up to 10,000 entries."
+  zh-CN: "单次移交上限为 50 MiB。请先推送提交或减少文件。无项目目录最多包含 10,000 个条目。"
+
+move.storage:
+  en: "Could not save the move. Check disk space and permissions."
+  zh-CN: "无法保存移交状态，请检查磁盘空间和权限。"
+
+move.agent:
+  en: "The selected agent, model or permission mode is unavailable on that machine."
+  zh-CN: "目标机无法使用当前 Agent、模型或权限模式。"
+
+move.interrupted:
+  en: "The transfer stopped before the other machine saved it. Continue here or try again."
+  zh-CN: "对方保存前传输已中断。你可以在这里继续或重试。"
+
+move.waiting:
+  en: "Moving to %{name} after this turn"
+  zh-CN: "这轮结束后移交到 %{name}"
+
+move.preparing:
+  en: "Preparing to move to %{name}"
+  zh-CN: "正在准备移交到 %{name}"
+
+move.sending:
+  en: "Moving to %{name}…"
+  zh-CN: "正在移交到 %{name}…"
+
+move.checking:
+  en: "Checking whether %{name} received the conversation"
+  zh-CN: "正在确认 %{name} 是否已接收对话"
+
+move.moved:
+  en: "Continued on %{name}"
+  zh-CN: "已在 %{name} 上继续"
+
+move.received:
+  en: "Moved here from %{name} with limited access"
+  zh-CN: "从 %{name} 移交至此，权限受限"
+
+move.failed:
+  en: "Could not move to %{name}"
+  zh-CN: "未能移交到 %{name}"
+
+move.waitHint:
+  en: "Sending a new message keeps the conversation here."
+  zh-CN: "再发一条消息，就会把对话留在这里。"
+
+move.sendingHint:
+  en: "You can close this view. The transfer continues in the background."
+  zh-CN: "可以关闭此页面，移交将在后台继续。"
+
+move.checkHint:
+  en: "This copy stays read-only until the other machine confirms. Reconnect or renew the link to check again."
+  zh-CN: "收到对方确认前，这里保持只读。请恢复连接或重新关联后再检查。"
+
+move.movedHint:
+  en: "This copy is read-only. Your files are still here."
+  zh-CN: "这里的对话是只读副本，原文件仍保留在本机。"
+
+move.receiveHint:
+  en: "The agent can modify only conversations started through that link. Taking ownership lets it use this machine’s links and removes that restriction."
+  zh-CN: "Agent 目前只能更改通过原关联创建的对话。接管后会解除这项限制，并允许使用本机的其他关联。"
+
+move.open:
+  en: "Open conversation"
+  zh-CN: "打开目标对话"
+
+move.keep:
+  en: "Keep here"
+  zh-CN: "留在这里"
+
+move.check:
+  en: "Check again"
+  zh-CN: "重新确认"
+
+move.adopt:
+  en: "Take ownership"
+  zh-CN: "在本机接管"
+
+move.request:
+  en: "Continue this conversation on another machine?"
+  zh-CN: "要在其他机器上继续这条对话吗？"
+
+move.accepted:
+  en: "Move scheduled"
+  zh-CN: "已安排移交"
+
+move.completed:
+  en: "Conversation moved"
+  zh-CN: "对话已移交"
+
+move.requestFailed:
+  en: "Move failed"
+  zh-CN: "移交失败"
+
+move.declined:
+  en: "Conversation kept here"
+  zh-CN: "对话已留在这里"
+
+move.suggest:
+  en: "Suggested machine · %{name}"
+  zh-CN: "建议的机器 · %{name}"
+
+move.confirm:
+  en: "Move conversation"
+  zh-CN: "移交对话"
+
+move.to:
+  en: "Move to %{name}"
+  zh-CN: "移交到 %{name}"
+
+move.add:
+  en: "Add project and move"
+  zh-CN: "添加项目并移交"
+
+move.adding:
+  en: "Waiting for the project to be ready…"
+  zh-CN: "正在等待项目就绪…"
+
+move.select:
+  en: "Choose a project"
+  zh-CN: "选择项目"
+
+move.project:
+  en: "Destination project"
+  zh-CN: "目标项目"
+
+move.none:
+  en: "Link a machine to continue this conversation there."
+  zh-CN: "请先关联一台机器，再将对话移交过去。"
+
+move.loading:
+  en: "Checking linked machines…"
+  zh-CN: "正在检查已关联的机器…"
+
+map.biLink:
+  en: "%{source} ↔ %{target}"
+  zh-CN: "%{source} ↔ %{target}"
+
+map.device:
+  en: "This device"
+  zh-CN: "此设备"
+
+map.unavailable:
+  en: "Links unavailable"
+  zh-CN: "关联状态未知"
+
+map.incomplete:
+  en: "Some links could not be checked. Refresh to try again."
+  zh-CN: "部分关联未能读取，请刷新重试。"
+
+map.help:
+  en: "How to use the map"
+  zh-CN: "如何使用连接图"
+
+map.manageHint:
+  en: "Select a machine to manage it. Select an arrow to inspect or remove that direction of agent access."
+  zh-CN: "点击机器管理连接。点击箭头可查看权限，或只解除一个方向的关联。"
+
+map.multipleHint:
+  en: "Shift-click or Shift-drag to select machines"
+  zh-CN: "按住 Shift 逐台点击或拖动框选"
+
+map.handleHint:
+  en: "Drag it to another machine, or click to choose"
+  zh-CN: "拖到另一台机器，或点击选择目标"
+
+map.dropHint:
+  en: "Drop it on another machine"
+  zh-CN: "拖到另一台机器上松开"
+
+map.mcpHint:
+  en: "No extra MCP setup is needed. Ask an agent on the source machine to list the other computer’s projects. It can only access directly linked machines."
+  zh-CN: "无需另配 MCP。要验证授权，可在发起关联的电脑上让智能体列出对方的项目。智能体只能访问直接关联的电脑。"
+
+map.batch:
+  en: "Link several…"
+  zh-CN: "批量关联…"
+
+map.from:
+  en: "From %{name}"
+  zh-CN: "从 %{name}"
+
+map.grant:
+  en: "Agent link"
+  zh-CN: "智能体关联"
+
+map.bothDirections:
+  en: "Two links, one in each direction. You can change them separately."
+  zh-CN: "两条关联，每个方向一条，可分别管理。"
+
+map.partial:
+  en: "Some agent links may be hidden by offline machines or limited access."
+  zh-CN: "部分机器离线或无权访问，关联可能显示不全。"
+
+map.machines.one:
+  en: "%{count} machine"
+  zh-CN: "%{count} 台机器"
+
+map.machines.other:
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
+
+map.links.one:
+  en: "%{count} agent link"
+  zh-CN: "%{count} 条智能体关联"
+
+map.links.other:
+  en: "%{count} agent links"
+  zh-CN: "%{count} 条智能体关联"
+
+map.access:
+  en: "Access"
+  zh-CN: "访问权限"
+
+map.status:
+  en: "Status"
+  zh-CN: "状态"
+
+map.expires:
+  en: "Expires"
+  zh-CN: "过期时间"
+
+map.addresses:
+  en: "Addresses"
+  zh-CN: "地址"
+
+map.linked:
+  en: "Linked"
+  zh-CN: "关联时间"
+
+map.reached:
+  en: "Last reached"
+  zh-CN: "上次连通"
+
+map.different:
+  en: "Different access"
+  zh-CN: "权限不同"
+
+map.unlinking:
+  en: "Unlinking…"
+  zh-CN: "正在解除…"
+
+map.relinkFirst:
+  en: "This link changed. Review the current permissions before unlinking."
+  zh-CN: "关联已更新，请核对最新权限后再解除。"
+
+map.view:
+  en: "Machine view"
+  zh-CN: "机器视图"
+
+map.client:
+  en: "This app"
+  zh-CN: "此应用"
+
+map.environments:
+  en: "Machines"
+  zh-CN: "机器"
+
+map.percent:
+  en: "%{value}%"
+  zh-CN: "%{value}%"
+
+map.graph:
+  en: "Map"
+  zh-CN: "地图"
+
+map.list:
+  en: "List"
+  zh-CN: "列表"
+
+map.find:
+  en: "Find a machine"
+  zh-CN: "查找机器"
+
+map.none:
+  en: "No match"
+  zh-CN: "无匹配"
+
+map.clear:
+  en: "Clear search"
+  zh-CN: "清空搜索"
+
+map.next:
+  en: "Next match"
+  zh-CN: "下一个匹配项"
+
+map.clearSelected:
+  en: "Clear selection (%{count})"
+  zh-CN: "取消选择（%{count}）"
+
+map.fit:
+  en: "Fit all machines"
+  zh-CN: "显示全部机器"
+
+map.renew:
+  en: "Renew link to %{name}"
+  zh-CN: "重新关联到 %{name}"
+
+map.drop:
+  en: "Link to %{name}"
+  zh-CN: "关联到 %{name}"
+
+map.dropCode:
+  en: "Link to %{name} with a pairing code"
+  zh-CN: "用配对码关联到 %{name}"
+
+map.notAvailable:
+  en: "Cannot link here"
+  zh-CN: "无法关联到此处"
+
+map.outgoing:
+  en: "Outgoing agent links · %{count}"
+  zh-CN: "向外的关联 · %{count}"
+
+peer.drag:
+  en: "Drag a plus to another machine, or click it to choose. Shift-click or Shift-drag to select several."
+  zh-CN: "把加号拖到另一台机器，也可点击加号选择目标。按住 Shift 逐台点击或框选。"
+
+peer.anotherAddress:
+  en: "Another address…"
+  zh-CN: "其他地址…"
+
+peer.linkTo:
+  en: "Link %{source} to %{target}"
+  zh-CN: "将 %{source} 关联到 %{target}"
+
+peer.explain:
+  en: "Choose a computer and what agents can do there. You can revoke access on that computer."
+  zh-CN: "选择目标电脑和智能体可以执行的操作。可随时在目标电脑上撤销授权。"
+
+peer.accessHere:
+  en: "Agent permissions on the destination"
+  zh-CN: "智能体在目标电脑上的权限"
+
+peer.offlineTitle:
+  en: "%{name} is offline"
+  zh-CN: "%{name} 当前不在线"
+
+peer.offlineHelp:
+  en: "Open s1code there and reconnect to link without a pairing code."
+  zh-CN: "在那台电脑上启动 s1code 后重新连接，即可免配对码关联。"
+
+peer.title:
+  en: "Agent links"
+  zh-CN: "智能体互联"
+
+peer.noLinksFrom:
+  en: "No agent links from %{name} yet"
+  zh-CN: "%{name} 还没有向外的智能体关联"
+
+peer.description:
+  en: "Machines that agents on %{name} can access"
+  zh-CN: "%{name} 上的智能体可以访问以下机器"
+
+peer.addHere:
+  en: "Add to this app"
+  zh-CN: "添加到此应用"
+
+peer.add:
+  en: "Link another machine"
+  zh-CN: "关联其他机器"
+
+peer.dialog:
+  en: "Link from %{name}"
+  zh-CN: "从 %{name} 发起关联"
+
+peer.destination:
+  en: "Destination"
+  zh-CN: "目标机器"
+
+peer.direction:
+  en: "Agents on %{source} can work on %{target} within the permission below. Revoke access on either machine."
+  zh-CN: "%{source} 上的智能体可以按下方权限在 %{target} 上工作。两台机器都可以撤销授权。"
+
+peer.link:
+  en: "Link machine"
+  zh-CN: "关联机器"
+
+peer.both:
+  en: "Link both ways"
+  zh-CN: "双向关联"
+
+peer.return:
+  en: "Also let agents on %{target} access %{source}"
+  zh-CN: "也允许 %{target} 上的智能体访问 %{source}"
+
+peer.returnBlocked:
+  en: "%{target} cannot link back to %{source}. %{reason}"
+  zh-CN: "%{target} 无法回连 %{source}。%{reason}"
+
+peer.partial:
+  en: "%{source} can access %{target}. The return link failed. %{reason}"
+  zh-CN: "%{source} 已能访问 %{target}。回连失败。%{reason}"
+
+peer.manualHint:
+  en: "Use a pairing link from the other machine. An address and code also work. This creates a one-way link."
+  zh-CN: "使用对方的配对链接，或填写地址和配对码。这样只会建立单向关联。"
+
+peer.readHint:
+  en: "Agents can read projects and conversations. They cannot send messages or make changes."
+  zh-CN: "智能体只能读取项目和对话，不能发送消息或修改内容。"
+
+peer.fullHint:
+  en: "Allows agents to run tasks and change project settings. A lower permission on the calling agent still applies."
+  zh-CN: "允许智能体执行任务和修改项目设置。智能体自身的权限限制仍然有效。"
+
+peer.reachable:
+  en: "Reachable"
+  zh-CN: "可访问"
+
+peer.unreachable:
+  en: "Unreachable"
+  zh-CN: "无法连接"
+
+peer.expired:
+  en: "Access expired"
+  zh-CN: "授权已失效"
+
+peer.expiresToday:
+  en: "Expires within a day. Relink to renew."
+  zh-CN: "将在一天内到期，请重新关联以续期。"
+
+peer.expiresSoon:
+  en: "Expires in %{days} days. Relink to renew."
+  zh-CN: "将在 %{days} 天内到期，请重新关联以续期。"
+
+peer.renewHint:
+  en: "Renew agent access from %{source} to %{target}. The current permissions stay in effect until the new link works."
+  zh-CN: "更新 %{source} 到 %{target} 的智能体权限。新关联成功后才会替换原授权。"
+
+peer.renew:
+  en: "Relink"
+  zh-CN: "重新关联"
+
+peer.remove:
+  en: "Unlink"
+  zh-CN: "解除关联"
+
+peer.removeTitle:
+  en: "Unlink %{name}?"
+  zh-CN: "解除与 %{name} 的关联？"
+
+peer.removeHint:
+  en: "Agents on %{source} will lose access to %{target}. Any link in the other direction stays in place."
+  zh-CN: "%{source} 上的智能体将无法访问 %{target}。反向授权和应用连接会保留。"
+
+peer.onlyHere:
+  en: "Link removed here. To end the session on %{name}, revoke it there under Devices with access."
+  zh-CN: "本地关联已移除。请到 %{name} 的「有权访问的设备」中撤销对应会话。"
+
+peer.checking:
+  en: "Checking addresses and permissions…"
+  zh-CN: "正在检查地址和权限…"
+
+peer.noAddress:
+  en: "Use an HTTPS or Tailscale address the other machine can reach."
+  zh-CN: "请提供对方可以访问的 HTTPS 或 Tailscale 地址。"
+
+peer.offline:
+  en: "The machine is unreachable. Check the connection and try again."
+  zh-CN: "无法访问这台机器，请检查连接后重试。"
+
+peer.incompatible:
+  en: "Update s1code on both machines to use agent links."
+  zh-CN: "请将两台机器上的 s1code 更新到支持智能体互联的版本。"
+
+peer.noPermission:
+  en: "Your session cannot grant this level of access."
+  zh-CN: "当前会话不能授予这一级权限。"
+
+peer.exists:
+  en: "This direction is already linked."
+  zh-CN: "这个方向已经关联。"
+
+peer.self:
+  en: "Choose a different machine."
+  zh-CN: "请选择另一台机器。"
+
+peer.wrong:
+  en: "A different machine answered. Check its address before trying again."
+  zh-CN: "应答的是另一台机器，请先核对地址。"
+
+peer.refused:
+  en: "The other machine refused the code. Check its permissions or use a new code."
+  zh-CN: "对方拒绝了配对码，请核对权限或使用新码。"
+
+peer.storage:
+  en: "Could not save the link. Check the machine’s storage."
+  zh-CN: "无法保存关联，请检查机器的存储空间。"
+
+peer.unknown:
+  en: "Could not verify the link. Refresh the machine list and try again."
+  zh-CN: "无法核实关联状态，请刷新机器列表后重试。"
+
+remote.pair.method:
+  en: "Connection method"
+  zh-CN: "连接方式"
+
+remote.ssh.port:
+  en: "Port"
+  zh-CN: "端口"
+
+remote.ssh.portError:
+  en: "Enter a port between 1 and 65535."
+  zh-CN: "请输入 1 到 65535 之间的端口号。"
+
+remote.ssh.verify:
+  en: "Password for %{host}"
+  zh-CN: "%{host} 的密码"
 
 remote.pair.webDevice:
   en: "s1code in a browser"
@@ -6781,46 +7452,6 @@ remote.copyDiagnostics:
   en: "Copy diagnostics"
   zh-CN: "复制诊断信息"
 
-remote.diag.hop:
-  en: "failed at %{hop}"
-  zh-CN: "卡在%{hop}"
-
-remote.diag.step:
-  en: "· %{step}"
-  zh-CN: "· %{step}"
-
-remote.diagnosis:
-  en: "Diagnosis"
-  zh-CN: "诊断"
-
-remote.hop.discovery:
-  en: "finding the machine"
-  zh-CN: "查找机器"
-
-remote.hop.hello:
-  en: "handshake"
-  zh-CN: "握手"
-
-remote.hop.live:
-  en: "live connection"
-  zh-CN: "实时连接"
-
-remote.hop.snapshot:
-  en: "loading data"
-  zh-CN: "加载数据"
-
-remote.hop.socket:
-  en: "opening the connection"
-  zh-CN: "建立连接"
-
-remote.hop.storage:
-  en: "saving credentials"
-  zh-CN: "保存凭据"
-
-remote.hop.ticket:
-  en: "signing in"
-  zh-CN: "登录"
-
 remote.more:
   en: "More"
   zh-CN: "更多"
@@ -6837,65 +7468,29 @@ remote.pair.codePlaceholder:
   en: "ABCD2345EFGH"
   zh-CN: "ABCD2345EFGH"
 
-remote.route.add:
-  en: "Add connection"
-  zh-CN: "添加连接方式"
-
-remote.route.confirmTitle:
-  en: "Add this address?"
-  zh-CN: "添加这个地址？"
-
-remote.route.hint:
-  en: "Pair this machine over another address, like its Tailscale name, to add a backup connection instead of a duplicate."
-  zh-CN: "用另一个地址（如 Tailscale 名称）再次配对这台机器，可添加备用连接方式，不会新建重复机器。"
-
-remote.route.inUse:
-  en: "In use"
-  zh-CN: "使用中"
-
-remote.route.lastHint:
-  en: "A machine needs at least one route"
-  zh-CN: "机器至少要保留一条路由"
-
-remote.route.learned:
-  en: "Provided by the machine"
-  zh-CN: "由对方机器提供"
-
-remote.route.learnedHint:
-  en: "The host advertises this route"
-  zh-CN: "这条路由由宿主机自动提供"
-
 remote.route.menu:
   en: "Connection actions"
   zh-CN: "连接方式操作"
 
-remote.route.moveDown:
-  en: "Move down"
-  zh-CN: "下移"
-
-remote.route.moveUp:
-  en: "Move up"
-  zh-CN: "上移"
-
-remote.route.remove:
-  en: "Remove connection"
-  zh-CN: "移除连接方式"
-
-remote.route.removeBody:
-  en: "%{name} stops trying this address."
-  zh-CN: "%{name} 将不再尝试这个地址。"
-
-remote.route.removeTitle:
-  en: "Remove route?"
-  zh-CN: "移除路由？"
-
 remote.route.signInRefused:
-  en: "Sign-in refused; pair again over this address"
-  zh-CN: "登录被拒绝，请通过这个地址重新配对"
+  en: "Sign-in rejected"
+  zh-CN: "登录未通过"
 
-remote.route.title:
-  en: "Add a route to %{name}"
-  zh-CN: "为 %{name} 添加路由"
+remote.signInHelp:
+  en: "This device’s access may have expired or been revoked."
+  zh-CN: "此设备的访问权限可能已过期或被撤销。"
+
+remote.connectSignInHint:
+  en: "Try reconnecting. If that fails, check your S1 Connect sign-in here and the device approval on that machine."
+  zh-CN: "请先重新连接。若仍失败，请检查这里的 S1 Connect 登录，以及那台机器上的设备审批。"
+
+remote.pair.againHint:
+  en: "On %{name}, invite this device again, then paste the new link here."
+  zh-CN: "在 %{name} 上重新邀请此设备，再把新链接粘贴到这里。"
+
+remote.ssh.againHint:
+  en: "Sign in over SSH once more to use it from this device again."
+  zh-CN: "重新用 SSH 登录一次，本设备就能继续使用它。"
 
 remote.permissions:
   en: "Permissions on this device"
@@ -6906,8 +7501,8 @@ remote.permissionsOffline:
   zh-CN: "连接后查看权限"
 
 remote.permissionsUnknown:
-  en: "This host doesn't report a permission level"
-  zh-CN: "此主机未提供权限级别"
+  en: "This machine doesn't report a permission level"
+  zh-CN: "这台机器未提供权限级别"
 
 remote.allowed:
   en: "Allowed"
@@ -6946,44 +7541,40 @@ remote.manageDevices:
   zh-CN: "管理设备访问权限"
 
 remote.ssh.placeholder:
-  en: "user@host or SSH alias"
-  zh-CN: "user@host 或 SSH 别名"
+  en: "user@server or SSH alias"
+  zh-CN: "user@server 或 SSH 别名"
 
 remote.ssh.title:
-  en: "SSH host for editors"
-  zh-CN: "编辑器使用的 SSH 主机"
+  en: "SSH address for your editor"
+  zh-CN: "编辑器使用的 SSH 地址"
 
 remote.step.checkClock:
   en: "Check that both machines have the correct time"
   zh-CN: "检查两台机器的时间是否准确"
 
 remote.step.checkHost:
-  en: "Make sure the other machine is on and s1-daemon is running"
-  zh-CN: "确认另一台机器已开机且 s1-daemon 正在运行"
+  en: "Check that it’s turned on and has a network connection"
+  zh-CN: "请确认它已开机，并且连着网"
 
-remote.step.checkNetwork:
-  en: "Check this device’s network or Tailscale connection"
-  zh-CN: "检查本设备的网络或 Tailscale 连接"
+remote.step.addAgain:
+  en: "Add it again, or remove it from this list"
+  zh-CN: "可以重新添加，或从这里移除"
 
 remote.step.checkPermissions:
-  en: "Ask the host to grant this device access again"
-  zh-CN: "请宿主机重新授予本设备访问权限"
+  en: "Ask for access again on that machine"
+  zh-CN: "请在那台机器上重新授予本设备访问权限"
 
 remote.step.checkStorage:
   en: "Check that this device can save data"
   zh-CN: "检查本设备能否保存数据"
 
 remote.step.pairAgain:
-  en: "Pair this device again"
-  zh-CN: "重新配对本设备"
-
-remote.step.retry:
-  en: "Try again"
-  zh-CN: "重试"
+  en: "Add this machine again"
+  zh-CN: "请重新添加这台机器"
 
 remote.step.updateClient:
-  en: "Update s1code on this device or the host"
-  zh-CN: "更新本设备或宿主机上的 s1code"
+  en: "Update s1code on this device or on that machine"
+  zh-CN: "更新本设备或那台机器上的 s1code"
 
 settings.scope.unavailable:
   en: "Unavailable selection"
@@ -7033,6 +7624,14 @@ sharing.labelPlaceholder:
   en: "Optional label, such as Laptop"
   zh-CN: "可选备注，例如：笔记本"
 
+sharing.allowOn:
+  en: "Access to %{name}"
+  zh-CN: "对「%{name}」的访问权限"
+
+sharing.manageOnHost:
+  en: "To add or remove devices, open Settings › Machines in s1code on that computer."
+  zh-CN: "要添加或移除设备，请在那台电脑的 s1code 中打开「设置 › 机器」。"
+
 sharing.access:
   en: "Access"
   zh-CN: "权限"
@@ -7042,20 +7641,88 @@ sharing.access.standard:
   zh-CN: "标准"
 
 sharing.access.standardHint:
-  en: "Run chats, approve requests, use the terminal and browser, and change settings"
-  zh-CN: "运行对话、审批请求、使用终端和浏览器、修改设置"
+  en: "Run chats and commands, change files and settings, and manage access for other devices."
+  zh-CN: "运行对话和命令、修改文件和设置，并管理其他设备的访问权限。"
 
 sharing.access.readOnly:
   en: "Read only"
   zh-CN: "只读"
 
 sharing.access.readOnlyHint:
-  en: "View threads without changing anything"
-  zh-CN: "只能查看对话，不能做任何修改"
+  en: "View chats, files, terminal output, diagnostics and usage."
+  zh-CN: "可查看对话、文件、终端输出、诊断信息和用量。"
 
 sharing.access.custom:
   en: "Custom"
   zh-CN: "自定义"
+
+sharing.available:
+  en: "Available"
+  zh-CN: "可授予"
+
+sharing.limited:
+  en: "You can share only the permissions you have on this machine."
+  zh-CN: "只能授予你在这台机器上已有的权限。"
+
+sharing.scope.read:
+  en: "View projects and chats"
+  zh-CN: "查看项目和对话"
+
+sharing.scope.required:
+  en: "Required to open this machine in s1code"
+  zh-CN: "在 s1code 中打开这台机器所必需"
+
+sharing.scope.diagnostics:
+  en: "View diagnostics and usage"
+  zh-CN: "查看诊断信息与用量"
+
+sharing.scope.terminalRead:
+  en: "View terminal output"
+  zh-CN: "查看终端输出"
+
+sharing.scope.filesRead:
+  en: "Read files"
+  zh-CN: "读取文件"
+
+sharing.scope.filesWrite:
+  en: "Write files"
+  zh-CN: "写入文件"
+
+sharing.scope.maintain:
+  en: "Maintain this machine"
+  zh-CN: "维护这台机器"
+
+sharing.scope.accessRead:
+  en: "View devices and invitations"
+  zh-CN: "查看设备和邀请"
+
+sharing.scope.relayRead:
+  en: "View S1 Connect status"
+  zh-CN: "查看 S1 Connect 状态"
+
+sharing.scope.relayWrite:
+  en: "Change S1 Connect settings"
+  zh-CN: "修改 S1 Connect 设置"
+
+sharing.scope.relayConfigure:
+  en: "Set up S1 Connect"
+  zh-CN: "配置 S1 Connect"
+
+sharing.scope.commandWarning:
+  en: "Commands run with that machine's user account and can reach its files and programs."
+  zh-CN: "命令以那台机器上的用户身份运行，可以访问其文件和程序。"
+
+sharing.scope.delegateWarning:
+  en: "This device can invite other devices and revoke their access."
+  zh-CN: "此设备可以邀请其他设备，也可以撤销它们的访问权限。"
+
+sharing.scope.relayWarning:
+  en: "This device can change which service manages S1 Connect access."
+  zh-CN: "此设备可以更改管理 S1 Connect 访问权限的服务。"
+
+sharing.inactive:
+  en: "This link was used or revoked. Check the device list for current access."
+  zh-CN: "此链接已使用或已撤销。可以在设备列表中查看当前授权。"
 
 sharing.expiresIn:
   en: "Expires in %{duration}. Each link works once."
@@ -7064,6 +7731,14 @@ sharing.expiresIn:
 sharing.issued:
   en: "Link created. Each link works once."
   zh-CN: "链接已创建，每个链接只能使用一次。"
+
+sharing.expired:
+  en: "This pairing link and code have expired."
+  zh-CN: "配对链接和配对码已过期。"
+
+sharing.createAgain:
+  en: "Create a new link"
+  zh-CN: "重新创建链接"
 
 sharing.copyLink:
   en: "Copy link"
@@ -7102,40 +7777,92 @@ sharing.connected:
   zh-CN: "当前在线"
 
 sharing.lastSeen:
-  en: "Last seen %{age}"
-  zh-CN: "最近在线：%{age}"
+  en: "Last active %{when}"
+  zh-CN: "上次活动 %{when}"
+
+sharing.unknownMode:
+  en: "Access mode not recorded"
+  zh-CN: "未记录授权档位"
+
+sharing.revokedAt:
+  en: "Revoked %{when}"
+  zh-CN: "撤销时间 %{when}"
 
 sharing.revoke:
   en: "Revoke"
   zh-CN: "撤销"
+
+sharing.revokeNamed:
+  en: "Revoke access for %{name}"
+  zh-CN: "撤销 %{name} 的访问权限"
 
 sharing.revoked:
   en: "Revoked"
   zh-CN: "已撤销"
 
 sharing.revokeOthers:
-  en: "Revoke other paired devices"
-  zh-CN: "撤销其他已配对设备"
+  en: "Revoke all other devices"
+  zh-CN: "撤销其他所有设备"
+
+sharing.revokeOthersTitle:
+  en: "Revoke all other devices?"
+  zh-CN: "撤销其他所有设备？"
+
+sharing.revokeOthersBody:
+  en: "They and any linked agents lose access, and unused links stop working. This device stays connected. Devices on your S1 Connect account can come back unless you require approval."
+  zh-CN: "这些设备和已关联的智能体会失去访问权限，未使用的链接也会失效，本设备保持连接。除非开启新设备审批，你 S1 Connect 账号下的设备仍能重新连接。"
+
+sharing.pastAccess:
+  en: "Revoked sessions (%{count})"
+  zh-CN: "已撤销的会话（%{count}）"
+
+sharing.revokeAgentTitle:
+  en: "Revoke this agent link?"
+  zh-CN: "撤销这条智能体关联？"
+
+sharing.revokeAgentBody:
+  en: "Agents using this link will lose access. Your app connections and any link in the other direction will stay active."
+  zh-CN: "使用此关联的智能体将失去访问权限。应用连接和反方向的智能体关联均会保留。"
+
+sharing.endSessionTitle:
+  en: "Revoke this session?"
+  zh-CN: "撤销这条会话？"
+
+sharing.onlyThisSession:
+  en: "Only this session"
+  zh-CN: "仅撤销此会话"
+
+sharing.revokeDevice:
+  en: "Revoke device"
+  zh-CN: "撤销整台设备"
+
+sharing.sessionsOnDevice:
+  en: "This device has %{count} active sessions. Revoking the device ends all of them. Choose “Only this session” to keep the others connected."
+  zh-CN: "此设备有 %{count} 条有效会话。撤销整台设备会结束全部会话。要保留其他连接，请选「仅撤销此会话」。"
+
+sharing.legacyDevice:
+  en: "This machine cannot end a single session. Other sessions on this device may also be disconnected."
+  zh-CN: "这台机器不支持单独撤销会话，同一设备上的其他会话也可能断开。"
+
+sharing.connectAgain:
+  en: "To prevent S1 Connect from reconnecting, require approval and revoke this device’s approval."
+  zh-CN: "如需阻止 S1 Connect 自动重连，请开启设备审批并撤销该设备的批准记录。"
 
 sharing.revokeTitle:
   en: "Revoke this device?"
   zh-CN: "撤销此设备的访问权限？"
 
 sharing.revokeBody:
-  en: "It disconnects now and must pair again to reconnect."
-  zh-CN: "它会立即断开，之后必须重新配对才能连接。"
-
-sharing.noClients:
-  en: "No devices yet"
-  zh-CN: "还没有设备"
+  en: "Only this session ends. A device signed in to S1 Connect can still reconnect."
+  zh-CN: "只结束选中的会话。若设备已登录 S1 Connect，仍可重新连接。"
 
 sharing.loading:
   en: "Loading…"
   zh-CN: "正在加载…"
 
 sharing.noAccessHint:
-  en: "Change access on the host, or from a device allowed to manage it"
-  zh-CN: "请在宿主机或有访问管理权限的设备上操作"
+  en: "Change access on that machine, or from a device allowed to manage it"
+  zh-CN: "请在那台机器或有访问管理权限的设备上操作"
 
 connection.blocked:
   en: "Needs attention"
@@ -7150,28 +7877,64 @@ connection.online:
   zh-CN: "在线"
 
 remote.failure.tunnelDown:
-  en: "The host tunnel is offline"
-  zh-CN: "主机隧道已离线"
+  en: "S1 Connect is offline on that machine"
+  zh-CN: "那台机器的 S1 Connect 已离线"
 
 remote.failure.originUnreachable:
-  en: "The tunnel cannot reach the host"
-  zh-CN: "隧道无法连接到主机"
+  en: "s1code is not responding on that machine"
+  zh-CN: "那台机器上的 s1code 没有响应"
 
 remote.failure.notLinked:
-  en: "This machine is no longer linked to the account"
-  zh-CN: "该机器已解除账号关联"
+  en: "No longer in your account"
+  zh-CN: "已不在你的账号里"
 
 remote.failure.tunnelPending:
-  en: "The host tunnel is starting"
-  zh-CN: "主机隧道正在启动"
+  en: "S1 Connect is starting on that machine"
+  zh-CN: "那台机器的 S1 Connect 正在启动"
 
 remote.failure.tunnelNotEnabled:
-  en: "The host tunnel is disabled"
-  zh-CN: "主机隧道已停用"
+  en: "S1 Connect is off on that machine"
+  zh-CN: "那台机器没有开启 S1 Connect"
 
 remote.failure.tunnelLimit:
-  en: "This S1 Connect account has no tunnels left"
-  zh-CN: "这个 S1 Connect 账户的隧道已用完"
+  en: "Your S1 Connect account is full. Remove a machine you no longer use first."
+  zh-CN: "S1 Connect 账号里的机器已满，请先移除一台不再使用的。"
+
+remote.failure.sshTarget:
+  en: "Enter an address like me@server"
+  zh-CN: "请输入地址，例如 me@server"
+
+remote.failure.sshMissing:
+  en: "OpenSSH isn’t installed on this computer"
+  zh-CN: "这台电脑没有安装 OpenSSH"
+
+remote.failure.sshAuthentication:
+  en: "SSH sign-in failed. Check the username, password or key."
+  zh-CN: "SSH 登录失败，请检查用户名、密码或密钥。"
+
+remote.failure.sshHostUnknown:
+  en: "This machine’s identity isn’t confirmed yet. Sign in again to confirm it."
+  zh-CN: "还没有确认这台机器的身份，请重新登录并确认。"
+
+remote.failure.sshHostChanged:
+  en: "This machine’s SSH identity changed. Check that it’s the right one."
+  zh-CN: "这台机器的 SSH 身份变了，请确认是不是原来那台。"
+
+remote.failure.sshPlatform:
+  en: "s1code doesn’t run on this machine’s system"
+  zh-CN: "s1code 不支持这台机器的系统"
+
+remote.failure.sshRelease:
+  en: "SSH disconnected here. s1code may still be running there. Check it before starting another copy."
+  zh-CN: "本机已断开 SSH，那边的 s1code 可能仍在运行。再次启动前请先确认。"
+
+remote.failure.sshDownload:
+  en: "This machine couldn’t download s1code. It needs access to github.com, and curl or wget."
+  zh-CN: "这台机器没能下载 s1code。它需要能访问 github.com，并装有 curl 或 wget。"
+
+remote.failure.sshSetup:
+  en: "s1code couldn’t be installed or started on this machine"
+  zh-CN: "没能在这台机器上安装或启动 s1code"
 
 connect.title:
   en: "S1 Connect"
@@ -7217,28 +7980,20 @@ connect.noneHint:
   en: "Turn on S1 Connect on a machine to see it here"
   zh-CN: "在机器上开启 S1 Connect 后会显示在这里"
 
-connect.added:
-  en: "Added"
-  zh-CN: "已添加"
-
 connect.checkAgain:
   en: "Check again"
   zh-CN: "再次检查"
 
 connect.awaiting:
-  en: "Waiting for approval on the host"
-  zh-CN: "等待宿主机批准"
+  en: "Waiting for approval on that machine"
+  zh-CN: "等待那台机器批准"
 
 connect.awaitingCode:
-  en: "Waiting for host approval · code %{code}"
-  zh-CN: "等待宿主机批准 · 验证码 %{code}"
-
-connect.hostHint:
-  en: "Run s1-daemon connect link on that machine, or turn on S1 Connect from a device that can manage it"
-  zh-CN: "在那台机器上运行 s1-daemon connect link，或到有管理权限的设备上开启"
+  en: "Waiting for approval there · code %{code}"
+  zh-CN: "等待那台机器批准 · 验证码 %{code}"
 
 connect.requireApproval:
-  en: "Require approval for new devices"
+  en: "Approve each new device"
   zh-CN: "新设备需要批准"
 
 connect.requireApprovalHint:
@@ -7265,18 +8020,6 @@ connect.device.unnamed:
   en: "Unnamed device"
   zh-CN: "未命名设备"
 
-connect.tunnel.starting:
-  en: "Starting the tunnel…"
-  zh-CN: "正在启动隧道…"
-
-connect.tunnel.linking:
-  en: "Linking this machine…"
-  zh-CN: "正在关联这台机器…"
-
-connect.tunnel.unlinkPending:
-  en: "Unlinking…"
-  zh-CN: "正在解除关联…"
-
 route.connect:
   en: "S1 Connect"
   zh-CN: "S1 Connect"
@@ -7289,10 +8032,6 @@ connect.account:
   en: "S1 Connect account"
   zh-CN: "S1 Connect 账号"
 
-connect.accountHint:
-  en: "Machines linked to your account. Manage connections on this device in Settings."
-  zh-CN: "已关联到你账号的机器。本设备上的连接请在设置中管理。"
-
 connect.thisMachineNamed:
   en: "%{name} (this machine)"
   zh-CN: "%{name}（本机）"
@@ -7301,73 +8040,21 @@ connect.tunnels.usage:
   en: "%{used} of %{limit} machines use S1 Connect"
   zh-CN: "%{used} / %{limit} 台机器已开启 S1 Connect"
 
-connect.tunnels.limitTitle:
-  en: "S1 Connect limit reached"
-  zh-CN: "S1 Connect 名额已用完"
-
-connect.tunnels.limitBody:
-  en: "Unlink a machine you no longer use, or connect over Tailscale instead."
-  zh-CN: "解除不再使用机器的关联，或改用 Tailscale 连接。"
-
-connect.tunnels.manage:
-  en: "Manage machines"
-  zh-CN: "管理机器"
-
 connect.linkedAt:
-  en: "Linked · %{age}"
-  zh-CN: "已关联 · %{age}"
+  en: "Added %{age}"
+  zh-CN: "%{age}添加"
 
 connect.deregister:
-  en: "Unlink"
-  zh-CN: "解除关联"
+  en: "Remove"
+  zh-CN: "移除"
 
 connect.deregisterTitle:
-  en: "Unlink this machine?"
-  zh-CN: "解除此机器的关联？"
+  en: "Remove %{name} from your account?"
+  zh-CN: "从账号中移除 %{name}？"
 
 connect.deregisterBody:
-  en: "Removes it from your account, revokes S1 Connect access, and deletes its tunnel. Local connections stay."
-  zh-CN: "会从账号移除此机器，撤销 S1 Connect 访问并删除隧道。设备上的本地连接不受影响。"
-
-connect.setup.title:
-  en: "Set up S1 Connect"
-  zh-CN: "设置 S1 Connect"
-
-connect.setup.hint:
-  en: "Link this machine and connect your others, all in one place."
-  zh-CN: "在这里关联此机器，并连接其他机器。"
-
-connect.setup.publish:
-  en: "Link this machine"
-  zh-CN: "关联此机器"
-
-connect.setup.publishHint:
-  en: "Your signed-in devices can reach it through S1 Connect"
-  zh-CN: "已登录的设备可以通过 S1 Connect 访问它"
-
-connect.setup.continue:
-  en: "Continue"
-  zh-CN: "继续"
-
-connect.setup.notNow:
-  en: "Not now"
-  zh-CN: "暂不"
-
-connect.setup.done:
-  en: "Done"
-  zh-CN: "完成"
-
-connect.setup.dontShow:
-  en: "Don't show this again"
-  zh-CN: "不再显示"
-
-connect.setup.noOthers:
-  en: "No other machines linked to your account yet"
-  zh-CN: "账号下还没有其他已关联的机器"
-
-connect.adding:
-  en: "Adding…"
-  zh-CN: "正在添加…"
+  en: "Your devices can no longer reach it over S1 Connect."
+  zh-CN: "你的设备将不能再通过 S1 Connect 连接它。"
 
 connect.add:
   en: "Add"
@@ -7397,10 +8084,6 @@ connect.host.unreachable:
   en: "On, but other devices can’t reach this machine right now"
   zh-CN: "已开启，但其他设备暂时连不上"
 
-connect.host.signedOut:
-  en: "Sign in to reach this machine from your other devices"
-  zh-CN: "登录后，你的其他设备即可连回这台机器"
-
 connect.device.waiting:
   en: "Wants to connect; approve only if the code matches"
   zh-CN: "请求连接，核对验证码一致后再批准"
@@ -7418,64 +8101,60 @@ connect.revokeBody:
   zh-CN: "当前未开启新设备批准，已撤销但仍保持登录的设备可自行重新连接。"
 
 sharing.createTitle:
-  en: "Create pairing link"
-  zh-CN: "创建配对链接"
+  en: "Add a device to %{name}"
+  zh-CN: "为 %{name} 添加设备"
 
 settings.targetOffline:
   en: "Offline"
   zh-CN: "离线"
 
-sharing.noClientsHint:
-  en: "Create a link and open it on the device you want to add"
-  zh-CN: "创建链接，在要添加的设备上打开即可"
-
 sharing.invite:
-  en: "Add device"
-  zh-CN: "添加设备"
+  en: "Invite a device"
+  zh-CN: "邀请设备"
 
-connect.hostRequest.title:
-  en: "Machines waiting to join"
-  zh-CN: "等待加入的机器"
-
-connect.hostRequest.reported:
-  en: "Reported: %{platform} %{arch}, s1code %{version}"
-  zh-CN: "对方上报：%{platform} %{arch}，s1code %{version}"
-
-connect.hostRequest.seenFrom:
-  en: "Seen from %{place}"
-  zh-CN: "来自 %{place}"
-
-connect.hostRequest.requested:
-  en: "Requested · %{age}"
-  zh-CN: "发起请求 · %{age}"
+connect.hostRequest.wants:
+  en: "%{name} wants to join"
+  zh-CN: "%{name} 请求加入"
 
 connect.hostRequest.keyMismatch:
   en: "This request's key does not match. Reject it."
   zh-CN: "这个请求的密钥不匹配，请拒绝。"
 
 connect.hostRequest.checkCode:
-  en: "Add only if the machine shows this code."
-  zh-CN: "请确认该机器显示此验证码后再添加。"
+  en: "Must match the code there"
+  zh-CN: "须与那边显示的一致"
 
 connect.hostRequest.waiting:
-  en: "Waiting for the machine to connect"
-  zh-CN: "等待该机器连接"
+  en: "Approved. Connecting…"
+  zh-CN: "已批准，正在连接…"
+
+connect.hostRequest.slow:
+  en: "Still trying. Check that it is online."
+  zh-CN: "还在尝试，请确认它在线。"
+
+connect.hostRequest.failed:
+  en: "It did not connect. Run the command there again."
+  zh-CN: "没有连上，请在那边重新运行命令。"
 
 connect.hostRequest.reject:
   en: "Reject"
   zh-CN: "拒绝"
 
-connect.hostRequest.add:
-  en: "Add machine"
-  zh-CN: "添加机器"
-
 remote.forget.menu:
-  en: "Remove from this device…"
-  zh-CN: "从此设备移除…"
+  en: "Remove…"
+  zh-CN: "移除…"
 
 remote.forget.relayBody:
-  en: "It stays on your S1 Connect account. Unlink it in S1 Connect › Manage to remove it there."
-  zh-CN: "它仍保留在你的 S1 Connect 账号中；如需从账号移除，请在 S1 Connect 的「管理」中解除关联。"
+  en: "It stays on your S1 Connect account until you turn that off."
+  zh-CN: "它仍保留在你的 S1 Connect 账号里，关闭后才会移除。"
+
+remote.forget.relayFailed:
+  en: "%{name} is still in your S1 Connect account: %{reason}"
+  zh-CN: "%{name} 仍在你的 S1 Connect 账号里：%{reason}"
+
+remote.forget.relayOption:
+  en: "Also remove it from my S1 Connect account"
+  zh-CN: "同时从我的 S1 Connect 账号移除"
 
 env.status.off:
   en: "Off"
@@ -7494,24 +8173,12 @@ env.status.failedWithReason:
   zh-CN: "连接失败：%{reason}"
 
 env.status.retryIn:
-  en: "retrying in %{seconds}s"
-  zh-CN: "%{seconds} 秒后重试"
+  en: "trying again in %{duration}"
+  zh-CN: "%{duration}后重试"
 
 env.status.retrying:
   en: "retrying"
   zh-CN: "正在重试"
-
-env.status.attempt:
-  en: "attempt %{attempt}"
-  zh-CN: "第 %{attempt} 次尝试"
-
-env.map.thisApp:
-  en: "This app"
-  zh-CN: "此应用"
-
-env.map.standby:
-  en: "Standby"
-  zh-CN: "待命"
 
 env.map.relayChecking:
   en: "Checking…"
@@ -7544,10 +8211,6 @@ env.map.foldOffline:
 env.map.foldOff:
   en: "%{count} switched-off machines"
   zh-CN: "%{count} 台已关闭的机器"
-
-remote.forget.unlinkedBody:
-  en: "Clears pairing, credentials, and cached chats on this device. It’s no longer on your S1 Connect account."
-  zh-CN: "这会清除此设备上保存的配对信息、凭据和缓存对话。该机器已从你的 S1 Connect 账号移除。"
 
 env.pin:
   en: "Pin"
@@ -7598,8 +8261,8 @@ env.rename.noSettingsWrite:
   zh-CN: "当前会话无权修改此机器的设置。"
 
 connect.browserHint:
-  en: "Complete sign-in in your browser. This window closes automatically."
-  zh-CN: "请在浏览器中完成登录，完成后此窗口会自动关闭。"
+  en: "Continue in your browser to sign in."
+  zh-CN: "请在浏览器中完成登录。"
 
 connect.openAgain:
   en: "Open again"
@@ -7616,6 +8279,118 @@ connect.machines.other:
 connect.copyCode:
   en: "Copy code"
   zh-CN: "复制验证码"
+
+welcome.loadFailed:
+  en: "Can't read device preferences"
+  zh-CN: "无法读取设备偏好"
+
+welcome.storageHint:
+  en: "Try again or continue without changing your saved preferences."
+  zh-CN: "可以重试，或保留已保存的偏好，先进入工作区。"
+
+settings.retryStorageHint:
+  en: "Your saved preferences are intact. Retry to load them before editing."
+  zh-CN: "原有偏好已保留。请重试，读取成功后再修改。"
+
+welcome.continue:
+  en: "Open workspace"
+  zh-CN: "进入工作区"
+
+welcome.headlineReady.one:
+  en: "%{count} agent is ready on this machine."
+  zh-CN: "这台机器上有 %{count} 个智能体可用。"
+
+welcome.headlineReady.other:
+  en: "%{count} agents are ready on this machine."
+  zh-CN: "这台机器上有 %{count} 个智能体可用。"
+
+welcome.projects:
+  en: "Projects"
+  zh-CN: "项目"
+
+welcome.history:
+  en: "Import chats from agents"
+  zh-CN: "从智能体导入对话"
+
+welcome.historyHint:
+  en: "Choose projects to import chats from the last 30 days. Existing chats are kept."
+  zh-CN: "选择要导入的项目，带回最近 30 天的对话。已有对话会保留。"
+
+welcome.noAccess:
+  en: "Connect with permission to create chats to import history."
+  zh-CN: "连接到目标机器并取得创建对话的权限后，即可导入。"
+
+welcome.scanAgain:
+  en: "Find projects again"
+  zh-CN: "重新查找项目"
+
+welcome.selected:
+  en: "%{selected} of %{total} selected"
+  zh-CN: "共 %{total} 个，已选 %{selected} 个"
+
+welcome.clear:
+  en: "Deselect all"
+  zh-CN: "取消全选"
+
+welcome.all:
+  en: "Select all"
+  zh-CN: "全选"
+
+welcome.existing:
+  en: "Already added"
+  zh-CN: "已添加"
+
+welcome.imported:
+  en: "Imported"
+  zh-CN: "已导入"
+
+welcome.choicesFailed:
+  en: "Your choices could not be saved. They apply while this page stays open."
+  zh-CN: "选择未能保存，离开此页后可能需要重新选择。"
+
+welcome.progress:
+  en: "Importing %{name} (%{index} of %{total})"
+  zh-CN: "正在导入 %{name}（%{index}/%{total}）"
+
+welcome.importCount.one:
+  en: "Imported %{count} chat"
+  zh-CN: "已导入 %{count} 条对话"
+
+welcome.importCount.other:
+  en: "Imported %{count} chats"
+  zh-CN: "已导入 %{count} 条对话"
+
+welcome.skipped.one:
+  en: "%{count} chat couldn't be imported. You can retry without duplicating the others."
+  zh-CN: "还有 %{count} 条对话未导入。重试时会跳过已导入的对话。"
+
+welcome.skipped.other:
+  en: "%{count} chats couldn't be imported. You can retry without duplicating the others."
+  zh-CN: "还有 %{count} 条对话未导入。重试时会跳过已导入的对话。"
+
+welcome.unfinished.one:
+  en: "%{count} project needs attention."
+  zh-CN: "还有 %{count} 个项目未完成导入。"
+
+welcome.unfinished.other:
+  en: "%{count} projects need attention."
+  zh-CN: "还有 %{count} 个项目未完成导入。"
+
+welcome.later:
+  en: "Finish later"
+  zh-CN: "稍后再试"
+
+welcome.retryImport:
+  en: "Retry import"
+  zh-CN: "重试导入"
+
+welcome.importProjects.one:
+  en: "Import %{count} project"
+  zh-CN: "导入 %{count} 个项目"
+
+welcome.importProjects.other:
+  en: "Import %{count} projects"
+  zh-CN: "导入 %{count} 个项目"
 
 welcome.agent.signInAction:
   en: "Sign in"
@@ -7709,6 +8484,22 @@ welcome.failure.timedOut:
   en: "Timed out. Try again."
   zh-CN: "等待超时，请重试。"
 
+welcome.projects.prompt:
+  en: "Find projects with recent agent chats."
+  zh-CN: "查找最近与智能体聊过的项目。"
+
+welcome.projects.find:
+  en: "Find my projects"
+  zh-CN: "查找我的项目"
+
+welcome.projects.none:
+  en: "No projects found in your agents' history."
+  zh-CN: "未在智能体历史中找到项目。"
+
+welcome.projects.truncated:
+  en: "Scan limit reached. Some projects or chats may be missing."
+  zh-CN: "已达到扫描上限，部分项目或对话可能没有列出。"
+
 welcome.projects.threads.one:
   en: "%{count} chat"
   zh-CN: "%{count} 个对话"
@@ -7740,6 +8531,18 @@ welcome.sentence.agents:
 welcome.sentence.and:
   en: "and"
   zh-CN: "和"
+
+welcome.importing:
+  en: "Importing…"
+  zh-CN: "正在导入…"
+
+welcome.opening:
+  en: "Opening project…"
+  zh-CN: "正在打开项目…"
+
+welcome.finishFailed:
+  en: "Your settings could not be saved. Try again."
+  zh-CN: "设置无法保存，请重试。"
 
 welcome.sentence.comma:
   en: ","
@@ -8277,6 +9080,14 @@ welcome.foot.pair:
   en: "Use a pairing link"
   zh-CN: "用配对链接"
 
+welcome.foot.ssh:
+  en: "Use SSH or a pairing link"
+  zh-CN: "用 SSH 或配对链接"
+
+welcome.foot.sshHint:
+  en: "No account: sign in over SSH, or paste a link from the other computer."
+  zh-CN: "不用账号：用 SSH 登录，或粘贴另一台电脑给的链接。"
+
 welcome.foot.manage:
   en: "Manage"
   zh-CN: "管理"
@@ -8511,8 +9322,8 @@ settings.githubApp.manage:
   zh-CN: "在 GitHub 上管理"
 
 settings.githubApp.unsupported:
-  en: "This server is not set up to sign in with s1code-app."
-  zh-CN: "此 Daemon 未配置 s1code-app 登录。"
+  en: "This machine is not set up to sign in with s1code-app."
+  zh-CN: "这台机器未配置 s1code-app 登录。"
 
 settings.githubApp.notStarted:
   en: "No sign-in is in progress. Start again."
@@ -8575,8 +9386,8 @@ settings.sourceControl.accountOnHost:
   zh-CN: "%{account}（%{host}）"
 
 settings.sourceControl.environmentToken:
-  en: "Uses %{variable} from the daemon's environment"
-  zh-CN: "使用 Daemon 环境变量 %{variable}"
+  en: "Uses %{variable} set on this machine"
+  zh-CN: "使用这台机器上设置的 %{variable}"
 
 pr.watch:
   en: "Watch for changes"
@@ -9730,8 +10541,8 @@ updates.available:
   zh-CN: "可更新：%{current} → %{target}"
 
 updates.daemonVersion:
-  en: "Daemon %{version}"
-  zh-CN: "Daemon %{version}"
+  en: "s1code %{version}"
+  zh-CN: "s1code %{version}"
 
 updates.progress.ready:
   en: "Ready"
@@ -9782,8 +10593,8 @@ updates.restart:
   zh-CN: "重启"
 
 updates.restartBundled:
-  en: "Restart the local daemon to use %{target}."
-  zh-CN: "重启本机 Daemon 以使用 %{target}。"
+  en: "Restart the background service to use %{target}."
+  zh-CN: "重启后台服务以使用 %{target}。"
 
 updates.copyCommand:
   en: "Copy update command"
@@ -10002,8 +10813,8 @@ updates.failure.databaseAhead:
   zh-CN: "已安装的数据库比此版本支持的数据库更新。"
 
 updates.failure.insufficientDisk:
-  en: "The host needs more disk space to update."
-  zh-CN: "主机磁盘空间不足，无法更新。"
+  en: "This machine needs more disk space to update."
+  zh-CN: "这台机器的磁盘空间不足，无法更新。"
 
 updates.failure.launcherRejected:
   en: "The launcher declined this update."
@@ -10014,12 +10825,12 @@ updates.failure.rolledBack:
   zh-CN: "此次更新已回滚。"
 
 updates.failure.invalidReply:
-  en: "The daemon returned an invalid update response."
-  zh-CN: "Daemon 返回了无效的更新响应。"
+  en: "This machine sent an unexpected reply to the update."
+  zh-CN: "这台机器返回了无效的更新响应。"
 
 updates.failure.wrongVersion:
-  en: "The daemon reconnected on an unexpected version."
-  zh-CN: "Daemon 重连后运行的版本与目标版本不符。"
+  en: "This machine came back on an unexpected version."
+  zh-CN: "这台机器重连后运行的版本与目标版本不符。"
 
 updates.failure.checkFailed:
   en: "Could not reach the update server."
@@ -10038,28 +10849,28 @@ updates.failure.detail:
   zh-CN: "%{message}%{detail}"
 
 updates.rollback.candidateExited:
-  en: "The new daemon exited during startup."
-  zh-CN: "新版 Daemon 在启动时退出。"
+  en: "The new version exited during startup."
+  zh-CN: "新版本在启动时退出。"
 
 updates.rollback.preparedTimeout:
-  en: "The new daemon did not become ready in time."
-  zh-CN: "新版 Daemon 未及时就绪。"
+  en: "The new version did not become ready in time."
+  zh-CN: "新版本未及时就绪。"
 
 updates.rollback.invalidPrepared:
-  en: "The new daemon returned invalid startup details."
-  zh-CN: "新版 Daemon 返回了无效的启动信息。"
+  en: "The new version returned invalid startup details."
+  zh-CN: "新版本返回了无效的启动信息。"
 
 updates.rollback.databaseBackupFailed:
   en: "The database backup failed."
   zh-CN: "数据库备份失败。"
 
 updates.rollback.candidateStartFailed:
-  en: "The new daemon failed to start."
-  zh-CN: "新版 Daemon 无法启动。"
+  en: "The new version failed to start."
+  zh-CN: "新版本无法启动。"
 
 updates.rollback.targetRuntimeMissing:
-  en: "The new daemon executable is missing."
-  zh-CN: "缺少新版 Daemon 可执行文件。"
+  en: "The new version's program file is missing."
+  zh-CN: "缺少新版本的程序文件。"
 
 updates.rollback.rollbackInterrupted:
   en: "The rollback was interrupted."
@@ -10069,33 +10880,29 @@ remote.route.copy:
   en: "Copy address"
   zh-CN: "复制地址"
 
-sharing.network:
-  en: "Network access"
-  zh-CN: "局域网访问"
-
 sharing.networkHint:
   en: "Devices on the same network can connect"
   zh-CN: "同一网络中的设备可以连接"
 
 sharing.networkLocked:
-  en: "Set by the daemon's launch options"
-  zh-CN: "由 Daemon 启动参数决定"
+  en: "Set by how s1code was started here"
+  zh-CN: "由 s1code 的启动参数决定"
 
 sharing.networkOnTitle:
-  en: "Turn on network access?"
+  en: "Turn on local network access?"
   zh-CN: "开启局域网访问？"
 
 sharing.networkOffTitle:
-  en: "Turn off network access?"
+  en: "Turn off local network access?"
   zh-CN: "关闭局域网访问？"
 
 sharing.networkOnBody:
-  en: "Devices on your network can reach this computer once you pair them. The daemon restarts, so running chats stop."
-  zh-CN: "配对后，同一网络中的设备就能连接本机。Daemon 会重启，正在运行的对话会停止。"
+  en: "Devices on your network can reach this computer once you pair them. Chats running now will stop."
+  zh-CN: "配对后，同一网络中的设备就能连接本机。正在运行的对话会停止。"
 
 sharing.networkOffBody:
-  en: "Devices connected over your local network disconnect. S1 Connect and Tailscale HTTPS keep working. The daemon restarts, so running chats stop."
-  zh-CN: "通过局域网连接的设备会断开，S1 Connect 和 Tailscale HTTPS 不受影响。Daemon 会重启，正在运行的对话会停止。"
+  en: "Devices connected over your local network disconnect. S1 Connect and Tailscale keep working. Chats running now will stop."
+  zh-CN: "通过局域网连接的设备会断开，S1 Connect 和 Tailscale 不受影响。正在运行的对话会停止。"
 
 sharing.networkOn:
   en: "Restart and turn on"
@@ -10122,8 +10929,8 @@ settings.env.restarting:
   zh-CN: "正在重启…"
 
 settings.env.local.onHint:
-  en: "Runs agents on this computer. Turn off to use only remote machines."
-  zh-CN: "在本机运行智能体。关闭后仅使用远程机器。"
+  en: "Turn off to run agents only on remote machines."
+  zh-CN: "关闭后，智能体只在远程机器上运行。"
 
 settings.env.local.offHint:
   en: "Agents run only on remote machines"
@@ -10134,12 +10941,12 @@ settings.env.local.offTitle:
   zh-CN: "停止在本机运行智能体？"
 
 settings.env.local.offBody:
-  en: "s1code restarts and stops the daemon on this computer. Agents and terminals running here stop, and other devices can no longer reach this computer. Your projects, history and remote machines stay."
-  zh-CN: "s1code 将重启并停止本机 Daemon。正在运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程机器不受影响。"
+  en: "s1code restarts and no longer runs agents on this computer. Agents and terminals running here stop, and other devices can no longer reach it. Your projects, history and remote machines stay."
+  zh-CN: "s1code 将重启，之后不再在本机运行智能体。正在运行的智能体和终端会停止，其他设备也无法再连接本机。你的项目、历史记录和远程机器不受影响。"
 
 settings.env.local.serviceBody:
-  en: "s1code restarts without connecting to this computer. Its daemon runs as a background service and keeps running; run s1-daemon service uninstall to stop it. Your projects, history and remote machines stay."
-  zh-CN: "s1code 将重启，不再连接本机。本机 Daemon 作为后台服务运行，不会停止；如需停止，请运行 s1-daemon service uninstall。你的项目、历史记录和远程机器不受影响。"
+  en: "s1code restarts without connecting to this computer. Its background service keeps running; run s1-daemon service uninstall to stop it. Your projects, history and remote machines stay."
+  zh-CN: "s1code 将重启，不再连接本机。后台服务会继续运行；如需停止，请运行 s1-daemon service uninstall。你的项目、历史记录和远程机器不受影响。"
 
 settings.env.local.turnOff:
   en: "Restart and turn off"
@@ -10150,8 +10957,8 @@ settings.env.local.onTitle:
   zh-CN: "在本机运行智能体？"
 
 settings.env.local.onBody:
-  en: "s1code restarts and starts the daemon on this computer."
-  zh-CN: "s1code 将重启并启动本机 Daemon。"
+  en: "s1code restarts and can run agents on this computer again."
+  zh-CN: "s1code 将重启，之后可以在本机运行智能体。"
 
 settings.env.local.turnOn:
   en: "Restart and turn on"
@@ -10174,16 +10981,16 @@ settings.about.logs:
   zh-CN: "日志"
 
 settings.about.logsHint:
-  en: "The daemon's log file on this computer"
-  zh-CN: "本机 Daemon 的日志文件"
+  en: "s1code's log file on this computer"
+  zh-CN: "本机的 s1code 日志文件"
 
 failure.relayChanged:
   en: "Sign in to S1 Connect again after this update"
   zh-CN: "更新后需要重新登录 S1 Connect"
 
 failure.stopUnsupported:
-  en: "This daemon runs as a background service and can't be stopped here"
-  zh-CN: "这个 Daemon 作为后台服务运行，无法在这里停止"
+  en: "s1code runs as a background service here and can't be stopped from the app"
+  zh-CN: "这里的 s1code 作为后台服务运行，无法在应用里停止"
 
 failure.unsupported:
   en: "Not available here"
@@ -11378,8 +12185,8 @@ browser.unavailable:
   zh-CN: "智能体浏览器不可用。请在设置中选择来源。"
 
 browser.unsupported:
-  en: "Update the host to configure its agent browser."
-  zh-CN: "请更新主机上的 s1code 以配置智能体浏览器。"
+  en: "Update s1code on this machine to configure its agent browser."
+  zh-CN: "请更新这台机器上的 s1code 以配置智能体浏览器。"
 
 browser.noAccess:
   en: "This connection doesn't have browser access."
@@ -11563,7 +12370,7 @@ browser.saved:
 
 browser.profileMenu:
   en: "Manage %{name}"
-  zh-CN: "管理%{name}"
+  zh-CN: "管理 %{name}"
 
 browser.address:
   en: "Search or enter an address"
@@ -11703,7 +12510,7 @@ browser.loadFailed:
 
 browser.loadHint:
   en: "Check the address and make sure the server is running on %{machine}."
-  zh-CN: "检查网址，并确认服务正在%{machine}上运行。"
+  zh-CN: "检查网址，并确认服务正在 %{machine} 上运行。"
 
 browser.devices:
   en: "Viewport"
@@ -11778,8 +12585,8 @@ s1tool.object.tab:
   zh-CN: "浏览器标签页"
 
 browser.installFailed:
-  en: "The host couldn’t download or verify the headless browser. Check its connection and try again."
-  zh-CN: "主机无法下载或校验无头浏览器。请检查网络连接后重试。"
+  en: "This machine couldn’t download or verify the headless browser. Check its connection and try again."
+  zh-CN: "这台机器无法下载或校验无头浏览器。请检查网络连接后重试。"
 
 pr.readyToMerge:
   en: "Ready to merge"
@@ -11853,37 +12660,81 @@ pr.checksCancelled:
   en: "Checks cancelled"
   zh-CN: "检查已取消"
 
-machines.access:
-  en: "Who can reach it"
-  zh-CN: "谁能连接它"
+sharing.deviceInfo:
+  en: "Show permissions for %{name}"
+  zh-CN: "查看 %{name} 的权限"
+
+sharing.deviceSince:
+  en: "Paired %{when}"
+  zh-CN: "配对时间 %{when}"
+
+sharing.oneWay:
+  en: "This link gives one-way access to %{name}. It does not let agents work on other machines."
+  zh-CN: "此链接只允许对方单向访问 %{name}，不会同时建立智能体关联。"
+
+sharing.scope.project:
+  en: "Projects and files"
+  zh-CN: "项目与文件"
+
+sharing.scope.tools:
+  en: "Terminal and previews"
+  zh-CN: "终端与预览"
+
+sharing.scope.host:
+  en: "Machine settings"
+  zh-CN: "机器设置"
+
+sharing.scope.grants:
+  en: "Devices and sharing"
+  zh-CN: "设备与共享"
 
 machines.add:
   en: "Add machine"
   zh-CN: "添加机器"
 
-machines.addComputer:
-  en: "A computer running s1code"
-  zh-CN: "一台装了 s1code 的电脑"
+machines.preparing:
+  en: "Checking how this computer can be reached…"
+  zh-CN: "正在检查这台电脑的连接方式…"
 
-machines.addComputerHint:
-  en: "Sign in to S1 Connect there and it shows up here"
-  zh-CN: "在那台电脑上登录 S1 Connect，它会自己出现在这里"
+machines.needAddress:
+  en: "Other computers can’t reach this one yet. In Settings › Machines, turn on S1 Connect, or Local network if both are on the same network."
+  zh-CN: "其他电脑目前连不上这台。请在「设置 › 机器」中开启 S1 Connect；如果两台在同一网络，也可以开启「局域网」。"
 
-machines.addLink:
-  en: "Pairing link or code"
-  zh-CN: "配对链接或配对码"
+machines.tailnetHint:
+  en: "If both computers are on the same Tailscale network, enable direct access here to create the link. You can turn it off in Machines."
+  zh-CN: "如果两台电脑都在同一 Tailscale 网络，可以开启直连并生成邀请。之后可在「机器」中关闭。"
 
-machines.addLinkHint:
-  en: "From “Add device” on the other machine"
-  zh-CN: "在另一台机器上点「添加设备」获取"
+machines.enableTailnet:
+  en: "Enable Tailscale access"
+  zh-CN: "开启 Tailscale 直连"
 
-machines.addServer:
-  en: "A server you only reach from its own terminal"
-  zh-CN: "只能通过终端登录的服务器"
+machines.onlyHere:
+  en: "This computer isn’t reachable yet. You can connect one way now. For both directions, enable sharing here first."
+  zh-CN: "对方还无法连接这台电脑。可以先单向连接，或先开启本机共享再双向连接。"
 
-machines.addServerSignIn:
-  en: "Sign in to S1 Connect first"
-  zh-CN: "请先登录 S1 Connect"
+machines.bothConnected:
+  en: "Connected both ways with %{name}."
+  zh-CN: "已与 %{name} 双向连接。"
+
+machines.showComputer:
+  en: "View computer"
+  zh-CN: "查看电脑"
+
+machines.returnKnown:
+  en: "This computer is already saved. Check its connection and permissions in Machines. Its existing access has not changed."
+  zh-CN: "这台电脑已经添加过。请在「机器」中检查连接和权限。已保存的授权没有改变。"
+
+machines.otherOnly:
+  en: "The other device chose one-way access. You can revoke it in Devices with access."
+  zh-CN: "对方选择了单向访问。可以在「有权访问的设备」中撤销。"
+
+machines.returnFailed:
+  en: "The return connection was not confirmed. Check sharing and network access on both computers."
+  zh-CN: "未确认反向连接。请检查两台电脑的共享设置和网络。"
+
+machines.noAgents:
+  en: "No agents yet"
+  zh-CN: "还没有智能体"
 
 machines.agents.one:
   en: "%{count} agent"
@@ -11905,10 +12756,6 @@ machines.lan:
   en: "LAN"
   zh-CN: "局域网"
 
-machines.myDevices:
-  en: "My signed-in devices"
-  zh-CN: "我登录过的设备"
-
 machines.needYou.one:
   en: "%{count} needs you"
   zh-CN: "%{count} 个等你处理"
@@ -11925,10 +12772,6 @@ machines.onIt:
   en: "On this machine"
   zh-CN: "在这台机器上"
 
-machines.reach:
-  en: "How this app reaches it"
-  zh-CN: "此应用如何连接它"
-
 machines.runHere:
   en: "Run agents on this computer"
   zh-CN: "在本机运行智能体"
@@ -11941,10 +12784,6 @@ machines.running.other:
   en: "%{count} running"
   zh-CN: "%{count} 个运行中"
 
-machines.signIn:
-  en: "Sign in to S1 Connect"
-  zh-CN: "登录 S1 Connect"
-
 machines.turnOff:
   en: "Turn off"
   zh-CN: "关闭"
@@ -11952,10 +12791,6 @@ machines.turnOff:
 machines.turnOn:
   en: "Turn on"
   zh-CN: "开启"
-
-machines.whatToAdd:
-  en: "What are you adding?"
-  zh-CN: "要添加什么？"
 
 machines.worktreesHere:
   en: "Worktrees"
@@ -12122,8 +12957,8 @@ settings.agents.useOnly:
   zh-CN: "使用这个智能体"
 
 settings.agents.whatToAdd:
-  en: "What are you adding?"
-  zh-CN: "要添加什么？"
+  en: "Choose how to add this account"
+  zh-CN: "选择添加账号的方式"
 
 settings.branchNaming.example:
   en: "For example %{branch}"
@@ -12720,3 +13555,620 @@ issue.eventRenamed:
 issue.eventReferenced:
   en: "%{actor} mentioned this in “%{detail}”"
   zh-CN: "%{actor} 在「%{detail}」中提及"
+
+peer.choose:
+  en: "Choose a machine"
+  zh-CN: "选择机器"
+
+peer.via:
+  en: "Get a pairing code through %{name}"
+  zh-CN: "通过 %{name} 获取配对码"
+
+peer.paste:
+  en: "Enter a pairing code manually"
+  zh-CN: "手动填写配对码"
+
+peer.automatic:
+  en: "Get a code automatically"
+  zh-CN: "自动获取配对码"
+
+peer.linking:
+  en: "Linking…"
+  zh-CN: "正在关联…"
+
+peer.selectAll:
+  en: "Select all"
+  zh-CN: "全选"
+
+peer.selectNone:
+  en: "Select none"
+  zh-CN: "取消全选"
+
+peer.batchDone:
+  en: "All selected machines linked."
+  zh-CN: "已关联所有选中的机器。"
+
+peer.batchBoth:
+  en: "Linked both ways"
+  zh-CN: "已双向关联"
+
+peer.batchReverseFailed:
+  en: "Could not link back on %{count}. You can add the missing direction from the map."
+  zh-CN: "有 %{count} 台机器未能回连。可在图中为它们补上反向关联。"
+
+peer.batchEmpty:
+  en: "No other machines are available. Add a machine first."
+  zh-CN: "没有其他可选机器，请先添加机器。"
+
+peer.batchTargets:
+  en: "Machines"
+  zh-CN: "机器"
+
+peer.accessLimit:
+  en: "With less than full access, agents can change only chats started through this link. Their own mode still applies."
+  zh-CN: "智能体仍受自身权限限制。未获完全访问权限时，只能修改通过这条关联创建的对话。"
+
+peer.returnHint:
+  en: "Agents there will have the same permission on %{name}."
+  zh-CN: "对方的智能体也将在 %{name} 上获得相同权限。"
+
+peer.returnOneWay:
+  en: "%{count} selected machines can only be linked one way."
+  zh-CN: "选中的机器中，有 %{count} 台只能单向关联。"
+
+peer.batch:
+  en: "Link several machines"
+  zh-CN: "批量关联机器"
+
+peer.batchTitle:
+  en: "Link machines from %{name}"
+  zh-CN: "从 %{name} 批量关联机器"
+
+peer.batchHint:
+  en: "Agents on this machine can access the machines you select. You can revoke each link on the receiving machine."
+  zh-CN: "此处的智能体将能访问选中的机器。每台机器都可以单独撤销授权。"
+
+peer.batchBackEmpty:
+  en: "Also link back where possible"
+  zh-CN: "同时允许符合条件的机器回连"
+
+peer.batchBack:
+  en: "Also link back where possible (%{count})"
+  zh-CN: "也让符合条件的 %{count} 台机器回连"
+
+peer.batchConfirm:
+  en: "Link selected (%{count})"
+  zh-CN: "关联已选项（%{count}）"
+
+peer.batchLinked:
+  en: "Linked"
+  zh-CN: "已关联"
+
+peer.batchPartial:
+  en: "Linked. Return link failed. %{reason}"
+  zh-CN: "已关联。回连失败。%{reason}"
+
+peer.noReturn:
+  en: "One way only. %{reason}"
+  zh-CN: "仅可单向关联。%{reason}"
+
+peer.hasReturn:
+  en: "Already linked back"
+  zh-CN: "已建立反向关联"
+
+peer.batchSummary:
+  en: "Linked %{linked} of %{total}. Failed machines stay selected for retry."
+  zh-CN: "已关联 %{linked} / %{total} 台。失败的机器仍被选中，可直接重试。"
+
+peer.canAccess:
+  en: "%{source} → %{target}"
+  zh-CN: "%{source} → %{target}"
+
+peer.backShort:
+  en: "Link back…"
+  zh-CN: "反向关联…"
+
+peer.reverse:
+  en: "Link back from %{name}"
+  zh-CN: "从 %{name} 建立回连"
+
+peer.onlyAgent:
+  en: "Agent link only"
+  zh-CN: "仅智能体可访问"
+
+peer.requested:
+  en: "Link a machine for agents on %{name}"
+  zh-CN: "为 %{name} 上的 Agent 关联机器"
+
+peer.useExisting:
+  en: "Use existing link"
+  zh-CN: "使用现有关联"
+
+peer.linkedBoth:
+  en: "Linked %{source} and %{target} both ways"
+  zh-CN: "%{source} 与 %{target} 已双向关联"
+
+peer.linkedFrom:
+  en: "Agent access granted from %{source}"
+  zh-CN: "已为 %{source} 上的智能体建立关联"
+
+peer.linked:
+  en: "Linked %{name} to %{target}"
+  zh-CN: "已从 %{name} 关联到 %{target}"
+
+peer.declined:
+  en: "Machine link declined"
+  zh-CN: "已拒绝关联机器"
+
+peer.cancelled:
+  en: "Machine link request cancelled"
+  zh-CN: "机器关联请求已取消"
+
+peer.threadMissing:
+  en: "This conversation is no longer available on the linked machine."
+  zh-CN: "关联机器上找不到这段对话。"
+
+peer.idle:
+  en: "Idle"
+  zh-CN: "空闲"
+
+peer.user:
+  en: "User"
+  zh-CN: "用户"
+
+peer.agent:
+  en: "Agent"
+  zh-CN: "智能体"
+
+peer.readThrough:
+  en: "Viewing through %{source}"
+  zh-CN: "通过 %{source} 查看"
+
+peer.conversation:
+  en: "Linked conversation"
+  zh-CN: "关联机器上的对话"
+
+peer.loadingThread:
+  en: "Loading the linked conversation…"
+  zh-CN: "正在加载关联机器上的对话…"
+
+composer.mentionMachines:
+  en: "Machines"
+  zh-CN: "机器"
+
+peer.askToLink:
+  en: "Ask to link"
+  zh-CN: "需确认关联"
+
+add.way.link:
+  en: "Link"
+  zh-CN: "链接"
+
+add.way.sshHint:
+  en: "A server or computer you sign in to with a username"
+  zh-CN: "通过用户名登录的服务器或电脑"
+
+add.way.connectHint:
+  en: "Your own machines, from any network"
+  zh-CN: "你自己的机器，任何网络都能连"
+
+add.way.linkHint:
+  en: "A machine that already runs s1code"
+  zh-CN: "已经在运行 s1code 的机器"
+
+add.ssh.address:
+  en: "Address"
+  zh-CN: "地址"
+
+add.ssh.addressPlaceholder:
+  en: "203.0.113.10 or server.example.com"
+  zh-CN: "203.0.113.10 或 server.example.com"
+
+add.ssh.user:
+  en: "Username"
+  zh-CN: "用户名"
+
+add.ssh.userPlaceholder:
+  en: "Such as root or ubuntu"
+  zh-CN: "例如 root 或 ubuntu"
+
+add.ssh.password:
+  en: "Password"
+  zh-CN: "密码"
+
+add.ssh.passwordPlaceholder:
+  en: "Leave empty to use an SSH key"
+  zh-CN: "用 SSH 密钥登录时留空"
+
+add.ssh.remember:
+  en: "Don’t ask for the password again"
+  zh-CN: "以后不再询问密码"
+
+add.ssh.known:
+  en: "Saved"
+  zh-CN: "已保存"
+
+add.ssh.downloading:
+  en: "Downloading…"
+  zh-CN: "正在下载…"
+
+add.ssh.starting:
+  en: "Starting…"
+  zh-CN: "正在启动…"
+
+add.ssh.badAddress:
+  en: "Check the address. It looks like 203.0.113.10 or server.example.com."
+  zh-CN: "地址格式不对，应类似 203.0.113.10 或 server.example.com。"
+
+add.ssh.refused:
+  en: "Couldn’t sign in. Check the username and password."
+  zh-CN: "登录失败，请检查用户名和密码。"
+
+add.ssh.notConfirmed:
+  en: "The machine’s identity wasn’t confirmed."
+  zh-CN: "没有确认这台机器的身份。"
+
+add.ssh.unreachable:
+  en: "No answer from this address. Check that the machine is on and the address is right."
+  zh-CN: "这个地址没有响应。请确认机器已开机，地址没有写错。"
+
+add.ssh.wrongPassword:
+  en: "That password didn’t work. Try again."
+  zh-CN: "密码不对，请重试。"
+
+add.ssh.needsPassword:
+  en: "This machine asks for a password."
+  zh-CN: "这台机器需要密码。"
+
+add.ssh.identityNew:
+  en: "First time connecting. Is this your machine?"
+  zh-CN: "第一次连接，确认是你的机器吗？"
+
+add.ssh.identityNewHint:
+  en: "If the address is right, continue. This is its fingerprint:"
+  zh-CN: "地址没有写错就继续。这是它的指纹："
+
+add.ssh.identityChanged:
+  en: "This machine’s identity has changed"
+  zh-CN: "这台机器的身份变了"
+
+add.ssh.identityChangedHint:
+  en: "Continue only if you reinstalled or replaced it."
+  zh-CN: "只有重装或更换过这台机器时才继续。"
+
+add.ssh.confirmIdentity:
+  en: "Yes, continue"
+  zh-CN: "是，继续"
+
+add.ssh.stepSignIn:
+  en: "Sign in"
+  zh-CN: "登录"
+
+add.ssh.stepSetUp:
+  en: "Set up s1code"
+  zh-CN: "准备 s1code"
+
+add.stepConnect:
+  en: "Connect"
+  zh-CN: "连接"
+
+add.connect.first:
+  en: "Sign in here"
+  zh-CN: "在这里登录"
+
+add.connect.second:
+  en: "Turn on S1 Connect on the other machine, with the same account"
+  zh-CN: "在另一台机器上用同一账号开启 S1 Connect"
+
+add.connect.third:
+  en: "It shows up here on its own"
+  zh-CN: "它会自动出现在这里"
+
+add.connect.share:
+  en: "Let my other machines reach this computer too"
+  zh-CN: "也允许我的其他机器连接这台电脑"
+
+add.connect.waiting:
+  en: "Looking for your other machines…"
+  zh-CN: "正在查找你的其他机器…"
+
+add.connect.computer:
+  en: "Computer"
+  zh-CN: "电脑"
+
+add.connect.computerHint:
+  en: "Turn on S1 Connect there, in Settings › Machines"
+  zh-CN: "在那边的「设置 › 机器」中开启 S1 Connect"
+
+add.connect.server:
+  en: "Server"
+  zh-CN: "服务器"
+
+add.connect.serverHint:
+  en: "Run this there, then approve it here"
+  zh-CN: "在服务器上运行这条命令，再回到这里批准"
+
+add.link.placeholder:
+  en: "Paste the link from the other machine"
+  zh-CN: "粘贴另一台机器上的链接"
+
+add.link.hint:
+  en: "On a computer: Settings › Machines › Invite a device\nOn a server: run s1-daemon pair"
+  zh-CN: "电脑上：设置 › 机器 › 邀请设备\n服务器上：运行 s1-daemon pair"
+
+add.link.onlyThere:
+  en: "This link only works on that machine itself. Choose another way above."
+  zh-CN: "这个链接只能在那台机器上使用，请改用上面的其他方式。"
+
+add.link.unreachable:
+  en: "No answer. Check that the machine is on, and that both are on the same network or Tailscale."
+  zh-CN: "没有响应。请确认那台机器已开机，并且两边在同一个局域网或 Tailscale 里。"
+
+add.link.none:
+  en: "No link yet?"
+  zh-CN: "没有链接？"
+
+add.link.make:
+  en: "Make one here"
+  zh-CN: "在这里生成"
+
+add.link.openThere:
+  en: "On the other computer, open s1code, choose Add machine › Link and paste this link."
+  zh-CN: "在另一台电脑上打开 s1code，选择「添加机器 › 链接」，粘贴这个链接。"
+
+add.link.trust:
+  en: "Both computers can then use each other’s files and terminal. Share it only with a computer you trust."
+  zh-CN: "连接后，两台电脑可以互相使用文件和终端。只发给你信任的电脑。"
+
+add.link.waiting:
+  en: "Waiting for the other computer. Works once, for %{duration}"
+  zh-CN: "正在等待另一台电脑，链接可用一次，%{duration}内有效"
+
+add.link.both:
+  en: "Let %{name} use this computer too"
+  zh-CN: "也允许 %{name} 使用这台电脑"
+
+add.link.bothHint:
+  en: "Both can use each other’s files and terminal"
+  zh-CN: "双方可以互相使用文件和终端"
+
+add.link.bothTailnet:
+  en: "Both can use each other’s files and terminal. This turns on Tailscale here"
+  zh-CN: "双方可以互相使用文件和终端，并会在本机开启 Tailscale"
+
+add.link.review:
+  en: "You’ll be able to use its projects, files and terminal."
+  zh-CN: "连接后可以使用它的项目、文件和终端。"
+
+add.link.known:
+  en: "You already have this machine. This adds another way to reach it."
+  zh-CN: "这台机器已经添加过，这次会多一种连接方式。"
+
+add.link.returnInterrupted:
+  en: "It couldn’t connect back to this computer. Make a new link there to try again."
+  zh-CN: "它没能连回这台电脑，可以在那边重新生成链接再试。"
+
+add.link.returnBlocked:
+  en: "It can’t reach this computer yet. Turn on S1 Connect or Tailscale for this computer."
+  zh-CN: "它还连不回这台电脑，请先为这台电脑开启 S1 Connect 或 Tailscale。"
+
+add.anotherTitle:
+  en: "Another way to reach %{name}"
+  zh-CN: "为 %{name} 添加连接方式"
+
+add.againTitle:
+  en: "Sign in to %{name} again"
+  zh-CN: "重新登录 %{name}"
+
+add.backTitle:
+  en: "Add %{name} again"
+  zh-CN: "重新添加 %{name}"
+
+add.ready.title:
+  en: "%{name} is ready"
+  zh-CN: "%{name} 已就绪"
+
+add.ready.another:
+  en: "You now have another way to reach it."
+  zh-CN: "现在多了一种连接方式。"
+
+add.ready.looking:
+  en: "Looking for agents on it…"
+  zh-CN: "正在查找上面的智能体…"
+
+add.ready.noAgent:
+  en: "Next, set up an agent on it."
+  zh-CN: "接下来，在上面设置一个智能体。"
+
+add.ready.setUpAgent:
+  en: "Set up an agent"
+  zh-CN: "设置智能体"
+
+ways.title:
+  en: "Connections"
+  zh-CN: "连接方式"
+
+ways.titleHere:
+  en: "How others reach this computer"
+  zh-CN: "其他设备如何连接这台电脑"
+
+ways.hint:
+  en: "Top first, falls back on its own"
+  zh-CN: "越靠上越优先，断开时自动切换"
+
+ways.add:
+  en: "Add a connection"
+  zh-CN: "添加连接方式"
+
+ways.linkHint:
+  en: "Paste an invitation from that machine"
+  zh-CN: "粘贴那台机器给出的邀请链接"
+
+ways.hintHere:
+  en: "A new device still needs your invitation or your account."
+  zh-CN: "新设备仍需要你的邀请，或登录你的账号。"
+
+ways.hereLabel:
+  en: "This computer"
+  zh-CN: "这台电脑"
+
+ways.inUse:
+  en: "In use"
+  zh-CN: "使用中"
+
+ways.onlyOne:
+  en: "The only way to reach it so far"
+  zh-CN: "目前只有这一种方式能连上"
+
+ways.ready:
+  en: "Ready"
+  zh-CN: "可用"
+
+ways.switching:
+  en: "Switching…"
+  zh-CN: "正在切换…"
+
+ways.untried:
+  en: "Not connected"
+  zh-CN: "未连接"
+
+ways.refused:
+  en: "Sign-in expired"
+  zh-CN: "登录已失效"
+
+ways.down:
+  en: "Not working now: %{reason}"
+  zh-CN: "暂时不可用：%{reason}"
+
+ways.useFirst:
+  en: "Use this first"
+  zh-CN: "优先使用"
+
+ways.remove:
+  en: "Remove from this device"
+  zh-CN: "从本设备移除"
+
+ways.removeTitle:
+  en: "Remove %{way}?"
+  zh-CN: "移除 %{way}？"
+
+ways.removeBody:
+  en: "This device stops using it. The machine and its other connections stay."
+  zh-CN: "本设备将不再使用这种方式，机器和其他连接方式都会保留。"
+
+ways.switches:
+  en: "You’re connected this way now. s1code switches to another one."
+  zh-CN: "当前正在使用这种方式，之后会切换到其他方式。"
+
+ways.strands:
+  en: "This is the only connection that works right now. Without it, this device can’t reach the machine."
+  zh-CN: "目前只有这种方式能连上。没有它，本设备就连不上这台机器。"
+
+ways.signIn:
+  en: "Sign in again"
+  zh-CN: "重新登录"
+
+ways.sshHint:
+  en: "Sign in with a username and password or key"
+  zh-CN: "通过用户名加密码或密钥登录"
+
+ways.tailnetHint:
+  en: "Direct and fast inside your Tailscale network"
+  zh-CN: "在你的 Tailscale 网络内直连，速度快"
+
+ways.tailnetOn:
+  en: "On for devices in your Tailscale network"
+  zh-CN: "已对你的 Tailscale 网络开启"
+
+ways.tailnetMissing:
+  en: "Needs Tailscale running on that machine"
+  zh-CN: "需要先在那台机器上运行 Tailscale"
+
+ways.tailnetMissingHere:
+  en: "Needs Tailscale running on this computer"
+  zh-CN: "需要先在这台电脑上运行 Tailscale"
+
+ways.networkOn:
+  en: "On for devices in the same network"
+  zh-CN: "已对同一网络中的设备开启"
+
+ways.finding:
+  en: "On. Checking the connection…"
+  zh-CN: "已开启，正在检查连接…"
+
+ways.turningOn:
+  en: "Turning on…"
+  zh-CN: "正在开启…"
+
+ways.turningOff:
+  en: "Turning off…"
+  zh-CN: "正在关闭…"
+
+ways.signingIn:
+  en: "Continue in your browser to sign in…"
+  zh-CN: "请在浏览器中完成登录…"
+
+ways.starting:
+  en: "Almost ready…"
+  zh-CN: "马上就好…"
+
+ways.connectHint:
+  en: "Reach it from any network"
+  zh-CN: "在任何网络都能连接"
+
+ways.connectThere:
+  en: "Update s1code on that machine, or turn this on there"
+  zh-CN: "请先更新那台机器上的 s1code，或直接在它上面开启"
+
+ways.connectUnused:
+  en: "On, but not used on this device"
+  zh-CN: "已开启，但本设备未使用"
+
+ways.use:
+  en: "Use"
+  zh-CN: "使用"
+
+ways.tryAgain:
+  en: "Try again"
+  zh-CN: "重试"
+
+ways.giveUp:
+  en: "Cancel adding"
+  zh-CN: "取消添加"
+
+ways.turnOffWay:
+  en: "Turn off %{way}"
+  zh-CN: "关闭 %{way}"
+
+ways.turnOffHint:
+  en: "For every device"
+  zh-CN: "对所有设备生效"
+
+ways.turnOffTitle:
+  en: "Turn off %{way}?"
+  zh-CN: "关闭 %{way}？"
+
+sharing.waiting:
+  en: "%{count} waiting for approval"
+  zh-CN: "%{count} 台等待批准"
+
+sharing.devices.one:
+  en: "%{count} device"
+  zh-CN: "%{count} 台设备"
+
+sharing.devices.other:
+  en: "%{count} devices"
+  zh-CN: "%{count} 台设备"
+
+machines.turnOffHint:
+  en: "Disconnects and keeps it in the list"
+  zh-CN: "断开连接，保留在列表里"
+
+remote.ssh.hint:
+  en: "Used when you open its files in your editor"
+  zh-CN: "在编辑器中打开它的文件时使用"
+
+remote.forget.sshBody:
+  en: "s1code stops running there unless another device uses it."
+  zh-CN: "如果没有其他设备在用，那边的 s1code 也会停止运行。"
+

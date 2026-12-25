@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { modelSuggestions, pathSuggestion, sideQuestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
+import { machineSuggestions, modelSuggestions, pathSuggestion, sideQuestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
 
 const agents = [
   {
@@ -58,6 +58,8 @@ test("thread suggestions carry a clean context link", async () => {
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
   expect(thread?.detail).toBe("repo");
   expect(threadSuggestions([{ threadId: "thr_B", title: "Loose", envId: "local" }], "local", "", () => undefined)[0]?.detail).toBe("");
+  const departed = { threadId: "thr_first", title: "Build", envId: "local", handoff: { phase: "moved" as const } };
+  expect(threadSuggestions([departed], "local", "build", () => undefined)).toEqual([]);
 });
 
 test("mentions resolve workspaces only for the first five matches in the active environment", () => {
@@ -125,4 +127,15 @@ test("side chat commands match a whole leading token and keep the prompt intact"
     expect(sideQuestion(`  ${command} first line\n  second  `)).toBe("first line\n  second");
   }
   for (const text of ["use /btw", "/sidechats", "/side/file", "`/sidechat`"]) expect(sideQuestion(text)).toBe(null);
+});
+
+test("machine mentions expose only identity, and a linked thread keeps its remote origin", () => {
+  const id = "00000000-0000-4000-8000-000000000012";
+  const linked = new Map([[id, "Build host"]]);
+  const matches = machineSuggestions([{ envId: id, label: "Build [Linux]" }], linked, "build", String);
+  expect(matches.map((item) => item.token)).toEqual([`[Build Linux](s1-context://v1/environment/${id})`]);
+  const rows = [{ threadId: "thr_A", title: "Live", envId: id }, { threadId: "thr_B", title: "Hidden", envId: "other" }];
+  const threads = threadSuggestions(rows, "local", "", () => "repo", undefined, linked);
+  expect(threads.map((item) => item.token)).toEqual([`[Live](s1-context://v1/thread/${id}_thr_A)`]);
+  expect(threads[0]?.detail).toBe("Build host · repo");
 });

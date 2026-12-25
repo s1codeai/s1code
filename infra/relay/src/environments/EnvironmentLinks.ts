@@ -141,6 +141,7 @@ const make = Effect.gen(function* () {
                   managedTunnelsEnabled: request.managedTunnelsEnabled,
                   createdByDeviceId: request.deviceId ?? null,
                   revokedAt: null,
+                  createdAt: sql`case when ${relayEnvironmentLinks.revokedAt} is null then ${relayEnvironmentLinks.createdAt} else ${now} end`,
                   updatedAt: now,
                 },
               });

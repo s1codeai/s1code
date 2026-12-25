@@ -1,8 +1,11 @@
+mod grants;
+
 use super::{
     account::{Account, Storage, secure_origin},
     *,
 };
-use s1_protocol::connect::{Endpoint, Link, ListedEnvironment};
+pub(super) use grants::forget;
+use s1_protocol::connect::{Endpoint, Link, ListedEnvironment, PROVISIONING_LIMIT};
 use s1_transport::ConnectTransport;
 use serde_json::{Value, json};
 
@@ -61,15 +64,20 @@ async fn request<T: serde::de::DeserializeOwned>(
     url: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    limit: Duration,
 ) -> Result<T, Failure> {
-    let (status, data) = fetch(&http()?, method, url, headers, body, HTTP_LIMIT).await?;
+    let (status, data) = fetch(&http()?, method, url, headers, body, limit).await?;
+    decode(status, &data)
+}
+
+fn decode<T: serde::de::DeserializeOwned>(status: u16, data: &[u8]) -> Result<T, Failure> {
     if !(200..300).contains(&status) {
         return Err(failure(
             status,
-            &serde_json::from_slice(&data).unwrap_or(Value::Null),
+            &serde_json::from_slice(data).unwrap_or(Value::Null),
         ));
     }
-    serde_json::from_slice(&data).map_err(|_| Failure::InvalidResponse)
+    serde_json::from_slice(data).map_err(|_| Failure::InvalidResponse)
 }
 
 fn json_body(value: Value) -> Result<Vec<u8>, Failure> {
@@ -97,6 +105,17 @@ impl Account {
         path: &str,
         body: Vec<u8>,
     ) -> Result<T, Failure> {
+        self.account_request_within(HTTP_LIMIT, method, path, body)
+            .await
+    }
+
+    async fn account_request_within<T: serde::de::DeserializeOwned>(
+        &self,
+        limit: Duration,
+        method: &str,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<T, Failure> {
         request(
             method,
             format!("{}{path}", self.config.relay),
@@ -105,6 +124,7 @@ impl Account {
                 ("content-type".into(), "application/json".into()),
             ],
             body,
+            limit,
         )
         .await
     }
@@ -138,45 +158,136 @@ impl Account {
     }
 }
 
+pub enum DiscoveryUpdate {
+    Saved,
+    Online {
+        environment_id: String,
+        revision: u64,
+    },
+}
+
 impl Discovery {
     pub async fn adopt_compatible(&mut self, primary: Option<&str>) -> Result<(), Failure> {
+        self.adopt_when_ready(primary, |_| ()).await
+    }
+
+    pub async fn adopt_when_ready(
+        &mut self,
+        primary: Option<&str>,
+        mut changed: impl FnMut(DiscoveryUpdate),
+    ) -> Result<(), Failure> {
         let mut checks = FuturesUnordered::new();
         for env in &mut self.environments {
             if env.endpoint.provider_kind != "cloudflare_tunnel" {
                 continue;
             }
-            let saved = primary == Some(env.environment_id.as_str())
-                || self
-                    .catalog
-                    .entries
-                    .iter()
-                    .any(|e| e.id == env.environment_id);
+            let current = self
+                .catalog
+                .entries
+                .iter()
+                .find(|e| e.id == env.environment_id);
+            let local = primary == Some(env.environment_id.as_str());
             let removed = self.catalog.removed.contains_key(&env.environment_id);
             let account = &self.account;
             checks.push(async move {
                 let origin = secure_origin(&env.endpoint.http_base_url)?;
-                match account.status(&env.environment_id).await {
-                    Ok(Some(reported)) => env.label = reported.label,
-                    Ok(None) => (),
+                let online = match account
+                    .status(&env.environment_id, Some(&env.endpoint))
+                    .await
+                {
+                    Ok(status) => {
+                        if let Some(reported) = status {
+                            env.label = reported.label;
+                        }
+                        true
+                    }
                     Err(
                         Failure::IdentityMismatch
                         | Failure::Unsupported
                         | Failure::ClientUpdateRequired
                         | Failure::InvalidResponse,
-                    ) => return Ok(()),
+                    ) => return Ok(None),
                     Err(Failure::Storage) => return Err(Failure::Storage),
-                    Err(_unavailable) => (),
+                    Err(_unavailable) => false,
+                };
+                if local || removed {
+                    return Ok(None);
                 }
-                if !saved && !removed {
+                let Some(saved) = current else {
                     account.adopt(env, origin).await?;
+                    return Ok(Some(DiscoveryUpdate::Saved));
+                };
+                let missing = saved.over_relay(account.transport(), &origin)?.is_some();
+                if missing && account.join(&saved.id, &origin).await? {
+                    return Ok(Some(DiscoveryUpdate::Saved));
                 }
-                Ok::<_, Failure>(())
+                Ok::<_, Failure>((online && saved.uses_relay(account, &origin)).then(|| {
+                    DiscoveryUpdate::Online {
+                        environment_id: saved.id.clone(),
+                        revision: saved.connection_revision(),
+                    }
+                }))
             });
         }
         while let Some(result) = checks.next().await {
-            result?;
+            if let Some(update) = result? {
+                self.account.require_current().await?;
+                changed(update);
+            }
         }
-        Ok(())
+        self.account.require_current().await
+    }
+}
+
+impl Saved {
+    fn over_relay(
+        &self,
+        transport: ConnectTransport,
+        origin: &str,
+    ) -> Result<Option<Self>, Failure> {
+        let known = self.routes.iter().any(|r| !r.learned && r.origin == origin);
+        if known || self.preferences.connect_declined {
+            return Ok(None);
+        }
+        let mut next = self.clone();
+        next.routes.retain(|route| route.origin != origin);
+        next.routes.push(Route {
+            connect: true,
+            learned: false,
+            credential_origin: Some(origin.into()),
+            link: None,
+            id: origin.into(),
+            origin: origin.into(),
+            network: network(origin),
+        });
+        next.alternates
+            .insert(origin.into(), unused(transport, origin));
+        for old in self.routes.iter().filter(|route| route.connect) {
+            next.apply(&CatalogEdit::RemoveRoute(old.id.clone()))
+                .map_err(|_| Failure::Storage)?;
+        }
+        next.preferences.connect_declined = false;
+        arrange(&mut next.routes, &next.preferences.route_order);
+        Ok(Some(next))
+    }
+
+    fn uses_relay(&self, account: &Account, origin: &str) -> bool {
+        self.preferences.enabled
+            && self
+                .routes
+                .iter()
+                .filter(|route| route.connect && route.origin == origin)
+                .filter_map(|route| self.credential_for(route)?.connect.as_ref())
+                .any(|transport| transport.belongs_to(&account.config.relay, &account.generation))
+    }
+}
+
+fn unused(transport: ConnectTransport, origin: &str) -> Credential {
+    Credential {
+        connect: Some(transport),
+        proof_expires_at: Some(0),
+        token: String::new(),
+        issuing_network: Some(network(origin)),
     }
 }
 
@@ -197,17 +308,29 @@ impl Account {
             paired_origin: origin.clone(),
             routes: vec![],
             alternates: Default::default(),
-            credential: Credential {
-                connect: Some(self.transport()),
-                proof_expires_at: Some(0),
-                token: String::new(),
-                issuing_network: Some(network(&origin)),
-            },
+            credential: unused(self.transport(), &origin),
         };
         row.routes = routes(&row, &[], &origin);
         catalog::save(None, &mut row, None).await?;
         Ok(())
     }
+
+    pub(super) async fn join(&self, id: &str, origin: &str) -> Result<bool, Failure> {
+        loop {
+            let Some(saved) = load().await?.into_iter().find(|saved| saved.id == id) else {
+                return Ok(false);
+            };
+            let Some(mut next) = saved.over_relay(self.transport(), origin)? else {
+                return Ok(false);
+            };
+            let live = saved.preferences.enabled;
+            let connection = live.then(|| saved.connection_revision());
+            if catalog::save(Some(saved.revision()), &mut next, connection).await? {
+                return Ok(true);
+            }
+        }
+    }
+
     pub async fn challenge(&self) -> Result<s1_protocol::connect::LinkChallenge, Failure> {
         #[derive(Deserialize)]
         struct Challenge {
@@ -227,7 +350,8 @@ impl Account {
     }
     pub async fn register(&self, proof: &str) -> Result<Link, Failure> {
         let link: Link = self
-            .account_request(
+            .account_request_within(
+                PROVISIONING_LIMIT,
                 "POST",
                 "/v1/client/environment-links",
                 json_body(json!({"managedTunnelsEnabled":true,"proof":proof}))?,
@@ -238,94 +362,37 @@ impl Account {
         }
         Ok(link)
     }
-    pub async fn remove_link(&self, id: &str, expected_user: Option<&str>) -> Result<(), Failure> {
-        let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
-        let mut path = format!("/v1/client/environment-links/{id}");
-        if let Some(user) = expected_user {
-            let query = serde_urlencoded::to_string([("cloudUserId", user)])
-                .map_err(|_| Failure::InvalidLink)?;
-            path.push('?');
-            path.push_str(&query);
+    pub async fn remove_link(&self, id: &str) -> Result<bool, Failure> {
+        #[derive(Deserialize)]
+        struct Removal {
+            ok: bool,
         }
-        let _: Value = self.account_request("DELETE", &path, vec![]).await?;
-        Ok(())
+        let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
+        let path = format!("/v1/client/environment-links/{id}");
+        let removal: Removal = self.account_request("DELETE", &path, vec![]).await?;
+        Ok(removal.ok)
     }
 
-    async fn authorized<T: serde::de::DeserializeOwned>(
+    async fn status(
         &self,
         id: &str,
-        op: &str,
-    ) -> Result<T, Failure> {
-        let id = Uuid::parse_str(id).map_err(|_| Failure::InvalidLink)?;
-        let relay = &self.config.relay;
-        let url = format!("{relay}/v1/client/dpop-token");
-        let client = if cfg!(target_arch = "wasm32") {
-            "s1-web"
-        } else {
-            "s1-native"
-        };
-        let scope = format!("environment:{op}");
-        let data = serde_urlencoded::to_string([
-            ("grant_type", remote::EXCHANGE),
-            ("subject_token", self.bearer()),
-            ("subject_token_type", remote::ACCESS_TOKEN),
-            ("requested_token_type", remote::ACCESS_TOKEN),
-            ("resource", relay),
-            ("scope", &scope),
-            ("client_id", client),
-        ])
-        .map_err(|_| Failure::InvalidResponse)?;
-        let proof = proof::sign("POST", &url, None).await?;
-        let token: SessionToken = request(
-            "POST",
-            url,
-            vec![
-                (
-                    "content-type".into(),
-                    "application/x-www-form-urlencoded".into(),
-                ),
-                ("dpop".into(), proof),
-            ],
-            data.into_bytes(),
-        )
-        .await?;
-        if token.token_type != remote::TokenType::Dpop
-            || token.issued_token_type != remote::ACCESS_TOKEN
-            || token.scope != scope
-            || token.expires_in <= 0
-        {
-            return Err(Failure::InvalidResponse);
+        expected: Option<&Endpoint>,
+    ) -> Result<Option<ReportedHost>, Failure> {
+        let status: Value = self.status_response(id).await?;
+        if let Some(registered) = expected {
+            let endpoint = &status["endpoint"];
+            if endpoint["httpBaseUrl"] != registered.http_base_url
+                || endpoint["wsBaseUrl"] != registered.ws_base_url
+                || endpoint["providerKind"] != registered.provider_kind
+            {
+                return Err(Failure::IdentityMismatch);
+            }
         }
-        let body = if op == "connect" {
-            json_body(serde_json::json!({ "clientKeyThumbprint": proof::thumbprint().await? }))?
-        } else {
-            b"{}".to_vec()
-        };
-        let url = format!("{relay}/v1/environments/{id}/{op}");
-        let proof = proof::sign("POST", &url, Some(&token.access_token)).await?;
-        request(
-            "POST",
-            url,
-            vec![
-                ("dpop".into(), proof),
-                (
-                    "authorization".into(),
-                    format!("DPoP {}", token.access_token),
-                ),
-                ("content-type".into(), "application/json".into()),
-            ],
-            body,
-        )
-        .await
-    }
-
-    async fn status(&self, id: &str) -> Result<Option<ReportedHost>, Failure> {
-        let status: Value = self.authorized(id, "status").await?;
         read_status(status, id, PROTOCOL_VERSION.major)
     }
 
     pub async fn check(&self, id: &str) -> Result<(), Failure> {
-        self.status(id).await.map(|_| ())
+        self.status(id, None).await.map(|_| ())
     }
 
     fn transport(&self) -> ConnectTransport {
@@ -343,7 +410,7 @@ impl Account {
             endpoint: Endpoint,
             credential: String,
         }
-        let mint: Mint = self.authorized(id, "connect").await?;
+        let mint: Mint = self.mint_response(id).await?;
         if mint.environment_id != id || mint.endpoint.provider_kind != "cloudflare_tunnel" {
             return Err(Failure::IdentityMismatch);
         }
@@ -360,9 +427,11 @@ impl Account {
             return Err(Failure::IdentityMismatch);
         }
         let invitation = Invitation {
+            computer: false,
             descriptor,
             origin,
             code,
+            link: None,
         };
         redeem(invitation, label, Some(self.transport())).await
     }
@@ -374,8 +443,7 @@ impl Account {
         }
         exchange(
             &origin,
-            code,
-            "S1 Connect".into(),
+            s1_protocol::remote::Exchange::bootstrap(code, "S1 Connect".into()),
             Some(self.transport()),
             true,
         )
@@ -447,6 +515,7 @@ impl Saved {
                 Err(_) => return Err(Failure::Storage),
             }
         }
+        self.preferences.connect_declined = false;
         Ok(true)
     }
 }

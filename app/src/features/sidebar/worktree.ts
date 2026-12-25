@@ -7,7 +7,7 @@ import { shortPath } from "../../shared/names";
 
 export function hasLocalCheckout(thread: ThreadView): boolean {
   const branch = thread.gitStatus ? thread.gitStatus.branch : thread.branch;
-  return !thread.archived && !thread.worktreePath && !!branch;
+  return !thread.cloud && !thread.handoff?.frozen && !thread.archived && !thread.worktreePath && !!branch;
 }
 
 export function canMoveToWorktree(thread: ThreadView): boolean {

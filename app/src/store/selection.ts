@@ -4,7 +4,7 @@ import { mainFeed, sideFeed } from "./feed";
 import { launchHolding, launchOf } from "./launches";
 import { newDrafts } from "./newDrafts";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, isDone, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
+import { agentsIn, allThreads, connect, environmentOf, isDone, hostKey, LOCAL, movedCopy, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workEnvId, workspacesIn } from "./session";
 import type { ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ReviewScope, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ReviewScope | null>(null);
@@ -42,7 +42,7 @@ export const item = mainFeed.item;
 export const isComposingNew = () => composingNew();
 export function newThreadEnv(): string {
   const envId = newThreadTarget().envId;
-  return environmentOf(envId) ? envId : defaultEnvId();
+  return environmentOf(envId) ? envId : workEnvId();
 }
 export const preferredProject = () => (newThreadTarget().envId === newThreadEnv() ? newThreadTarget().projectId : null);
 export const setPreferredProject = (projectId: string | null) => newThreadTarget.set({ envId: newThreadEnv(), projectId });
@@ -98,7 +98,8 @@ export function newThreadPermission(envId: string, projectId?: string): Permissi
   return Client.newThreadPermission(envId, projectId);
 }
 
-export function openThread(threadId: string, envId: string) {
+export function openThread(threadId: string, environment: string) {
+  const envId = hostKey(environment);
   const launch = launchHolding(threadId, envId);
   if (launch) return showLaunch(launch.id);
   batch(() => {
@@ -187,7 +188,7 @@ export function startNewThreadFromIssue(project: ProjectView, url: string) {
 
 function selectDefault() {
   if (mainFeed.selection() || composingNew() || forgePage()) return;
-  const first = allThreads().find((thread) => !thread.parentThreadId && !isDone(thread));
+  const first = allThreads().find((thread) => !thread.parentThreadId && !isDone(thread) && !movedCopy(thread));
   if (first) openThread(first.threadId, first.envId);
 }
 

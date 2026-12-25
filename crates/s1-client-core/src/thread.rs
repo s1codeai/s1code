@@ -907,6 +907,7 @@ mod tests {
                 text: text.into(),
                 client_msg_id: Some(ClientMsgId::from_raw(text)),
                 delegated_from: None,
+                moved_from: None,
                 attachments: Vec::new(),
                 context: None,
             },
@@ -1191,6 +1192,7 @@ mod tests {
                 text: format!("prompt {n}"),
                 client_msg_id: None,
                 delegated_from: None,
+                moved_from: None,
                 attachments: vec![],
                 context: None,
             };
@@ -1244,6 +1246,7 @@ mod tests {
                 text: "go".into(),
                 client_msg_id: None,
                 delegated_from: None,
+                moved_from: None,
                 attachments: vec![],
                 context: None,
             };

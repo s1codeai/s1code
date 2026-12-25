@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { confirmAndRun } from "../../shared/confirm";
 import { connectionDetail } from "../../shared/connection";
-import { localEnvironment } from "../../store/session";
+import { LOCAL, localEnvironment } from "../../store/session";
 import { localEnvironmentEnabled, setLocalEnvironmentEnabled } from "../../store/environments";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -12,9 +12,9 @@ import { currentDaemonInfo } from "../settings/daemon";
 import { setSettingsOpen } from "../../shared/dialogs";
 import { openSetting } from "../settings/navigation";
 import { settingText, SwitchRow } from "../settings/rows";
-import { canRetry, openPairDialog, retry } from "./actions";
+import { canRetry, openAddMachine, retry } from "./actions";
 
-export const localEnvironmentEntry = settingText("machines.runHere", { keywords: ["local environment", "本地环境", "local", "remote", "this computer", "daemon"] });
+export const localEnvironmentEntry = settingText("machines.runHere", { envId: LOCAL, keywords: ["local environment", "本地环境", "local", "remote", "this computer", "daemon"] });
 
 export const localEnvironmentAvailable = () => platform.os !== "web";
 
@@ -85,7 +85,7 @@ export function ComputerOff() {
       </View>
       <View class="flex-row gap-2">
         <Button variant="outline" label={t("empty.computerOff.settings")} onPress={openEnvironments} testID="computer-off-settings" />
-        <Button variant="solid" icon="plus" label={t("remote.add")} onPress={openPairDialog} testID="computer-off-add" />
+        <Button variant="solid" icon="plus" label={t("remote.add")} onPress={openAddMachine} testID="computer-off-add" />
       </View>
     </View>
   );

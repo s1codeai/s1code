@@ -212,6 +212,10 @@ function leave(plan: Plan | null) {
   if (plan) void carryOver(plan).catch((error: unknown) => logProblem("Could not finish setting up", error));
 }
 
+export function leaveWelcome() {
+  if (untracked(welcomeVisible)) leave(null);
+}
+
 const machineStates: Record<EnvironmentView["connection"], MachineState> = {
   online: "online",
   connecting: "adding",
@@ -682,7 +686,7 @@ function Page(props: { intro: boolean }) {
         <>
           <If when={panel()}>
             {(entry) => (
-              <View class="mt-3 gap-2" classList={{ "max-w-120": !entry().host.setup.terminal(), "max-w-155": entry().host.setup.terminal() }}>
+              <View class="mt-3 gap-2" classList={{ "max-w-120": !entry().host.setup.terminal(), "max-w-155": !!entry().host.setup.terminal() }}>
                 <SetupPanel envId={LOCAL} agent={entry().view} setup={entry().host.setup} status={false} terminalHeight={landingRoom()} testID="welcome" />
               </View>
             )}

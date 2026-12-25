@@ -124,6 +124,7 @@ pub const BUILT_IN_CLERK: &str = "https://clerk.s1code.dev";
 pub const BUILT_IN_CLIENT_ID: &str = "d81CgNpaHB9alEnz";
 
 pub const MANAGED_TUNNEL_LIMIT: u32 = 10;
+pub const PROVISIONING_LIMIT: std::time::Duration = std::time::Duration::from_secs(35);
 pub const MANAGED_TUNNEL_PROVIDER: &str = "cloudflare_tunnel";
 
 pub const HEALTH: &str = "/api/s1-connect/health";

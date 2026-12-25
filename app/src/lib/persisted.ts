@@ -73,7 +73,7 @@ export function latestWrite(failed: (error: unknown) => void) {
   };
 }
 
-const restorers: { key: string; restore(raw: string): void }[] = [];
+const restorers: { key: string; restore(raw: string | null): void }[] = [];
 
 export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persisted<T> {
   const state = signal(initial);
@@ -87,7 +87,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
   restorers.push({
     key,
     restore(raw) {
-      if (changed) return;
+      if (changed || raw === null) return;
       const saved = codec.parse(raw);
       if (saved !== undefined) state.set(saved);
       else logProblem("Invalid value for storage key", key);
@@ -105,9 +105,89 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
 }
 
 export async function restorePersisted(): Promise<void> {
-  const saved = await Promise.all(restorers.map(({ key }) => readStored(key)));
-  restorers.forEach(({ restore }, index) => {
-    const raw = saved[index];
-    if (raw != null) restore(raw);
+  await Promise.all(restorers.map(async ({ key, restore }) => {
+    try {
+      restore(await loadStored(key));
+    } catch (error) {
+      logProblem("Could not restore storage key", key, error);
+    }
+  }));
+}
+
+type Change<T> = (before: T) => T;
+
+export function preferenceWrites<T>(initial: T, show: (value: T) => void, save: (value: T) => Promise<void>) {
+  let saved = initial;
+  let writes = Promise.resolve();
+  const changes: Change<T>[] = [];
+  const publish = () => show(changes.reduce((value, change) => change(value), saved));
+  const receive = (value: T) => {
+    saved = value;
+    publish();
+  };
+  const update = (change: Change<T>) => {
+    changes.push(change);
+    publish();
+    const pending = writes.then(async () => {
+      try {
+        const before = saved;
+        const next = change(before);
+        await save(next);
+        if (saved === before) saved = next;
+      } finally {
+        changes.shift();
+        publish();
+      }
+    });
+    writes = pending.catch(() => undefined);
+    return pending;
+  };
+  return { receive, update };
+}
+
+export class PreferenceError extends Error {}
+
+export function devicePreference<T>(
+  key: string,
+  initial: T,
+  codec: Codec<T>,
+  options?: { separate?: boolean; apply?: (value: T) => void },
+) {
+  const current = signal(initial);
+  const writer = preferenceWrites(initial, (value) => {
+    current.set(value);
+    options?.apply?.(value);
+  }, (value) => writeStored(key, codec.format(value)));
+  let ready = false;
+  const receive = (raw: string | null) => {
+    const value = raw == null ? initial : codec.parse(raw);
+    ready = value !== undefined;
+    if (value === undefined) throw new PreferenceError("Invalid device preference: " + key);
+    writer.receive(value);
+  };
+  const restore = async () => receive(await loadStored(key));
+  const refresh = (raw: string | null) => {
+    try {
+      receive(raw);
+    } catch (error) {
+      logProblem("Could not restore device preference", key, error);
+    }
+  };
+  if (!options?.separate) restorers.push({ key, restore: refresh });
+  Storage.on("change", (change) => {
+    if (change.key == null || change.key === key) refresh(change.value ?? null);
+  });
+  const update = async (change: Change<T>) => {
+    try {
+      if (!ready) await restore();
+      await writer.update(change);
+    } catch (cause) {
+      throw new PreferenceError("Could not save device preference: " + key, { cause });
+    }
+  };
+  return Object.assign(() => current(), {
+    restore,
+    update,
+    set: (value: T) => update(() => value),
   });
 }

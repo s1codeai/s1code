@@ -21,12 +21,13 @@ export type SelectProps<V extends string = string> = {
   label: string;
   options: SelectOption<V>[];
   note?: string;
+  fill?: boolean;
   disabled?: boolean;
   testID?: string;
   onChange: (value: V) => void;
 };
 
-export function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean }) {
+export function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean; fill?: boolean }) {
   const fit = fitMenuToTrigger();
   return (
     <View
@@ -34,14 +35,15 @@ export function SelectTrigger(props: { text: string; leading?: () => JSX.Element
       onLayout={({ bounds }) => fit(bounds.size.width)}
       role={props.disabled === true ? "button" : undefined}
       accessibilityState={props.disabled === true ? { disabled: true } : undefined}
-      class={`group max-w-[240px] shrink-0 flex-row items-center gap-1.5 border-line-2 pr-[7px] pl-[9px] ${fieldFrame} ${control[28].height} ${focusRing}`}
+      class={`group shrink-0 flex-row items-center gap-1.5 border-line-2 pr-[7px] pl-[9px] ${fieldFrame} ${control[28].height} ${focusRing}`}
       classList={{
+        "max-w-[240px]": !props.fill, "w-full": props.fill === true,
         "hover:bg-surface-2 aria-expanded:bg-surface-2": props.disabled !== true,
         "opacity-40": props.disabled === true,
       }}
     >
       {props.leading?.()}
-      <Txt lines={1} shrink>
+      <Txt lines={1} shrink grow={props.fill}>
         {props.text}
       </Txt>
       <Icon name="chevron-down" size={12} tone="3" hoverTone="1" />
@@ -57,12 +59,12 @@ export function Select<V extends string>(props: SelectProps<V>) {
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
     <FailureMark slot={failure} testID={props.testID ? `${props.testID}-failed` : undefined} />
-    <If when={!props.disabled} else={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} disabled />}>
+    <If when={!props.disabled} else={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} fill={props.fill} disabled />}>
       <Menu
         label={props.label}
         align="end"
         wide={explained()}
-        trigger={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} />}
+        trigger={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} fill={props.fill} />}
       >
         <Each of={props.options} key={(option) => option.value}>
           {(option) => (

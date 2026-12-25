@@ -10,10 +10,13 @@ import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vitest";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -181,6 +184,37 @@ describe("Cloudflare rate-limit retry hint", () => {
   );
 });
 
+describe("relay request deadline", () => {
+  const answered = (method: string, path: string, after: Duration.Input) =>
+    Effect.gen(function* () {
+      const fiber = yield* RelayHttpApi.traceRelayHttpRequestWith(
+        Effect.sleep(after).pipe(Effect.as(HttpServerResponse.empty({ status: 204 }))),
+        Layer.empty,
+      ).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(new Request(`https://relay.test${path}`, { method })),
+        ),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust(after);
+      return (yield* Fiber.join(fiber)).status;
+    });
+
+  it.effect("lets the requests that create a tunnel outlast every other request", () =>
+    Effect.gen(function* () {
+      const link = "/v1/client/environment-links";
+      for (const path of [link, "/v1/host-requests/one/link", "/v1/environments/one/tunnel"]) {
+        expect(yield* answered("POST", path, "20 seconds")).toBe(204);
+        expect(yield* answered("POST", path, "31 seconds")).toBe(504);
+      }
+      expect(yield* answered("GET", "/v1/environments", "20 seconds")).toBe(504);
+      expect(yield* answered("DELETE", `${link}/one`, "20 seconds")).toBe(504);
+      expect(yield* answered("POST", "/v1/environments/one/tunnel/recovery", "20 seconds")).toBe(504);
+    }),
+  );
+});
+
 describe("relay client authentication", () => {
   it.effect("preserves the existing Clerk session JWT path", () =>
     Effect.gen(function* () {
@@ -327,6 +361,7 @@ function layerRelayUnlinkTest(input?: {
         reconcileOrigin: input?.reconcileOrigin ?? (() => Effect.succeed("ready")),
         prepareDeprovision: input?.prepareDeprovision ?? (() => Effect.succeed(null)),
         deprovision: input?.deprovision ?? (() => Effect.succeed(true)),
+        releaseWithOutcome: () => Effect.die("unused release"),
         release: input?.release ?? (() => Effect.die("unused release")),
       }),
     ),

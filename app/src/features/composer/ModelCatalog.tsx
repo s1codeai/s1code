@@ -41,6 +41,7 @@ export type ModelCatalogProps = {
   state: PickerState;
   lockReason?: string;
   switchingContext?: boolean;
+  onFieldFocus: (focused: boolean) => void;
   onClose: () => void;
 };
 
@@ -90,6 +91,8 @@ export function ModelCatalog(props: ModelCatalogProps) {
   };
   const reachable = computed(() => state.list().filter((entry) => state.selectable(entry.agent)));
   const searchFocused = signal(false);
+  watch(searchFocused, props.onFieldFocus);
+  cleanup(() => props.onFieldFocus(false));
   watch(searchFocused, focused => focused ? keymap.bind({
     arrowdown: () => focusModel(reachable()[0]),
     arrowup: () => focusModel(reachable().at(-1)),

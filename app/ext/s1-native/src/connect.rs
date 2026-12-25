@@ -1,12 +1,15 @@
 #[cfg(any(target_os = "macos", windows))]
 pub mod browser;
+mod discovery;
+pub(crate) use discovery::{focus as focus_discovery, refresh as refresh_discovery};
 pub mod host_requests;
 
 use crate::{
     bridge::ActionResult,
     codes::FailureCode,
-    live::remote::{self, code, perform},
+    live::remote::{self, perform},
     rpc::{self, Fallible},
+    state::LOCAL,
 };
 use futures::{
     future::{AbortHandle, Abortable},
@@ -158,6 +161,31 @@ thread_local! {
     static EDIT:Rc<Mutex<()>>=Rc::new(Mutex::new(()));
 }
 
+fn code(failure: Failure) -> FailureCode {
+    if failure == Failure::Authentication {
+        FailureCode::ConnectSignedOut
+    } else {
+        remote::code(failure)
+    }
+}
+
+fn account_code(failure: Failure) -> FailureCode {
+    let out_of_reach = matches!(
+        failure,
+        Failure::EndpointUnavailable
+            | Failure::InvalidResponse
+            | Failure::Refused
+            | Failure::Timeout
+            | Failure::Dns
+            | Failure::Tls
+    );
+    if out_of_reach {
+        FailureCode::RelayError
+    } else {
+        code(failure)
+    }
+}
+
 fn replace_login() -> u32 {
     if let Some(abort) = POLL.take() {
         abort.abort();
@@ -214,14 +242,14 @@ pub async fn begin(relay: String, clerk: String, client_id: String) -> ConnectSi
             LOGIN.set(Some(attempt));
             view
         }
-        Ok(_) => ConnectSignInView::failed(FailureCode::RemoteAuthentication.into()),
-        Err(e) => ConnectSignInView::failed(code(e).into()),
+        Ok(_) => ConnectSignInView::failed(FailureCode::ConnectSignedOut.into()),
+        Err(e) => ConnectSignInView::failed(account_code(e).into()),
     }
 }
 
 pub async fn finish(id: u32) -> ActionResult {
     if SERIAL.get() != id {
-        return ActionResult::failed(FailureCode::RemoteAuthentication);
+        return ActionResult::failed(FailureCode::ConnectSignedOut);
     }
     let Some(Attempt { previous, login }) = LOGIN.take() else {
         return ActionResult::failed(FailureCode::InvalidParams);
@@ -241,12 +269,12 @@ pub async fn finish(id: u32) -> ActionResult {
     let edit = EDIT.with(Clone::clone);
     let _guard = edit.lock().await;
     if SERIAL.get() != id {
-        return ActionResult::failed(FailureCode::RemoteAuthentication);
+        return ActionResult::failed(FailureCode::ConnectSignedOut);
     }
     POLL.take();
     let account = match result {
         Ok(a) => a,
-        Err(e) => return ActionResult::failed(code(e)),
+        Err(e) => return ActionResult::failed(account_code(e)),
     };
     match perform(async move {
         #[cfg(not(target_arch = "wasm32"))]
@@ -264,7 +292,7 @@ pub async fn finish(id: u32) -> ActionResult {
             remote::account_changed();
             ActionResult::ok()
         }
-        Err(e) => ActionResult::failed(code(e)),
+        Err(e) => ActionResult::failed(account_code(e)),
     }
 }
 
@@ -290,7 +318,7 @@ pub async fn account() -> ConnectAccountView {
             error: None,
         },
         Ok((None, false)) => ConnectAccountView::default(),
-        Err(e) => ConnectAccountView::failed(code(e).into()),
+        Err(e) => ConnectAccountView::failed(account_code(e).into()),
     }
 }
 
@@ -309,44 +337,12 @@ pub async fn sign_out() -> ActionResult {
             remote::account_changed();
             remote::reconcile(true).await
         }
-        Err(e) => ActionResult::failed(code(e)),
+        Err(e) => ActionResult::failed(account_code(e)),
     }
 }
 
 pub async fn list() -> ConnectListView {
-    let primary = match crate::state::primary_id() {
-        Ok(primary) => primary,
-        Err(code) => return ConnectListView::failed(code.into()),
-    };
-    let pending_primary = crate::state::STATE
-        .with_borrow(|s| !s.discovery_ready || (s.primary_expected && primary.is_none()));
-    let result = perform(async move {
-        let account = Storage::local()?.active().await?;
-        Ok((account.listing().await?, primary))
-    })
-    .await;
-    match result {
-        Ok((mut listing, primary)) => {
-            let view = discovery_view(&listing, primary.as_deref());
-            spawn(async move {
-                if (!pending_primary || primary.is_some())
-                    && let Err(error) =
-                        perform(async move { listing.adopt_compatible(primary.as_deref()).await })
-                            .await
-                {
-                    if error != Failure::Authentication {
-                        eprintln!("Connect adoption failed: {error:?}");
-                    }
-                    return;
-                }
-                if let Some(error) = remote::reconcile(true).await.code {
-                    eprintln!("Connect reconcile failed: {error:?}");
-                }
-            });
-            view
-        }
-        Err(e) => ConnectListView::failed(code(e).into()),
-    }
+    discovery::list(false).await
 }
 
 fn discovery_view(listing: &Discovery, primary: Option<&str>) -> ConnectListView {
@@ -393,35 +389,39 @@ fn discovery_view(listing: &Discovery, primary: Option<&str>) -> ConnectListView
     }
 }
 
-pub(crate) fn refresh_discovery() {
-    if !crate::state::STATE.with_borrow(|s| s.discovery_ready) {
-        return;
-    }
-    spawn(async {
-        let result = list().await;
-        if let Some(error) = result.error
-            && error != FailureCode::RemoteAuthentication
-        {
-            eprintln!("Connect discovery failed: {error:?}");
-        }
-    });
-}
-
 pub async fn unlink_discovered(id: String) -> ActionResult {
-    match perform(async move {
-        Storage::local()?
-            .active()
-            .await?
-            .remove_link(&id, None)
-            .await
-    })
-    .await
-    {
-        Ok(()) => {
+    discovery::leaving(&id);
+    let removed = id.clone();
+    let left = perform(async move {
+        let account = Storage::local()?.active().await?;
+        let listed = account.remove_link(&removed).await?;
+        Ok(listed.then_some(account.config.relay))
+    });
+    let left = left.await;
+    discovery::left(&id, left.is_ok());
+    match left {
+        Ok(relay) => {
+            if let Some(relay) = relay {
+                confirm_left(&id, relay).await;
+            }
             remote::account_changed();
             ActionResult::ok()
         }
-        Err(e) => ActionResult::failed(code(e)),
+        Err(e) => ActionResult::failed(account_code(e)),
+    }
+}
+
+async fn confirm_left(id: &str, relay: String) {
+    let here = matches!(crate::state::primary_id(), Ok(Some(own)) if own == id);
+    let env = if here { LOCAL } else { id };
+    if crate::state::known(env) {
+        let told = rpc::call::<ConnectHost>(env, &HostAction::ConfirmUnlink { relay }).await;
+        if let Err(error) = told
+            && error.code != FailureCode::Disconnected
+        {
+            let code = error.code;
+            eprintln!("Could not tell {env} that it left the account: {code:?}");
+        }
     }
 }
 
@@ -505,7 +505,23 @@ fn host_view(status: HostStatus) -> ConnectHostView {
 }
 
 pub async fn host(env: &str, action: HostAction) -> ConnectHostView {
-    rpc::read::<ConnectHost, _>(env, &action, host_view).await
+    let view = rpc::read::<ConnectHost, _>(env, &action, host_view).await;
+    if view.tunnel == Some(ConnectTunnelState::Unlinked) {
+        drop_route(env).await;
+    }
+    view
+}
+
+async fn drop_route(env: &str) {
+    if env == LOCAL || !remote::reached_over_connect(env) {
+        return;
+    }
+    discovery::left(env, true);
+    if let Some(code) = leave_route(env).await.code
+        && code != FailureCode::LastEnvironmentRoute
+    {
+        eprintln!("Could not drop the S1 Connect route of {env}: {code:?}");
+    }
 }
 
 pub async fn wait(env: &str, revision: String) -> ConnectHostView {
@@ -522,11 +538,11 @@ async fn link(env: &str) -> Result<(), rpc::Failure> {
         Ok((account, challenge))
     })
     .await
-    .map_err(code)?;
+    .map_err(account_code)?;
     let proof = rpc::call::<ConnectProof>(env, &challenge).await?;
     let linked = perform(async move { account.register(&proof).await })
         .await
-        .map_err(code)?;
+        .map_err(account_code)?;
     rpc::call::<ConnectInstall>(env, &linked).await?;
     Ok(())
 }
@@ -538,32 +554,43 @@ pub async fn link_host(env: &str) -> ConnectHostView {
     host(env, HostAction::Status).await
 }
 
-pub async fn unlink_host(env: &str) -> ConnectHostView {
-    let pending = match rpc::call::<ConnectHost>(env, &HostAction::Unlink { account: None }).await {
-        Ok(p) => p,
-        Err(e) => return ConnectHostView::failed(e),
-    };
-    let Some(relay) = pending.relay.clone() else {
-        return host_view(pending);
-    };
-    let id = pending.environment_id.clone();
-    let user = pending.cloud_user_id.clone();
-    let expected = relay.clone();
-    match perform(async move {
-        let account = Storage::local()?.active().await?;
-        if account.config.relay != expected {
-            return Err(Failure::Authentication);
-        }
-        account.remove_link(&id, user.as_deref()).await
-    })
+const GOODBYE: std::time::Duration = std::time::Duration::from_secs(3);
+
+pub async fn release_host(env: &str) {
+    let goodbye = std::pin::pin!(rpc::call::<ConnectHost>(
+        env,
+        &HostAction::Unlink { account: None }
+    ));
+    let limit = std::pin::pin!(nsh_core::element::timer(GOODBYE));
+    futures::future::select(goodbye, limit).await;
+}
+
+pub async fn leave_route(env: &str) -> ActionResult {
+    remote::edit(
+        env.to_owned(),
+        s1_client_core::net::remote::CatalogEdit::LeaveConnect,
+    )
     .await
-    {
-        Ok(()) => host(env, HostAction::ConfirmUnlink { relay }).await,
-        Err(e) => ConnectHostView {
-            error: Some(code(e)),
-            ..host_view(pending)
-        },
+}
+
+pub async fn unlink_host(env: &str) -> ConnectHostView {
+    if env == LOCAL {
+        return host(env, HostAction::Unlink { account: None }).await;
     }
+    let view = if remote::route_in_use(env, |route| route.connect) == Some(false) {
+        host(env, HostAction::Unlink { account: None }).await
+    } else {
+        release_host(env).await;
+        ConnectHostView {
+            env_id: Some(env.to_owned()),
+            tunnel: Some(ConnectTunnelState::Unlinked),
+            ..Default::default()
+        }
+    };
+    if view.error.is_none() {
+        drop_route(env).await;
+    }
+    view
 }
 
 #[cfg(test)]

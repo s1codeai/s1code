@@ -103,7 +103,13 @@ pub async fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
             agent.agent_id == thread.agent_id
                 || (agent.enabled && driver_kind(agent) != DriverKind::Fake)
         })
-        .map(|agent| provider(agent, &terms))
+        .map(|agent| {
+            provider(
+                agent,
+                &terms,
+                cx.linked.is_none() && agent.capabilities.cloud,
+            )
+        })
         .collect();
     Ok(Capabilities {
         parent_thread_id: Some(thread.thread_id.clone()),
@@ -126,7 +132,7 @@ pub async fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
     })
 }
 
-fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
+fn provider(agent: &AgentInfo, terms: &[String], cloud: bool) -> Provider {
     let kind = driver_kind(agent);
     let provider_text = fold(&format!(
         "{} {} {}",
@@ -170,13 +176,13 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
         isolations: Isolation::ALL
             .iter()
             .copied()
-            .filter(|isolation| *isolation != Isolation::Cloud || agent.capabilities.cloud)
+            .filter(|isolation| *isolation != Isolation::Cloud || cloud)
             .collect(),
         can_run_child_task: ready,
         can_run_cross_provider_child_task: ready,
         constraints: if !ready {
             vec![format!("{}.", unavailable_reason(agent))]
-        } else if agent.capabilities.cloud {
+        } else if cloud {
             vec![CLOUD_CONSTRAINT.to_owned()]
         } else {
             Vec::new()

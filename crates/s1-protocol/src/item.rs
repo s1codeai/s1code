@@ -123,6 +123,8 @@ pub enum ItemBody {
         client_msg_id: Option<ClientMsgId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delegated_from: Option<DelegatedFrom>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved_from: Option<Box<crate::handoff::Origin>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -191,6 +193,8 @@ pub enum ItemBody {
         task_id: TaskId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         child_thread_id: Option<ThreadId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        child_environment_id: Option<String>,
         agent_id: String,
         task: String,
         task_status: DelegationStatus,
@@ -216,6 +220,12 @@ pub enum ItemBody {
         code: SystemCode,
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         params: Map<String, Value>,
+    },
+    HandoffRequest {
+        request: Box<crate::handoff::Proposal>,
+    },
+    LinkRequest {
+        request: Box<crate::peer::LinkRequest>,
     },
     SecretRequest {
         label: String,
@@ -305,6 +315,11 @@ impl WebResult {
 }
 
 impl ItemBody {
+    pub fn is_user_authored(&self) -> bool {
+        matches!(self,Self::UserMsg {client_msg_id,delegated_from:None,moved_from:None,..}
+            if !client_msg_id.as_ref().is_some_and(ClientMsgId::is_wake))
+    }
+
     pub fn answered_by_message(&self) -> bool {
         matches!(
             self,
@@ -342,6 +357,8 @@ impl ItemBody {
             Self::Generic { .. } => "generic",
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",
+            Self::HandoffRequest { .. } => "handoff_request",
+            Self::LinkRequest { .. } => "link_request",
             Self::SecretRequest { .. } => "secret_request",
             Self::HtmlRender { .. } => "html_render",
             Self::SentMessage { .. } => "sent_message",

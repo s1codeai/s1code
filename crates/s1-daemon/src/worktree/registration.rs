@@ -222,7 +222,7 @@ pub(crate) async fn add_registered(
     Ok(())
 }
 
-async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
+pub(crate) async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
     let Ok(entries) = registered(repository).await else {
         return false;
     };

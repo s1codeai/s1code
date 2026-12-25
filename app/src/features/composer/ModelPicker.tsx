@@ -202,12 +202,14 @@ function PickerBody(props: OpenPickerProps) {
     const inset = popoverMargin() + 1;
     return { height: state.searching() ? Math.min(catalogHeight, windowSize().height - inset * 2, props.room ?? Infinity) : undefined };
   };
+  const inField = signal(false);
+  const type = (event: KeyEvent) => {
+    if (inField() || !typed(event)) return;
+    state.change({ catalog: true, query: `${state.searching() ? state.query() : ""}${event.key}` });
+  };
   return (
     <View testID="picker-panel" class="min-h-0 flex-col overflow-hidden" style={size()}
-      captureKeys={state.searching() ? "none" : searchKeys}
-      onKeyDown={(event) => {
-        if (!state.searching() && typed(event)) state.change({ catalog: true, query: event.key });
-      }}>
+      captureKeys={inField() ? "none" : searchKeys} onKeyDown={type}>
       <View class="min-h-0 flex-1 flex-col">
         <If when={state.searching()} else={<PickerCard picker={props} state={state} />}>
           <ModelCatalog
@@ -215,6 +217,7 @@ function PickerBody(props: OpenPickerProps) {
             state={state}
             lockReason={props.agentLockReason}
             switchingContext={props.switchingContext}
+            onFieldFocus={inField.set}
             onClose={() => props.panel.set(null)}
           />
         </If>

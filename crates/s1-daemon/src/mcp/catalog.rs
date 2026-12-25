@@ -33,6 +33,10 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
         return scope.has(Capability::Issues);
     }
     match name {
+        "s1_thread_handoff"
+        | "s1_environment_links"
+        | "s1_environment_link"
+        | "s1_environment_unlink" => scope.has(Capability::PeerLinks),
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
         "link_pull_request"
         | "link_pull_requests"
@@ -341,6 +345,17 @@ mod tests {
         let plain = visible(&scope(&[Capability::Orchestration]));
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
         assert!(!plain.iter().any(|t| t.name == "s1_environment_links"));
+        let linked = visible(&scope(&[Capability::PeerLinks]));
+        assert!(
+            linked
+                .iter()
+                .any(|tool| tool.name == "s1_environment_links")
+        );
+        assert!(
+            linked
+                .iter()
+                .any(|tool| tool.name == "s1_environment_unlink")
+        );
         assert!(!plain.iter().any(|t| META_TOOLS.contains(&t.name.as_ref())));
         assert!(resolve("tool_search", &scope(&[])).is_some());
         assert_eq!(resolve("s1_background_wait", &scope(&[])), None);

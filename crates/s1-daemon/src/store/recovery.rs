@@ -80,7 +80,7 @@ impl Store {
             &format!(
                 "UPDATE delegated_tasks SET status = 'interrupted', completion_delivery = 'pending',
                      completed_at = ?1, updated_at = ?1
-                 WHERE status IN ('queued', 'starting', 'running', 'waiting')
+                 WHERE remote_child IS NULL AND status IN ('queued', 'starting', 'running', 'waiting')
                    AND NOT EXISTS (SELECT 1 FROM threads
                      WHERE thread_id = child_thread_id AND {FOLLOWS_CLOUD_AGENT})"
             ),
@@ -105,6 +105,9 @@ impl Store {
     ) -> StoreResult<()> {
         for mut item in self.unfinished_items(thread, turn)? {
             item.status = ItemStatus::Cancelled;
+            if let ItemBody::LinkRequest { request } = &mut item.body {
+                request.outcome = s1_protocol::peer::Outcome::Cancelled;
+            }
             item.updated_at = at;
             self.append(thread, &ThreadEvent::for_item(item), at)?;
         }
@@ -122,7 +125,10 @@ impl Store {
              ORDER BY first_seq",
             params![thread.as_str(), turn.as_str()],
             |item: Item| {
-                (!item.status.is_terminal() && !item.body.answered_by_message()).then_some(item)
+                (!item.status.is_terminal()
+                    && !item.body.answered_by_message()
+                    && !matches!(item.body, ItemBody::HandoffRequest { .. }))
+                .then_some(item)
             },
         )
     }

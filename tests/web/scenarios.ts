@@ -11,7 +11,7 @@ export async function clickAndWaitForHistory(item: Locator) {
   ]);
 }
 
-export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" = "new-agent-menu") {
+export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" | "side-agent-menu" = "new-agent-menu") {
   await page.getByTestId("picker-open-search").click();
   await page.getByTestId("picker-search").locator("input").fill(model);
   await page.getByTestId(`model-${model}`).click();
@@ -107,6 +107,7 @@ export async function markDone(page: Page, title: string) {
   await row.click({ button: "right" });
   await page.getByTestId("thread-menu-archive").click();
   await expect(row).toHaveCount(0);
+  await expect(page.getByRole("status", { name: title }).getByTestId("notice-action")).toBeVisible();
 }
 
 export async function deleteThread(page: Page, title: string) {

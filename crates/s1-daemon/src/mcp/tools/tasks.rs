@@ -1,3 +1,4 @@
+pub(crate) mod remote;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -82,6 +83,8 @@ pub struct TaskView {
     task_id: TaskId,
     child_thread_id: Option<ThreadId>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    remote_child: Option<crate::store::RemoteChild>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<String>,
     child_run_id: Option<TurnId>,
     child_node_id: TaskId,
@@ -164,9 +167,14 @@ fn task_id_for(child: &ThreadId) -> TaskId {
 }
 
 pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskView> {
-    let target = args.target.unwrap_or_default();
-    if target.environment_id.is_some() {
-        return Err(ToolError::linked_environments_off());
+    let mut args = args;
+    let mut target = args.target.take().unwrap_or_default();
+    if let Some(environment) = target
+        .environment_id
+        .take()
+        .filter(|id| id != crate::mcp::LOCAL_ENVIRONMENT)
+    {
+        return remote::delegate(cx, args, target, &environment).await;
     }
     let (_, reservation) = cx.engine.reserve_thread(&cx.scope.thread_id).await?;
     let (parent, parent_run) = delegating_parent(cx, &target)?;
@@ -209,6 +217,8 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     }
     cx.engine.hub().thread_upserted(&thread);
     let task = DelegatedTask {
+        remote_child: None,
+        remote_stop: None,
         task_id: task_id_for(&thread.thread_id),
         parent_thread_id: parent.thread_id.clone(),
         parent_run_id: Some(parent_run.turn_id),
@@ -383,7 +393,11 @@ fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
             .any(|grandchild| !grandchild.status.is_terminal()),
         None => false,
     };
-    let child_run_id = runs.last().map(|run| run.turn_id.clone());
+    let remote = task.remote_child.as_ref();
+    let child_run_id = runs
+        .last()
+        .map(|run| run.turn_id.clone())
+        .or_else(|| remote.map(|r| r.run_id.clone()));
     let pending_approval = match child {
         Some(child) => pending_permissions_for(engine.store(), child)?
             .into_iter()
@@ -400,11 +414,24 @@ fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
         .flatten();
     Ok(TaskView {
         task_id: task.task_id.clone(),
-        child_thread_id: child.cloned(),
-        link: child.map(|id| {
-            let title = engine.store().thread(id).ok().map(|thread| thread.title);
-            thread_link(id, title.as_deref())
-        }),
+        remote_child: remote.cloned(),
+        child_thread_id: child
+            .cloned()
+            .or_else(|| remote.map(|r| r.thread_id.clone())),
+        link: remote
+            .map(|r| {
+                crate::mcp::environment_thread_link(
+                    &r.environment_id,
+                    &r.thread_id,
+                    Some(&task.title),
+                )
+            })
+            .or_else(|| {
+                child.map(|id| {
+                    let title = engine.store().thread(id).ok().map(|thread| thread.title);
+                    thread_link(id, title.as_deref())
+                })
+            }),
         child_run_id,
         child_node_id: task.task_id.clone(),
         status,
@@ -418,7 +445,8 @@ fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
             .iter()
             .rev()
             .find(|run| !run.is_active())
-            .map(|run| run.turn_id.clone()),
+            .map(|run| run.turn_id.clone())
+            .or_else(|| remote.filter(|_| terminal).map(|r| r.run_id.clone())),
         latest_terminal_status: terminal.then_some(status),
         latest_terminal_summary: summary.clone(),
         latest_terminal_result_context_transfer_id: None,
@@ -430,7 +458,7 @@ fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
         result_context_transfer_id: None,
         has_pending_question: match child {
             Some(child) => engine.store().has_pending_question(child)?,
-            None => false,
+            None => remote.is_some_and(|r| !r.questions.is_empty()),
         },
         pending_approval,
         wait_timed_out: false,

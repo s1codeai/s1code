@@ -1,9 +1,12 @@
 use super::*;
 use crate::process;
+use std::env::consts::EXE_SUFFIX;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     time::Instant,
 };
+
+const LOOK_WHEN_ASKED: Duration = Duration::from_secs(5);
 
 pub(super) async fn supervise(engine: Arc<Engine>, mut changes: watch::Receiver<Option<Link>>) {
     let Some(origin) = engine.remote.get() else {
@@ -22,9 +25,12 @@ pub(super) async fn supervise(engine: Arc<Engine>, mut changes: watch::Receiver<
 }
 
 async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
-    let Some(link) = link.filter(|l| !l.disabled) else {
+    let Some(link) = link else {
         return std::future::pending().await;
     };
+    if link.disabled {
+        return finish_unlink(engine, origin, &link).await;
+    }
     let host = &origin.connect;
     let hint = host.binding.path.with_file_name("connect-http2.json");
     let mut policy = match tunnel_policy::Policy::load(&hint) {
@@ -41,6 +47,7 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
     let mut attempt = 0u32;
     loop {
         let mut stable = false;
+        let mut switched = false;
         match register(engine, origin, &link, connector_failures >= 4).await {
             Ok(Some(config)) => {
                 let _gate = host.gate.lock().await;
@@ -58,9 +65,10 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
                         !explicit && policy.http2(engine.clock().now_ms()),
                     ) {
                         if let Some(stderr) = child.stderr.take() {
-                            let decision = tokio::select! {biased; decision=monitor(engine,host,&link,stderr,&mut stable,&mut policy,explicit)=>decision,_=child.wait()=>tunnel_policy::Decision::Continue };
+                            let decision = tokio::select! {biased; decision=monitor(engine,origin,&link,stderr,&mut stable,&mut policy,explicit)=>decision,_=child.wait()=>tunnel_policy::Decision::Continue };
                             match decision {
                                 tunnel_policy::Decision::RetryHttp2 => {
+                                    switched = true;
                                     if let Err(error) =
                                         crate::atomic_file::write_atomic(&hint, |file| {
                                             serde_json::to_writer(file, &engine.clock().now_ms())?;
@@ -82,27 +90,11 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
                     host.set_status(TunnelStatus::Unavailable);
                 }
             }
-            Err(e) if matches!(e.code, ErrorCode::InsufficientScope | ErrorCode::NotFound) => {
-                let _gate = host.gate.lock().await;
-                if current(host, &link) {
-                    let mut disabled = link.clone();
-                    disabled.disabled = true;
-                    if host.save(Some(disabled)).is_ok()
-                        && engine
-                            .store()
-                            .withdraw_connect(engine.clock().now_ms())
-                            .is_ok()
-                    {
-                        origin.invalidation.send_replace(());
-                        if let Err(error) = host.save(None) {
-                            tracing::error!(%error,"could not clear revoked link");
-                        }
-                    } else {
-                        tracing::error!("could not persist link revocation");
-                    }
-                }
-            }
-            Err(_unavailable) => (),
+            Err(e) if revoked(&e) => withdraw(engine, origin, &link).await,
+            Err(error) => tracing::warn!(%error,"could not register the connect tunnel"),
+        }
+        if switched {
+            continue;
         }
         if *host.status.borrow() != TunnelStatus::Unavailable {
             host.set_status(TunnelStatus::Recovering);
@@ -111,8 +103,61 @@ async fn generation(engine: &Engine, origin: &Origin, link: Option<Link>) {
             connector_failures = 0;
             attempt = 0;
         }
-        tokio::time::sleep(Duration::from_secs((1u64 << attempt.min(6)).min(60))).await;
+        rest(host, Duration::from_secs((1u64 << attempt.min(6)).min(60))).await;
         attempt = attempt.saturating_add(1);
+    }
+}
+
+async fn withdraw(engine: &Engine, origin: &Origin, link: &Link) {
+    let host = &origin.connect;
+    let _gate = host.gate.lock().await;
+    if !current(host, link) {
+        return;
+    }
+    let mut disabled = link.clone();
+    disabled.disabled = true;
+    let now = engine.clock().now_ms();
+    if host.save(Some(disabled)).is_err() || engine.store().withdraw_connect(now).is_err() {
+        tracing::error!("could not persist link revocation");
+        return;
+    }
+    origin.invalidation.send_replace(());
+    if let Err(error) = host.save(None) {
+        tracing::error!(%error,"could not clear revoked link");
+    }
+}
+
+async fn rest(host: &Host, pause: Duration) {
+    let mut asked = std::pin::pin!(host.recheck.notified());
+    asked.as_mut().enable();
+    let least = pause.min(LOOK_WHEN_ASKED);
+    tokio::time::sleep(least).await;
+    tokio::select! {
+        () = tokio::time::sleep(pause - least) => (),
+        () = asked => (),
+    }
+}
+
+fn revoked(error: &RpcError) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::InsufficientScope | ErrorCode::NotFound
+    )
+}
+
+async fn finish_unlink(engine: &Engine, origin: &Origin, link: &Link) {
+    let host = &origin.connect;
+    let mut pause = 5;
+    while !matches!(registration(engine, origin, link).await, Err(error) if revoked(&error)) {
+        rest(host, Duration::from_secs(pause)).await;
+        pause = (pause * 2).min(3600);
+    }
+    let _gate = host.gate.lock().await;
+    let unchanged = host.change.borrow().as_ref().is_some_and(|held| {
+        held.disabled && held.environment_credential == link.environment_credential
+    });
+    if unchanged && let Err(error) = host.save(None) {
+        tracing::error!(%error,"could not clear revoked link");
     }
 }
 
@@ -132,7 +177,7 @@ async fn executable(dir: &Path, last_download: &mut Option<Instant>) -> Option<P
         let path = PathBuf::from(explicit);
         return version(&path).await.filter(|v| *v >= MIN).map(|_| path);
     }
-    let installed = dir.join("cloudflared-2026.10.4");
+    let installed = dir.join(format!("cloudflared-2026.10.4{EXE_SUFFIX}"));
     if version(&installed).await == Some(PIN) {
         return Some(installed);
     }
@@ -158,6 +203,10 @@ async fn executable(dir: &Path, last_download: &mut Option<Instant>) -> Option<P
             "linux-amd64",
             "ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42",
         ),
+        ("windows", "x86_64" | "aarch64") => (
+            "windows-amd64.exe",
+            "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8",
+        ),
         _platform => return None,
     };
     if last_download.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
@@ -168,7 +217,8 @@ async fn executable(dir: &Path, last_download: &mut Option<Instant>) -> Option<P
         std::fs::create_dir_all(dir)?;
         let staging=tempfile::tempdir_in(dir)?;
         let url=format!("https://github.com/cloudflare/cloudflared/releases/download/2026.10.4/cloudflared-{name}");
-        let program=acp_registry::download_pinned_binary(url,hash,"cloudflared",staging.path()).await?;
+        let command=format!("cloudflared{EXE_SUFFIX}");
+        let program=acp_registry::download_pinned_binary(url,hash,&command,staging.path()).await?;
         if version(&program).await!=Some(PIN){return Err(io::ErrorKind::InvalidData.into());}
         std::fs::rename(program,&installed)?;
         Ok::<_,io::Error>(installed)
@@ -200,49 +250,57 @@ async fn version(program: &Path) -> Option<(u32, u32, u32)> {
     })
 }
 
+fn ask(
+    engine: &Engine,
+    origin: &Origin,
+    link: &Link,
+    register: bool,
+) -> Result<reqwest::RequestBuilder, RpcError> {
+    let host = &origin.connect;
+    let url = format!(
+        "{}/v1/environments/{}/tunnel",
+        link.relay_issuer, link.environment_id
+    );
+    let mut body = json!({"cloudUserId":link.cloud_user_id,"origin":host.local()});
+    if register {
+        body["tunnelId"] = json!(link.endpoint_runtime.tunnel_id);
+    }
+    let mut claims = body.clone();
+    claims["action"] = json!(if register { "register" } else { "recover" });
+    let now = engine.clock().now_ms() / 1000;
+    body["proof"] = json!(
+        proof::sign(
+            &origin.identity,
+            "s1-env-managed-tunnel-recovery+jwt",
+            &link.relay_issuer,
+            now,
+            now + 120,
+            claims
+        )
+        .map_err(super::super::management::rpc_error)?
+    );
+    Ok(host
+        .http
+        .post(if register {
+            format!("{url}/recovery")
+        } else {
+            url
+        })
+        .bearer_auth(&link.environment_credential)
+        .json(&body))
+}
+
+async fn registration(engine: &Engine, origin: &Origin, link: &Link) -> Result<Value, RpcError> {
+    receive(ask(engine, origin, link, true)?).await
+}
+
 async fn register(
     engine: &Engine,
     origin: &Origin,
     link: &Link,
     force: bool,
 ) -> Result<Option<Link>, RpcError> {
-    let host = &origin.connect;
-    let url = format!(
-        "{}/v1/environments/{}/tunnel",
-        link.relay_issuer, link.environment_id
-    );
-    let request = |register: bool| {
-        let mut body = json!({"cloudUserId":link.cloud_user_id,"origin":host.local()});
-        if register {
-            body["tunnelId"] = json!(link.endpoint_runtime.tunnel_id);
-        }
-        let mut claims = body.clone();
-        claims["action"] = json!(if register { "register" } else { "recover" });
-        let now = engine.clock().now_ms() / 1000;
-        body["proof"] = json!(
-            proof::sign(
-                &origin.identity,
-                "s1-env-managed-tunnel-recovery+jwt",
-                &link.relay_issuer,
-                now,
-                now + 120,
-                claims
-            )
-            .map_err(super::super::management::rpc_error)?
-        );
-        Ok::<_, RpcError>(
-            host.http
-                .post(if register {
-                    format!("{url}/recovery")
-                } else {
-                    url.clone()
-                })
-                .bearer_auth(&link.environment_credential)
-                .json(&body),
-        )
-    };
-    let state: Value = receive(request(true)?).await?;
-    match state["status"].as_str() {
+    match registration(engine, origin, link).await?["status"].as_str() {
         Some("ready") if !force => return Ok(None),
         Some("ready" | "recovery_required") => (),
         _unknown => return Err(invalid()),
@@ -253,7 +311,8 @@ async fn register(
         endpoint: Endpoint,
         endpoint_runtime: Runtime,
     }
-    let recovered: Recovered = receive(request(false)?).await?;
+    let recovered: Recovered =
+        receive(ask(engine, origin, link, false)?.timeout(PROVISIONING_LIMIT)).await?;
     if recovered.endpoint.provider_kind != "cloudflare_tunnel"
         || recovered.endpoint_runtime.provider_kind != "cloudflare_tunnel"
     {
@@ -272,15 +331,37 @@ async fn register(
     Ok(Some(next))
 }
 
+pub(super) async fn answers(http: &reqwest::Client, public: &str) -> bool {
+    let request = http.get(format!("{public}{}", s1_protocol::remote::DESCRIPTOR));
+    crate::http::send(request.timeout(Duration::from_secs(5)))
+        .await
+        .is_ok_and(|reply| reply.status().is_success())
+}
+
+async fn withdrawn(engine: &Engine, origin: &Origin, link: &Link) -> Option<bool> {
+    if answers(&origin.connect.http, &link.endpoint.http_base_url).await {
+        return None;
+    }
+    let refused = registration(engine, origin, link)
+        .await
+        .is_err_and(|error| revoked(&error));
+    Some(refused)
+}
+
 async fn monitor(
     engine: &Engine,
-    host: &Host,
+    origin: &Origin,
     link: &Link,
     stderr: tokio::process::ChildStderr,
     stable: &mut bool,
     policy: &mut tunnel_policy::Policy,
     explicit: bool,
 ) -> tunnel_policy::Decision {
+    const LOOK: Duration = Duration::from_secs(120);
+    let host = &origin.connect;
+    let mut looked = Instant::now();
+    let mut pause = LOOK;
+    let mut asked = false;
     let mut lines = BufReader::new(stderr);
     let mut metrics = None;
     let mut tick = tokio::time::interval(Duration::from_secs(2));
@@ -301,7 +382,17 @@ async fn monitor(
                     && let Ok(addr)=addr.parse::<SocketAddr>() && addr.ip()==std::net::Ipv4Addr::LOCALHOST {metrics=Some(addr);}
                 line.clear();
             },
+            ()=host.recheck.notified()=>asked=true,
             _=tick.tick()=>{
+                if looked.elapsed()>=if asked {LOOK_WHEN_ASKED} else {pause} {
+                    asked = false;
+                    pause = match withdrawn(engine,origin,link).await {
+                        Some(true) => return tunnel_policy::Decision::Continue,
+                        Some(false) => (pause * 2).min(Duration::from_secs(3600)),
+                        None => LOOK,
+                    };
+                    looked = Instant::now();
+                }
                 if let Some(addr)=metrics && healthy(host,link,addr).await{
                     host.set_status(TunnelStatus::Online);
                     last_ready=Instant::now();
@@ -336,4 +427,45 @@ async fn healthy(host: &Host, link: &Link, addr: SocketAddr) -> bool {
                 .iter()
                 .any(|r| r["hostname"].as_str() == url.host_str() && r["service"] == local)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    async fn replying(status: &'static str) -> String {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let public = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.unwrap();
+            assert!(line.starts_with("GET /.well-known/s1/environment "));
+            while line != "\r\n" {
+                line.clear();
+                stream.read_line(&mut line).await.unwrap();
+            }
+            let reply =
+                format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        });
+        public
+    }
+
+    #[tokio::test]
+    async fn a_name_that_still_resolves_is_not_proof_that_the_host_is_reachable() {
+        let http = http_client().unwrap();
+        assert!(answers(&http, &replying("200 OK").await).await);
+        assert!(!answers(&http, &replying("530 Origin DNS error").await).await);
+        let closed = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert!(!answers(&http, &format!("http://{closed}")).await);
+    }
 }

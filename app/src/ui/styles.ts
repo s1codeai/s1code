@@ -4,6 +4,7 @@ import { isCompact } from "./layout";
 
 export const CapsuleControls = context(false);
 export const InPopover = context(false);
+export const DialogSubmit = context<(() => void) | undefined>(undefined);
 
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "on-material" | "warning" | "success" | "destructive" | "focus" | "link" | "reference" | "merged" | "diff-blue" | "diff-orange";
 
@@ -15,6 +16,9 @@ export const referenceHover = "hover:bg-reference-hover focus-visible:bg-referen
 export const rowHover = "hover:bg-surface-2";
 export const rowHeld = "bg-surface-2";
 export const rowSelected = "bg-surface-3";
+export const rowGroup = `group ${corner.row}`;
+export const flatRow = "flex-row items-center gap-2 px-3";
+export const flatNote = "pl-[34px] pr-3 pt-1.5";
 export const rowShell = `min-w-0 flex-row items-center ${corner.row} ${rowHover}`;
 export const headingFill = `-ml-2 h-7 min-w-0 shrink flex-row items-center gap-1 px-2 group-hover:bg-surface-2 ${corner.row}`;
 export const cardFrame = `border border-line-1 bg-surface-1 ${corner.card}`;

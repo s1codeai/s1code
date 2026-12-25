@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { loadStored, writeStored } from "../../lib/persisted";
+import { devicePreference, json } from "../../lib/persisted";
 import type { DiffSettingsView, UpdateChannel } from "../../store/types";
 
 export type TimeFormat = "relative" | "12h" | "24h";
@@ -31,55 +31,38 @@ export const defaultPrefs: Prefs = {
   updateChannel: null,
 };
 
-const state = signal<Prefs>(defaultPrefs);
+function parseDiff(raw: unknown): DiffSettingsView | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const data = { proactivePanels: false, pullRequestLinksOpenInApp: true, ...raw } as Partial<DiffSettingsView>;
+  if ((data.layout !== "stacked" && data.layout !== "split")
+    || (data.colorScheme !== "redGreen" && data.colorScheme !== "blueOrange")
+    || typeof data.ignoreWhitespace !== "boolean" || typeof data.filesCollapsed !== "boolean"
+    || typeof data.wrapLines !== "boolean" || typeof data.pullRequestLinksOpenInApp !== "boolean"
+    || typeof data.proactivePanels !== "boolean") return undefined;
+  return data as DiffSettingsView;
+}
 
+function parsePrefs(raw: unknown): Prefs | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const data = { ...defaultPrefs, ...raw };
+  const diff = parseDiff(data.diff);
+  if (diff === undefined || typeof data.confirmDelete !== "boolean"
+    || typeof data.notifyApproval !== "boolean" || typeof data.notifyDone !== "boolean"
+    || (data.onboarding_started_at !== null && typeof data.onboarding_started_at !== "string")
+    || (data.onboarding_completed_at !== null && typeof data.onboarding_completed_at !== "string")
+    || (data.timeFormat !== "relative" && data.timeFormat !== "12h" && data.timeFormat !== "24h")
+    || (data.sendKey !== "enter" && data.sendKey !== "mod-enter")
+    || (data.updateChannel !== null && data.updateChannel !== "stable" && data.updateChannel !== "nightly")) return undefined;
+  return { ...data, diff };
+}
+
+const state = devicePreference(storageKey, defaultPrefs, json<Prefs>(parsePrefs), { separate: true });
 export const prefs = () => state();
+export const updatePrefs = state.update;
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
-  state.update((current) => ({ ...current, [key]: value }));
-  return writeStored(storageKey, JSON.stringify(state()));
-}
-
-function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return allowed.includes(value as T) ? (value as T) : fallback;
-}
-
-function parseDiff(value: unknown): DiffSettingsView | null {
-  if (!value || typeof value !== "object") return null;
-  const data = value as Partial<Record<keyof DiffSettingsView, unknown>>;
-  const { ignoreWhitespace, filesCollapsed, wrapLines, pullRequestLinksOpenInApp, proactivePanels } = data;
-  if (typeof ignoreWhitespace !== "boolean" || typeof filesCollapsed !== "boolean" || typeof wrapLines !== "boolean"
-    || typeof pullRequestLinksOpenInApp !== "boolean" || typeof proactivePanels !== "boolean") return null;
-  return {
-    layout: pick(data.layout, ["stacked", "split"] as const, "stacked"),
-    colorScheme: pick(data.colorScheme, ["redGreen", "blueOrange"] as const, "redGreen"),
-    ignoreWhitespace, filesCollapsed, wrapLines, pullRequestLinksOpenInApp, proactivePanels,
-  };
-}
-
-function parsePrefs(raw: string | null): Prefs {
-  if (!raw) return defaultPrefs;
-  let data: Record<string, unknown>;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return defaultPrefs;
-    data = parsed as Record<string, unknown>;
-  } catch {
-    return defaultPrefs;
-  }
-  const flag = (key: keyof Prefs) => (typeof data[key] === "boolean" ? (data[key] as boolean) : (defaultPrefs[key] as boolean));
-  const stamp = (key: "onboarding_started_at" | "onboarding_completed_at") => (typeof data[key] === "string" ? (data[key] as string) : null);
-  return {
-    onboarding_started_at: stamp("onboarding_started_at"),
-    onboarding_completed_at: stamp("onboarding_completed_at"),
-    timeFormat: pick(data.timeFormat, ["relative", "12h", "24h"] as const, defaultPrefs.timeFormat),
-    sendKey: pick(data.sendKey, ["enter", "mod-enter"] as const, defaultPrefs.sendKey),
-    notifyApproval: flag("notifyApproval"),
-    notifyDone: flag("notifyDone"),
-    confirmDelete: flag("confirmDelete"),
-    diff: parseDiff(data.diff),
-    updateChannel: data.updateChannel === "stable" || data.updateChannel === "nightly" ? data.updateChannel : null,
-  };
+  return updatePrefs((current) => ({ ...current, [key]: value }));
 }
 
 const hydration = signal<"pending" | "ready" | "failed">("pending");
@@ -89,8 +72,7 @@ let restoring: Promise<boolean> | undefined;
 export function restorePrefs(): Promise<boolean> {
   if (!restoring) {
     hydration.set("pending");
-    restoring = loadStored(storageKey).then((raw) => {
-      state.set(parsePrefs(raw));
+    restoring = state.restore().then(() => {
       hydration.set("ready");
       return true;
     }).catch(() => {
@@ -116,11 +98,5 @@ export function completeOnboarding(): Promise<void> {
 async function persistCompletion() {
   if (!(await restorePrefs())) throw new Error("Could not read client preferences");
   if (prefs().onboarding_completed_at) return;
-  const at = new Date().toISOString();
-  try {
-    await setPref("onboarding_completed_at", at);
-  } catch (error) {
-    if (prefs().onboarding_completed_at === at) state.update((current) => ({ ...current, onboarding_completed_at: null }));
-    throw error;
-  }
+  await setPref("onboarding_completed_at", new Date().toISOString());
 }

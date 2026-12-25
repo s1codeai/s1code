@@ -1,14 +1,14 @@
 import { computed, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
-import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
+import { devicePreference, flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
 import { moving, ROW_LEAVE_MS } from "../../ui/motion";
 import { later } from "../../lib/timers";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
-import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
+import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, movedCopy, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadRef, ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
@@ -38,7 +38,7 @@ type SidebarView = {
 type Seen = { since: number; threads: Record<string, number> };
 
 const seenKey = "sidebar.seen";
-export const hiddenNavigationEntries = persisted("hidden-navigation-entries", [], strings);
+export const hiddenNavigationEntries = devicePreference<string[]>("hidden-navigation-entries", [], strings);
 
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;
@@ -317,6 +317,7 @@ export function letLeave(thread: ThreadView) {
 }
 
 export function passesFilter(thread: ThreadView): boolean {
+  if (movedCopy(thread)) return false;
   if (isDone(thread)) return isLeaving(thread);
   const hidden = viewState().hidden;
   return hidden.length === 0 || !hidden.includes(rowState(thread));
@@ -337,7 +338,7 @@ export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; kin: Thre
     return result;
   };
   const roots = all
-    .filter((thread) => isDone(thread) && thread.creationSource !== "sideChat" && !underDone(thread))
+    .filter((thread) => isDone(thread) && !movedCopy(thread) && thread.creationSource !== "sideChat" && !underDone(thread))
     .sort((a, b) => b.updatedAt - a.updatedAt || threadKey(a).localeCompare(threadKey(b)));
   const kin = all.filter(underDone);
   return { roots, kin };

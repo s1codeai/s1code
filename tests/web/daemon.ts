@@ -88,3 +88,5 @@ export async function call<T = Record<string, unknown>>(origin: string, op: stri
   socket.close();
   return reply;
 }
+
+export { observePeer } from "../connect/session.mjs";

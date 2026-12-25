@@ -320,7 +320,7 @@ impl Catalog {
         }
         for mut row in self.entries {
             expected.insert(row.id.clone(), row.revision);
-            if !row.routes.iter().any(|r| r.connect) {
+            if !row.preferences.connect_declined && !row.routes.iter().any(|r| r.connect) {
                 continue;
             }
             let id = row.id.clone();
@@ -402,6 +402,17 @@ pub(super) async fn save(
 }
 pub(super) async fn persist(previous: Option<&Saved>, entry: &mut Saved) -> Result<bool, Failure> {
     save(previous.map(Saved::revision), entry, None).await
+}
+
+pub(super) async fn readmit(id: &str) -> Result<(), Failure> {
+    loop {
+        let Some(revision) = load_report().await?.removed.get(id).copied() else {
+            return Ok(());
+        };
+        if change(id, Some(revision), None, None).await? {
+            return Ok(());
+        }
+    }
 }
 
 pub async fn remove(id: &str) -> Result<(), Failure> {

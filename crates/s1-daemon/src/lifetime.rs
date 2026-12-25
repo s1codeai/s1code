@@ -80,6 +80,8 @@ impl Engine {
             || self.project_clones.busy()
             || self.terminals().occupied()
             || self.store().has_queued()?
+            || !self.store().open_remote_tasks()?.is_empty()
+            || !self.store().unsettled_handoffs()?.is_empty()
             || self.store().threads()?.iter().any(working))
     }
 }

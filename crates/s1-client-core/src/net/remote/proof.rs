@@ -87,7 +87,7 @@ pub(super) async fn sign(method: &str, url: &str, token: Option<&str>) -> Result
     Ok(format!("{body}.{}", B64.encode(signature)))
 }
 
-pub(super) async fn nonce() -> Result<String, Failure> {
+pub(in crate::net) async fn nonce() -> Result<String, Failure> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use ring::rand::{SecureRandom, SystemRandom};

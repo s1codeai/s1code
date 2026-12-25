@@ -1,6 +1,18 @@
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 
 use crate::version::ProtocolVersion;
+
+pub fn private_address(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            ip.is_loopback()
+                || ip.is_private()
+                || (ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]))
+        }
+        IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
+}
 
 pub fn proof_target(url: &str) -> Option<String> {
     let mut url = url::Url::parse(url).ok()?;
@@ -67,6 +79,7 @@ pub const UPLOAD_OFFSET: &str = "x-s1-upload-offset";
 pub const EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 pub const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 pub const BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:environment-bootstrap";
+pub const COMPUTER_BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:computer-bootstrap";
 crate::string_enum! {
     pub enum Scope{
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
@@ -104,6 +117,9 @@ pub struct SessionAccess {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grants(Vec<Scope>);
 impl Grants {
+    pub fn owner() -> Self {
+        Self(Scope::ALL.to_vec())
+    }
     pub fn standard() -> Self {
         Self(
             Scope::ALL
@@ -186,6 +202,16 @@ impl Grants {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    #[serde(default)]
+    pub computer_pairing: bool,
+    #[serde(default)]
+    pub peer_links: bool,
+    #[serde(default)]
+    pub link_pairing_for_link: bool,
+    #[serde(default)]
+    pub linked_thread_read: bool,
+    #[serde(default)]
+    pub thread_handoff: bool,
     #[serde(default)]
     pub preview_forward: bool,
     #[serde(default)]
@@ -325,6 +351,30 @@ pub struct PairingGrant {
     pub expires_at: i64,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ComputerClaim {
+    pub code: String,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ComputerAddress {
+    pub environment_id: String,
+    pub origins: Vec<String>,
+    pub code: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct ComputerReply {
+    pub address: Option<ComputerAddress>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ComputerReceipt {
+    pub id: String,
+    pub connected: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -362,6 +412,14 @@ pub struct PendingLink {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AuthorizedClient {
     pub id: String,
+    #[serde(default)]
+    pub agent_link: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocable_sessions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_access: Option<crate::peer::Access>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
     pub name: String,
     pub paired_at: i64,
     pub last_seen_at: i64,
@@ -395,6 +453,8 @@ pub struct NetworkAccessOptions {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccessSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_access: Option<bool>,
     #[serde(default)]
     pub network_access: NetworkAccess,
     #[serde(default)]
@@ -417,12 +477,21 @@ pub struct DeviceRef {
     pub id: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum SessionRevocation {
+    Session { session_id: String },
+    Device { id: String },
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PairOptions {
     pub label: Option<String>,
     pub ttl_seconds: Option<u32>,
     #[serde(default)]
     pub read_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owner: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<Scope>,
     #[serde(default)]
@@ -463,6 +532,28 @@ mod tests {
         assert!(snapshot.network_access.locked);
         assert!(!snapshot.network_access.enabled);
         assert!(!snapshot.network_access.active);
+    }
+
+    #[test]
+    fn a_session_only_revocation_cannot_be_read_as_a_device_revocation() {
+        let device = serde_json::json!({"id":"target"});
+        assert_eq!(
+            serde_json::from_value::<SessionRevocation>(device.clone()).unwrap(),
+            SessionRevocation::Device {
+                id: "target".into()
+            }
+        );
+        let single = serde_json::to_value(SessionRevocation::Session {
+            session_id: "target".into(),
+        })
+        .unwrap();
+        assert!(serde_json::from_value::<DeviceRef>(single).is_err());
+        assert!(
+            serde_json::from_value::<SessionRevocation>(
+                serde_json::json!({"id":"target","session_id":"other"})
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { flag, latestWrite, persisted, restorePersisted, writeStored } from "./persisted";
+import { flag, latestWrite, persisted, preferenceWrites, restorePersisted, writeStored } from "./persisted";
 
 test("an unknown flag is not an explicit opt out", () => {
   expect(flag.parse("0")).toBe(false);
@@ -47,4 +47,24 @@ test("saving a burst keeps the latest snapshot behind the active write and still
   expect(failures).toEqual([fault]);
   await save(async () => { saved.push(101); });
   expect(saved).toEqual([1, 100, 101]);
+});
+
+test("a failed preference change drops only itself before the next change is saved", async () => {
+  const initial = { count: 0, enabled: false };
+  let shown = initial;
+  const saved: typeof initial[] = [];
+  const writer = preferenceWrites(initial, (value) => { shown = value; }, async (value) => {
+    if (value.enabled) throw new Error("Quota exceeded");
+    saved.push(value);
+  });
+  const first = writer.update((state) => ({ ...state, enabled: true })).catch(() => "refused");
+  const second = writer.update((state) => ({ ...state, count: state.count + 1 }));
+  expect(shown).toEqual({ count: 1, enabled: true });
+  expect(await first).toBe("refused");
+  await second;
+  expect(saved).toEqual([{ count: 1, enabled: false }]);
+  expect(shown).toEqual(saved[0]);
+  writer.receive({ count: 5, enabled: false });
+  await writer.update((state) => ({ ...state, count: state.count + 1 }));
+  expect(shown).toEqual({ count: 6, enabled: false });
 });

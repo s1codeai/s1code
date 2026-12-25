@@ -1,6 +1,23 @@
 use super::*;
 use s1_protocol::ids::ClientMsgId;
 
+tokio::task_local! { pub(crate) static PEER_SESSION: String; }
+
+impl Store {
+    pub(crate) fn peer_session_for_thread(&self, thread: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT peer_session FROM threads WHERE thread_id=?1",
+                [thread.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatedAt {
     Bump,
@@ -53,6 +70,15 @@ pub(super) fn patch_thread(
     pin_only: bool,
     at: Timestamp,
 ) -> StoreResult<()> {
+    if patch.agent_id.is_some()
+        || patch.permission_mode.is_some()
+        || patch.model_id.is_some()
+        || patch.effort.is_some()
+        || patch.service_tier.is_some()
+        || patch.interaction_mode.is_some()
+    {
+        super::handoff::writable(conn, &patch.thread_id)?;
+    }
     conn.prepare_cached(
         "UPDATE threads SET
             title = COALESCE(?2, title),
@@ -289,6 +315,7 @@ impl Store {
             &self.conn.locked(),
             &format!(
                 "{THREAD_SELECT} WHERE archived_at IS NULL AND (?1 IS NULL OR project_id = ?1)
+                 AND json_extract(handoff, '$.phase') IS NOT 'moved'
                  AND (?2 OR parent_thread_id IS NULL) ORDER BY created_at"
             ),
             params![project.map(ProjectId::as_str), include_children],
@@ -384,15 +411,14 @@ impl Store {
 
     pub(crate) fn cloud_host(&self, id: &ThreadId) -> StoreResult<Option<ThreadId>> {
         let mut thread = self.thread(id)?;
-        while thread.cloud.is_none() {
-            match thread.parent_thread_id {
-                Some(parent) if thread.creation_source == CreationSource::Provider => {
-                    thread = self.thread(&parent)?;
-                }
-                _ => return Ok(None),
+        let mut parents = std::collections::BTreeSet::new();
+        while let Some(parent) = thread.provider_workspace_parent() {
+            if !parents.insert(parent.clone()) {
+                return Err(StoreError::ThreadChanged);
             }
+            thread = self.thread(parent)?;
         }
-        Ok(Some(thread.thread_id))
+        Ok(thread.cloud.map(|_| thread.thread_id))
     }
 
     pub(crate) fn works_on_cloud_machine(&self, id: &ThreadId) -> StoreResult<bool> {
@@ -854,6 +880,7 @@ impl NewThread {
             local_checkout_branch: None,
             worktree_path: None,
             worktree_removed: false,
+            handoff: None,
             worktree_recovery: None,
             worktree_setup: None,
             branch: None,
@@ -879,8 +906,9 @@ pub(super) fn insert_thread(
     tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch, pull_requests)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch, pull_requests, peer_session)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                  COALESCE(?22, (SELECT peer_session FROM threads WHERE thread_id=?3)))",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -905,6 +933,7 @@ pub(super) fn insert_thread(
                 (!thread.pull_requests.is_empty())
                     .then(|| serde_json::to_string(&thread.pull_requests))
                     .transpose()?,
+                PEER_SESSION.try_with(Clone::clone).ok(),
             ],
         )?;
     Ok(())

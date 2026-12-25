@@ -1,14 +1,17 @@
 mod access;
+pub(crate) mod computers;
 pub(crate) mod connect;
 mod dpop;
 mod endpoints;
 mod identity;
 mod management;
 pub(crate) mod network_access;
+pub(crate) mod peer;
 pub use connect::{enrollment, unlink_offline};
 pub(crate) use management::admin;
 pub(crate) mod permissions;
 mod site;
+mod tailnet;
 mod tailscale;
 pub(crate) mod upload;
 
@@ -42,6 +45,11 @@ use tokio_tungstenite::{
 };
 
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
+    computer_pairing: true,
+    peer_links: true,
+    link_pairing_for_link: true,
+    linked_thread_read: true,
+    thread_handoff: true,
     result_context: true,
     environment_name: true,
     access_token_renewal: true,
@@ -102,10 +110,12 @@ impl From<StoreError> for AuthError {
 }
 
 pub struct Origin {
+    invitations: computers::Invitations,
     site: site::Site,
     connect: connect::Host,
     signer: access::Signer,
     serve: tailscale::Serve,
+    tailnet: tailnet::Direct,
     network_access: network_access::Preference,
     ssh_targets: std::sync::RwLock<Vec<SshTarget>>,
     pub identity: Identity,
@@ -115,6 +125,7 @@ pub struct Origin {
     invalidation: watch::Sender<()>,
     sockets: std::sync::Mutex<std::collections::HashMap<String, usize>>,
     uploads: upload::Transfers,
+    pub(crate) peers: peer::Peers,
 }
 
 pub struct Prepared {
@@ -145,12 +156,23 @@ pub async fn prepare(
         &home.join("connect-port"),
     )
     .await?;
+    let forwarded = if address.ip().is_unspecified() {
+        endpoints::loopback(address)
+    } else {
+        address
+    };
+    crate::atomic_file::write_atomic(&home.join("remote-listener"), |file| {
+        writeln!(file, "{forwarded}")?;
+        file.sync_all()
+    })?;
     let origin = Origin {
+        invitations: Default::default(),
         connect: connect::Host::load(home, tunnel.local_addr()?)?,
         site: site::Site::locate(home),
         ssh_targets: Default::default(),
         signer: access::Signer::load(home)?,
         serve: tailscale::Serve::load(home)?,
+        tailnet: tailnet::Direct::load(home, address, explicit.is_none())?,
         network_access,
         identity,
         address,
@@ -165,11 +187,16 @@ pub async fn prepare(
         invalidation: watch::Sender::new(()),
         sockets: Default::default(),
         uploads: Default::default(),
+        peers: peer::Peers::new(home)?,
     };
     engine
         .remote
         .set(origin)
         .map_err(|_| io::ErrorKind::AlreadyExists)?;
+    engine
+        .store()
+        .discard_abandoned_computer_links()
+        .map_err(io::Error::other)?;
     engine
         .remote
         .get()
@@ -224,6 +251,8 @@ async fn bind_retained(mut bind: SocketAddr, port_file: &Path) -> io::Result<Tcp
 
 impl Prepared {
     pub fn activate(self, engine: Arc<Engine>) -> SocketAddr {
+        crate::mcp::tools::tasks::remote::resume(&engine);
+        peer::handoff::resume(&engine);
         let host = engine.clone();
         tokio::spawn(async move {
             let mut closed = host.closing();
@@ -231,7 +260,8 @@ impl Prepared {
                 let Some(origin) = host.remote.get() else {
                     return;
                 };
-                let targets = tailscale::ssh_targets().await;
+                let (targets, address) = tailscale::ssh_targets().await;
+                origin.tailnet.refresh(address).await;
                 *crate::sync::RwLockExt::write_locked(&origin.ssh_targets) = targets;
                 tokio::select! {_=tokio::time::sleep(Duration::from_secs(60))=>(),_=closed.wait_for(|v|*v)=>return}
             }
@@ -301,10 +331,22 @@ async fn accept_connections(engine: Arc<Engine>, listener: TcpListener, tunnel: 
     }
 }
 
+enum GrantKind<'a> {
+    Client,
+    Computer,
+    Connect(&'a str, bool),
+    Peer(s1_protocol::peer::Access),
+    Via(&'a str, Option<s1_protocol::peer::Access>),
+}
+
 impl Origin {
     pub fn descriptor(&self, engine: &Engine) -> io::Result<Descriptor> {
         let mut direct_endpoints =
             endpoints::advertised(self.address, self.dual_stack, self.cloud)?;
+        if let Some(tailnet) = self.tailnet.endpoint() {
+            direct_endpoints.retain(|item| item.http_base_url != tailnet.http_base_url);
+            direct_endpoints.insert(0, tailnet);
+        }
         direct_endpoints.extend(self.serve.endpoint());
         Ok(Descriptor {
             capabilities: CAPABILITIES,
@@ -321,10 +363,16 @@ impl Origin {
         engine: &Engine,
         grants: &Grants,
         options: &PairOptions,
-        connect_key: Option<(&str, bool)>,
+        kind: GrantKind<'_>,
     ) -> Result<PairingGrant, AuthError> {
+        use crate::store::remote::GrantSource;
         let nonce = uuid::Uuid::new_v4().to_string();
-        let code = if connect_key.is_some() {
+        let source = match kind {
+            GrantKind::Connect(key, wait) => Some(GrantSource::Connect(&nonce, key, wait)),
+            GrantKind::Via(session, _) => Some(GrantSource::Peer(session)),
+            GrantKind::Client | GrantKind::Computer | GrantKind::Peer(_) => None,
+        };
+        let code = if matches!(kind, GrantKind::Connect(_, _)) {
             self.signer.pairing_code(&nonce)
         } else {
             use s1_protocol::connect::PAIRING_ALPHABET as ALPHABET;
@@ -340,15 +388,19 @@ impl Origin {
             + options
                 .ttl_seconds
                 .map_or(GRANT_MS, |n| i64::from(n) * 1000);
-        let id = engine.store().grant(
-            &dpop::digest(&code),
-            options,
-            grants,
-            now,
-            expires_at,
-            connect_key.map(|(key, required)| (nonce.as_str(), key, required)),
-        )?;
+        let digest = match kind {
+            GrantKind::Computer => computers::digest(&code),
+            GrantKind::Peer(access) | GrantKind::Via(_, Some(access)) => {
+                peer::pairing_digest(access, &code)
+            }
+            GrantKind::Client | GrantKind::Connect(_, _) | GrantKind::Via(_, None) => {
+                dpop::digest(&code)
+            }
+        };
         let (origin, endpoints) = self.share_endpoints(engine)?;
+        let id = engine
+            .store()
+            .grant(&digest, options, grants, now, expires_at, source)?;
         Ok(PairingGrant {
             https_pending: false,
             code,
@@ -369,10 +421,6 @@ impl Origin {
             .descriptor(engine)
             .map_err(|_| AuthError::Unavailable)?
             .direct_endpoints;
-        let origin = direct
-            .first()
-            .map(|e| e.http_base_url.trim_end_matches('/').to_owned())
-            .unwrap_or_else(|| format!("http://{fallback}"));
         let mut endpoints: Vec<_> = direct
             .into_iter()
             .map(|e| ShareEndpoint {
@@ -380,6 +428,16 @@ impl Origin {
                 state: ShareState::Ready,
             })
             .collect();
+        if let Some(url) = self.connect.online_endpoint() {
+            endpoints.push(ShareEndpoint {
+                origin: url.trim_end_matches('/').to_owned(),
+                state: ShareState::Ready,
+            });
+        }
+        let origin = endpoints
+            .first()
+            .map(|e| e.origin.clone())
+            .unwrap_or_else(|| format!("http://{fallback}"));
         if endpoints.iter().all(|e| e.origin != origin) {
             endpoints.push(ShareEndpoint {
                 origin: origin.clone(),
@@ -508,6 +566,7 @@ fn public(
     origin: &Origin,
     method: &Method,
     path: &str,
+    tunnel: bool,
 ) -> Result<Option<Reply>, AuthError> {
     if *method == Method::OPTIONS && CALLS.contains(&path) {
         let mut r = empty(StatusCode::NO_CONTENT);
@@ -540,7 +599,7 @@ fn public(
     if *method == Method::GET {
         if path == PAIR {
             let html = include_str!("remote/pair.html");
-            let page = if origin.site.available() {
+            let page = if !tunnel && origin.site.available() {
                 html.replace("id=\"browser\" hidden", "id=\"browser\"")
             } else {
                 html.to_owned()
@@ -602,36 +661,53 @@ async fn exchange(
     }
     let ttl = if key.is_some() { ACCESS_MS } else { SESSION_MS };
     let (token, grants) = match exchange.subject_token_type.as_str() {
-        BOOTSTRAP => {
+        BOOTSTRAP | COMPUTER_BOOTSTRAP => {
             let nonce = random_token()?;
             let token = if key.is_some() {
                 origin.signer.issue(&nonce, now + ttl)
             } else {
                 nonce
             };
-            let grants = engine
-                .store()
-                .exchange(crate::store::remote::Issue {
-                    code: &dpop::digest(
-                        exchange
-                            .subject_token
-                            .chars()
-                            .filter(|c| !c.is_whitespace() && *c != '-')
-                            .collect::<String>()
-                            .to_ascii_uppercase(),
-                    ),
-                    label: exchange.client_label.as_deref().unwrap_or("Client"),
-                    digest: &origin.signer.lookup(&token, now)?,
-                    proof: key.as_ref(),
-                    requested: exchange.scope.as_deref(),
-                    now,
-                    expires: now + SESSION_MS,
-                })
-                .inspect_err(|error| {
-                    if matches!(error, AuthError::ApprovalPending) {
-                        origin.connect.notify();
-                    }
-                })?;
+            let computer = exchange.subject_token_type == COMPUTER_BOOTSTRAP;
+            if computer && exchange.scope.is_some() {
+                return Err(AuthError::Scope);
+            }
+            let code = exchange
+                .subject_token
+                .chars()
+                .filter(|c| !c.is_whitespace() && *c != '-')
+                .collect::<String>()
+                .to_ascii_uppercase();
+            let digest = if computer {
+                computers::digest(&code)
+            } else {
+                dpop::digest(&code)
+            };
+            let signed = origin.signer.lookup(&token, now)?;
+            let issue = crate::store::remote::Issue {
+                code: &digest,
+                label: exchange.client_label.as_deref().unwrap_or("Client"),
+                digest: &signed,
+                proof: key.as_ref(),
+                requested: exchange
+                    .scope
+                    .as_deref()
+                    .map(crate::store::remote::Requested::Scopes),
+                now,
+                expires: now + SESSION_MS,
+            };
+            let grants = if computer {
+                origin
+                    .invitations
+                    .redeem(&digest, now, || engine.store().exchange_session(issue))
+            } else {
+                engine.store().exchange(issue)
+            }
+            .inspect_err(|error| {
+                if matches!(error, AuthError::ApprovalPending) {
+                    origin.connect.notify();
+                }
+            })?;
             (token, grants)
         }
         ACCESS_TOKEN => {
@@ -771,14 +847,18 @@ async fn route(
                 .callback(&engine, origin, request.into_body(), mint)
                 .await;
         }
-        if path != SOCKET && !CALLS.contains(&path) {
+        if path != SOCKET && path != PAIR && !CALLS.contains(&path) && !peer::handles(path) {
             return Ok(empty(StatusCode::NOT_FOUND));
         }
         Some(origin.connect.endpoint().ok_or(AuthError::Invalid)?)
     } else {
         None
     };
-    if let Some(reply) = public(&engine, origin, method, path)? {
+    if *method == Method::POST && peer::handles(path) {
+        let external = proof_url(&request, origin, peer, tunnel_base)?;
+        return peer::serve(&engine, origin, request, external).await;
+    }
+    if let Some(reply) = public(&engine, origin, method, path, tunnel)? {
         return Ok(reply);
     }
     if *method == Method::POST && path == UPLOAD {

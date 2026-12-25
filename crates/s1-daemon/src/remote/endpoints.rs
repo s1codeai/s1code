@@ -16,16 +16,7 @@ pub(crate) fn loopback(bind: SocketAddr) -> SocketAddr {
     )
 }
 
-pub(super) fn private(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => {
-            ip.is_loopback()
-                || ip.is_private()
-                || (ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]))
-        }
-        IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
-    }
-}
+pub(super) use s1_protocol::remote::private_address as private;
 
 fn hardware(root: &Path, name: &std::ffi::OsStr, depth: u8) -> bool {
     let path = root.join(name);

@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { openSeededThread, seededThread } from "./checkout";
+import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
 
@@ -329,7 +329,7 @@ test("an unknown result retries with the original message identity and a refusal
   const retry = page.getByRole("button", { name: "Retry delivery" });
   const restore = page.getByRole("button", { name: "Return to draft" });
   for (const attempts of [1, 2]) {
-    await expect(page.getByTestId(/^delivery-/)).toContainText("Delivery unconfirmed");
+    await expect(page.getByTestId(/^delivery-/)).toContainText("May not have been delivered");
     await expect(restore).toHaveCount(0);
     expect(commands).toHaveLength(attempts);
     await retry.click();
@@ -404,7 +404,7 @@ test("a chat whose creation went unanswered keeps its page and retries under the
   const [lost, other] = ["A chat nobody confirmed", "A chat right after it"];
   await begin(lost);
   const problem = page.getByTestId("new-launch-error");
-  await expect(problem).toContainText("Delivery unconfirmed");
+  await expect(problem).toContainText("May not have been delivered");
   await expect(page.getByTestId("launch-bubble")).toHaveText(lost);
   await expect(page.getByRole("button", { name: "Return to draft" })).toHaveCount(0);
   await begin(other);
@@ -422,7 +422,7 @@ test("a chat whose creation went unanswered keeps its page and retries under the
   await expect(page.getByTestId("launch-bubble")).toHaveText(lost);
   await problem.getByRole("button", { name: "Retry" }).click();
   await expect.poll(() => launched.length).toBe(3);
-  await expect(problem).toContainText("Delivery unconfirmed");
+  await expect(problem).toContainText("May not have been delivered");
   await expect(page.getByTestId("launch-bubble")).toHaveText(lost);
   await problem.getByRole("button", { name: "Retry" }).click();
   await expect(said(lost)).toHaveCount(1);
@@ -452,7 +452,7 @@ test("a refused chat without a workspace returns with the model it was written f
   const text = "Keep the model I picked";
   await page.getByTestId("new-input").locator("textarea").fill(text);
   await page.getByTestId("new-send").click();
-  await expect(page.getByTestId("new-launch-error")).toContainText("The host is busy");
+  await expect(page.getByTestId("new-launch-error")).toContainText("This machine is busy");
   await expect(page.getByTestId("new-input")).toContainText(text);
   await expect(page.getByTestId("new-agent-menu")).toContainText("attach");
 });
@@ -570,7 +570,7 @@ test("a message sent right after a settings change shows at once and never runs 
   const refused = await choose("autoAcceptEdits");
   await showsPermission(/Auto-edit/);
   await say("Use the new permission");
-  await expect(page.getByTestId(/^delivery-/).filter({ visible: true })).toContainText("Waiting for host to confirm");
+  await expect(page.getByTestId(/^delivery-/).filter({ visible: true })).toContainText("Sending…");
   refused.refuse();
   await showsPermission(before ?? "");
   await expect(page.getByTestId(/^delivery-/)).toContainText("Not sent: The new chat settings weren't applied");
@@ -714,7 +714,10 @@ test("a chat started from an issue stays on its launch page until its first mess
   confirm();
   await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);
   expect(sent).toEqual([text]);
+  await expect(page.getByTestId("conversation").getByTestId("copy-answer")).toBeVisible();
+  const { threadId } = await activeThread(page, baseURL!);
   await markDone(page, text);
+  expect((await call(baseURL!, "thread.delete", { thread_id: threadId })).ok).toBe(true);
 });
 
 test("a new chat accepts follow-ups before launch and keeps a further draft", async ({ page }) => {

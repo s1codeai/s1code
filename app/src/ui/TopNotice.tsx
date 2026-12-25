@@ -13,8 +13,8 @@ const notices = signal<Notices>(noNotices);
 const hosts = signal<readonly symbol[]>([]);
 const timer = visibleTimer();
 
-const tones: Record<NoticeKind, Tone> = { copied: "success", failed: "destructive", undo: "3", problem: "destructive" };
-const roles: Record<NoticeKind, "status" | "alert"> = { copied: "status", failed: "alert", undo: "status", problem: "status" };
+const tones: Record<NoticeKind, Tone> = { copied: "success", success: "success", failed: "destructive", undo: "3", problem: "destructive" };
+const roles: Record<NoticeKind, "status" | "alert"> = { copied: "status", success: "status", failed: "alert", undo: "status", problem: "status" };
 
 function show(next: Notices) {
   notices.set(next);

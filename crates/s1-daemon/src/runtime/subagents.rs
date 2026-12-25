@@ -133,6 +133,7 @@ impl Runtime {
         ItemBody::Delegation {
             task_id: TaskId::from_raw(""),
             child_thread_id: Some(child.clone()),
+            child_environment_id: None,
             agent_id: self
                 .store()
                 .thread(&self.thread_id)
@@ -355,6 +356,7 @@ impl Runtime {
             ItemBody::UserMsg {
                 text,
                 client_msg_id: None,
+                moved_from: None,
                 delegated_from: Some(DelegatedFrom {
                     parent_thread_id: parent,
                     agent_id,

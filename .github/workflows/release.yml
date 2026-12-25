@@ -427,6 +427,7 @@ jobs:
             echo
             echo "<details><summary>Other files</summary>"
             echo
+            echo "- \`install.sh\`: sets up a Linux server or a Mac without the app. Run \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | sh\` there."
             echo "- \`s1-daemon-linux-*.tar.gz\`, \`s1-daemon-macos-*.tar.gz\`, \`s1-daemon-windows-*.zip\`: the headless daemon for remote machines. Paired Unix machines update themselves from these."
             echo "- \`SHA256SUMS\`: checksums of every file, signed with the release key in \`SHA256SUMS.sig\` (Ed25519)."
             echo
@@ -464,7 +465,8 @@ jobs:
           unset SIGNING_KEY
           spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
           [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
-          files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64-setup.exe s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
+          cp ../scripts/install.sh .
+          files=(install.sh s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64-setup.exe s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
           shopt -s nullglob
           files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" "s1code-$VERSION-windows-x86_64.zip" *.patch latest.json latest.json.sig)
           sha256sum "${files[@]}" > SHA256SUMS
@@ -478,7 +480,7 @@ jobs:
             args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
           fi
           shopt -s nullglob
-          gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-x64-setup.exe s1-daemon-*.tar.gz s1-daemon-*.zip \
+          gh release create "v$VERSION" install.sh s1code-macos-*.dmg s1code-windows-x64-setup.exe s1-daemon-*.tar.gz s1-daemon-*.zip \
             s1code-*-macos-*.tar.gz "s1code-$VERSION-windows-x86_64.zip" *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
             --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" "${args[@]}"
       - name: Prune old nightlies

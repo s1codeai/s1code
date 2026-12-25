@@ -56,6 +56,18 @@ test("a cloud task looks like a subagent and takes messages while it runs", asyn
   await panel.getByTestId("side-stop").click();
   await expect(panel.getByTestId("side-stop")).toHaveCount(0);
   await expect(panel).toContainText("Now try the tunnel");
+  await panel.getByTestId("side-chat-open-main").click();
+  const title = page.getByTestId("thread-title");
+  await expect(title).toContainText("Connection test on Windows");
+  await title.click({ button: "right" });
+  await expect(page.getByTestId("thread-menu-cloud")).toBeVisible();
+  await expect(page.getByTestId("thread-menu-handoff")).toHaveCount(0);
+  await expect(page.getByTestId("thread-menu-move-worktree")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("thread-menu-cloud")).toHaveCount(0);
+  await page.getByTestId("nav-search").click();
+  await page.getByTestId("search-command").getByRole("textbox").fill("handoff");
+  await expect(page.getByTestId("search-dialog")).not.toContainText("Continue on another machine");
 });
 
 test("files a cloud agent wrote or looked at open here, the rest points to its page", async ({ page }) => {

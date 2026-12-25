@@ -41,7 +41,7 @@ export function Sheet(props: SheetProps) {
           : "h-full w-[84%] max-w-[300px] bg-sidebar shadow-xl"
       }
     >
-      <View testID={props.testID} class="min-h-0 flex-col" classList={{ "flex-1 h-full": side() === "left" }} {...ownInput}>
+      <View testID={props.testID} class="min-h-0 flex-col" classList={{ "flex-1 h-full": side() === "left", "shrink": side() === "bottom" }} {...ownInput}>
         <FreshRow>{props.children}</FreshRow>
       </View>
       <If when={props.open}><DialogNotices /></If>

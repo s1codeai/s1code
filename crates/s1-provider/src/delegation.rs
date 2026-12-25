@@ -58,6 +58,11 @@ pub fn delegation_body(
                 .and_then(|value| text_of(value, "taskId"))
                 .unwrap_or_default(),
         ),
+        child_environment_id: parsed
+            .as_ref()
+            .and_then(|v| v.get("remoteChild"))
+            .and_then(|remote| text_of(remote, "environmentId"))
+            .map(str::to_owned),
         child_thread_id: parsed
             .as_ref()
             .and_then(|value| text_of(value, "childThreadId"))
@@ -86,11 +91,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn linked_children_keep_the_environment_that_owns_the_thread() {
+        let result = json!({"taskId":"task","childThreadId":"child","remoteChild":{"environmentId":"remote","threadId":"child"},"status":"running"});
+        let Some(ItemBody::Delegation {
+            child_environment_id,
+            child_thread_id,
+            ..
+        }) = delegation_body("s1code", "delegate_task", &Value::Null, Some(&result))
+        else {
+            panic!("missing delegated tool")
+        };
+        assert_eq!(child_environment_id.as_deref(), Some("remote"));
+        assert_eq!(child_thread_id.unwrap().as_str(), "child");
+    }
+
+    #[test]
     fn delegate_task_calls_become_delegation_items() {
         let input = json!({ "task": "Review auth", "target": { "providerInstanceId": "codex" } });
         let result = json!({ "content": [{ "type": "text", "text": "{\"taskId\":\"tsk_1\",\"childThreadId\":\"thr_c\",\"status\":\"running\",\"providerInstanceId\":\"codex\"}" }] });
         let Some(ItemBody::Delegation {
             task_id,
+            child_environment_id,
             child_thread_id,
             agent_id,
             task,
@@ -100,6 +121,7 @@ mod tests {
         else {
             panic!("expected a delegation");
         };
+        assert_eq!(child_environment_id, None);
         assert_eq!(task_id.as_str(), "tsk_1");
         assert_eq!(child_thread_id.unwrap().as_str(), "thr_c");
         assert_eq!(agent_id, "codex");

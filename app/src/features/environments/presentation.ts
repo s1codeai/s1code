@@ -1,15 +1,26 @@
 import { t } from "nsh/i18n";
-import { failureDetail, networkNames } from "../../shared/connection";
+import { tn } from "../../i18n/format";
+import { failureDetail, isUnlinked, networkNames } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
 import type { EnvironmentView, RouteView } from "../../store/types";
 import type { GlyphKind } from "../../ui/Glyph";
 import type { Tone } from "../../ui/styles";
+import type { WayKind } from "./ways";
 
 type Status = { text: string; glyph: GlyphKind; tone: Tone };
 
-export const routeNetworkName = (route: RouteView) => route.connect ? t("route.connect") : networkNames[route.network]();
+export const wayName = (kind: WayKind) => kind === "connect" ? t("route.connect") : networkNames[kind]();
 
-export const isUnlinked = (env: EnvironmentView) => env.connection !== "online" && env.failure === "notLinked";
+export const routeNetworkName = (route: RouteView) => wayName(route.connect ? "connect" : route.network);
+
+export const agentsText = (count: number) => count ? tn("machines.agents", count) : t("machines.noAgents");
+
+export function signInRecovery(env: EnvironmentView): "pair" | "connect" | undefined {
+  if (!env.enabled || env.phase !== "blocked" || env.failure !== "authentication") return undefined;
+  const refused = env.routes.filter((route) => route.signInRefused);
+  if (refused.some((route) => !route.connect)) return "pair";
+  return refused.length ? "connect" : undefined;
+}
 
 const muted = (text: string, glyph: GlyphKind = "idle"): Status => ({ text, glyph, tone: "3" });
 const failed = (text: string, glyph: GlyphKind = "destructive"): Status => ({ text, glyph, tone: "destructive" });
@@ -25,8 +36,10 @@ const statuses: Record<EnvironmentView["phase"], (env: EnvironmentView) => Statu
   connecting: () => muted(t("connection.connecting"), "spin"),
   connected: () => muted(t("env.status.connected"), "success"),
   backoff: (env) => {
+    const again = env.connection === "reconnecting";
     const reason = failureReason(env);
-    return reason ? failed(t("connection.reconnectingAfter", { reason }), "spin") : muted(t("connection.reconnecting"), "spin");
+    if (!reason) return muted(again ? t("connection.reconnecting") : t("connection.connecting"), "spin");
+    return failed(again ? t("connection.reconnectingAfter", { reason }) : t("env.status.failedWithReason", { reason }), "spin");
   },
   blocked: (env) => {
     const reason = failureReason(env);
@@ -36,8 +49,9 @@ const statuses: Record<EnvironmentView["phase"], (env: EnvironmentView) => Statu
 
 export function environmentStatus(env: EnvironmentView | undefined): Status {
   if (!env) return muted(t("connection.offlineShort"));
-  if (isUnlinked(env)) return failed(failureDetail("notLinked"));
+  if (isUnlinked(env)) return { text: failureDetail("notLinked"), glyph: "warning", tone: "warning" };
   if (!env.enabled) return muted(t("env.status.off"));
+  if (env.phase === "blocked" && env.failure === "authentication") return failed(failureDetail(env.failure));
   if (env.phase === "blocked" && (env.failure === "daemonUpdateRequired" || env.failure === "clientUpdateRequired")) {
     return { text: failureDetail(env.failure), glyph: "warning", tone: "warning" };
   }

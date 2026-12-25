@@ -1,7 +1,7 @@
-import { computed, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { Row, SelectRow, settingText } from "../rows";
-import { setPref } from "../prefs";
+import { Row, SelectRow, settingText, Target } from "../rows";
+import { prefs, setPref, updatePrefs } from "../prefs";
 import { agentsIn, environments, localEnvironment } from "../../../store/session";
 import {
   appBuildInfo, displayAppVersion, setUpdateChannel, updateMachine, updates,
@@ -16,7 +16,7 @@ import { Txt } from "../../../ui/Txt";
 import { environmentName } from "../../../shared/names";
 import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
-import { reportAsync, reveal } from "../../../shared/feedback";
+import { reveal } from "../../../shared/feedback";
 import { noticeTargets, runClock, updateRows, updateStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
 import { appVersions, updateChannel } from "../../updates/presentation";
 import { UpdateButton, UpdateMachines, UpdateNotes } from "../../updates/UpdatePanel";
@@ -115,31 +115,42 @@ function MachineRows() {
   );
 }
 
+const changingChannel = signal(false);
+
+async function chooseChannel(next: UpdateChannel) {
+  if (changingChannel()) return;
+  changingChannel.set(true);
+  const previous = prefs().updateChannel;
+  try {
+    await setPref("updateChannel", next);
+    const result = await setUpdateChannel(next);
+    if (!result.ok) {
+      await updatePrefs((current) => current.updateChannel === next ? { ...current, updateChannel: previous } : current);
+    }
+    return result;
+  } finally {
+    changingChannel.set(false);
+  }
+}
+
 export function AboutPage() {
   return (
     <View testID="settings-page-about">
       <SettingsHeader title={t("settings.page.about")} />
       <SettingGroup>
-        <AppRow />
+        <Target entry={product}><AppRow /></Target>
         <MachineRows />
         <SelectRow
           entry={channel}
-          value={updates().channel}
-          disabled={!updates().canSwitchChannel || !!visibleUpdateRun() || updates().loadingApp}
+          value={changingChannel() ? prefs().updateChannel ?? updates().channel : updates().channel}
+          disabled={changingChannel() || !updates().canSwitchChannel || !!visibleUpdateRun() || updates().loadingApp}
           description={updates().canSwitchChannel ? t("updates.channelHint") : t("updates.channelUnavailable")}
           testID="about-update-channel"
           options={[
             { value: "stable", label: updateChannel("stable") },
             { value: "nightly", label: updateChannel("nightly") },
           ]}
-          save={async (next: UpdateChannel) => {
-            const result = await setUpdateChannel(next);
-            if (!result.ok) {
-              await reportAsync(Promise.resolve(result));
-              return;
-            }
-            await setPref("updateChannel", next);
-          }}
+          save={chooseChannel}
         />
         <If when={localEnvironment()}>
           <Row entry={setup} description={t("welcome.reopenHint")}>

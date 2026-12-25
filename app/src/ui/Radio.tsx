@@ -1,10 +1,9 @@
 import { View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
-import { isNarrow } from "./layout";
 import { focusRing, settingCell } from "./styles";
 import { Txt } from "./Txt";
 
-export type RadioOption<V extends string = string> = { value: V; label: string; description?: string };
+export type RadioOption<V extends string = string> = { value: V; label: string; description?: string; disabled?: boolean };
 
 export function RadioRows<V extends string>(props: {
   label: string;
@@ -22,7 +21,7 @@ export function RadioRows<V extends string>(props: {
             testID={`${props.testID}-${option().value}`}
             accessibilityLabel={option().label}
             checked={option().value === props.value}
-            disabled={props.disabled}
+            disabled={props.disabled || option().disabled}
             onChange={() => props.onChange(option().value)}
             class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
           >
@@ -32,7 +31,7 @@ export function RadioRows<V extends string>(props: {
               </View>
               <View class="min-w-0 flex-1 gap-0.5">
                 <Txt lines={1}>{option().label}</Txt>
-                <If when={option().description}>{(text) => <Txt size="small" tone="3" lines={isNarrow() ? undefined : 1}>{text()}</Txt>}</If>
+                <If when={option().description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
               </View>
             </View>
           </Radio>

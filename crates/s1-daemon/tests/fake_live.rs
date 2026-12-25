@@ -404,7 +404,7 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     s1_provider::testing::install_script(
         temp.path(),
         "git",
-        "#!/bin/sh\nif [ \"$3\" = commit ]; then\n  printf 'Author identity unknown\\n' >&2\n  exit 128\nfi\nPATH=\"${PATH#*:}\" exec git \"$@\"\n",
+        "#!/bin/sh\nif [ \"$3\" = commit ]; then\n  printf 'error: gpg failed to sign the data\\n' >&2\n  exit 128\nfi\nPATH=\"${PATH#*:}\" exec git \"$@\"\n",
     );
     let path = format!(
         "{}:{}",
@@ -447,8 +447,8 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
             .contains("# Café & Crème")
     );
     assert_eq!(
-        first.commit_error.unwrap().params["reason"],
-        "git_identity_missing"
+        first.commit_error.unwrap().params["stderr"],
+        "error: gpg failed to sign the data\n"
     );
     assert_eq!(
         h.engine
@@ -458,6 +458,59 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
             .workspace_root,
         first.workspace_root
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn new_project_gets_its_first_commit_on_a_machine_without_a_git_identity() {
+    use s1_protocol::Request;
+    use s1_protocol::ops::{ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult};
+
+    let (temp, repo) = sandbox();
+    s1_provider::testing::install_script(
+        temp.path(),
+        "git",
+        "#!/bin/sh\ncase \"$GIT_AUTHOR_NAME $* \" in\n  s1code\\ *) ;;\n  *' commit '*) printf 'Author identity unknown\\n' >&2; exit 128 ;;\nesac\nPATH=\"${PATH#*:}\" exec git \"$@\"\n",
+    );
+    let path = format!(
+        "{}:{}",
+        temp.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let launcher = common::fake_launcher_with_env(Duration::ZERO, [("PATH".into(), path)].into());
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let request = Request::new::<ProjectCreateNew>(
+        "create",
+        &ProjectCreateNewParams {
+            name: "First project".into(),
+            path: Some(h.temp.path().join("first-project").display().to_string()),
+            tracked_folders: Vec::new(),
+        },
+    )
+    .unwrap();
+    let created: ProjectCreateNewResult =
+        serde_json::from_value(h.engine.handle(&request).await.unwrap()).unwrap();
+    assert_eq!(created.commit_error, None);
+    assert_eq!(
+        git(
+            Path::new(&created.workspace_root),
+            &["log", "-1", "--format=%an <%ae>|%s"]
+        )
+        .trim(),
+        "s1code <s1code@users.noreply.github.com>|Initial commit"
+    );
+
+    std::fs::write(Path::new(&created.workspace_root).join("page.html"), "hi\n").unwrap();
+    let commit = Request {
+        id: "commit".into(),
+        op: "git.runStackedAction".into(),
+        params: serde_json::json!({
+            "actionId": "no-identity", "cwd": created.workspace_root, "action": "commit",
+            "commitMessage": "Add the page", "confirmDefault": true
+        }),
+    };
+    let error = h.engine.handle(&commit).await.unwrap_err();
+    assert_eq!(error.params["reason"], "identity_missing");
 }
 
 #[tokio::test]

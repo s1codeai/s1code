@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { agentSettings } from "../../../store/settings";
 import type { AgentKind, AgentStatus, AgentView } from "../../../store/types";
 import { busyStatus, errorStatus, warningStatus, type Status } from "../../../ui/Status";
 
@@ -36,6 +37,11 @@ export function accountIdentity(agent: AgentView): string {
   return [providerPlan(agent), agent.health?.email].filter(Boolean).join(" · ");
 }
 
+const worksWithoutAccount = (agent: AgentView) => (agent.kind === "pi" || agent.kind === "opencode") && !agent.health?.authLabel;
+
+export const knownAccount = (agent: AgentView) =>
+  worksWithoutAccount(agent) ? t("settings.provider.available") : t("settings.provider.authenticated");
+
 export function providerSummary(agent: AgentView, detail: boolean): string {
   const health = agent.health;
   if (providerChecking(agent)) return t("settings.provider.checkingInstall");
@@ -52,8 +58,8 @@ export function providerSummary(agent: AgentView, detail: boolean): string {
   if (health.state === "warning") return t("settings.provider.warning");
   if (health.state === "error") return t("settings.provider.unavailable");
   if (health.authStatus === "authenticated") {
-    if (["pi", "opencode"].includes(agent.kind) && !health.authLabel) {
-      const account = t("settings.provider.available");
+    if (worksWithoutAccount(agent)) {
+      const account = knownAccount(agent);
       return label ? t("settings.provider.statusWithLabel", { account, label }) : account;
     }
     if (!detail && accountIdentity(agent)) return accountIdentity(agent);
@@ -91,11 +97,14 @@ function statusText(agent: AgentView): string {
 export const missing = (agent: AgentView) => agent.enabled && !providerChecking(agent)
   && (agent.health ? !agent.health.installed : agent.status === "notInstalled");
 
+export const notInstalled = (agent: AgentView, envId: string) => missing(agent) && agent.kind !== "acp"
+  && !agentSettings(agent.agentId, envId).binaryPath.trim();
+
 export const signedOut = (agent: AgentView) => agent.enabled && !!agent.health?.installed && agent.health.authStatus === "unauthenticated";
 
-export function accountProblem(agent: AgentView): Status | null {
+export function accountProblem(agent: AgentView, envId: string): Status | null {
   const health = agent.health;
-  if (!agent.enabled) return null;
+  if (!agent.enabled || notInstalled(agent, envId)) return null;
   if (providerChecking(agent)) return busyStatus(t("settings.provider.checkingInstall"));
   if (missing(agent) || signedOut(agent)) return warningStatus(providerSummary(agent, false));
   if (health?.message === "signInUnchecked") return null;

@@ -67,7 +67,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
             onLayout={(event) => bounds.measure(option().value, event.bounds)}
             onPress={() => props.onChange(option().value)}
             class={`${segment} ${props.iconOnly ? "w-7" : "px-2.5"}`}
-            classList={{ "min-w-0 flex-1": props.fill === true, [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}
+            classList={{ "min-w-0 flex-1": props.fill === true, [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised": thumb() === undefined }}
           >
             <If when={option().mark} else={<If when={option().icon}>{(name) => <Icon name={name()} size={14} tone={option().value === props.value ? "1" : "3"} hoverTone="1" />}</If>}>
               {(mark) => mark()(option().value === props.value)}

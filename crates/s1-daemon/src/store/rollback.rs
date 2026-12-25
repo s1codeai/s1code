@@ -124,6 +124,8 @@ impl Store {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
+            | ItemBody::HandoffRequest { .. }
+            | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. } => CheckpointRollbackResult::default(),
         })
@@ -138,6 +140,7 @@ impl Store {
     ) -> StoreResult<(Vec<TurnId>, u64, ThreadEvent)> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        super::handoff::writable(&tx, thread)?;
         match cursor {
             Some(cursor) => tx.execute(
                 "UPDATE threads SET resume_at = ?2, context_report = NULL WHERE thread_id = ?1",

@@ -8,6 +8,7 @@ import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { currentThread } from "../../store/selection";
+import { HandoffBanner } from "../thread/Handoff";
 import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isRelayed, isScratchThread, projectOf, stopsAlone, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
@@ -277,7 +278,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     return !thread || canSend(thread.envId);
   };
   const recovery = () => scope.thread()?.worktreeRecovery;
-  const blocked = () => Boolean(recovery() && recovery() !== "restorable");
+  const blocked = () => Boolean(scope.thread()?.handoff?.frozen || (recovery() && recovery() !== "restorable"));
   const setup = () => scope.thread()?.worktreeSetup;
   const busy = () => scope.thread()?.busy ?? false;
   const draftTarget = () => {
@@ -365,6 +366,8 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
   return (
     <View testID={id("composer")} class="w-full self-center">
+      <HandoffBanner />
+      <If when={!scope.thread()?.handoff?.frozen}>
       <ComposerShelf chips={chips()} />
       <Dock requests={requests} />
       <View class="w-full">
@@ -446,6 +449,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
           controlsTestID={id("composer-controls")}
         />
       </View>
+      </If>
     </View>
   );
 }

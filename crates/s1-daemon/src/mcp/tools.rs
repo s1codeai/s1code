@@ -6,6 +6,7 @@ mod guides;
 mod html;
 mod issues;
 pub mod launch;
+mod links;
 pub mod manage;
 pub mod messaging;
 mod preview;
@@ -95,6 +96,10 @@ s1_protocol::string_enum! {
         ProjectCreate => "s1_project_create",
         ProjectUpdate => "s1_project_update",
         ProjectDelete => "s1_project_delete",
+        ThreadHandoff => "s1_thread_handoff",
+        EnvironmentLinks => "s1_environment_links",
+        EnvironmentLink => "s1_environment_link",
+        EnvironmentUnlink => "s1_environment_unlink",
         EnvironmentRead => "s1_environment_read",
         EnvironmentPreferencesUpdate => "s1_environment_preferences_update",
         WritePullRequestGuides => "write_pull_request_guides",
@@ -164,6 +169,8 @@ impl ToolName {
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
+    pub(crate) linked: Option<&'a ThreadSummary>,
+    pub(crate) known_questions: Option<Vec<s1_protocol::ids::RequestId>>,
     pub exposure: Option<s1_provider::ToolExposure>,
     pub(super) push_approval: super::push_approval::ClientInput<'a>,
 }
@@ -174,6 +181,9 @@ impl Context<'_> {
     }
 
     pub fn caller(&self) -> ToolResult<ThreadSummary> {
+        if let Some(linked) = self.linked {
+            return Ok(linked.clone());
+        }
         self.store().thread(&self.scope.thread_id).map_err(|_| {
             ToolError::new(
                 FailureCode::ThreadNotFound,
@@ -183,6 +193,9 @@ impl Context<'_> {
     }
 
     pub fn live_caller(&self) -> ToolResult<ThreadSummary> {
+        if self.linked.is_some() {
+            return self.caller();
+        }
         let caller = self.caller()?;
         let active = active_run(self.store(), &caller.thread_id)?.is_some();
         if caller.archived || caller.agent_id != self.scope.agent_id || !active {
@@ -281,6 +294,8 @@ impl<'a> Context<'a> {
         Self {
             engine,
             scope,
+            linked: None,
+            known_questions: None,
             exposure: None,
             push_approval: Default::default(),
         }
@@ -340,7 +355,61 @@ impl From<ToolError> for CallError {
     }
 }
 
-pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
+pub async fn call(
+    cx: &Context<'_>,
+    tool: ToolName,
+    mut args: JsonObject,
+) -> Result<Value, CallError> {
+    let Some(origin) = cx.engine.remote.get() else {
+        return scoped(cx, tool, args).await;
+    };
+    let host = origin.identity.id.to_string();
+    let local = |params: &mut JsonObject| {
+        if params.get("environmentId").and_then(Value::as_str) == Some(&host) {
+            params.remove("environmentId");
+        }
+    };
+    if tool == ToolName::DelegateTask
+        && let Some(target) = args.get_mut("target").and_then(Value::as_object_mut)
+    {
+        local(target);
+    }
+    if !is_link_operation(tool) {
+        local(&mut args)
+    }
+    super::HOST_ID.scope(host, scoped(cx, tool, args)).await
+}
+
+async fn scoped(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
+    if let Some(fence) = links::fence(cx, tool, &args)? {
+        return crate::store::PEER_SESSION
+            .scope(fence, dispatch(cx, tool, args))
+            .await;
+    }
+    dispatch(cx, tool, args).await
+}
+
+fn is_link_operation(tool: ToolName) -> bool {
+    matches!(
+        tool,
+        ToolName::EnvironmentUnlink | ToolName::EnvironmentLink | ToolName::ThreadHandoff
+    )
+}
+
+fn forward_target(tool: ToolName, args: &JsonObject) -> Option<String> {
+    if is_link_operation(tool) {
+        return None;
+    }
+    args.get("environmentId")
+        .and_then(Value::as_str)
+        .filter(|id| *id != super::LOCAL_ENVIRONMENT)
+        .map(str::to_owned)
+}
+
+async fn dispatch(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
+    if let Some(id) = forward_target(tool, &args) {
+        return crate::remote::peer::mcp::forward(cx, tool, &id, args).await;
+    }
     match tool {
         ToolName::OrchestratorCapabilities => encode(capabilities::run(cx, decode(args)?).await),
         ToolName::DelegateTask => encode(tasks::delegate(cx, decode(args)?).await),
@@ -400,6 +469,14 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ProjectCreate => encode(projects::create(cx, decode(args)?).await),
         ToolName::ProjectUpdate => encode(projects::update(cx, decode(args)?).await),
         ToolName::ProjectDelete => encode(projects::delete(cx, decode(args)?).await),
+        ToolName::ThreadHandoff => crate::remote::peer::handoff::propose(cx, decode(args)?)
+            .await
+            .map_err(Into::into),
+        ToolName::EnvironmentLinks => links::list(cx).await.map_err(Into::into),
+        ToolName::EnvironmentLink => crate::remote::peer::cards::request(cx, decode(args)?)
+            .await
+            .map_err(Into::into),
+        ToolName::EnvironmentUnlink => links::remove(cx, decode(args)?).await.map_err(Into::into),
         ToolName::EnvironmentRead => encode(environment::read(cx, decode(args)?)),
         ToolName::EnvironmentPreferencesUpdate => {
             encode(environment::update_preferences(cx, decode(args)?).await)
@@ -504,7 +581,10 @@ mod tests {
         for tool in ToolName::ALL {
             assert_eq!(ToolName::parse(tool.as_str()), Some(*tool));
         }
-        assert_eq!(ToolName::parse("s1_environment_links"), None);
+        assert_eq!(
+            ToolName::parse("s1_environment_links"),
+            Some(ToolName::EnvironmentLinks)
+        );
     }
 
     #[test]

@@ -37,6 +37,7 @@ struct Cli {
 enum Cmd {
     #[command(hide = true)]
     AcpMcpStdio,
+    #[command(about = "Run the daemon in this terminal")]
     Serve {
         #[cfg(all(debug_assertions, feature = "dev-ws"))]
         #[arg(long)]
@@ -52,6 +53,12 @@ enum Cmd {
     ServiceLauncher {
         #[arg(long, env = "S1_REMOTE_BIND")]
         remote_bind: Option<std::net::SocketAddr>,
+        #[arg(
+            long,
+            conflicts_with = "remote_bind",
+            help = "Install the launcher first, for a host without a service manager"
+        )]
+        detached: bool,
     },
     #[command(hide = true)]
     ServicePreflight {
@@ -64,24 +71,20 @@ enum Cmd {
     Stop,
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
-    Pair {
-        #[arg(long)]
-        label: Option<String>,
-        #[arg(long="ttl",value_name="DURATION",value_parser=cli::remote::ttl)]
-        ttl_seconds: Option<u32>,
-        #[arg(long = "scope")]
-        scopes: Vec<s1_protocol::remote::Scope>,
-        #[arg(long)]
-        tailscale: bool,
-        #[arg(long,requires="tailscale",value_parser=clap::value_parser!(u16).range(1..))]
-        tailscale_serve_port: Option<u16>,
-    },
-    #[command(subcommand)]
+    #[command(about = "Create a one-time link that adds this machine to another device")]
+    Pair(cli::remote::Pair),
+    #[command(
+        subcommand,
+        about = "List or remove the devices that can use this machine"
+    )]
     Devices(cli::remote::Devices),
+    #[command(about = "Reach this machine from anywhere with S1 Connect")]
     Connect(cli::connect::Args),
-    #[command(subcommand)]
+    #[command(subcommand, about = "Show or change this machine's name")]
     Environment(cli::environment::Command),
+    #[command(about = "List the coding agents found on this machine")]
     Agents,
+    #[command(about = "Send one message to an agent from the terminal")]
     Chat {
         #[arg(long)]
         agent: String,
@@ -259,33 +262,19 @@ async fn main() -> anyhow::Result<ExitCode> {
             )
             .await;
         }
-        Cmd::ServiceLauncher { remote_bind } => update::launch(&home, socket, remote_bind).await?,
+        Cmd::ServiceLauncher { detached: true, .. } => {
+            return Err(service::launch_detached(&home, cli.socket.as_deref())?.into());
+        }
+        Cmd::ServiceLauncher { remote_bind, .. } => {
+            update::launch(&home, socket, remote_bind).await?
+        }
         Cmd::ServicePreflight {
             database_path,
             launcher_protocol,
         } => update::preflight(&database_path, launcher_protocol)?,
         Cmd::Stop => stop(&home, socket).await?,
         Cmd::Service(action) => service_command(action, &home, cli.socket.as_deref()).await?,
-        Cmd::Pair {
-            label,
-            ttl_seconds,
-            scopes,
-            tailscale,
-            tailscale_serve_port,
-        } => {
-            cli::remote::pair(
-                socket,
-                s1_protocol::remote::PairOptions {
-                    scopes,
-                    label,
-                    ttl_seconds,
-                    read_only: false,
-                    tailscale,
-                    serve_port: tailscale_serve_port,
-                },
-            )
-            .await?;
-        }
+        Cmd::Pair(args) => cli::remote::pair(socket, args.into()).await?,
         Cmd::Connect(action) => {
             s1_client_core::net::with_application_home(
                 home.clone(),
@@ -293,9 +282,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             )
             .await?;
         }
-        Cmd::Devices(action) => {
-            cli::remote::devices(socket, action).await?;
-        }
+        Cmd::Devices(action) => cli::remote::devices(socket, action).await?,
         Cmd::Environment(cmd) => cli::environment::run(&home, socket, cmd).await?,
         Cmd::Agents => list_agents(&home).await?,
         Cmd::Chat {
@@ -369,7 +356,7 @@ async fn serve(
     remote_bind: Option<std::net::SocketAddr>,
     #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
 ) -> anyhow::Result<ExitCode> {
-    std::fs::create_dir_all(home)?;
+    prepare_home(home)?;
     let service = update::ServiceChild::from_environment()?;
     let _ownership = claim_home(home, supervised, service.is_some()).await?;
     if let Some(child) = &service {
@@ -386,6 +373,19 @@ async fn serve(
         access,
     )
     .await
+}
+
+fn prepare_home(home: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(home)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let private = std::fs::Permissions::from_mode(0o700);
+        if let Err(error) = std::fs::set_permissions(home, private) {
+            tracing::warn!(%error, "could not make the data directory private");
+        }
+    }
+    Ok(())
 }
 
 async fn stop(home: &Path, socket: &Path) -> anyhow::Result<()> {
@@ -528,14 +528,12 @@ mod tests {
             "8443",
         ])
         .unwrap();
-        assert!(matches!(
-            parsed.command,
-            Cmd::Pair {
-                tailscale: true,
-                tailscale_serve_port: Some(8443),
-                ..
-            }
-        ));
+        let Cmd::Pair(args) = parsed.command else {
+            panic!("expected the pair command");
+        };
+        let options = s1_protocol::remote::PairOptions::from(args);
+        assert!(options.tailscale);
+        assert_eq!(options.serve_port, Some(8443));
         assert!(
             Cli::try_parse_from(["s1-daemon", "pair", "--tailscale-serve-port", "8443"]).is_err()
         );

@@ -17,7 +17,8 @@ import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openAddProject } from "../newthread/actions";
-import { openPairDialog } from "../environments/actions";
+import { openAddMachine } from "../environments/actions";
+import { addMachineEntry } from "../environments/MachinesSection";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { draftGitTarget } from "../newthread/git";
@@ -38,6 +39,7 @@ import { report } from "../../shared/feedback";
 import { doneListing, threadFailure } from "../sidebar/view";
 import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
+import { canMove, showMove, offersMove } from "../thread/move";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
@@ -46,7 +48,7 @@ import { showIssues } from "../thread/Issues";
 import { canOpenBranchPicker, openBranchPicker } from "../workbench/BranchPicker";
 import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } from "../workbench/git";
 
-type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
+type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; machine?: string; run: () => void };
 
 const query = signal("");
 const hasQuery = computed(() => Boolean(query().trim()));
@@ -64,19 +66,22 @@ export function toggleSearch() {
 function chatCommands(cache: WeakMap<ThreadView, PaletteCommand>, items: ThreadView[], group: string): PaletteCommand[] {
   const commands: PaletteCommand[] = [];
   for (const thread of items) {
+    if (thread.handoff?.phase === "moved") continue;
     const label = threadTitle(thread);
     const agent = agentName(thread.agentId, thread.envId);
     const workspace = workspaceName(projectOf(thread));
+    const machine = thread.envId === LOCAL ? undefined : environmentName(environmentOf(thread.envId), thread.envId);
     const previous = cache.get(thread);
-    if (previous?.group === group && previous.label === label && previous.keywords?.[0] === agent && previous.keywords[1] === workspace) {
+    if (previous?.group === group && previous.label === label && previous.machine === machine &&
+      previous.keywords?.[0] === agent && previous.keywords[1] === workspace) {
       commands.push(previous);
       continue;
     }
     const command: PaletteCommand = {
       id: `thread:${threadKey(thread)}`,
-      label, group, icon: "chat", thread,
+      label, group, icon: "chat", thread, machine,
       keywords: [
-        agent, workspace,
+        agent, workspace, ...(machine ? [machine] : []),
         ...thread.pullRequests.flatMap((pr) => [pr.repository, `#${pr.number}`, `${pr.repository}#${pr.number}`, pr.url]),
         ...thread.issues.flatMap((issue) => [issue.key.scope, issue.displayKey, `${issue.key.scope}${issue.displayKey}`, issue.url]),
       ],
@@ -171,7 +176,8 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: startNewThreadHere },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("folder") },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("blank") },
-    { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
+    { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openAddMachine,
+      keywords: [...addMachineEntry.terms("en"), ...addMachineEntry.terms("zh-CN")] },
     ...(localEnvironmentAvailable() ? [{
       id: "action:local-environment",
       label: localEnvironmentEntry.label(),
@@ -325,6 +331,11 @@ function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...panelSettings(),
+    ...(active && offersMove(active) ? [{
+      id: "action:move-to-machine", label: t("move.title"), keywords: ["handoff", "move", "移交", "机器"],
+      group: t("search.chats"), icon: "laptop" as const, disabled: !canMove(active),
+      run: () => showMove(active),
+    }] : []),
     ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(), ...done,
   ];
 }
@@ -336,6 +347,14 @@ function Row(props: { command: PaletteCommand }) {
       <Txt grow lines={1}>
         {props.command.label}
       </Txt>
+      <If when={props.command.machine}>
+        {(name) => (
+          <View class="max-w-36 min-w-0 shrink flex-row items-center gap-1">
+            <Icon name="laptop" size={14} tone="3" />
+            <Txt size="small" tone="2" lines={1} shrink>{name()}</Txt>
+          </View>
+        )}
+      </If>
       <If when={props.command.thread}>
         {(found) => (
           <Txt size="small" tone="4" tabular>

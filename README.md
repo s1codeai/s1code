@@ -29,7 +29,7 @@ It is [inspired by T3 Code](#inspired-by-t3-code) and follows its contracts and 
 - **A worktree per thread.** Each thread can work in its own git worktree. Commit, push, open the pull request, read CI logs and stack follow-ups from the same window. GitHub only.
 - **Checkpoints.** Every turn is captured, so you can go back to before any message, files included.
 - **Agents that delegate.** Any thread can hand work to sub-threads on other agents. Approvals bubble up to the thread you are watching.
-- **Remote machines.** Run the daemon as a service on another machine and pair once. Connect directly, over Tailscale, or through S1 Connect.
+- **Remote machines.** Add a server or another computer from the app, over SSH, S1 Connect, Tailscale or a link, and keep several of them at once.
 - **Small.** The macOS download is 32 MB, signed with Developer ID and notarized by Apple.
 - **No telemetry.** No analytics, usage tracking or crash reporting, and nothing to opt out of. [Privacy](https://s1code.dev/privacy) lists every request the app makes.
 
@@ -65,18 +65,22 @@ Install and sign in to an agent with its own CLI first. s1code finds it and show
 
 ## Remote machines
 
-Unpack the daemon archive on the other machine, then:
+Choose **Add machine** in the app and pick how to reach it:
 
-```sh
-s1-daemon service install
-s1-daemon pair --tailscale
-```
+- **SSH.** Type the address, username and password of a server. s1code sets itself up there and keeps working after you close the app.
+- **S1 Connect.** For your own machines on any network. Sign in with the same account and turn on S1 Connect on the other computer. On a server, run one command and approve it in the app (from v0.1.4):
 
-In the app, choose **Add environment** and paste the pairing link. That machine's threads then appear next to your local ones.
+  ```sh
+  curl -fsSL https://github.com/s1codeai/s1code/releases/latest/download/install.sh | sh -s -- --for you@example.com
+  ```
 
-Without Tailscale, sign in to S1 Connect on both sides instead: run `s1-daemon connect login` on the remote machine and use the same account in the app. No link and no port forwarding are needed.
+  Run it again with `--uninstall` instead of `--for you@example.com` to remove s1code from that server. Your chats stay there until you delete `~/.s1code`.
 
-S1 Connect is optional. Its relay assigns Cloudflare Tunnel addresses and never carries your sessions. The traffic is encrypted but not yet end to end, because Cloudflare ends TLS at its edge. Turn on **Require approval for new devices** in **Settings › Sharing & access** if you want your machine to approve every new device itself. [Privacy](https://s1code.dev/privacy) has the details.
+- **Link.** Paste a link made with **Invite a device** on another computer, or with `s1-daemon pair` on a server.
+
+That machine's threads then appear next to your local ones. A machine can keep several of these at once, and Tailscale as well. s1code uses the best one and switches on its own when it drops.
+
+S1 Connect is optional. Its relay assigns Cloudflare Tunnel addresses and never carries your sessions. The traffic is encrypted but not yet end to end, because Cloudflare ends TLS at its edge. Turn on **Approve each new device** in the S1 Connect menu under **Settings › Machines** if you want your machine to approve every new device itself. [Privacy](https://s1code.dev/privacy) has the details.
 
 ## Repository
 

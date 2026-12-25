@@ -1,12 +1,24 @@
 use std::cell::Cell;
 
-use s1_protocol::ids::ClientMsgId;
-use s1_protocol::permission::PermissionMode;
+use s1_protocol::handoff::{Phase, Problem, State};
+use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
+use s1_protocol::item::DelegationStatus;
 use s1_provider::{AgentRegistry, Env};
 
 use super::*;
 use crate::agent::launcher::Launcher;
-use crate::store::{NewMessage, NewThread, Store};
+use crate::store::fixtures::{delegated_task, new_thread};
+use crate::store::{NewMessage, RemoteChild, Store};
+
+fn engine_with_a_thread() -> (Arc<Engine>, ThreadId) {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let launcher = Arc::new(Launcher::new(AgentRegistry::empty(), Env::new()));
+    let project = store.create_project("/work", "Work", None, 1000).unwrap();
+    let thread = store
+        .create_thread(new_thread(project.project_id), 1000)
+        .unwrap();
+    (Engine::new(store, launcher, "lifetime"), thread.thread_id)
+}
 
 async fn still_watching(watching: &mut (impl Future<Output = Ended> + Unpin), time: Duration) {
     assert!(tokio::time::timeout(time, watching).await.is_err());
@@ -56,42 +68,61 @@ async fn a_new_daemon_waits_for_its_app_and_then_follows_its_connections() {
 
 #[tokio::test]
 async fn queued_messages_count_as_work() {
-    let store = Arc::new(Store::open_in_memory().unwrap());
-    let launcher = Arc::new(Launcher::new(AgentRegistry::empty(), Env::new()));
-    let engine = Engine::new(store.clone(), launcher, "lifetime");
-    let dir = tempfile::tempdir().unwrap();
-    let project = store
-        .create_project(dir.path().to_str().unwrap(), "Work", None, 1000)
-        .unwrap();
-    let thread = store
-        .create_thread(
-            NewThread {
-                project_id: project.project_id,
-                parent_thread_id: None,
-                title: "Task".into(),
-                agent_id: "fixture".into(),
-                model_id: None,
-                effort: None,
-                service_tier: None,
-                permission_mode: PermissionMode::ApprovalRequired,
-                interaction_mode: Default::default(),
-                created_by: Default::default(),
-                creation_source: Default::default(),
-            },
-            1000,
-        )
-        .unwrap();
+    let (engine, thread) = engine_with_a_thread();
+    let store = engine.store();
     assert!(!engine.has_work().unwrap());
     store
-        .enqueue(
-            &thread.thread_id,
-            &ClientMsgId::new(),
-            NewMessage::text("next"),
-            1000,
-        )
+        .enqueue(&thread, &ClientMsgId::new(), NewMessage::text("next"), 1000)
         .unwrap();
     assert!(engine.has_work().unwrap());
-    store.clear_queue(&thread.thread_id).unwrap();
+    store.clear_queue(&thread).unwrap();
+    assert!(!engine.has_work().unwrap());
+}
+
+#[tokio::test]
+async fn tasks_on_other_machines_and_moving_chats_count_as_work() {
+    let (engine, thread) = engine_with_a_thread();
+    let store = engine.store();
+    let child = RemoteChild {
+        questions: Vec::new(),
+        environment_id: "studio".into(),
+        thread_id: ThreadId::new(),
+        run_id: TurnId::new(),
+        label: "Studio".into(),
+    };
+    let mut task = delegated_task(&thread);
+    task.remote_child = Some(child.clone());
+    store.insert_task(&task).unwrap();
+    assert!(engine.has_work().unwrap());
+    store
+        .remote_progress(&task, &child, DelegationStatus::Completed, None, 1001)
+        .unwrap();
+    assert!(!engine.has_work().unwrap());
+
+    let moving = State {
+        id: "move".into(),
+        environment_id: "studio".into(),
+        label: "Studio".into(),
+        phase: Phase::Waiting,
+        project_id: None,
+        item_id: None,
+        other_thread: None,
+        error: None,
+        fenced: false,
+        after_seq: 0,
+    };
+    store
+        .change_handoff(&thread, None, Some(&moving), 1002)
+        .unwrap();
+    assert!(engine.has_work().unwrap());
+    let failed = State {
+        phase: Phase::Failed,
+        error: Some(Problem::Unavailable),
+        ..moving.clone()
+    };
+    store
+        .change_handoff(&thread, Some(&moving), Some(&failed), 1003)
+        .unwrap();
     assert!(!engine.has_work().unwrap());
 }
 

@@ -1,5 +1,6 @@
 use super::{Binding, Engine, Host, Identity, Link, Origin, http_client, origin_url, proof};
 use crate::clock::Clock;
+use s1_protocol::connect::PROVISIONING_LIMIT;
 use s1_protocol::connect::host_request::{self, HostView, Reported, RequestId, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -147,15 +148,57 @@ async fn action(
     Ok(view)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Idle,
+    Waiting,
+    Unfinished,
+}
+
+#[derive(Default)]
+struct Pace {
+    unfinished: u64,
+    since: Option<tokio::time::Instant>,
+}
+
+impl Pace {
+    fn after(&mut self, step: Step) -> Duration {
+        let since = *self.since.get_or_insert_with(tokio::time::Instant::now);
+        self.unfinished = match step {
+            Step::Unfinished => self.unfinished + 1,
+            Step::Idle | Step::Waiting => 0,
+        };
+        let seconds = match step {
+            Step::Idle => {
+                self.since = None;
+                60
+            }
+            Step::Waiting => match since.elapsed().as_secs() {
+                0..300 => 5,
+                300..1800 => 10,
+                1800.. => 60,
+            },
+            Step::Unfinished => (self.unfinished * 10).min(60),
+        };
+        Duration::from_secs(seconds)
+    }
+}
+
 pub(super) struct Enrollment {
     home: PathBuf,
+    asked: tokio::sync::Notify,
 }
 
 impl Enrollment {
     pub(super) fn at(home: &Path) -> Self {
         Self {
             home: home.to_owned(),
+            asked: tokio::sync::Notify::new(),
         }
+    }
+
+    pub(super) fn look_now(&self) {
+        self.asked.notify_one();
     }
 
     fn path(&self) -> PathBuf {
@@ -220,9 +263,9 @@ impl Enrollment {
             .filter(|rec| &rec.request_id == id && rec.status.active()))
     }
 
-    async fn step(&self, engine: &Engine, origin: &Origin) -> anyhow::Result<bool> {
+    async fn step(&self, engine: &Engine, origin: &Origin) -> anyhow::Result<Step> {
         let Some(record) = self.read()?.filter(|rec| rec.status.active()) else {
-            return Ok(false);
+            return Ok(Step::Idle);
         };
         let host = &origin.connect;
         let now = engine.clock().now_ms() / 1000;
@@ -230,7 +273,7 @@ impl Enrollment {
         let _gate = host.gate.lock().await;
         let lock = self.lock().await?;
         let Some(previous) = self.current(&record.request_id)? else {
-            return Ok(false);
+            return Ok(Step::Idle);
         };
         let mut current = previous.clone();
         let linked = host
@@ -242,7 +285,7 @@ impl Enrollment {
             Ok(view)
                 if view.status.active()
                     && host.change.borrow().as_ref().is_some_and(|link| {
-                        record.replaces_relay.as_ref() != Some(&link.relay_issuer)
+                        !link.disabled && record.replaces_relay.as_ref() != Some(&link.relay_issuer)
                     }) =>
             {
                 Self::cancel_previous(&host.http, &origin.identity, &record, now).await;
@@ -264,32 +307,38 @@ impl Enrollment {
         }
         drop(lock);
         if !current.status.active() {
-            return Ok(false);
+            return Ok(Step::Idle);
         }
         let Some(challenge) = challenge else {
-            return Ok(true);
+            return Ok(Step::Waiting);
         };
         let proof = host.link_proof(engine, origin, &record.relay, &challenge)?;
         let response = super::receive::<Link>(
             host.http
                 .post(record.url("link"))
-                .timeout(Duration::from_secs(120))
+                .timeout(PROVISIONING_LIMIT)
                 .json(&json!({"proof":proof})),
         )
         .await;
         let _lock = self.lock().await?;
         let Some(mut current) = self.current(&record.request_id)? else {
-            return Ok(false);
+            return Ok(Step::Idle);
         };
-        match response.and_then(|link| host.install(engine, origin, &record.relay, link)) {
+        let step = match response.and_then(|link| host.install(engine, origin, &record.relay, link))
+        {
             Ok(()) => {
                 current.status = LocalStatus::Relay(Status::Linked);
                 current.last_error = None;
+                Step::Idle
             }
-            Err(error) => current.last_error = Some(error.to_string()),
-        }
+            Err(error) => {
+                tracing::warn!(%error, request_id = record.request_id.as_str(), "approved host request did not link");
+                current.last_error = Some(error.to_string());
+                Step::Unfinished
+            }
+        };
         self.write(&current)?;
-        Ok(current.status.active())
+        Ok(step)
     }
 }
 
@@ -314,11 +363,8 @@ pub async fn create(home: &Path, relay: &str, address: &str) -> anyhow::Result<O
     let identity = Identity::load(home)?;
     let enrollment = Enrollment::at(home);
     let _lock = enrollment.lock().await?;
-    let old = super::read_optional::<Link>(&Binding::path(home))?;
-    if let Some(link) = &old
-        && link.relay_issuer == relay
-    {
-        anyhow::ensure!(!link.disabled, "unlink_pending");
+    let old = super::read_optional::<Link>(&Binding::path(home))?.filter(|link| !link.disabled);
+    if old.as_ref().is_some_and(|link| link.relay_issuer == relay) {
         return Ok(None);
     }
     let http = http_client()?;
@@ -372,6 +418,13 @@ pub async fn create(home: &Path, relay: &str, address: &str) -> anyhow::Result<O
     Ok(Some(rec))
 }
 
+pub async fn reachable(public: &str) -> bool {
+    match http_client() {
+        Ok(http) => super::tunnel::answers(&http, public).await,
+        Err(_unusable) => false,
+    }
+}
+
 pub fn status(home: &Path) -> anyhow::Result<Record> {
     let mut rec = Enrollment::at(home)
         .read()?
@@ -419,32 +472,21 @@ pub(super) async fn supervise(engine: Arc<Engine>) {
         return;
     };
     let mut closing = engine.closing();
-    let mut since = None;
+    let enrollment = &origin.connect.enrollment;
+    let mut pace = Pace::default();
     let poll = async {
         loop {
-            let active = origin
-                .connect
-                .enrollment
+            let step = enrollment
                 .step(&engine, origin)
                 .await
                 .unwrap_or_else(|error| {
                     tracing::warn!(%error, "host enrollment poll failed");
-                    true
+                    Step::Waiting
                 });
-            let interval = if active
-                && since
-                    .get_or_insert_with(tokio::time::Instant::now)
-                    .elapsed()
-                    < Duration::from_secs(1800)
-            {
-                10
-            } else {
-                60
-            };
-            if !active {
-                since = None;
+            tokio::select! {
+                () = tokio::time::sleep(pace.after(step)) => (),
+                () = enrollment.asked.notified() => (),
             }
-            tokio::time::sleep(Duration::from_secs(interval)).await;
         }
     };
     tokio::select! { () = poll => (), _ = closing.wait_for(|v| *v) => () }
@@ -453,6 +495,25 @@ pub(super) async fn supervise(engine: Arc<Engine>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_approved_host_that_could_not_link_tries_again_soon_and_then_less_often() {
+        let mut pace = Pace::default();
+        let mut wait = |step| pace.after(step).as_secs();
+        assert_eq!(wait(Step::Waiting), 5);
+        assert_eq!(
+            [(); 7].map(|()| wait(Step::Unfinished)),
+            [10, 20, 30, 40, 50, 60, 60]
+        );
+        assert_eq!(wait(Step::Waiting), 5);
+        assert_eq!(wait(Step::Unfinished), 10);
+        tokio::time::advance(Duration::from_secs(300)).await;
+        assert_eq!(wait(Step::Waiting), 10);
+        tokio::time::advance(Duration::from_secs(1500)).await;
+        assert_eq!(wait(Step::Waiting), 60);
+        assert_eq!(wait(Step::Idle), 60);
+        assert_eq!(wait(Step::Waiting), 5);
+    }
 
     #[test]
     fn spent_host_request_recovers_a_completed_install_and_never_relinks_a_failed_one() {

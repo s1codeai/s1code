@@ -45,6 +45,7 @@ s1_protocol::string_enum! {
         GenerationFailed => "generation_failed",
         GenerationUnavailable => "generation_unavailable",
         HostKeyUnverified => "host_key_unverified",
+        IdentityMissing => "identity_missing",
         IndexLocked => "index_locked",
         IndexSyncFailed => "index_sync_failed",
         IndexUnavailable => "index_unavailable",
@@ -101,6 +102,19 @@ fn commit_oid(output: &GitOutput) -> Option<&str> {
     found.next().is_none().then_some(oid)
 }
 
+pub(super) fn lacks_identity(output: &GitOutput) -> bool {
+    let stderr = output.stderr_text().to_ascii_lowercase();
+    !output.success()
+        && [
+            "identity unknown",
+            "tell me who you are",
+            "no name was given",
+            "no email was given",
+        ]
+        .iter()
+        .any(|text| stderr.contains(text))
+}
+
 pub(super) fn command_failure(output: GitOutput) -> RpcError {
     if let Some(hook) = &output.commit_hook_failure {
         return RpcError::new(ErrorCode::GitCommitHookFailed)
@@ -114,6 +128,8 @@ pub(super) fn command_failure(output: GitOutput) -> RpcError {
         line.starts_with("fatal:") && line.contains("index.lock") && line.contains("File exists")
     }) {
         GitActionFailure::IndexLocked
+    } else if lacks_identity(&output) {
+        GitActionFailure::IdentityMissing
     } else {
         GitActionFailure::CommandFailed
     };

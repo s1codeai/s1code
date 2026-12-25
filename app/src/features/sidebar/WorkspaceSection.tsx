@@ -18,13 +18,16 @@ import {
   workspaces,
   agentOf,
   environmentOf,
+  hasPermission,
   isLive,
   isOnline,
   LOCAL,
   projectGroups,
   projectKey,
+  remoteEnvironments,
   threadKey,
 } from "../../store/session";
+import { connectionState } from "../../shared/connection";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName, shortPath } from "../../shared/names";
 import { currentThread, preferredGroupProject } from "../../store/selection";
@@ -35,6 +38,7 @@ import { setProjectAgent } from "../../store/threads";
 import type { ProjectCloneView, ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
+import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
@@ -45,11 +49,14 @@ import { HintText, HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { glide, rowMotion, Spinner } from "../../ui/motion";
-import { openAddProject } from "../newthread/actions";
+import { setDrawerOpen } from "../../shared/dialogs";
+import { openAddMachine } from "../environments/actions";
+import { environmentStatus } from "../environments/presentation";
+import { addProjectIn, openAddProject } from "../newthread/actions";
 import { listedDrafts } from "../newthread/drafts";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
-import { openProjectSettings } from "../settings/navigation";
+import { openMachine, openProjectSettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { DraftRow } from "./DraftRow";
 import { LaunchRow } from "./LaunchRow";
@@ -489,6 +496,37 @@ function FlatList() {
   return <Rows roots={[...flatAbove(), ...roots()]} all={flatAll()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
 }
 
+function EmptyWorkspaces() {
+  return (
+    <View class="gap-0.5">
+      <EmptyRow label={t("sidebar.noWorkspaces")} />
+      <Each of={remoteEnvironments()} key={(env) => env.envId}>
+        {(env) => {
+          const id = () => env().envId;
+          const name = () => environmentName(env());
+          return <ListItem testID={`empty-machine-${id()}`} label={name()} icon="cloud"
+            description={<View class="min-w-0 flex-row items-center gap-1">
+              <Glyph kind={environmentStatus(env()).glyph} />
+              <Txt size="small" tone="3" lines={1} shrink>{connectionState(env())}</Txt>
+            </View>}
+            onPress={() => { setDrawerOpen(false); openMachine(id()); }}
+            actionsPinned
+            actions={<If when={hasPermission(id(), "operate")}>
+              <IconButton icon="workspace-add" label={t("new.addProjectOn", { name: name() })} tip
+                testID={`empty-remote-project-${id()}`} onPress={() => { setDrawerOpen(false); addProjectIn(id()); }} />
+            </If>}
+          />;
+        }}
+      </Each>
+      <If when={isLive()}>
+        <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={() => openAddProject()} />
+        <ListItem testID="empty-add-machine" icon="cloud" label={t("machines.add")}
+          onPress={() => { setDrawerOpen(false); openAddMachine(); }} />
+      </If>
+    </View>
+  );
+}
+
 export function WorkspaceSection() {
   const groupsFlow = glide(() => projectGroups().map((group) => group.key).join("\n"), undefined, 140);
   return (
@@ -515,14 +553,7 @@ export function WorkspaceSection() {
         }
       />
       <SectionBody open={sectionOpen()} count={projectGroups().length + allThreads().length + unsent().length}>
-        <If when={workspaces().length > 0} else={
-          <View class="gap-0.5">
-            <EmptyRow label={t("sidebar.noWorkspaces")} />
-            <If when={isLive()}>
-              <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={() => openAddProject()} />
-            </If>
-          </View>
-        }>
+        <If when={workspaces().length > 0} else={<EmptyWorkspaces />}>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
             <View ref={groupsFlow} class="gap-0.5">
               <VirtualRows each={projectGroups()} keyExtractor={(group) => group.key} estimatedItemSize={isNarrow() ? 100 : 68} contentClass="gap-0.5">

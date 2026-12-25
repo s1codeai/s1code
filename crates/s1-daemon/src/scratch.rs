@@ -150,6 +150,19 @@ pub async fn thread_folder(
     Err(ScratchError::NoFolder(root.to_path_buf()))
 }
 
+pub(crate) fn incoming_folder(
+    root: &Path,
+    seed: &str,
+    thread: &ThreadId,
+    at: Timestamp,
+) -> std::io::Result<tempfile::TempDir> {
+    let names = folder_names(seed, thread, at);
+    let prefix = names.first().ok_or(std::io::ErrorKind::InvalidInput)?;
+    tempfile::Builder::new()
+        .prefix(&format!("{prefix}-"))
+        .tempdir_in(root)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

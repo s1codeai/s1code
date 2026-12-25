@@ -466,11 +466,13 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
   const auth = { instance_id: "grok", flow_id: "flow", methods: ["grok"], authorization_url: null, interaction: null, expires_at: null };
   let next = { ...auth, phase: "failed", failure: "signInFailed", revision: 1 } as object;
   let checks = 0;
+  let refreshed = Promise.withResolvers<void>();
   await intercept(page, ({ op, params }, reply, forward) => {
     if (op === "agent.refresh" && params.setup) {
       expect(params).toEqual({ limits_only: true, setup: true });
       checks += 1;
       forward({});
+      refreshed.resolve();
     } else if (op === "provider.auth.start") reply(next);
     else if (op === "provider.auth.state") {
       if (params.after_revision == null) reply(next);
@@ -484,17 +486,21 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
     });
     agents[0] = agent as typeof agents[number];
     const before = checks;
+    refreshed = Promise.withResolvers<void>();
     await page.evaluate(() => {
       document.hasFocus = () => true;
       window.dispatchEvent(new Event("focus"));
     });
-    await expect.poll(() => checks).toBe(before + 1);
+    await refreshed.promise;
+    expect(checks).toBe(before + 1);
   };
   await openSeededThread(page);
   await id("nav-settings").click();
   await id("settings-nav-agents").click();
-  await expect(id("provider-row-grok")).toContainText("Not found");
-  await expect.poll(() => checks).toBe(1);
+  await expect(id("provider-row-grok")).toContainText("Not installed");
+  await refreshed.promise;
+  expect(checks).toBe(1);
+  await expect(id("provider-fix-grok")).toHaveText("Install");
   await comeBackWith(grok(true, "unauthenticated"));
   await expect(id("provider-fix-grok")).toHaveAccessibleName("Sign in");
   await id("provider-fix-grok").click();

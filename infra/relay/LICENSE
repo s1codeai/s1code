@@ -94,3 +94,12 @@ Additional imported paths:
   packages/shared/src/hostRequest.ts
 
 The S1 PostgreSQL migrations are generated from the reduced relay schema.
+
+Updated from https://github.com/pingdotgg/t3code
+Commit: 22d0e1d6e1b00234b0fc7480de07ba864f838dc5
+
+  infra/relay/src/environments/ManagedEndpointProvider.ts (release lifecycle)
+  infra/relay/src/environments/ManagedEndpointReaper.ts
+  infra/relay/src/environments/ManagedEndpointReleaseQueue.ts
+  infra/relay/src/queues.ts (tunnel release queues)
+  infra/relay/src/worker.ts (tunnel queue bindings and consumer)

@@ -11,6 +11,7 @@ const logs = [
 ] as const;
 
 function usageReport({ bucket_starts, history_starts }: Params, amount: number) {
+  if (amount === 0) return { sources: { read_at: Date.now(), logs: [] } };
   const weights = bucket_starts.map((_, index) => 1 + (index % 3));
   const whole = weights.reduce((sum, weight) => sum + weight, 0);
   const today = history_starts[history_starts.length - 1];

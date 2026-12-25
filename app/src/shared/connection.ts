@@ -8,6 +8,7 @@ export const networkNames: Record<RouteNetwork, () => string> = {
   tailnet: () => t("route.tailnet"),
   vpn: () => t("route.vpn"),
   public: () => t("route.public"),
+  ssh: () => t("route.ssh"),
 };
 
 export const activeRoute = (env: EnvironmentView): RouteView | undefined =>
@@ -38,7 +39,7 @@ const relay = () => t("remote.failure.relay");
 const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   permission: () => t("remote.failure.permission"),
   invalidLink: () => t("failure.invalidPairingLink"),
-  authentication: () => t("failure.remoteAuthentication"),
+  authentication: () => t("remote.route.signInRefused"),
   unsupported: () => t("connection.protocolMismatch"),
   daemonUpdateRequired: () => t("connection.daemonUpdateRequired"),
   clientUpdateRequired: () => t("connection.clientUpdateRequired"),
@@ -59,6 +60,14 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   tunnelPending: () => t("remote.failure.tunnelPending"),
   tunnelNotEnabled: () => t("remote.failure.tunnelNotEnabled"),
   tunnelLimit: () => t("remote.failure.tunnelLimit"),
+  sshTarget: () => t("remote.failure.sshTarget"),
+  sshMissing: () => t("remote.failure.sshMissing"),
+  sshAuthentication: () => t("remote.failure.sshAuthentication"),
+  sshHostUnknown: () => t("remote.failure.sshHostUnknown"),
+  sshHostChanged: () => t("remote.failure.sshHostChanged"),
+  sshPlatform: () => t("remote.failure.sshPlatform"),
+  sshDownload: () => t("remote.failure.sshDownload"),
+  sshSetup: () => t("remote.failure.sshSetup"),
   unknown: () => t("connection.offline"),
 };
 
@@ -90,9 +99,12 @@ const connectionStates: Record<Connection, () => string> = {
 export const needsReconnect = (env: EnvironmentView | undefined) =>
   env?.connection === "offline" || env?.connection === "reconnecting";
 
+export const isUnlinked = (env: EnvironmentView) => env.connection !== "online" && env.failure === "notLinked";
+
 export function connectionState(env: EnvironmentView | undefined): string {
   if (!env) return t("connection.offlineShort");
   if (env.kind === "remote" && !env.enabled) return t("remote.off");
+  if (isUnlinked(env)) return failureDetail("notLinked");
   return connectionStates[env.connection]();
 }
 
@@ -100,5 +112,6 @@ export function connectionDetail(env: EnvironmentView | undefined): string {
   if (!env) return t("transport.local");
   if (env.kind === "remote" && !env.enabled) return t("remote.off");
   if (env.restoreError && env.connection !== "online") return failureText(env.restoreError);
+  if (isUnlinked(env)) return failureDetail("notLinked");
   return connectionDetails[env.connection](env);
 }

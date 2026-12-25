@@ -9,7 +9,7 @@ import { Tip } from "./Tip";
 import { Txt, type TxtSize } from "./Txt";
 
 export type MentionPlace = "composer" | "message";
-export type MentionKind = "model" | "thread" | "file" | "terminal" | "pullRequest" | "issue" | "skill" | "command"
+export type MentionKind = "model" | "machine" | "thread" | "file" | "terminal" | "pullRequest" | "issue" | "skill" | "command"
   | "code" | "table" | "diagram" | "output" | "diff" | "text" | "html";
 export type MentionState = "open" | "draft" | "merged" | "closed";
 export type MentionHint = { label: string; detail?: string };
@@ -35,6 +35,7 @@ const labelSizes: Record<MentionPlace, TxtSize> = { composer: "level", message: 
 const marks: Record<MentionKind, IconName | "csv" | "drawio"> = {
   model: "model",
   thread: "chat",
+  machine: "laptop",
   terminal: "terminal",
   file: "file",
   pullRequest: "pull-request",

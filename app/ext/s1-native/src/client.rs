@@ -43,6 +43,7 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{ForgeFilterKind, ForgeListKind};
+use crate::codes::{PairingScope, PeerAccess, RouteNetwork};
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::forge_list::{
     self, ForgeListOptions, ForgeListView, ForgeRepositoryView, ForgeTargetView, ForgeThreadView,
@@ -50,7 +51,12 @@ use crate::forge_list::{
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
-use crate::live::remote::{IncomingPairing, PairingPreview};
+use crate::live::remote::{IncomingPairing, PairingPreview, SshPromptView, SshStage};
+use crate::peers::handoff::{MoveInput, MoveOptions, MoveResult};
+use crate::peers::reading::LinkedThreadView;
+use crate::peers::{
+    self, MachineNamesView, PeerListView, PeerOutcome, PeerPreviewView, PeerRemoval,
+};
 use crate::pr_panel::{
     self, MergePlanView, PullRequestActionOutcome, PullRequestPanelKey, PullRequestPanelLoad,
     PullRequestStackLoad, StackPinView, StackRebaseResult,
@@ -347,6 +353,12 @@ impl Client {
     pub async fn unlink_connect_host(env_id: String) -> ConnectHostView {
         connect::unlink_host(&env_id).await
     }
+    pub async fn release_connect_host(env_id: String) {
+        connect::release_host(&env_id).await;
+    }
+    pub async fn leave_connect_route(env_id: String) -> ActionResult {
+        connect::leave_route(&env_id).await
+    }
     pub async fn set_connect_approval(env_id: String, required: bool) -> ConnectHostView {
         connect::host(&env_id, HostAction::Policy { required }).await
     }
@@ -373,6 +385,11 @@ impl Client {
 
     pub async fn set_local_environment_enabled(enabled: bool) -> ActionResult {
         live::set_local_enabled(enabled).await
+    }
+
+    pub async fn close_ssh_tunnels() {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = live::remote::offload(s1_client_core::net::remote::ssh::close_all()).await;
     }
 
     pub async fn stop_local_for_quit() -> ActionResult {
@@ -409,6 +426,41 @@ impl Client {
     ) -> PairingPreview {
         live::configure(sys);
         live::remote::preview(address_or_link, code, expected_env_id).await
+    }
+    pub fn on_ssh_prompts(#[args(prompts)] listener: Callback<Vec<SshPromptView>>) -> Stop {
+        live::remote::listen_ssh(listener)
+    }
+
+    pub fn on_ssh_stage(#[args(stage)] listener: Callback<Option<SshStage>>) -> Stop {
+        live::remote::listen_ssh_stage(listener)
+    }
+
+    pub fn answer_ssh_prompt(id: String, answer: Option<String>, keep: bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use s1_client_core::net::remote::ssh;
+            ssh::answer(&id, answer.map(|value| ssh::Answer { value, keep }));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (id, answer, keep);
+    }
+
+    pub fn cancel_ssh_preview() {
+        live::remote::cancel_ssh_preview();
+    }
+
+    pub async fn preview_ssh_pairing(
+        target: String,
+        user: String,
+        port: String,
+        expected_env_id: Option<String>,
+        sys: System,
+    ) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview_ssh(target, user, port, expected_env_id).await
+    }
+    pub async fn ssh_hosts() -> Vec<String> {
+        live::remote::ssh_hosts().await
     }
     pub async fn rename_environment(env_id: String, name: String) -> ActionResult {
         let session = match rpc::session(&env_id) {
@@ -458,8 +510,12 @@ impl Client {
         )
         .await
     }
-    pub async fn confirm_pairing(attempt_id: String, device_name: String) -> ActionResult {
-        live::remote::confirm(attempt_id, device_name).await
+    pub async fn confirm_pairing(
+        attempt_id: String,
+        device_name: String,
+        access: crate::computers::ComputerAccess,
+    ) -> ActionResult {
+        live::remote::confirm(attempt_id, device_name, access).await
     }
     pub fn cancel_pairing(attempt_id: String) {
         live::remote::cancel(&attempt_id)
@@ -487,7 +543,7 @@ impl Client {
         }
     }
     pub fn refresh_connect_discovery(_cx: &mut ModuleCx) {
-        connect::refresh_discovery();
+        connect::focus_discovery();
     }
     pub fn set_network_available(online: bool, _cx: &mut ModuleCx) {
         live::remote::network(online);
@@ -498,6 +554,12 @@ impl Client {
             return live::retry_local();
         }
         live::remote::retry(&env_id)
+    }
+    pub fn place_for_route(env_id: String, network: RouteNetwork, connect: bool) -> u32 {
+        live::remote::place_for(&env_id, network.into(), connect)
+    }
+    pub fn check_environment_routes(env_id: String) {
+        live::remote::survey(&env_id);
     }
     pub async fn forget_environment(env_id: String) -> ActionResult {
         live::remote::forget(env_id).await
@@ -539,9 +601,114 @@ impl Client {
             }
         }
     }
+    pub fn on_linked_thread(
+        source: String,
+        environment: String,
+        thread: String,
+        #[args(page)] listener: Callback<LinkedThreadView>,
+    ) -> Stop {
+        peers::reading::watch(&source, environment, thread, listener)
+    }
+
+    pub fn earlier_linked_thread(key: String) -> bool {
+        peers::reading::earlier(&key)
+    }
+
+    pub async fn move_options(
+        env_id: String,
+        thread_id: String,
+        card: Option<String>,
+    ) -> MoveOptions {
+        peers::handoff::options(&env_id, thread_id, card).await
+    }
+    pub async fn decide_move(env_id: String, thread_id: String, input: MoveInput) -> MoveResult {
+        peers::handoff::decide(&env_id, thread_id, input).await
+    }
+
+    pub async fn answer_link_request(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        target: Option<String>,
+    ) -> ActionResult {
+        use s1_protocol::peer::{Answer, Decision};
+        let params = Answer {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: s1_protocol::ids::ItemId::from_raw(item_id),
+            decision: target.map_or(Decision::Decline, |environment_id| Decision::UseExisting {
+                environment_id,
+            }),
+        };
+        actions::perform::<s1_protocol::ops::PeerAnswer>(&env_id, &params).await
+    }
+
+    pub async fn pair_through_peer(
+        source: String,
+        target: String,
+        label: String,
+    ) -> PairingPreview {
+        peers::pair(source, target, label).await
+    }
+    pub async fn machine_names(source: String) -> MachineNamesView {
+        peers::names(&source).await
+    }
+
+    pub async fn peer_links(source: String) -> PeerListView {
+        peers::list(&source).await
+    }
+    pub async fn preview_peer(
+        source: String,
+        targets: Vec<String>,
+        access: PeerAccess,
+        renew: bool,
+    ) -> PeerPreviewView {
+        peers::preview(&source, targets, access, renew).await
+    }
+    pub async fn link_peer(
+        source: String,
+        target: String,
+        access: PeerAccess,
+        back: bool,
+        via: Option<String>,
+        renew: bool,
+    ) -> PeerOutcome {
+        peers::link(&source, &target, access, back, via, renew).await
+    }
+    pub async fn link_peer_with_code(
+        source: String,
+        address: String,
+        code: String,
+        access: PeerAccess,
+        expected: Option<String>,
+        renew: bool,
+    ) -> PeerOutcome {
+        peers::manual(&source, &address, &code, access, expected, renew).await
+    }
+    pub async fn unlink_peer(source: String, target: String, grant_id: String) -> PeerRemoval {
+        peers::remove(&source, target, grant_id).await
+    }
+
     pub async fn host_access(env_id: String) -> HostAccessView {
         access::snapshot(&env_id).await
     }
+    pub async fn invite_computer() -> IssuedPairingLink {
+        access::invite_computer().await
+    }
+    pub async fn wait_for_computer(id: String) -> ActionResult {
+        crate::computers::wait(id).await
+    }
+    pub async fn set_tailnet_access(env_id: String, enabled: bool) -> ActionResult {
+        access::set_tailnet(&env_id, enabled).await
+    }
+    pub fn toggle_pairing_scope(
+        held: Vec<PairingScope>,
+        selected: Vec<PairingScope>,
+        scope: PairingScope,
+        enabled: bool,
+    ) -> Vec<PairingScope> {
+        access::toggle_scope(held, selected, scope, enabled)
+    }
+
     pub async fn create_pairing_link(
         env_id: String,
         options: CreatePairingOptions,
@@ -555,12 +722,18 @@ impl Client {
         )
         .await
     }
-    pub async fn revoke_authorized_client(env_id: String, id: String) -> ActionResult {
-        actions::perform::<s1_protocol::ops::SessionRevoke>(
-            &env_id,
-            &s1_protocol::remote::DeviceRef { id },
-        )
-        .await
+    pub async fn revoke_authorized_client(
+        env_id: String,
+        id: String,
+        session_only: bool,
+    ) -> ActionResult {
+        use s1_protocol::remote::SessionRevocation;
+        let target = if session_only {
+            SessionRevocation::Session { session_id: id }
+        } else {
+            SessionRevocation::Device { id }
+        };
+        actions::perform::<s1_protocol::ops::SessionRevoke>(&env_id, &target).await
     }
     pub async fn revoke_other_clients(env_id: String) -> ActionResult {
         actions::perform::<s1_protocol::ops::OtherSessionsRevoke>(&env_id, &Empty {}).await
@@ -1222,6 +1395,11 @@ impl Client {
 
     pub fn drafts_restore(saved: String) -> drafts::DraftRestore {
         drafts::restore(&saved)
+    }
+
+    pub fn move_drafts() -> bool {
+        peers::handoff::follow();
+        drafts::follow_moves()
     }
 
     pub fn drafts_snapshot() -> Option<String> {
@@ -2830,6 +3008,22 @@ impl Client {
         actions::capabilities(&env_id).agent_browser
     }
 
+    pub fn valid_browser_source(source: crate::codes::BrowserSource, address: String) -> bool {
+        use s1_protocol::browser::{BrowserSettings, BrowserSource};
+        let mut settings = BrowserSettings {
+            source: source.into(),
+            ..BrowserSettings::default()
+        };
+        match settings.source {
+            BrowserSource::Connected => settings.endpoint = address.trim().into(),
+            BrowserSource::Executable => settings.executable = address.trim().into(),
+            BrowserSource::Automatic | BrowserSource::Managed | BrowserSource::Disabled => {
+                return false;
+            }
+        }
+        settings.validate().is_ok()
+    }
+
     pub async fn browser_safari_version() -> Option<String> {
         browser::safari_version().await
     }
@@ -2974,6 +3168,20 @@ mod tests {
 
     fn id() -> String {
         "id".to_owned()
+    }
+
+    #[test]
+    fn browser_source_editors_validate_values_for_the_destination_machine() {
+        use crate::codes::BrowserSource::{Connected, Executable};
+        let valid = |kind, value: &str| Client::valid_browser_source(kind, value.into());
+        assert!(valid(Connected, " http://127.0.0.1:9222 "));
+        assert!(valid(Connected, "ws://[::1]:9222/devtools/browser/demo"));
+        assert!(!valid(Connected, "http://example.test:9222"));
+        assert!(!valid(Connected, "http://name@localhost:9222"));
+        assert!(!valid(Connected, "http://127.0.0.1:9222/?extra=yes"));
+        assert!(valid(Executable, r"C:\Program Files\Browser\browser.exe"));
+        assert!(valid(Executable, "/Applications/Browser"));
+        assert!(!valid(Executable, "relative/path"));
     }
 
     #[test]

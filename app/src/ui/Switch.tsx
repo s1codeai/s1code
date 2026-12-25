@@ -9,6 +9,7 @@ export type SwitchProps = {
   compact?: boolean;
   label: string;
   disabled?: boolean;
+  busy?: boolean;
   testID?: string;
   onChange: (checked: boolean) => void;
 };
@@ -24,7 +25,7 @@ export function Switch(props: SwitchProps) {
         disabled={props.disabled}
         accessibilityLabel={props.label}
         hitSlop={isNarrow() ? 12 : 4}
-        onChange={(event) => pressing(failure, () => props.onChange(event.checked))}
+        onChange={(event) => { if (!props.busy) pressing(failure, () => props.onChange(event.checked)); }}
         class={`shrink-0 rounded-full ${focusRing} disabled:opacity-40`}
         trackClass={props.compact
           ? "h-4 w-[26px] justify-center rounded-full bg-track px-0.5 transition-colors duration-120 ease-out checked:bg-pick-action"

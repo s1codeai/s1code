@@ -5,6 +5,7 @@ import { openThread, startNewThreadOnBranch } from "../../store/selection";
 import { gitWorktreeOf, isLive, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { canMove, showMove, offersMove } from "../thread/move";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
 import { copyText } from "../../shared/feedback";
 import { openWorktreeSettings } from "../environments/target";
@@ -43,6 +44,10 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
             revealThread(props.thread);
             requestAnchoredBranchPicker(props.thread);
           }} />
+      </If>
+      <If when={offersMove(props.thread)}>
+        <MenuItem testID="thread-menu-handoff" icon="laptop" label={t("move.title")}
+          disabled={!canMove(props.thread)} onSelect={() => showMove(props.thread)} />
       </If>
       <If when={isLive() && hasLocalCheckout(props.thread)}>
         <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
@@ -98,7 +103,7 @@ function ThreadRemoveItems(props: { thread: ThreadView }) {
         icon="trash"
         destructive
         label={t("thread.delete")}
-        disabled={!isLive()}
+        disabled={!isLive() || props.thread.handoff?.active}
         onSelect={() => void deleteWithConfirm(props.thread)}
       />
     </>

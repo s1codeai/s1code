@@ -171,7 +171,7 @@ jobs:
           node-version: 26
       - run: cargo test --locked -p s1-daemon --features dev-ws,fake-agent --test session saved_direct_and_connect_routes
       - run: cargo build --locked -p s1-daemon --features dev-ws,fake-agent
-      - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs tests/connect/*.test.mjs
+      - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs scripts/install.test.mjs tests/connect/*.test.mjs
       - run: python3 -m unittest discover -s scripts -p test_fake_github.py
 
   warm-linux:

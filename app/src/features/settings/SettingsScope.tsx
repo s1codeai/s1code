@@ -38,10 +38,9 @@ export function SettingsScope(props: {
     return settingsTarget() === LOCAL ? environmentName(undefined) : t("settings.scope.unavailable");
   };
   const chooseMachine = (envId: string) => {
-    setEveryMachineTarget(false);
-    if (envId === settingsTarget()) return;
+    const changed = envId !== settingsTarget();
     setSettingsTarget(envId);
-    props.onMachineChange?.();
+    if (changed) props.onMachineChange?.();
   };
   return (
     <If when={settingsMachineChoice()}>

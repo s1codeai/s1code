@@ -1,443 +1,163 @@
-import { Image, resource, signal, View } from "nsh";
+import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { corner } from "../../ui/control";
-import { Chevron } from "../../ui/motion";
-import { formatAge, formatDuration } from "../../i18n/format";
+import { formatAge, formatClock, formatWholeSeconds, joinDots, joinSentences, tn } from "../../i18n/format";
+import { groupBy } from "../../lib/collections";
+import { bridged, task, watch } from "../../lib/reactive";
 import { confirmAndRun } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
+import { machineName } from "../../shared/names";
 import {
-  createPairingLink,
-  hostAccess,
-  revokeAuthorizedClient,
-  revokeOtherClients,
-  revokePairingLink,
-  setNetworkAccess,
-  setTailscaleServe,
-} from "../../store/environments";
-import { hasPermission, LOCAL } from "../../store/session";
+  approveConnectDevice,
+  changingConnectDevice,
+  denyConnectDevice,
+  revokeConnectDevice,
+  withDeviceApproval,
+} from "../../store/connect";
+import { hostAccess, revokeAuthorizedClient, revokeOtherClients, revokePairingLink } from "../../store/environments";
+import { allows, hasPermission, isOnline, LOCAL } from "../../store/session";
 import type {
   ActionResult,
   AuthorizedClientView,
   ConnectApprovalState,
   ConnectDeviceView,
   ConnectHostView,
-  ConnectTunnelState,
-  EndpointState,
   EnvironmentView,
-  IssuedPairingLink,
-  NetworkAccessView,
-  PairingEndpointView,
+  PairingChoices,
   PairingLinkView,
 } from "../../store/types";
-import {
-  approveConnectDevice,
-  connectHost,
-  denyConnectDevice,
-  linkConnectHost,
-  revokeConnectDevice,
-  setConnectApproval,
-  unlinkConnectHost,
-  waitConnectHost,
-} from "../../store/connect";
-import { task, watch } from "../../lib/reactive";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog } from "../../ui/Dialog";
 import { Glyph } from "../../ui/Glyph";
-import { Segmented } from "../../ui/Segmented";
+import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
+import { disclosure, Reveal } from "../../ui/motion";
+import { AddRow, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { SkeletonBar } from "../../ui/Skeleton";
-import { RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
-import { Switch } from "../../ui/Switch";
-import { TextField } from "../../ui/TextField";
-import { Pressable } from "../../ui/Pressable";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
-import { busyStatus, errorStatus, StatusLine, warningStatus } from "../../ui/Status";
+import { targetRow } from "../settings/navigation";
+import { prefs } from "../settings/prefs";
 import { Row, settingText, Target } from "../settings/rows";
+import { SettingDisclosure } from "../settings/SettingDisclosure";
+import { accessRevision, refreshAccess } from "./accessRevision";
+import { type ConnectHostState, connectHostState, isLinked, restartingHere } from "./connectHost";
+import { accessHint, accessLabels } from "./LinkedMachines";
+import { localEnvironmentAvailable } from "./LocalEnvironment";
+import { CreateLinkDialog, linkClock } from "./PairingInvite";
+import { GrantedScopes } from "./PairingPermissions";
 import { accessNames } from "./Permissions";
-import { openAccount } from "./Account";
-import { signedIn, signIn, signInError } from "./accountState";
-import { refreshCloudEnvironments } from "./CloudRows";
-import { type LinkFailure, linkFailureStatus, TunnelLimitNotice } from "./TunnelUsage";
-import { CopyButton } from "../../shared/CopyButton";
 
 const rows = {
-  network: settingText("sharing.network", { keywords: ["lan", "local network", "address", "bind"] }),
-  tailscale: settingText("sharing.tailscale", { keywords: ["tailscale", "https", "serve"] }),
-  create: settingText("sharing.invite", { aliases: ["sharing.create", "sharing.links"], keywords: ["pair", "qr", "invite", "code"] }),
-  clients: settingText("sharing.clients", { aliases: ["connect.devices"], keywords: ["device", "revoke", "session", "approve"] }),
-  revokeOthers: settingText("sharing.revokeOthers"),
-  connect: settingText("machines.myDevices", { aliases: ["connect.title"], keywords: ["relay", "tunnel", "cloudflare"] }),
-  approval: settingText("connect.requireApproval"),
+  create: settingText("sharing.invite", { aliases: ["sharing.create", "sharing.links"], keywords: ["pair", "qr", "invite", "code", "phone"] }),
+  clients: settingText("sharing.clients", { aliases: ["connect.devices", "sharing.revokeOthers"], keywords: ["device", "revoke", "session", "approve"] }),
 };
 
-export const accessRows = () => Object.values(rows);
-
-type Access = "standard" | "readOnly";
-
-const endpointStates: Record<EndpointState, () => string> = {
-  ready: () => t("sharing.endpoint.ready"),
-  httpsPending: () => t("sharing.endpoint.httpsPending"),
-  loopback: () => t("sharing.endpoint.loopback"),
-};
-
-const revision = signal(0);
-
-const refresh = () => revision.update((value) => value + 1);
+export function accessRows(envId: string) {
+  const canManage = envId !== LOCAL || localEnvironmentAvailable();
+  return [
+    ...(isOnline(envId) ? [rows.clients] : []),
+    ...(canManage && hasPermission(envId, "accessWrite") ? [rows.create] : []),
+  ];
+}
 
 function refreshed(pending: Promise<ActionResult>): Promise<ActionResult> {
   return pending.then((result) => {
-    refresh();
+    refreshAccess();
     return result;
   });
 }
 
-function after(pending: Promise<ActionResult>) {
-  reportAsync(refreshed(pending));
-}
-
-function EndpointShare(props: { endpoint: PairingEndpointView; code: string | null | undefined; first: boolean }) {
-  const showQr = signal(props.first);
-  return (
-    <View testID="sharing-issued-endpoint" class="gap-1.5 py-1">
-      <View class="flex-row flex-wrap items-center gap-2">
-        <View class="min-w-0 flex-1">
-          <Txt size="code" tone="1" lines={1} shrink>{props.endpoint.origin}</Txt>
-          <Txt size="small" tone={props.endpoint.state === "ready" ? "3" : "warning"}>{endpointStates[props.endpoint.state]()}</Txt>
-        </View>
-        <CopyButton label={t("sharing.copyLink")} text={() => props.endpoint.link} testID="sharing-copy-link" />
-        <If when={props.code}>
-          {(code) => <CopyButton label={t("sharing.copyCode")} text={code} testID="sharing-copy-code" />}
-        </If>
-        <If when={props.endpoint.qrSvg}>
-          <Button label={showQr() ? t("sharing.hideQr") : t("sharing.showQr")} onPress={() => showQr.set(!showQr())} testID="sharing-show-qr" />
-        </If>
-      </View>
-      <If when={showQr() ? props.endpoint.qrSvg : undefined}>
-        {(svg) => (
-          <View class="items-start">
-            <Image
-              testID="sharing-qr"
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg())}`}
-              accessibilityLabel={t("sharing.qrLabel")}
-              class={`size-42 bg-white p-2 ${corner.box}`}
-            />
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
-function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string | null | undefined }) {
-  const open = signal(false);
-  return (
-    <View class="gap-1">
-      <Pressable shape="chip" label={t("sharing.otherAddresses")} expanded={open()} onPress={() => open.update((value) => !value)} testID="sharing-other-addresses">
-        <View class="flex-row items-center gap-1">
-          <Txt size="small" tone="3">{t("sharing.otherAddresses")}</Txt>
-          <Chevron open={open()} size={14} tone="3" />
-        </View>
-      </Pressable>
-      <If when={open()}>
-        <Each of={props.endpoints} key={(endpoint) => endpoint.origin}>
-          {(endpoint) => <EndpointShare endpoint={endpoint()} code={props.code} first={false} />}
-        </Each>
-      </If>
-    </View>
-  );
-}
-
-function CreateLinkDialog(props: { envId: string; onClose: () => void }) {
-  const label = signal("");
-  const access = signal<Access>("standard");
-  const error = signal<string | null>(null);
-  const link = signal<IssuedPairingLink | null>(null);
-  const create = task(async () => {
-    error.set(null);
-    try {
-      const issuedLink = await createPairingLink(props.envId, {
-        label: label().trim() || null,
-        readOnly: access() === "readOnly",
-        scopes: null,
-        ttlSeconds: null,
-        tailscale: false,
-      });
-      if (issuedLink.error) error.set(failureText(issuedLink.error));
-      else {
-        link.set(issuedLink);
-        refresh();
-      }
-    } catch {
-      error.set(failureText(null));
-    }
-  });
-  return (
-    <Dialog
-      testID="sharing-create-dialog"
-      open
-      sticky={link() !== null}
-      title={t("sharing.createTitle")}
-      dismissLabel={link() === null ? t("common.cancel") : t("common.close")}
-      dismissTestID={link() === null ? "sharing-create-cancel" : "sharing-create-close"}
-      onOpen={() => {}}
-      onOpenChange={(open) => {
-        if (!open) props.onClose();
-      }}
-      status={<StatusLine status={errorStatus(error(), { testID: "sharing-create-error" })} />}
-      actions={
-        <If when={link() === null}>
-          <Button variant="solid" label={t("sharing.create")} busy={create.busy()} disabled={create.busy()} onPress={() => void create()} testID="sharing-create-link" />
-        </If>
-      }
-    >
-      <If when={link()} else={
-        <View class="gap-3">
-          <View class="gap-1">
-            <Txt size="small" tone="3">{t("sharing.label")}</Txt>
-            <TextField
-              testID="sharing-label"
-              label={t("sharing.label")}
-              placeholder={t("sharing.labelPlaceholder")}
-              value={label()}
-              width="full"
-              onEdit={(value) => label.set(value)}
-            />
-          </View>
-          <View class="gap-1">
-            <Txt size="small" tone="3">{t("sharing.access")}</Txt>
-            <Segmented<Access>
-              testID="sharing-access"
-              label={t("sharing.access")}
-              value={access()}
-              options={[
-                { value: "readOnly", label: t("sharing.access.readOnly"), testID: "sharing-access-readOnly" },
-                { value: "standard", label: t("sharing.access.standard"), testID: "sharing-access-standard" },
-              ]}
-              onChange={(value) => access.set(value)}
-            />
-            <Txt size="small" tone="3">{access() === "readOnly" ? t("sharing.access.readOnlyHint") : t("sharing.access.standardHint")}</Txt>
-          </View>
-        </View>
-      }>
-        {(issuedLink) => (
-          <View testID="sharing-issued" class="gap-1">
-            <Txt size="small" tone="3">
-              {issuedLink().expiresAt ? t("sharing.expiresIn", { duration: formatDuration(Math.max(0, (issuedLink().expiresAt ?? 0) - Date.now())) }) : t("sharing.issued")}
-            </Txt>
-            <If when={issuedLink().endpoints[0]}>
-              {(endpoint) => <EndpointShare endpoint={endpoint()} code={issuedLink().code} first />}
-            </If>
-            <If when={issuedLink().endpoints.every((endpoint) => endpoint.state === "loopback")}>
-              <Txt size="small" tone="warning" testID="sharing-only-local">{t("sharing.onlyThisMachine")}</Txt>
-            </If>
-            <If when={issuedLink().endpoints.length > 1}>
-              <OtherEndpoints endpoints={issuedLink().endpoints.slice(1)} code={issuedLink().code} />
-            </If>
-            <If when={issuedLink().tailnetReason}>
-              {(reason) => <Txt size="small" tone="warning">{reason()}</Txt>}
-            </If>
-          </View>
-        )}
-      </If>
-    </Dialog>
-  );
-}
-
-function LinkRow(props: { envId: string; manage: boolean; link: PairingLinkView }) {
+function LinkRow(props: { envId: string; manage: boolean; link: PairingLinkView; now: number }) {
+  const revoke = task(() => reportAsync(refreshed(revokePairingLink(props.envId, props.link.id))));
   return (
     <Row
       entry={settingText("sharing.links", { scope: props.link.id, label: props.link.label ?? t("sharing.link") })}
       title={props.link.label ?? t("sharing.link")}
       description={[
-        t("sharing.linkMeta", { expires: formatDuration(Math.max(0, props.link.expiresAt - Date.now())) }),
+        t("sharing.linkMeta", { expires: formatWholeSeconds(Math.max(1000, props.link.expiresAt - props.now)) }),
         accessNames[props.link.access](),
       ].join(" · ")}
       leading={<Glyph kind="ring" />}
       testID={`sharing-link-${props.link.id}`}
     >
       <If when={props.manage}>
-        <RowEnd><Button label={t("sharing.revoke")} onPress={() => after(revokePairingLink(props.envId, props.link.id))} testID={`sharing-link-revoke-${props.link.id}`} /></RowEnd>
+        <RowEnd><Button size="small" variant="dangerOutline" label={t("sharing.revoke")} busy={revoke.busy()} disabled={revoke.busy()}
+          onPress={() => void revoke()} testID={`sharing-link-revoke-${props.link.id}`} /></RowEnd>
       </If>
     </Row>
   );
 }
 
-function ClientRow(props: { envId: string; manage: boolean; client: AuthorizedClientView }) {
+function ClientRow(props: { envId: string; manage: boolean; client: AuthorizedClientView; sameName?: boolean }) {
+  const when = (at: number, date: "always" | "auto" = "always") => formatClock(at, prefs().timeFormat === "12h" ? "12h" : "24h", Date.now(), date);
+  const since = () => t("sharing.deviceSince", { when: when(props.client.pairedAt) });
+  const label = () => props.sameName ? joinDots([props.client.name, since()]) : props.client.name;
   const revoke = async () => {
+    const { envId, client } = props;
+    const count = client.revocableSessions;
+    const several = count != null && count > 1;
+    const single = count === 1;
+    const title = single ? t("sharing.endSessionTitle") : t("sharing.revokeTitle");
+    const body = () => {
+      if (client.agentLink) return t("sharing.revokeAgentBody");
+      if (single) return t("sharing.revokeBody");
+      const scope = several ? t("sharing.sessionsOnDevice", { count }) : t("sharing.legacyDevice");
+      return joinSentences([scope, t("sharing.connectAgain")]);
+    };
     await confirmAndRun({
-      title: t("sharing.revokeTitle"),
-      target: { icon: "cloud", name: props.client.name },
-      body: t("sharing.revokeBody"),
-      action: t("sharing.revoke"),
+      title: client.agentLink ? t("sharing.revokeAgentTitle") : title,
+      target: { icon: "cloud", name: label() },
+      body: body(),
+      action: single || client.agentLink ? t("sharing.revoke") : t("sharing.revokeDevice"),
+      secondary: several ? t("sharing.onlyThisSession") : undefined,
       destructive: true,
-    }, () => refreshed(revokeAuthorizedClient(props.envId, props.client.id)));
+    }, (choice) => refreshed(revokeAuthorizedClient(envId, client.id, single || choice === "secondary" ? "session" : "device")));
   };
-  const seen = () => (props.client.connected ? t("sharing.connected") : t("sharing.lastSeen", { age: formatAge(props.client.lastSeenAt, Date.now()) }));
+  const details = disclosure();
+  const live = () => props.client.revokedAt == null && (props.client.current || props.client.connected);
+  const seen = () => live() ? t("sharing.connected") : t("sharing.lastSeen", { when: when(props.client.lastSeenAt, "auto") });
+  const access = () => {
+    if (!props.client.agentLink) return accessNames[props.client.access]();
+    const level = props.client.peerAccess;
+    return level ? accessLabels[level]() : t("sharing.unknownMode");
+  };
   return (
     <Row
       entry={settingText("sharing.clients", { scope: props.client.id, label: props.client.name })}
       title={props.client.current ? t("sharing.thisDevice", { name: props.client.name }) : props.client.name}
-      description={[seen(), accessNames[props.client.access]()].join(" · ")}
-      leading={<Glyph kind={props.client.connected ? "success" : "idle"} />}
+      description={joinDots([props.client.agentLink ? t("map.grant") : "", access(), seen(), props.sameName ? since() : ""].filter(Boolean))}
+      leading={<If when={props.client.agentLink} else={<Glyph kind={live() ? "success" : "idle"} />}>
+        <Icon name="agent" size={14} tone="3" />
+      </If>}
       testID={`sharing-client-${props.client.id}`}
+      body={<Reveal open={details.open()} content={
+        <View class="gap-2">
+          <View class="gap-0.5">
+            <If when={!props.sameName}><Txt size="small" tone="3" tabular>{since()}</Txt></If>
+            <If when={props.client.revokedAt}>
+              {(at) => <Txt size="small" tone="3" tabular>{t("sharing.revokedAt", { when: when(at()) })}</Txt>}
+            </If>
+            <If when={props.client.expiresAt && props.client.revokedAt == null ? props.client.expiresAt : undefined}>
+              {(expires) => <Txt size="small" tone="3" tabular>{t("peer.expires", { date: when(expires()) })}</Txt>}
+            </If>
+          </View>
+          <If when={props.client.peerAccess}>
+            {(mode) => <Txt size="small" tone="2">{accessHint[mode()]()}</Txt>}
+          </If>
+          <GrantedScopes scopes={props.client.scopes} testID={`sharing-client-scopes-${props.client.id}`} />
+        </View>
+      } />}
     >
+      <IconButton icon="chevron-right" label={t("sharing.deviceInfo", { name: label() })}
+        testID={`sharing-client-details-${props.client.id}`} turned={details.open()} onPress={details.toggle} />
       <If when={props.client.revokedAt == null} else={<Txt size="small" tone="3">{t("sharing.revoked")}</Txt>}>
         <If when={props.manage && !props.client.current}>
-          <RowEnd><Button label={t("sharing.revoke")} onPress={() => void revoke()} testID={`sharing-client-revoke-${props.client.id}`} /></RowEnd>
+          <RowEnd><Button size="small" variant="dangerOutline" label={t("sharing.revoke")}
+            accessibilityLabel={t("sharing.revokeNamed", { name: label() })} onPress={() => void revoke()} testID={`sharing-client-revoke-${props.client.id}`} /></RowEnd>
         </If>
       </If>
-    </Row>
-  );
-}
-
-const connectDescriptions: Record<ConnectTunnelState, () => string> = {
-  unlinked: () => t("connect.host.off"),
-  starting: () => t("connect.tunnel.starting"),
-  online: () => t("connect.host.reachable"),
-  recovering: () => t("connect.host.unreachable"),
-  unavailable: () => t("connect.host.unreachable"),
-  unlinkPending: () => t("connect.tunnel.unlinkPending"),
-};
-
-function useConnectHost(envId: () => string) {
-  const view = signal<ConnectHostView | null>(null);
-  const failure = signal<LinkFailure | null>(null);
-  watch(() => ({ envId: envId(), allowed: hasPermission(envId(), "relayRead") }), ({ envId: target, allowed }) => {
-    const follow = { live: true };
-    view.set(null);
-    failure.set(null);
-    if (!allowed) return;
-    const run = async () => {
-      let current = await connectHost(target);
-      while (follow.live) {
-        view.set(current);
-        if (current.error || !current.revision) return;
-        current = await waitConnectHost(target, current.revision);
-      }
-    };
-    run().catch(() => {
-      if (follow.live) failure.set({ code: null });
-    });
-    return () => {
-      follow.live = false;
-    };
-  });
-  const apply = (pending: Promise<ConnectHostView>) => {
-    failure.set(null);
-    return pending.then((next) => {
-      if (next.error) failure.set({ code: next.error });
-      else {
-        view.set(next);
-        refreshCloudEnvironments();
-      }
-    }).catch(() => failure.set({ code: null }));
-  };
-  return { view, failure, apply };
-}
-
-type ConnectHostState = ReturnType<typeof useConnectHost>;
-
-const isLinked = (view: ConnectHostView | null) => {
-  const tunnel = view?.tunnel;
-  return tunnel !== undefined && tunnel !== null && tunnel !== "unlinked";
-};
-
-const troubled = new Set<ConnectTunnelState | null | undefined>(["recovering", "unavailable"]);
-const changing = new Set<ConnectTunnelState | null | undefined>(["starting", "unlinkPending"]);
-
-function ConnectRows(props: { envId: string; host: ConnectHostState }) {
-  const current = () => props.host.view();
-  const relayChanged = () => current()?.relayChanged === true;
-  const linked = () => isLinked(current()) && !relayChanged();
-  const switching = signal<boolean | null>(null);
-  const toggle = task(async (on: boolean) => {
-    switching.set(on);
-    try {
-      await props.host.apply(on ? linkConnectHost(props.envId) : unlinkConnectHost(props.envId));
-    } finally {
-      switching.set(null);
-    }
-  });
-  const description = () => {
-    const view = current();
-    const target = switching();
-    if (target !== null) return target ? t("connect.tunnel.linking") : t("connect.tunnel.unlinkPending");
-    if (!view) return t("sharing.loading");
-    if (view.error) return t("connect.hostHint");
-    if (relayChanged()) return t("connect.relayChanged");
-    if (!signedIn() && !linked()) return signInError() ?? t("connect.host.signedOut");
-    return connectDescriptions[view.tunnel ?? "unlinked"]();
-  };
-  const status = () => {
-    const failed = linkFailureStatus(props.host.failure(), { testID: "sharing-connect-error" });
-    if (failed) return failed;
-    if (switching() !== null || changing.has(current()?.tunnel)) return busyStatus(description());
-    return relayChanged() || troubled.has(current()?.tunnel) ? warningStatus(description()) : null;
-  };
-  return (
-    <>
-      <Row
-        entry={rows.connect}
-        description={description()}
-        status={status()}
-        detail={<TunnelLimitNotice failure={props.host.failure()} onManage={openAccount} />}
-        testID="sharing-connect-state"
-      >
-        <If when={current() && !current()?.error ? current() : undefined}>
-          {(view) => (
-            <If when={signedIn() || linked()} else={
-              <Button variant="outline" label={t("connect.signIn")} busy={signIn.busy()} disabled={signIn.busy()} onPress={() => void signIn()} testID="sharing-connect-sign-in" />
-            }>
-              <Switch
-                testID="sharing-connect-switch"
-                label={rows.connect.label()}
-                checked={linked()}
-                disabled={toggle.busy() || !view().canLink || view().tunnel === "unlinkPending" || view().tunnel === "starting"}
-                onChange={(on) => void toggle(on)}
-              />
-            </If>
-          )}
-        </If>
-      </Row>
-      <If when={linked()}>
-        <Row entry={rows.approval} description={t("connect.requireApprovalHint")}>
-          <Switch
-            testID="sharing-connect-approval"
-            label={rows.approval.label()}
-            checked={current()?.requireApproval ?? false}
-            disabled={!current()?.canChangePolicy}
-            onChange={(checked) => props.host.apply(setConnectApproval(props.envId, checked))}
-          />
-        </Row>
-      </If>
-    </>
-  );
-}
-
-function NetworkRow(props: { envId: string; access: NetworkAccessView; machine: string }) {
-  const change = async (enabled: boolean) => {
-    await confirmAndRun({
-      title: enabled ? t("sharing.networkOnTitle") : t("sharing.networkOffTitle"),
-      target: { icon: "laptop", name: props.machine },
-      body: enabled ? t("sharing.networkOnBody") : t("sharing.networkOffBody"),
-      action: enabled ? t("sharing.networkOn") : t("sharing.networkOff"),
-    }, () => refreshed(setNetworkAccess(props.envId, enabled)));
-  };
-  return (
-    <Row
-      entry={rows.network}
-      description={props.access.locked ? t("sharing.networkLocked") : t("sharing.networkHint")}
-      testID="sharing-network-row"
-    >
-      <Switch
-        testID="sharing-network"
-        label={rows.network.label()}
-        checked={props.access.enabled}
-        disabled={props.access.locked}
-        onChange={(checked) => void change(checked)}
-      />
     </Row>
   );
 }
@@ -449,19 +169,32 @@ const approvalStates: Record<ConnectApprovalState, (device: ConnectDeviceView) =
 };
 
 function RevokeDeviceDialog(props: { request: { envId: string; device: ConnectDeviceView } | null; host: ConnectHostState; onClose: () => void }) {
-  const requireApproval = signal(true);
-  watch(() => props.request, () => requireApproval.set(true));
-  const revoke = () => {
+  const requireApproval = signal(false);
+  const canChange = () => props.host.view()?.canChangePolicy === true;
+  const required = () => props.host.view()?.requireApproval === true;
+  const choice = () => required() || (canChange() && requireApproval());
+  const attempted = signal(false);
+  const refused = () => {
+    const failed = attempted() ? props.host.failure() : null;
+    return failed ? failureText(failed.code) : undefined;
+  };
+  watch(() => props.request, () => {
+    attempted.set(false);
+    requireApproval.set(canChange());
+  });
+  const revoke = task(async () => {
     const request = props.request;
     if (!request) return;
-    const approve = requireApproval();
-    props.host.apply(revokeConnectDevice(request.envId, request.device.key).then(async (view) =>
-      view.error || !approve ? view : setConnectApproval(request.envId, true)));
-    props.onClose();
-  };
+    attempted.set(true);
+    const result = await props.host.apply(withDeviceApproval(request.envId, choice() && !required(), (envId) =>
+      revokeConnectDevice(envId, request.device.key)));
+    if (result && props.request === request) props.onClose();
+  });
   return (
     <Dialog
       testID="connect-revoke-dialog"
+      busy={revoke.busy()}
+      status={refused() ? <StatusLine status={errorStatus(refused(), { testID: "connect-revoke-error" })} multiline /> : undefined}
       open={props.request !== null}
       title={t("connect.revokeTitle")}
       dismissLabel={t("common.cancel")}
@@ -469,19 +202,22 @@ function RevokeDeviceDialog(props: { request: { envId: string; device: ConnectDe
         if (!open) props.onClose();
       }}
       actions={
-        <Button variant="danger" label={t("sharing.revoke")} onPress={revoke} testID="connect-revoke-confirm" />
+        <Button variant="danger" label={t("sharing.revoke")} onPress={() => void revoke()} disabled={revoke.busy()} busy={revoke.busy()} testID="connect-revoke-confirm" />
       }
     >
       <View class="gap-3">
-        <Txt size="small" tone="3">{t("connect.revokeBody")}</Txt>
-        <View class="flex-row items-center gap-2">
-          <Checkbox testID="connect-revoke-approval" label={t("connect.requireApproval")} checked={requireApproval()} onChange={requireApproval.set} />
-          <Txt size="small">{t("connect.requireApproval")}</Txt>
-        </View>
+        <Txt weight="medium">{props.request?.device.label ?? t("connect.device.unnamed")}</Txt>
+        <Txt size="small" tone="3">{required() ? t("connect.requireApprovalHint") : t("connect.revokeBody")}</Txt>
+        <Checkbox testID="connect-revoke-approval" label={t("connect.requireApproval")} checked={choice()}
+          disabled={revoke.busy() || !canChange() || required()} onChange={requireApproval.set}>
+          <Txt size="small" shrink>{t("connect.requireApproval")}</Txt>
+        </Checkbox>
       </View>
     </Dialog>
   );
 }
+
+const decide = (decision: Promise<ConnectHostView>) => void reportAsync(decision.then((view) => ({ ok: !view.error, code: view.error })));
 
 function useConnectDevices(envId: () => string, host: ConnectHostState) {
   const revoking = signal<{ envId: string; device: ConnectDeviceView } | null>(null);
@@ -489,7 +225,7 @@ function useConnectDevices(envId: () => string, host: ConnectHostState) {
   const manageable = () => isLinked(view()) && view()?.canManageDevices === true;
   const devices = () => (manageable() ? (view()?.devices ?? []).filter((device) => device.state !== "denied") : []);
   const revoke = (device: ConnectDeviceView) => {
-    if (view()?.requireApproval) host.apply(revokeConnectDevice(envId(), device.key));
+    if (view()?.requireApproval) decide(revokeConnectDevice(envId(), device.key));
     else revoking.set({ envId: envId(), device });
   };
   return {
@@ -500,9 +236,11 @@ function useConnectDevices(envId: () => string, host: ConnectHostState) {
   };
 }
 
-function ConnectDeviceRow(props: { envId: string; device: ConnectDeviceView; host: ConnectHostState; revoke: (device: ConnectDeviceView) => void }) {
+function ConnectDeviceRow(props: { envId: string; device: ConnectDeviceView; revoke: (device: ConnectDeviceView) => void }) {
   const name = () => props.device.label ?? t("connect.device.unnamed");
   const pending = () => props.device.state === "pending";
+  const action = () => changingConnectDevice(props.envId, props.device.key);
+  const busy = () => action() !== undefined;
   return (
     <Row
       entry={settingText("connect.devices", { scope: props.device.key, label: name() })}
@@ -515,97 +253,121 @@ function ConnectDeviceRow(props: { envId: string; device: ConnectDeviceView; hos
         {(code) => <Txt size="code" tone={pending() ? "1" : "3"} testID={`connect-device-code-${props.device.key}`}>{code()}</Txt>}
       </If>
       <If when={pending()} else={
-        <RowEnd><Button label={t("sharing.revoke")} onPress={() => props.revoke(props.device)} testID={`connect-device-revoke-${props.device.key}`} /></RowEnd>
+        <RowEnd><Button size="small" variant="dangerOutline" label={t("sharing.revoke")} disabled={busy()} busy={busy()} onPress={() => props.revoke(props.device)} testID={`connect-device-revoke-${props.device.key}`} /></RowEnd>
       }>
-        <Button label={t("connect.device.deny")} onPress={() => props.host.apply(denyConnectDevice(props.envId, props.device.key))} testID={`connect-device-deny-${props.device.key}`} />
-        <Button variant="solid" label={t("connect.device.approve")} onPress={() => props.host.apply(approveConnectDevice(props.envId, props.device.key))} testID={`connect-device-approve-${props.device.key}`} />
+        <Button label={t("connect.device.deny")} disabled={busy()} busy={action() === "deny"} onPress={() => decide(denyConnectDevice(props.envId, props.device.key))} testID={`connect-device-deny-${props.device.key}`} />
+        <Button variant="solid" label={t("connect.device.approve")} disabled={busy()} busy={action() === "approve"} onPress={() => decide(approveConnectDevice(props.envId, props.device.key))} testID={`connect-device-approve-${props.device.key}`} />
       </If>
     </Row>
   );
 }
 
-export function MachineAccess(props: { env: EnvironmentView }) {
-  const envId = () => props.env.envId;
-  const access = resource(() => hasPermission(envId(), "accessRead") && ({
-    envId: envId(), revision: revision(), manage: props.env.permissions?.accessWrite,
-  }), (request) => hostAccess(request.envId));
-  const host = useConnectHost(envId);
-  const relay = () => hasPermission(envId(), "relayRead");
-  const canInvite = () => props.env.permissions?.level ? hasPermission(envId(), "accessWrite") : hasPermission(envId(), "accessRead");
-  const connectDevices = useConnectDevices(envId, host);
-  const creating = signal<string | null>(null);
-  const current = () => (access.loading() ? undefined : access());
-  const network = () => envId() === LOCAL ? current()?.networkAccess : undefined;
-  const tailnetServed = () => current()?.endpoints.some((endpoint) => endpoint.network === "tailnet") ?? false;
-  const others = () => (current()?.clients ?? []).filter((client) => client.revokedAt == null && !client.current);
-  const count = () => {
-    const view = current();
-    return view ? view.links.length + view.clients.length + connectDevices.pending().length + connectDevices.approved().length : 0;
+export function useHostAccess(env: () => EnvironmentView) {
+  const envId = () => env().envId;
+  const readable = () => hasPermission(envId(), "accessRead");
+  const access = resource(() => readable() && {
+    envId: envId(), revision: accessRevision(), manage: env().permissions?.accessWrite,
+  }, (request) => hostAccess(request.envId));
+  const current = () => readable() ? access() : undefined;
+  return {
+    view: bridged(current, () => restartingHere(envId()) || (readable() && !current())),
+    loading: access.loading,
   };
+}
+
+export type HostAccess = ReturnType<typeof useHostAccess>;
+
+const revokeOthers = (env: EnvironmentView) => confirmAndRun({
+  title: t("sharing.revokeOthersTitle"),
+  target: { icon: "laptop", name: machineName(env) },
+  body: t("sharing.revokeOthersBody"),
+  action: t("sharing.revoke"),
+  destructive: true,
+}, () => refreshed(revokeOtherClients(env.envId)));
+
+export function DeviceAccess(props: { env: EnvironmentView; access: HostAccess }) {
+  const envId = () => props.env.envId;
+  const local = () => envId() === LOCAL;
+  const host = connectHostState(envId);
+  const connectDevices = useConnectDevices(envId, host);
+  const canInvite = () => allows(props.env, props.env.permissions?.level ? "accessWrite" : "accessRead");
+  const creating = signal<{ envId: string; choices: PairingChoices } | null>(null);
+  const current = () => props.access.view();
+  const manage = () => current()?.canManageDevices === true;
+  const invite = () => {
+    const view = current();
+    if (!props.access.loading() && view?.canManageDevices && canInvite()) creating.set({ envId: envId(), choices: view.pairing });
+  };
+  const active = () => (current()?.clients ?? []).filter((client) => client.revokedAt == null);
+  const byName = computed(() => groupBy(active(), (client) => client.name));
+  const revoked = () => (current()?.clients ?? []).filter((client) => client.revokedAt != null);
+  const others = () => active().filter((client) => !client.current);
+  const now = linkClock(() => (current()?.links ?? []).reduce((until, link) => Math.max(until, link.expiresAt), 0));
+  const links = () => (current()?.links ?? []).filter((link) => link.expiresAt > now());
+  const count = () => active().length + connectDevices.approved().length;
+  const waiting = () => connectDevices.pending().length;
   const refused = () => current()?.error;
-  return (
-    <>
-      <If when={relay() || network() || current()?.canConfigureServe}>
-        <SettingGroup label={t("machines.access")} testID="sharing-machine">
-          <If when={relay()}><ConnectRows envId={envId()} host={host} /></If>
-          <If when={network()}>
-            {(shared) => <NetworkRow envId={envId()} access={shared()} machine={environmentName(props.env)} />}
-          </If>
-          <If when={current()?.canConfigureServe}>
-            <Row entry={rows.tailscale} description={t("sharing.tailscaleHint")}>
-              <Switch testID="sharing-tailscale" label={rows.tailscale.label()} checked={tailnetServed()}
-                onChange={(checked) => after(setTailscaleServe(envId(), checked))} />
-            </Row>
-          </If>
-        </SettingGroup>
+  const denied = () => !allows(props.env, "accessRead") || !!refused();
+  const fromBrowser = () => local() && !localEnvironmentAvailable() && refused() === "localOwnerRequired";
+  const checking = () => props.access.loading() && !current();
+  const addRow = () => (
+    <If when={canInvite() && (manage() || checking())}>
+      <Target entry={rows.create}><AddRow label={rows.create.label()} disabled={!manage()} onPress={invite} testID="sharing-create" /></Target>
+    </If>
+  );
+  const devices = () => (
+    <If when={!denied()} else={
+      <SettingRow title={fromBrowser() || !refused() ? t("machines.noAccess") : failureText(refused())}
+        description={fromBrowser() ? t("sharing.manageOnHost") : t("sharing.noAccessHint")} testID="sharing-no-access" />
+    }>
+      <If when={checking()}><SettingBlock><SkeletonBar class="h-2 w-36" /></SettingBlock></If>
+      <Each of={connectDevices.pending()} key={(device) => device.key}>
+        {(device) => <ConnectDeviceRow envId={envId()} device={device()} revoke={connectDevices.revoke} />}
+      </Each>
+      <Each of={active()} key={(client) => client.id}>
+        {(client) => <ClientRow envId={envId()} manage={manage()} client={client()}
+          sameName={(byName().get(client().name)?.length ?? 0) > 1} />}
+      </Each>
+      <Each of={connectDevices.approved()} key={(device) => device.key}>
+        {(device) => <ConnectDeviceRow envId={envId()} device={device()} revoke={connectDevices.revoke} />}
+      </Each>
+      <Each of={links()} key={(link) => link.id}>
+        {(link) => <LinkRow envId={envId()} manage={manage()} link={link()} now={now()} />}
+      </Each>
+      {addRow()}
+      <If when={manage() && others().length + links().length > 1}>
+        <AddRow icon="trash" label={t("sharing.revokeOthers")} onPress={() => void revokeOthers(props.env)} testID="sharing-revoke-others" />
       </If>
-      <If when={hasPermission(envId(), "accessRead") && !refused()} else={
-        <If when={props.env.connection === "online"}>
-          <SettingGroup label={t("sharing.clients")}>
-            <SettingRow title={refused() ? failureText(refused()) : t("machines.noAccess")} description={t("sharing.noAccessHint")} testID="sharing-no-access" />
+      <If when={revoked().length > 0}>
+        <SettingDisclosure title={t("sharing.pastAccess", { count: revoked().length })} testID="sharing-past">
+          <Each of={revoked()} key={(client) => client.id}>
+            {(client) => <ClientRow envId={envId()} manage={false} client={client()} />}
+          </Each>
+        </SettingDisclosure>
+      </If>
+    </If>
+  );
+  return (
+    <If when={isOnline(envId())}>
+      <Target entry={rows.clients}>
+        <If when={local()} else={
+          <View testID="sharing-clients"><If when={!denied()} else={devices()}><SettingDisclosure title={rows.clients.label()} testID="sharing-devices"
+            targeted={targetRow() === rows.clients.id || targetRow() === rows.create.id || waiting() > 0}
+            dense={false} status={<If when={waiting() > 0} else={<Txt size="small" tone="3" lines={1}>{current() ? tn("sharing.devices", count()) : ""}</Txt>}>
+              <Glyph kind="warning" /><Txt size="small" tone="2" lines={1}>{t("sharing.waiting", { count: waiting() })}</Txt>
+            </If>}>
+            {devices()}
+          </SettingDisclosure></If></View>
+        }>
+          <SettingGroup label={rows.clients.label()} testID="sharing-clients">
+            {devices()}
           </SettingGroup>
         </If>
-      }>
-        <Target entry={rows.clients}>
-          <SettingGroup
-            label={t("sharing.clients")}
-            testID="sharing-clients"
-            trailing={
-              <If when={current()?.canManageDevices || (access.loading() && canInvite())}>
-                <If when={others().length > 0}>
-                  <Target entry={rows.revokeOthers}>
-                    <Button label={rows.revokeOthers.label()} onPress={() => after(revokeOtherClients(envId()))} testID="sharing-revoke-others" />
-                  </Target>
-                </If>
-                <Target entry={rows.create}>
-                  <Button variant="outline" icon="plus" label={rows.create.label()} disabled={!current()?.canManageDevices} onPress={() => creating.set(envId())} testID="sharing-create" />
-                </Target>
-              </If>
-            }
-          >
-            <If when={access.loading()}><SettingBlock><SkeletonBar class="h-2 w-36" /></SettingBlock></If>
-            <If when={current() && count() === 0}><SettingRow title={t("sharing.noClients")} description={t("sharing.noClientsHint")} testID="sharing-clients-empty" /></If>
-            <If when={current() && count() > 0}>
-              <Each of={connectDevices.pending()} key={(device) => device.key}>
-                {(device) => <ConnectDeviceRow envId={envId()} device={device()} host={host} revoke={connectDevices.revoke} />}
-              </Each>
-              <Each of={current()?.links ?? []} key={(link) => link.id}>
-                {(link) => <LinkRow envId={envId()} manage={current()?.canManageDevices === true} link={link()} />}
-              </Each>
-              <Each of={current()?.clients ?? []} key={(client) => client.id}>
-                {(client) => <ClientRow envId={envId()} manage={current()?.canManageDevices === true} client={client()} />}
-              </Each>
-              <Each of={connectDevices.approved()} key={(device) => device.key}>
-                {(device) => <ConnectDeviceRow envId={envId()} device={device()} host={host} revoke={connectDevices.revoke} />}
-              </Each>
-            </If>
-          </SettingGroup>
-        </Target>
-        <RevokeDeviceDialog request={connectDevices.revoking()} host={host} onClose={() => connectDevices.revoking.set(null)} />
+      </Target>
+      <RevokeDeviceDialog request={connectDevices.revoking()} host={host} onClose={() => connectDevices.revoking.set(null)} />
+      <If when={creating()?.envId === envId() && canInvite() ? creating() : null}>
+        {(target) => <CreateLinkDialog envId={target().envId} name={machineName(props.env)} choices={target().choices} refresh={refreshAccess} onClose={() => creating.set(null)} />}
       </If>
-      <If when={creating() === envId() && canInvite() ? creating() : null}>
-        {(target) => <CreateLinkDialog envId={target()} onClose={() => creating.set(null)} />}
-      </If>
-    </>
+    </If>
   );
 }

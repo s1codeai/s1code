@@ -1,6 +1,6 @@
 import type { IconName } from "./icons";
 
-export type NoticeKind = "copied" | "failed" | "undo" | "problem";
+export type NoticeKind = "copied" | "success" | "failed" | "undo" | "problem";
 export type NoticePart = { act?: () => void; gone?: () => void };
 export type Notice = {
   kind: NoticeKind;
@@ -15,9 +15,9 @@ export type Notices = { shown: Notice | null; waiting: Notice[] };
 
 export const noNotices: Notices = { shown: null, waiting: [] };
 
-export const noticeLife: Record<NoticeKind, number> = { copied: 1_600, failed: 5_000, undo: 6_000, problem: 8_000 };
+export const noticeLife: Record<NoticeKind, number> = { copied: 1_600, success: 3_000, failed: 5_000, undo: 6_000, problem: 8_000 };
 
-const outlasts: Record<NoticeKind, boolean> = { copied: false, failed: false, undo: true, problem: true };
+const outlasts: Record<NoticeKind, boolean> = { copied: false, success: false, failed: false, undo: true, problem: true };
 
 export function arrive({ shown, waiting }: Notices, notice: Notice): { next: Notices; dropped: Notice[] } {
   const present = shown ? [shown, ...waiting] : waiting;

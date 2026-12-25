@@ -1,6 +1,7 @@
 import { Client } from "s1-native";
 import { completeOnboarding, prefs, prefsHydration, startOnboarding } from "../features/settings/prefs";
-import { allThreads, catalogReady, environments, scratchProjects, workspaces } from "./session";
+import { later } from "../lib/timers";
+import { allThreads, catalogReady, environments, isOnline, onConnectionChanged, scratchProjects, workspaces, workspacesIn } from "./session";
 import type { ActionResult, AgentKind, CallbackMode, TerminalStep, FirstRunView } from "./types";
 
 export { completeOnboarding, startOnboarding };
@@ -47,6 +48,24 @@ export async function createWelcomeProject(envId: string, path: string): Promise
 }
 export const agentSessionImport = (envId: string, projectId: string, expectedWorkspaceRoot: string) =>
   Client.agentSessionImport(envId, projectId, expectedWorkspaceRoot);
+
+export async function waitForImportedProject(envId: string, projectId: string): Promise<boolean> {
+  if (workspacesIn(envId).some((project) => project.projectId === projectId)) return true;
+  if (!isOnline(envId)) return false;
+  return new Promise((resolve) => {
+    function finish(ready: boolean) {
+      cancel();
+      stopProjects();
+      stopConnection();
+      resolve(ready);
+    }
+    const cancel = later(10_000, () => finish(false));
+    const stopProjects = Client.onProjects(envId, (projects) => {
+      if (projects.some((project) => project.projectId === projectId)) finish(true);
+    });
+    const stopConnection = onConnectionChanged(envId, () => finish(false));
+  });
+}
 
 export async function bringProjects(envId: string, paths: string[]): Promise<number> {
   let skipped = 0;

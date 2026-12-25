@@ -122,7 +122,7 @@ NSH resolves the Web development runtime in a separate generated workspace under
 
 The Web client is a development surface only: release archives and the macOS app do not ship it. A QR invitation opens the daemon’s `/pair` page, which offers the installed app. To make a development daemon also serve the Web client, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path.
 
-The Web preview, browser tests and Web package use `scripts/lib/web-cargo.sh` for NSH's Cargo calls. Only the WebAssembly build uses `scripts/lib/nsh-web.patch`. Cargo resolves the locked sources, and the Web build applies the patch to copies under `app/target`. The installed SDK, Cargo registry and native build keep their original sources. When upgrading NSH, recheck the browser's accessibility fields, the editor and diff row windows, and explicit scroll targets when a pinned document grows in the same frame. Remove the corresponding patch once the upstream runtime covers it. Keep the extra Cargo config after the build subcommand alongside NSH's own target config.
+The Web preview, browser tests and Web package use `scripts/lib/web-cargo.sh` for NSH's Cargo calls. Only the WebAssembly build uses `scripts/lib/nsh-web.patch`. Cargo resolves the locked sources, and the Web build applies the patch to copies under `app/target`. The installed SDK, Cargo registry and native build keep their original sources. When upgrading NSH, recheck the browser's accessibility fields, masked input measurement, the editor and diff row windows, explicit scroll targets when a pinned document grows in the same frame, and storage recovery. Measure a masked input with bullets and remeasure whenever masking changes. The Web runtime retains its last measurement in a hidden DOM span. A failed initial storage read must reject and remain retryable. A write must never replace unread values with an empty map. Remove the corresponding patch once the upstream runtime covers it. Keep the extra Cargo config after the build subcommand alongside NSH's own target config.
 
 On macOS, `app/ext/s1-native/src/popup/Focus.swift` sets `initialFirstResponder` on NSH's `NshPopupPanel`. NSH 0.10.1 leaves it unset, so AppKit focuses the first control of every overlay as its panel opens. The fix is upstream as [longbridge/nsh#7259](https://github.com/longbridge/nsh/pull/7259): remove the file when upgrading to a release that includes it. Until then a one-line input focused with `focus()` in the update that opens its overlay gets no keys, so use `autoFocus` there.
 
@@ -221,8 +221,35 @@ Pick the lowest layer that reproduces the issue.
 | Approvals, reconnect, crash recovery | `cargo test -p s1-daemon --test session` and `./scripts/live-e2e.sh` |
 | Orchestration and `/mcp` tools | `cargo test -p s1-daemon --test mcp` |
 | Settings persistence and hot reload | `cargo test -p s1-daemon --test settings` |
+| Machine grants and revocation | `cargo test -p s1-daemon --features dev-ws,fake-agent --test session peers::` |
+| Remote work, lost handoff receipts and restart | `cargo test -p s1-daemon --features dev-ws,fake-agent --test mcp links::` |
+| Settings, search, and first run | `npm --prefix tests/web test -- settings-navigation.spec.ts device-settings.spec.ts machine-preferences.spec.ts welcome.spec.ts` |
+| Pairing, delegation, approvals, and link expiry | `npm --prefix tests/web test -- machine-access.spec.ts connect.spec.ts` |
+| Machine map, linking and handoff | `npm --prefix tests/web test -- remote-settings.spec.ts peer-request.spec.ts handoff.spec.ts` |
 | Layout, styles, and themes | `./scripts/dev.sh` and a capture of the preview (§5.5) |
 | Window, focus, shortcuts, IME, native controls | `./scripts/shots.sh <suite> macos` or `./scripts/native.sh <port>`, only when the developer asks |
+
+### Device and machine access
+
+After building the daemon with `dev-ws,fake-agent`, run `node --test tests/connect/agent-access.test.mjs` to launch a scripted ACP agent through the normal chat command. Two isolated daemons verify discovery, read-only project access, and revocation using the injected MCP server. The test uses no model account.
+
+`machine-access.spec.ts` creates disposable daemons on ephemeral ports. On loopback it advertises test addresses for peer discovery and maps those addresses back to the fixtures for linking. Pairing, authorization, revocation, and the device lists use the running daemons. To exercise direct discovery on a private test network, set `S1_WEB_TEST_PEER_IP` to the test host’s own Tailscale IPv4 address for that run. This binds the disposable listeners to that address. The Connect suite uses a local relay and connector fixtures. The fake relay answers like the real one while a machine is not reachable yet: `status` reports `offline` and `connect` fails with `environment_endpoint_unavailable`. Keep it that way, because the client retries those and stops on `auth_invalid`.
+
+To catch a control that flips back or a row that appears twice, record what the page showed with `changesTo` in `tests/web/changes.ts` and assert the whole sequence. An `expect` on the final text passes over a state that lasted one frame.
+
+### SSH lifecycle
+
+Run `cargo test -p s1-client-core --features net --lib net::remote::ssh::tests` on macOS or Linux. With `pwsh` on the path, `cargo test -p s1-client-core --features net --lib powershell_waits_for_an_external -- --ignored` also runs the encoded PowerShell commands against an isolated service fixture.
+
+For a live test, use a disposable host with a verified host key and a key-based SSH alias. Set `S1_SSH_TARGET` to the alias. Give each run a fresh directory name, including after a failed attempt.
+
+```sh
+S1_SSH_TEST_HOME="s1t-$(uuidgen)" cargo test -p s1-client-core --features net --lib a_real_machine_is_set_up -- --ignored --nocapture
+```
+
+The test can download a daemon, pair, upload, reconnect, leave so that the daemon stops, and set it up again. Set `S1CODE_RELEASES_URL` to serve a build that is not published yet. A container with an SSH server works as the host, including Alpine, where `ps` and `flock` come from BusyBox. The test launcher puts its remote data in the named directory under `/tmp` on Unix or the SSH user's profile on Windows. Setup registers a user service there, or a detached launcher when the host has no service manager, and it must keep running after the client quits. Forgetting the last device stops it, so check that final shutdown even after the last forward is gone. A failed test can leave the service running. Verify the launcher, process and directory before removing any test data. Discard the disposable host when finished.
+
+`a_real_machine_moves_to_ssh` takes the same variables. It pairs the machine a second time through a separate forward, puts SSH first in the order, and checks that the live connection moves over without going offline. It leaves the daemon running on the host.
 
 ### Diagnosing a failed shard
 
@@ -234,7 +261,7 @@ Pick the lowest layer that reproduces the issue.
 ### Daemon fixtures
 
 - Time: use a current-thread Tokio test with `start_paused = true` and `tokio::time::advance` for monotonic deadlines, and `Clock::fixed` for UTC deadlines.
-- Migrations: the migration test opens copies of the version 7, 8, and 9 databases in `crates/s1-daemon/tests/fixtures/`. Add a fixture when the schema changes.
+- Migrations: open copies of the synthetic databases in `crates/s1-daemon/tests/fixtures/`. Add a fixture from the previous schema when the schema changes. For machine links, test reopening between migration steps with existing local work and device grants.
 - GitHub: copy `scripts/fixtures/fake-github/state.json` into a temporary directory and pass the copy to `scripts/fake-github.py <state-file>`. The fixture prints its loopback URL. Give that URL to the Fake Agent through the daemon's `S1_FAKE_GITHUB_URL` environment variable, open a project from `scripts/sandbox-repo.sh`, and use `git-switch` to select its alternate branch. Send `/pr`, `/ci fail`, `/ci pass`, `/review`, `/issue`, or `/merge` to Fake, or select `pr-open`, `pr-failed`, or `pr-merged` and send ordinary text. These scenarios drive the fixture directly. The M7 GitHub handlers will use its GraphQL and REST routes when mounted.
 - Fake `gh`: put `scripts/fixtures/fake-github/bin` first on the isolated test process's `PATH`. It supports the passive version, login status, and token queries. Set `S1_FAKE_GH_LOGGED_OUT=1` for the signed-out case.
 

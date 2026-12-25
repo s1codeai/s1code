@@ -5,6 +5,8 @@ import { bubbleFrame } from "../../ui/styles";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
 import { computed, createMotion, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { previewLinkedThread } from "../environments/linkedView";
+import { contextThread } from "./links";
 import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
@@ -42,6 +44,7 @@ import { isCompactCommand } from "../workbench/compact";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { formatStamp } from "../../i18n/format";
 import { prefs } from "../settings/prefs";
+import { sidebarNow } from "../sidebar/view";
 import { draftsChanged } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
@@ -129,15 +132,20 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
   if (segment.kind === "skill" || segment.kind === "command") {
     return { kind: "mention", mention: segment.kind, label: segment.text, copyText: segment.text };
   }
+  if (segment.kind === "machine") {
+    return { kind: "mention", mention: "machine", label: segment.label, copyText: segment.label };
+  }
   if (segment.kind === "thread") {
-    const threadId = segment.threadId;
+    const target = contextThread(segment.threadId, envId);
     return {
       kind: "mention",
       mention: "thread",
       label: segment.title,
       copyText: plainContextText(segment.text),
-      hint: threadHint({ envId, threadId }, segment.title),
-      onPress: () => openThread(threadId, envId),
+      hint: threadHint(target, segment.title),
+      onPress: () => {
+        if (!previewLinkedThread(envId, target.envId, target.threadId)) openThread(target.threadId, target.envId);
+      },
     };
   }
   if (segment.kind === "file") {
@@ -265,7 +273,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
             </MessageSlot>
           }>
             <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
-              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt>
+              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat, sidebarNow())}</Txt>
               <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
                 testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
               <If when={editable()}>

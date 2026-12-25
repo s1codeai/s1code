@@ -264,7 +264,7 @@ export const menuTriggerOpen = () => TriggerContext().open();
 export const claimMenuFailure = () => TriggerContext().claim();
 export const fitMenuToTrigger = () => TriggerContext().fit;
 
-type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context";
+type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context" | "add";
 
 export type MenuTriggerProps = {
   label?: string;
@@ -280,6 +280,7 @@ export type MenuTriggerProps = {
   hideChevron?: boolean;
   testID?: string;
   truncate?: boolean;
+  bare?: boolean;
   compactLabel?: string;
   iconTone?: "2" | "success" | "merged";
   ref?: (view: ViewRef) => void;
@@ -313,6 +314,7 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; height?: 24; cli
     quiet: true,
     chevron: false,
   },
+  add: { frame: "-ml-2 min-w-0 shrink gap-2 px-2 hover:bg-surface-2 aria-expanded:bg-surface-2", height: 24, clipped: false, quiet: true, chevron: false },
 };
 
 export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 pl-[5px] pr-2 ${controlCorner(24, capsule)} ${focusRing}`;
@@ -343,7 +345,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
         <Icon name="alert-circle" size={besideIcon[height()]} tone="destructive" />
       </If>
       {props.leading}
-      <If when={props.label}>
+      <If when={!props.bare && props.label}>
         <View class="min-w-0 shrink" classList={{ "hidden @[450px]:flex": props.compactLabel !== undefined }}>
           <Txt size={look().quiet && height() === 24 ? "small" : "ui"} tone={look().quiet ? "3" : "2"}
             weight={picker() && props.detail ? "medium" : "normal"} lines={clipped() ? 1 : undefined}

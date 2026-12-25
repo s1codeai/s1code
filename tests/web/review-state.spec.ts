@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { afterFirstRun, seededThread, selectSeededThread } from "./checkout";
+import { afterFirstRun, seededThread, selectSeededThread, type Snapshot } from "./checkout";
 import { call, startPeer } from "./daemon";
 import { pairInSettings } from "./pairing";
 
@@ -274,6 +274,8 @@ for (const mode of ["conflict", "ready"] as const) {
 }
 
 test("asking from the page fills the floating chat, survives minimizing and starts one chat about the PR", async ({ page, baseURL }) => {
+  const chats = async () => (await call<Snapshot>(baseURL!, "env.subscribe")).result!.threads.map((thread) => thread.thread_id);
+  const before = await chats();
   const { open, id, state } = await fixture(page, baseURL!);
   await open();
   await expect(id("pr-chat")).toHaveCount(0);
@@ -297,6 +299,9 @@ test("asking from the page fills the floating chat, survives minimizing and star
   await expect(chat).toHaveCount(0);
   await id("pr-chat-open").click();
   await expect(chat).toContainText("Check the boundary");
+  const started = (await chats()).filter((thread) => !before.includes(thread));
+  expect(started).toHaveLength(1);
+  expect((await call(baseURL!, "thread.delete", { thread_id: started[0] })).ok).toBe(true);
 });
 
 test("inline replies and resolution refresh in place among the changes", async ({ page, baseURL }) => {

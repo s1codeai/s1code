@@ -17,12 +17,6 @@ const INDEX_CONFIG: [&str; 10] = [
     "-c",
     "core.ignorestat=false",
 ];
-const IDENTITY: [(&str, &str); 4] = [
-    ("GIT_AUTHOR_NAME", "s1code"),
-    ("GIT_AUTHOR_EMAIL", "s1code@users.noreply.github.com"),
-    ("GIT_COMMITTER_NAME", "s1code"),
-    ("GIT_COMMITTER_EMAIL", "s1code@users.noreply.github.com"),
-];
 const CLEAN_STATUS_MAX_OUTPUT_BYTES: usize = 4_096;
 const LISTING_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const RECOVERY_MAX_CANDIDATES: usize = 64;
@@ -251,12 +245,6 @@ fn indexed(cwd: &Path, index: &TempIndex) -> GitCommand {
         .env("GIT_INDEX_FILE", &index.0)
 }
 
-fn identified(command: GitCommand) -> GitCommand {
-    IDENTITY
-        .iter()
-        .fold(command, |command, (key, value)| command.env(key, value))
-}
-
 fn racy_mtime(modified: SystemTime) -> Option<u64> {
     let millis = modified.duration_since(UNIX_EPOCH).ok()?.as_millis();
     let seconds = u64::try_from(millis.checked_sub(1)? / 1000).ok()?;
@@ -377,7 +365,9 @@ async fn commit_tree(
     reference: &str,
     turn: Option<&str>,
 ) -> Result<String, CheckpointError> {
-    let mut command = identified(GitCommand::new(cwd)).args(["commit-tree", tree]);
+    let mut command = GitCommand::new(cwd)
+        .signed_by_app()
+        .args(["commit-tree", tree]);
     if let Some(head) = head {
         command = command.args(["-p", head]);
     }
@@ -454,6 +444,85 @@ async fn snapshot(
     )?;
     let commit = commit_tree(cwd, &tree, repo.head.as_deref(), reference, turn).await?;
     Ok(Snapshot { commit, tree })
+}
+
+pub(crate) struct HandoffSnapshot {
+    pub tip: String,
+    pub index: Snapshot,
+    pub working: Snapshot,
+}
+
+pub(crate) async fn handoff_snapshot(cwd: &Path) -> Result<HandoffSnapshot, CheckpointError> {
+    let repo = resolve(cwd).await?;
+    let tip = repo.head.ok_or(CheckpointError::Unexpected("HEAD"))?;
+    let index = TempIndex::new(&repo.common_dir);
+    if tokio::fs::try_exists(&repo.index).await? {
+        tokio::fs::copy(&repo.index, &index.0).await?;
+    } else {
+        indexed(cwd, &index).args(["read-tree", &tip]).run().await?;
+    }
+    let staged = oid(
+        &indexed(cwd, &index).arg("write-tree").run().await?,
+        "write-tree",
+    )?;
+    let keep: fn(&[u8]) -> bool = if sparse(cwd).await? {
+        assume_unchanged_only
+    } else {
+        manually_flagged
+    };
+    let flagged = flagged_entries(indexed(cwd, &index), keep).await?;
+    if !flagged.is_empty() {
+        indexed(cwd, &index)
+            .args(["update-index", "-z", "--index-info"])
+            .stdin(flagged)
+            .run()
+            .await?;
+    }
+    keep_racy_time(&repo.index, &index).await;
+    add(cwd, &index, &[]).await?;
+    let tree = oid(
+        &indexed(cwd, &index).arg("write-tree").run().await?,
+        "write-tree",
+    )?;
+    let save = async |tree: String, name: &str| -> Result<Snapshot, CheckpointError> {
+        let commit = commit_tree(cwd, &tree, Some(&tip), name, None).await?;
+        Ok(Snapshot { tree, commit })
+    };
+    let index = save(staged, "handoff-index").await?;
+    let working = save(tree, "handoff-files").await?;
+    Ok(HandoffSnapshot {
+        tip,
+        index,
+        working,
+    })
+}
+
+pub(crate) async fn hold_branch(cwd: &Path, commit: &str) -> Result<String, CheckpointError> {
+    commit_tree(
+        cwd,
+        &format!("{commit}^{{tree}}"),
+        Some(commit),
+        "handoff-extra",
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn branch_snapshot(
+    cwd: &Path,
+    shot: &HandoffSnapshot,
+) -> Result<String, CheckpointError> {
+    if shot.working.tree == shot.index.tree {
+        return Ok(shot.working.commit.clone());
+    }
+    commit_tree(
+        cwd,
+        &shot.working.tree,
+        Some(&shot.index.commit),
+        "handoff-branch",
+        None,
+    )
+    .await
 }
 
 const TURN_TRAILER: &str = "s1-turn: ";
@@ -729,7 +798,8 @@ pub(crate) mod tests {
     use super::*;
 
     pub async fn git(cwd: &Path, args: &[&str]) -> String {
-        let output = identified(GitCommand::new(cwd))
+        let output = GitCommand::new(cwd)
+            .signed_by_app()
             .args(args)
             .run()
             .await

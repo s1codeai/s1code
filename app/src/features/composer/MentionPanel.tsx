@@ -16,6 +16,7 @@ import { scrollbarTheme } from "../../ui/scrollbar";
 
 const kinds: Record<Suggestion["kind"], { heading: () => string; icon?: IconName }> = {
   model: { heading: () => t("composer.mentionModels") },
+  machine: { heading: () => t("composer.mentionMachines"), icon: "laptop" },
   thread: { heading: () => t("composer.mentionThreads"), icon: "chat" },
   file: { heading: () => t("composer.mentionFiles") },
   command: { heading: () => t("composer.commands"), icon: "terminal" },
@@ -85,6 +86,7 @@ export function MentionChip(props: { id: string; label: string; envId: string })
     const invocation = invocationKind(props.id);
     if (invocation) return invocation;
     if (model()) return "model";
+    if (props.id.includes("](s1-context://v1/environment/")) return "machine";
     if (review()) return "diff";
     if (props.id.includes("](s1-context://v1/browser/")) return "html";
     if (props.id.startsWith("[#")) return "pullRequest";

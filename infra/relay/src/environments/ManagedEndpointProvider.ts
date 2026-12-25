@@ -150,6 +150,17 @@ export type ManagedEndpointOriginSyncResult = "ready" | "recovery_required";
 
 export type ManagedEndpointDeprovisionTarget = ManagedEndpointAllocations.ManagedEndpointAllocation;
 
+export interface ManagedEndpointReleaseInput {
+  readonly userId: string;
+  readonly environmentId: string;
+  readonly expectedTunnelId?: string;
+  readonly expectedInactiveBefore?: string;
+  readonly expectedStatus?: "inactive" | "down";
+  readonly markReleased?: boolean;
+}
+
+export type ManagedEndpointReleaseOutcome = "deleted" | "gone" | "kept";
+
 export class ManagedEndpointProvider extends Context.Service<
   ManagedEndpointProvider,
   {
@@ -179,14 +190,8 @@ export class ManagedEndpointProvider extends Context.Service<
       readonly target?: ManagedEndpointDeprovisionTarget | null;
       readonly forceDisconnect?: boolean;
     }) => Effect.Effect<boolean, ManagedEndpointDeprovisioningFailed>;
-    readonly release: (input: {
-      readonly userId: string;
-      readonly environmentId: string;
-      readonly expectedTunnelId?: string;
-      readonly expectedInactiveBefore?: string;
-      readonly expectedStatus?: "inactive" | "down";
-      readonly markReleased?: boolean;
-    }) => Effect.Effect<boolean, ManagedEndpointDeprovisioningFailed>;
+    readonly release: (input: ManagedEndpointReleaseInput) => Effect.Effect<boolean, ManagedEndpointDeprovisioningFailed>;
+    readonly releaseWithOutcome: (input: ManagedEndpointReleaseInput) => Effect.Effect<ManagedEndpointReleaseOutcome, ManagedEndpointDeprovisioningFailed>;
   }
 >()("s1code-relay/environments/ManagedEndpointProvider") {}
 
@@ -858,6 +863,198 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const releaseWithOutcome = Effect.fn("relay.managed_endpoint_provider.release")(function* (
+    input: ManagedEndpointReleaseInput,
+  ): Effect.fn.Return<ManagedEndpointReleaseOutcome, ManagedEndpointDeprovisioningFailed> {
+    yield* Effect.annotateCurrentSpan({
+      "relay.user_id": input.userId,
+      "relay.environment_id": input.environmentId,
+    });
+    const allocation = yield* allocations.get(input).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ManagedEndpointDeprovisioningFailed({
+            ...input,
+            stage: "load-allocation",
+            cause,
+          }),
+      ),
+    );
+    const tunnelId = allocation?.tunnelId ?? null;
+    if (allocation === null || tunnelId === null) {
+      return "gone";
+    }
+    if (input.expectedTunnelId !== undefined && input.expectedTunnelId !== tunnelId) {
+      return "kept";
+    }
+    const claimedGeneration = yield* allocations
+      .claimRelease({
+        userId: input.userId,
+        environmentId: input.environmentId,
+        tunnelId,
+        generation: allocation.generation,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ManagedEndpointDeprovisioningFailed({
+              ...input,
+              stage: "claim-release",
+              tunnelId,
+              cause,
+            }),
+        ),
+      );
+    if (claimedGeneration === null) {
+      return "kept";
+    }
+    const confirmTunnelGone = (
+      failure: ManagedEndpointDeprovisioningFailed,
+    ): Effect.Effect<void, ManagedEndpointDeprovisioningFailed> =>
+      tunnels.get(tunnelId).pipe(
+        Effect.andThen(Effect.fail(failure)),
+        Effect.catchTags({
+          ManagedEndpointTunnelClientError: (lookupFailure) =>
+            isManagedEndpointNotFound(lookupFailure.cause) ? Effect.void : Effect.fail(failure),
+        }),
+      );
+    const deleteTunnel = ignoreNotFound(tunnels.delete(tunnelId)).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ManagedEndpointDeprovisioningFailed({
+            ...input,
+            stage: "delete-tunnel",
+            tunnelId,
+            cause,
+          }),
+      ),
+    );
+    if (input.expectedInactiveBefore !== undefined && input.expectedStatus !== undefined) {
+      const expectedStatus = input.expectedStatus;
+      const inactiveBefore = input.expectedInactiveBefore;
+      const currentTunnel = yield* tunnels.get(tunnelId).pipe(
+        Effect.asSome,
+        Effect.catchTags({
+          ManagedEndpointTunnelClientError: (cause) =>
+            isManagedEndpointNotFound(cause.cause)
+              ? Effect.succeedNone
+              : Effect.fail(
+                  new ManagedEndpointDeprovisioningFailed({
+                    ...input,
+                    stage: "load-tunnel",
+                    tunnelId,
+                    cause,
+                  }),
+                ),
+        }),
+      );
+      if (Option.isNone(currentTunnel)) {
+        if (input.markReleased === true) {
+          yield* allocations
+            .claimRelease({
+              userId: input.userId,
+              environmentId: input.environmentId,
+              tunnelId,
+              generation: claimedGeneration,
+              markReleased: true,
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ManagedEndpointDeprovisioningFailed({
+                    ...input,
+                    stage: "claim-release",
+                    tunnelId,
+                    cause,
+                  }),
+              ),
+            );
+        }
+        return "gone";
+      }
+      const inactiveAt =
+        expectedStatus === "down"
+          ? currentTunnel.value.connsInactiveAt
+          : currentTunnel.value.createdAt;
+      if (
+        currentTunnel.value.id !== tunnelId ||
+        currentTunnel.value.status !== expectedStatus ||
+        typeof inactiveAt !== "string"
+      ) {
+        return "kept";
+      }
+      const inactiveTime = DateTime.make(inactiveAt);
+      const cutoff = DateTime.make(inactiveBefore);
+      if (
+        Option.isNone(inactiveTime) ||
+        Option.isNone(cutoff) ||
+        inactiveTime.value.epochMilliseconds > cutoff.value.epochMilliseconds
+      ) {
+        return "kept";
+      }
+    }
+    const released = yield* allocations
+      .withClaimedTunnel(
+        {
+          userId: input.userId,
+          environmentId: input.environmentId,
+          tunnelId,
+          generation: claimedGeneration,
+        },
+        Effect.gen(function* () {
+          const finalGeneration = yield* allocations
+            .claimRelease({
+              userId: input.userId,
+              environmentId: input.environmentId,
+              tunnelId,
+              generation: claimedGeneration,
+              ...(input.markReleased === true ? { markReleased: true } : {}),
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ManagedEndpointDeprovisioningFailed({
+                    ...input,
+                    stage: "claim-release",
+                    tunnelId,
+                    cause,
+                  }),
+              ),
+            );
+          if (finalGeneration === null) {
+            return false;
+          }
+          return yield* deleteTunnel.pipe(
+            Effect.as(true),
+            Effect.catchTags({
+              ManagedEndpointDeprovisioningFailed: (failure) =>
+                isManagedEndpointTunnelInUse(failure.cause)
+                  ? Effect.fail(failure)
+                  : confirmTunnelGone(failure).pipe(Effect.as(true)),
+            }),
+          );
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          ManagedEndpointDeprovisioningFailed: (failure) =>
+            isManagedEndpointTunnelInUse(failure.cause)
+              ? Effect.succeedSome(false)
+              : Effect.fail(failure),
+          ManagedEndpointAllocationPersistenceError: (cause) =>
+            Effect.fail(
+              new ManagedEndpointDeprovisioningFailed({
+                ...input,
+                stage: "claim-release",
+                tunnelId,
+                cause,
+              }),
+            ),
+        }),
+      );
+    return Option.getOrElse(released, () => false) ? "deleted" : "kept";
+  });
+
   return ManagedEndpointProvider.of({
     prepareDeprovision,
     reconcileOrigin,
@@ -1013,174 +1210,10 @@ const make = Effect.gen(function* () {
         );
       return Option.getOrElse(removed, () => false);
     }),
-    release: Effect.fn("relay.managed_endpoint_provider.release")(function* (input) {
-      yield* Effect.annotateCurrentSpan({
-        "relay.user_id": input.userId,
-        "relay.environment_id": input.environmentId,
-      });
-      const allocation = yield* allocations.get(input).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ManagedEndpointDeprovisioningFailed({
-              ...input,
-              stage: "load-allocation",
-              cause,
-            }),
-        ),
-      );
-      const tunnelId = allocation?.tunnelId ?? null;
-      if (allocation === null || tunnelId === null) {
-        return true;
-      }
-      if (input.expectedTunnelId !== undefined && input.expectedTunnelId !== tunnelId) {
-        return false;
-      }
-      const claimedGeneration = yield* allocations
-        .claimRelease({
-          userId: input.userId,
-          environmentId: input.environmentId,
-          tunnelId,
-          generation: allocation.generation,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ManagedEndpointDeprovisioningFailed({
-                ...input,
-                stage: "claim-release",
-                tunnelId,
-                cause,
-              }),
-          ),
-        );
-      if (claimedGeneration === null) {
-        return false;
-      }
-      const confirmTunnelGone = (
-        failure: ManagedEndpointDeprovisioningFailed,
-      ): Effect.Effect<void, ManagedEndpointDeprovisioningFailed> =>
-        tunnels.get(tunnelId).pipe(
-          Effect.andThen(Effect.fail(failure)),
-          Effect.catchTags({
-            ManagedEndpointTunnelClientError: (lookupFailure) =>
-              isManagedEndpointNotFound(lookupFailure.cause) ? Effect.void : Effect.fail(failure),
-          }),
-        );
-      const deleteTunnel = ignoreNotFound(tunnels.delete(tunnelId)).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ManagedEndpointDeprovisioningFailed({
-              ...input,
-              stage: "delete-tunnel",
-              tunnelId,
-              cause,
-            }),
-        ),
-      );
-      if (input.expectedInactiveBefore !== undefined && input.expectedStatus !== undefined) {
-        const expectedStatus = input.expectedStatus;
-        const inactiveBefore = input.expectedInactiveBefore;
-        const currentTunnel = yield* tunnels.get(tunnelId).pipe(
-          Effect.asSome,
-          Effect.catchTags({
-            ManagedEndpointTunnelClientError: (cause) =>
-              isManagedEndpointNotFound(cause.cause)
-                ? Effect.succeedNone
-                : Effect.fail(
-                    new ManagedEndpointDeprovisioningFailed({
-                      ...input,
-                      stage: "load-tunnel",
-                      tunnelId,
-                      cause,
-                    }),
-                  ),
-          }),
-        );
-        if (Option.isNone(currentTunnel)) {
-          return true;
-        }
-        const inactiveAt =
-          expectedStatus === "down"
-            ? currentTunnel.value.connsInactiveAt
-            : currentTunnel.value.createdAt;
-        if (
-          currentTunnel.value.id !== tunnelId ||
-          currentTunnel.value.status !== expectedStatus ||
-          typeof inactiveAt !== "string"
-        ) {
-          return false;
-        }
-        const inactiveTime = DateTime.make(inactiveAt);
-        const cutoff = DateTime.make(inactiveBefore);
-        if (
-          Option.isNone(inactiveTime) ||
-          Option.isNone(cutoff) ||
-          inactiveTime.value.epochMilliseconds > cutoff.value.epochMilliseconds
-        ) {
-          return false;
-        }
-      }
-      const released = yield* allocations
-        .withClaimedTunnel(
-          {
-            userId: input.userId,
-            environmentId: input.environmentId,
-            tunnelId,
-            generation: claimedGeneration,
-          },
-          Effect.gen(function* () {
-            const finalGeneration = yield* allocations
-              .claimRelease({
-                userId: input.userId,
-                environmentId: input.environmentId,
-                tunnelId,
-                generation: claimedGeneration,
-                ...(input.markReleased === true ? { markReleased: true } : {}),
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ManagedEndpointDeprovisioningFailed({
-                      ...input,
-                      stage: "claim-release",
-                      tunnelId,
-                      cause,
-                    }),
-                ),
-              );
-            if (finalGeneration === null) {
-              return false;
-            }
-            return yield* deleteTunnel.pipe(
-              Effect.as(true),
-              Effect.catchTags({
-                ManagedEndpointDeprovisioningFailed: (failure) =>
-                  isManagedEndpointTunnelInUse(failure.cause)
-                    ? Effect.fail(failure)
-                    : confirmTunnelGone(failure).pipe(Effect.as(true)),
-              }),
-            );
-          }),
-        )
-        .pipe(
-          Effect.catchTags({
-            ManagedEndpointDeprovisioningFailed: (failure) =>
-              isManagedEndpointTunnelInUse(failure.cause)
-                ? Effect.succeedSome(false)
-                : Effect.fail(failure),
-            ManagedEndpointAllocationPersistenceError: (cause) =>
-              Effect.fail(
-                new ManagedEndpointDeprovisioningFailed({
-                  ...input,
-                  stage: "claim-release",
-                  tunnelId,
-                  cause,
-                }),
-              ),
-          }),
-        );
-      return Option.getOrElse(released, () => false);
+    release: Effect.fnUntraced(function* (input) {
+      return (yield* releaseWithOutcome(input)) !== "kept";
     }),
+    releaseWithOutcome,
     provision: Effect.fn("relay.managed_endpoint_provider.provision")(function* (input) {
       yield* Effect.annotateCurrentSpan({
         "relay.user_id": input.userId,

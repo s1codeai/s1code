@@ -13,7 +13,7 @@ async function restartPreparedUpdate(app: App) {
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Restarting…");
 }
 
-test("Web shows only fleet offers and confirms daemon completion after a fresh handshake", async () => {
+test("Web shows only fleet offers and confirms daemon completion after it reconnects", async () => {
   const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "web", width: 1100, height: 750, storage: { locale: "en" } });
   expect(app.shows("id:sidebar-updates")).toBe(false);
   await app.press("id:web-connect-daemon");
@@ -51,7 +51,7 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.accessibility("id:env-notice")?.label).toBe("parser, Restarting");
   await app.press("id:web-finish-restart");
   await app.waitFor("id:env-notice >> text:Updated");
-  await app.waitFor("id:updates-updated >> text:Updated 1 environment");
+  await app.waitFor("id:updates-updated >> text:Updated 1 machine");
   await app.waitFor("id:env-notice", { state: "gone" });
   await app.waitFor("id:web-composer-place >> text:parser");
   await app.waitFor("id:updates-capsule", { state: "gone" });
@@ -89,6 +89,6 @@ test("Web confirms a remote desktop update and follows its download and exact-ve
   await restartPreparedUpdate(app);
   expect(app.shows("id:updates-updated")).toBe(false);
   await app.press("id:web-finish-restart");
-  await app.waitFor("id:updates-updated >> text:Updated 1 environment");
+  await app.waitFor("id:updates-updated >> text:Updated 1 machine");
   await app.waitFor("id:updates-capsule", { state: "gone" });
 }, 60000);

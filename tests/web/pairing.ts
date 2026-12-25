@@ -2,16 +2,29 @@ import { expect, type Page } from "@playwright/test";
 import type { Peer } from "./daemon";
 import { chooseScenario } from "./scenarios";
 
+export const deviceName = "s1code in a browser";
+
+export async function openLinkWay(page: Page) {
+  await page.getByTestId("add-machine-way-link").click();
+  return page.getByTestId("add-machine-link").locator("input");
+}
+
+export async function addWithLink(page: Page, link: string) {
+  const input = await openLinkWay(page);
+  await input.fill(link);
+  await page.getByTestId("add-machine-submit").click();
+  await expect(page.getByTestId("add-machine-ready")).toBeVisible();
+}
+
 export async function pairFromMachines(page: Page, link: string) {
-  await page.getByTestId("env-map-node-add").click();
-  await page.getByTestId("add-machine-link").click();
-  const dialog = page.getByTestId("pair-dialog");
-  await dialog.getByTestId("pair-link").locator("input").fill(link);
-  await dialog.getByTestId("pair-continue").click();
-  await expect(dialog.getByTestId("pair-preview")).toBeVisible();
-  await dialog.getByTestId("pair-device-name").locator("input").fill("Browser fixture");
-  await dialog.getByTestId("pair-connect").click();
-  await expect(dialog).toBeHidden();
+  await page.getByTestId("machines-add").click();
+  await addWithLink(page, link);
+  await closeAddMachine(page);
+}
+
+export async function closeAddMachine(page: Page) {
+  await page.getByTestId("add-machine-dismiss").click();
+  await expect(page.getByTestId("add-machine")).toHaveCount(0);
 }
 
 export async function pairInSettings(page: Page, link: string) {

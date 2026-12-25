@@ -13,6 +13,7 @@ export function SettingDisclosure(props: {
   testID?: string;
   targeted?: boolean;
   keepMounted?: boolean;
+  dense?: boolean;
   children: JSX.Element;
 }) {
   const state = disclosure(false);
@@ -25,7 +26,7 @@ export function SettingDisclosure(props: {
         testID={props.testID}
         title={props.title}
         leading={props.leading}
-        dense
+        dense={props.dense !== false}
         detail={props.detail && (!state.open() || props.showDetailWhenOpen) ? <Txt size="small" tone="4" lines={1}>{props.detail}</Txt> : undefined}
         expanded={state.open()}
         onPress={state.toggle}

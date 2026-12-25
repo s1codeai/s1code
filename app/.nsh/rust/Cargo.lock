@@ -4845,6 +4845,7 @@ version = "0.1.4"
 dependencies = [
  "base64 0.22.1",
  "futures",
+ "percent-encoding",
  "reqwest",
  "ring",
  "s1-protocol",

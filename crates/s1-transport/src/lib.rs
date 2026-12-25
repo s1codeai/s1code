@@ -14,7 +14,7 @@ pub mod websocket;
 pub use conn::{Connection, ConnectionReader, ConnectionWriter, Mark, TransportError};
 #[cfg(not(target_arch = "wasm32"))]
 pub use local::{LocalListener, connect_local, default_socket_path};
-pub use parts::Packed;
+pub use parts::{Packed, deflate};
 pub use traffic::Traffic;
 
 pub const SOCKET_CHUNK: usize = 64 * 1024;

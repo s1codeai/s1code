@@ -11,7 +11,7 @@ import { Select, type SelectOption } from "../../ui/Select";
 import { RowArrow, RowEnd, SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
-import { focusOnRequest, leaveRow, lightRow, litRow } from "./navigation";
+import { focusOnRequest, lightRow, litRow, litTarget } from "./navigation";
 import { targetFocus } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
@@ -19,23 +19,27 @@ export type SettingsLocale = "en" | "zh-CN";
 
 export type SettingEntry = {
   id: string;
+  envId?: string;
   label: (locale?: SettingsLocale) => string;
   context?: string;
   terms: (locale: SettingsLocale) => string[];
   subpage?: SettingsSubpage;
+  run?: () => void;
 };
 
 type SettingAlias = string | ((locale: SettingsLocale) => string);
 
 export function settingText(
   key: string,
-  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage } = {},
+  options: { scope?: string; envId?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; subpage?: SettingsSubpage; run?: () => void } = {},
 ): SettingEntry {
   return {
     id: options.scope ? `${key}-${options.scope}` : key,
+    envId: options.envId,
     label: (locale) => options.label ?? translate(key, locale ? { ...options.args, locale } : options.args),
     context: options.context,
     subpage: options.subpage,
+    run: options.run,
     terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => typeof alias === "string" ? translate(alias, { locale }) : alias(locale)), ...(options.keywords ?? [])],
   };
 }
@@ -49,7 +53,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
   title?: string;
   reset?: RowReset;
 }) {
-  const ref = focusOnRequest(() => props.entry.id, litRow);
+  const target = litTarget(() => props.entry.id);
   const id = () => `settings-row-${props.entry.id}`;
   const resetLabel = () => t("settings.resetNamed", { setting: props.entry.label() });
   return (
@@ -57,9 +61,9 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
       {...props}
       testID={props.testID ?? id()}
       title={props.title ?? props.entry.label()}
-      rowRef={ref}
+      rowRef={target.ref}
       focusable={litRow() === props.entry.id}
-      onBlur={() => leaveRow(props.entry.id)}
+      onBlur={target.onBlur}
       description={props.description}
     >
       {props.children || props.reset?.visible ? (
@@ -136,16 +140,16 @@ export function SegmentedRow<V extends string>(props: ControlRow & { testID: str
   );
 }
 
-export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
-  const ref = focusOnRequest(() => props.entry.id, litRow);
+export function Target(props: { entry: SettingEntry; testID?: string; class?: string; children: JSX.Element }) {
+  const target = litTarget(() => props.entry.id);
   return (
     <View
-      testID={`settings-row-${props.entry.id}`}
-      ref={ref}
+      testID={props.testID ?? `settings-row-${props.entry.id}`}
+      ref={target.ref}
       focusable={litRow() === props.entry.id}
-      onBlur={() => leaveRow(props.entry.id)}
+      onBlur={target.onBlur}
       accessibilityLabel={props.entry.label()}
-      class={`-mx-2 px-2 ${corner.row} ${targetFocus}`}
+      class={`${props.class ?? "-mx-2 px-2"} ${corner.row} ${targetFocus}`}
     >
       {props.children}
     </View>

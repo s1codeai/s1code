@@ -36,6 +36,7 @@ export function supportsBrowser(envId: string) {
 }
 
 export const personalBrowser = () => settingsIn(defaultEnvId()).browser;
+export const validBrowserSource = (kind: "connected" | "executable", value: string) => Client.validBrowserSource(kind, value);
 export const browserAddress = (address: string) => Client.browserAddress(defaultEnvId(), address);
 type RuntimeAction = { action: "status" | "install" | "remove" } | { action: "test"; endpoint: string };
 export const browserRuntime = (env: string, action: RuntimeAction) => Client.browserRuntime(env, JSON.stringify(action));

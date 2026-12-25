@@ -26,8 +26,8 @@ function verified(token, key, typ, iss, aud) {
   assert.ok(c.exp > now() && c.iat <= now() + 60);
   return c;
 }
-async function listen(server) {
-  server.listen(0, "127.0.0.1");
+async function listen(server, port = 0) {
+  server.listen(port, "127.0.0.1");
   await once(server, "listening");
   return "http://127.0.0.1:" + server.address().port;
 }
@@ -44,7 +44,10 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
   const authorizations = new Map();
   const consumed = new Set();
   const links = new Map();
+  const ports = new Map();
   let available = true;
+  let unfinishedLinks = 0;
+  let keepConnectors = false;
   const ready = new EventTarget();
   const consume = (jti) => {
     assert.ok(jti && !consumed.has(jti));
@@ -94,7 +97,8 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
       socket.pipe(upstream).pipe(socket);
     });
     link.edge = edge;
-    const url = await listen(edge);
+    const url = await listen(edge, ports.get(id));
+    ports.set(id, edge.address().port);
     link.endpoint = {
       providerKind: "cloudflare_tunnel",
       httpBaseUrl: url,
@@ -126,7 +130,8 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
         redirect: "error",
         body: JSON.stringify({ proof: jwt(signer.privateKey, "s1-cloud-" + kind + "+jwt", c) }),
       },
-    );
+    ).catch(() => null);
+    if (!result) return null;
     assert.ok(result.ok);
     const data = await result.json();
     const signed = verified(
@@ -372,6 +377,11 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
         if (requestId && !row) return notFound();
         if (operation === "link") {
           if (row.record.status !== "approved") return conflict(row.record);
+          if (unfinishedLinks > 0) {
+            unfinishedLinks -= 1;
+            ready.dispatchEvent(new Event("unfinished"));
+            return send({ error: "relay_request_deadline_exceeded" }, 504);
+          }
           return send(await register(b.proof, row.record));
         }
         let proof;
@@ -422,11 +432,12 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
           const id = requestUrl.pathname.split("/").pop();
           const l = links.get(id);
           if (l) {
-            invalidate(l);
-            l.edge.close();
+            if (keepConnectors) for (const socket of l.sockets) socket.destroy();
+            else invalidate(l);
             links.delete(id);
+            await new Promise((closed) => l.edge.close(closed));
           }
-          return send({ ok: true });
+          return send({ ok: l !== undefined });
         }
         if (path === "/v1/environments")
           return send({
@@ -470,7 +481,13 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
       assert.ok(access.scope.split(" ").includes("environment:" + op));
       if (op === "connect") assert.equal(b.clientProofKeyThumbprint ?? b.clientKeyThumbprint, jkt);
       const result = await callback(link, op === "connect", jkt);
-      return send(op === "status" ? await reportStatus(result) : result);
+      const unreachable = { endpointFailure: "tunnel_down", endpointStatus: 530, traceId: randomUUID() };
+      if (op === "status") return send(await reportStatus(result ?? {
+        environmentId: link.id, endpoint: link.endpoint, status: "offline", checkedAt: iso(now()),
+        error: "Managed endpoint health request failed.", ...unreachable,
+      }));
+      if (result) return send(result);
+      return send({ code: "environment_endpoint_unavailable", reason: "endpoint_request_failed", ...unreachable }, 502);
     } catch {
       send({ code: "auth_invalid" }, 401);
     }
@@ -480,6 +497,13 @@ export async function fakeRelay({ approveDevice = false, reportStatus = (status)
     issuer,
     setAvailable: (value) => {
       available = value;
+    },
+    keepConnectorsAfterRemoval: () => {
+      keepConnectors = true;
+    },
+    leaveNextLinkUnfinished: () => {
+      unfinishedLinks = 1;
+      return once(ready, "unfinished", { signal: AbortSignal.timeout(30_000) });
     },
     approveLogin: (code) => {
       assert.ok(devices.has(code));

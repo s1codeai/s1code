@@ -2,8 +2,9 @@ use super::*;
 use s1_protocol::{
     ErrorCode, Op, RpcError,
     ops::{
-        AccessGet, ConnectProof, DeviceRevoke, DevicesList, Empty, NetworkAccessConfigure,
-        OtherSessionsRevoke, PairIssue, PairRevoke, SessionRevoke,
+        AccessGet, ComputerClaim, ComputerFinish, ConnectProof, DeviceLeave, DeviceRevoke,
+        DevicesList, Empty, NetworkAccessConfigure, OtherSessionsRevoke, PairIssue, PairRevoke,
+        SessionRevoke,
     },
 };
 
@@ -39,6 +40,8 @@ async fn issue(
     }
     let default = if options.read_only {
         Grants::read_only()
+    } else if options.owner {
+        Grants::owner()
     } else {
         Grants::standard()
     };
@@ -73,7 +76,7 @@ async fn issue(
         None
     };
     let mut grant = origin
-        .grant(engine, &grants, options, None)
+        .grant(engine, &grants, options, GrantKind::Client)
         .map_err(rpc_error)?;
     if let Some((url, ready)) = served {
         grant.endpoints.retain(|e| e.origin != url);
@@ -98,7 +101,7 @@ pub(crate) async fn admin(
     request: &s1_protocol::Request,
     caller: Option<(&str, &Grants)>,
 ) -> Result<serde_json::Value, s1_protocol::RpcError> {
-    use s1_protocol::ops::ServeConfigure;
+    use s1_protocol::ops::{ServeConfigure, TailnetAccessConfigure};
     let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
     match request.op.as_str() {
         ConnectProof::NAME => {
@@ -128,6 +131,22 @@ pub(crate) async fn admin(
             }
             serde_json::to_value(status)
         }
+        ComputerClaim::NAME => {
+            let (session, grants) = caller.ok_or(ErrorCode::InsufficientScope)?;
+            if grants.level() != AccessLevel::Standard {
+                return Err(ErrorCode::InsufficientScope.into());
+            }
+            origin
+                .invitations
+                .claim(engine, session, request.params::<ComputerClaim>()?)?;
+            serde_json::to_value(Empty {})
+        }
+        ComputerFinish::NAME if caller.is_none() => {
+            origin
+                .invitations
+                .finish(request.params::<ComputerFinish>()?)?;
+            serde_json::to_value(Empty {})
+        }
         PairIssue::NAME => {
             let grant = issue(
                 engine,
@@ -144,6 +163,11 @@ pub(crate) async fn admin(
             origin.network_access.configure(options.enabled)?;
             serde_json::to_value(Empty {})
         }
+        TailnetAccessConfigure::NAME => {
+            let options = request.params::<TailnetAccessConfigure>()?;
+            origin.tailnet.configure(options.enabled).await?;
+            serde_json::to_value(Empty {})
+        }
         ServeConfigure::NAME => {
             if caller.is_some() {
                 return Err(ErrorCode::LocalOwnerRequired.into());
@@ -151,6 +175,18 @@ pub(crate) async fn admin(
             configure_serve(origin, request.params::<ServeConfigure>()?).await?;
             serde_json::to_value(Empty {})
         }
+        _other => return devices(engine, origin, request, caller),
+    }
+    .map_err(RpcError::internal)
+}
+
+fn devices(
+    engine: &Engine,
+    origin: &Origin,
+    request: &s1_protocol::Request,
+    caller: Option<(&str, &Grants)>,
+) -> Result<serde_json::Value, RpcError> {
+    match request.op.as_str() {
         AccessGet::NAME => {
             request.params::<AccessGet>()?;
             serde_json::to_value(snapshot(engine, origin, caller)?)
@@ -161,11 +197,12 @@ pub(crate) async fn admin(
                 .store()
                 .revoke_link(&p.id, engine.clock().now_ms())
                 .map_err(rpc_error)?;
+            origin.invitations.cancel(&p.id);
             serde_json::to_value(Empty {})
         }
         SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             let target = if request.op == SessionRevoke::NAME {
-                Some(request.params::<SessionRevoke>()?.id)
+                Some(request.params::<SessionRevoke>()?)
             } else {
                 request.params::<OtherSessionsRevoke>()?;
                 None
@@ -174,10 +211,13 @@ pub(crate) async fn admin(
                 .store()
                 .revoke_sessions(
                     caller.map(|(id, _)| id),
-                    target.as_deref(),
+                    target.as_ref(),
                     engine.clock().now_ms(),
                 )
                 .map_err(rpc_error)?;
+            if target.is_none() {
+                origin.invitations.clear();
+            }
             origin.invalidation.send_replace(());
             serde_json::to_value(Empty {})
         }
@@ -188,6 +228,16 @@ pub(crate) async fn admin(
         DeviceRevoke::NAME => {
             let p = request.params::<DeviceRevoke>()?;
             origin.revoke(engine, &p.id).map_err(rpc_error)?;
+            serde_json::to_value(Empty {})
+        }
+        DeviceLeave::NAME => {
+            request.params::<DeviceLeave>()?;
+            let (session, _) = caller.ok_or(ErrorCode::InvalidParams)?;
+            engine
+                .store()
+                .leave(session, engine.clock().now_ms())
+                .map_err(rpc_error)?;
+            origin.invalidation.send_replace(());
             serde_json::to_value(Empty {})
         }
         other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
@@ -215,6 +265,9 @@ fn snapshot(
         .map_err(rpc_error)?;
     snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
     snapshot.can_configure_serve = caller.is_none();
+    if grants.contains(Scope::RelayConfigure) || caller.is_none() {
+        snapshot.tailnet_access = origin.tailnet.preference();
+    }
     snapshot.network_access = origin
         .network_access
         .snapshot(
