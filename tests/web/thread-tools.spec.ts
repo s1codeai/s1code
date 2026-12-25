@@ -4,7 +4,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 
-test("an expanded workspace and tools toggle retain the idle icon tone", async ({ page }) => {
+test("an expanded workspace, an opened tool and the tools toggle retain the idle icon tone", async ({ page }) => {
   await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
   const workspace = id("sidebar").getByRole("button", { name: "repo", exact: true });
@@ -12,11 +12,15 @@ test("an expanded workspace and tools toggle retain the idle icon tone", async (
   await expect(workspace).toHaveAttribute("aria-expanded", "true");
   const idle = await icon(id("nav-search")).evaluate((el) => getComputedStyle(el).backgroundColor);
   const expanded = await icon(workspace).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await id("details-changes").click();
+  await expect(id("changes-summary")).toBeVisible();
+  const opened = await icon(id("details-changes")).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await id("details-changes").click();
   await id("tools-expand").click();
   await expect(id("tools-collapse")).toHaveAttribute("aria-expanded", "true");
   await page.mouse.move(4, 4);
   const collapsed = await icon(id("tools-collapse")).evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect({ folder: expanded, toggle: collapsed }).toEqual({ folder: idle, toggle: idle });
+  expect({ folder: expanded, tool: opened, toggle: collapsed }).toEqual({ folder: idle, tool: idle, toggle: idle });
 });
 
 test("the subagent summary fits two lines and opens the full task from either surface", async ({ page }) => {
@@ -42,7 +46,7 @@ test("the subagent summary fits two lines and opens the full task from either su
   await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
 });
 
-test("thread tools separate summaries and workbench navigation", async ({ page }) => {
+test("thread tools stay beside the right panel until their button is pressed or it fills the screen", async ({ page }) => {
   await page.goto("/");
   const id = (name: string) => page.getByTestId(name);
   await expect(id("details-card")).toBeVisible();
@@ -69,24 +73,30 @@ test("thread tools separate summaries and workbench navigation", async ({ page }
   await expect(id("environment-summary")).toHaveCount(0);
   await id("details-files").click();
   await expect(id("files-panel")).toBeVisible();
-  await expect(id("details-card")).toHaveCount(0);
+  await expect(id("details-card")).toBeVisible();
+  await expect(id("toggle-details")).toHaveAccessibleName("Hide thread tools");
   const bounds = await id("workbench").boundingBox();
-  await id("toggle-details").click();
   await id("details-changes").click();
   await expect(id("changes-summary")).toBeVisible();
   expect(await id("workbench").boundingBox()).toEqual(bounds);
-  await page.keyboard.press("Escape");
-  await expect(id("details-panel")).toHaveCount(0);
-  await expect(id("details-card")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(id("details-card")).toHaveCount(0);
-  await expect(id("files-panel")).toBeVisible();
-  await id("toggle-details").click();
   await id("tab-files").click();
+  await expect(id("changes-summary")).toHaveCount(0);
+  await expect(id("details-card")).toBeVisible();
+  await id("maximize-workbench").click();
+  await expect(id("thread-title")).toBeHidden();
+  await expect(id("details-card").or(id("toggle-details").filter({ visible: true }))).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+KeyB");
+  await id("maximize-workbench").click();
+  await expect(id("details-card")).toBeVisible();
+  await id("toggle-details").click();
   await expect(id("details-card")).toHaveCount(0);
+  await expect(id("toggle-details")).toHaveAccessibleName("Show thread tools");
   await id("close-workbench").click();
   await expect(id("details-card")).toBeVisible();
-  await expect(id("details-panel")).toHaveCount(0);
+  await expect(id("toggle-details")).toHaveCount(0);
+  await id("toggle-workbench").click();
+  await expect(id("toggle-details")).toHaveAccessibleName("Show thread tools");
+  await expect(id("details-card")).toHaveCount(0);
 });
 
 test("the rail expands in place and lines up with the workbench toggle", async ({ page }) => {
@@ -225,7 +235,7 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
   }
 });
 
-test("a hidden rail stays hidden after temporary recall on a narrow screen", async ({ page }) => {
+test("a rail hidden on a narrow screen stays hidden around the right panel", async ({ page }) => {
   await page.setViewportSize({ width: 414, height: 810 });
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
   await page.goto("/");
@@ -235,18 +245,17 @@ test("a hidden rail stays hidden after temporary recall on a narrow screen", asy
   expect((await id("details-panel").boundingBox())?.y).toBeGreaterThan(200);
   await page.keyboard.press("Escape");
   await expect(id("details-panel")).toHaveCount(0);
-  await expect(id("toggle-details")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+Shift+KeyB");
   await expect(id("details-card")).toHaveCount(0);
-  await expect(id("toggle-details")).toBeVisible();
   await id("toggle-workbench").click();
   await expect(id("workbench-launcher")).toBeVisible();
-  await id("toggle-details").click();
-  await id("details-files").click();
+  await expect(id("toggle-details")).toHaveCount(0);
+  await id("launch-files").click();
   await expect(id("files-panel")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+KeyB");
   await id("close-workbench").click();
   await expect(id("workbench")).toHaveCount(0);
-  await expect(id("details-card")).toHaveCount(0);
+  await expect(id("details-card").or(id("toggle-details"))).toHaveCount(0);
   await page.reload();
   await expect(id("thread-title")).toBeVisible();
   await expect(id("details-card")).toHaveCount(0);

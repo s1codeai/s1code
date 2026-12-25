@@ -1,6 +1,7 @@
 import { signal, windowSize } from "nsh";
 import { clamp } from "../lib/collections";
 import { flag, json, number, persisted } from "../lib/persisted";
+import { isWide } from "../ui/layout";
 
 export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "tasks" | "context";
 
@@ -17,6 +18,7 @@ const MIN_CONVERSATION_WIDTH = 360;
 const workbenchWidth = persisted("workbench-width", 0, number((width) => Math.max(MIN_WORKBENCH_WIDTH, Math.round(width))));
 const fileTree = persisted("files-tree-open", true, flag);
 export const toolsPreference = persisted("details-card", true, flag);
+export const toolsBeside = persisted("tools-beside", true, flag);
 export const toolsExpanded = persisted("tools-expanded", false, flag);
 
 const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOverrides>(overridesFrom, {}));
@@ -24,8 +26,7 @@ const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOv
 export type SummaryKind = "changes" | "links" | "crew";
 export type ToolPanel = SummaryKind | "tasks" | "context" | "location";
 
-export const temporaryTools = signal(false);
-export const temporaryExpanded = signal(false);
+export const toolsCovering = signal(false);
 export const toolPanel = signal<ToolPanel | null>(null);
 
 const toolPanels: Record<ToolPanel, true> = { changes: true, links: true, crew: true, tasks: true, context: true, location: true };
@@ -40,14 +41,12 @@ export function setSectionOpen(kind: ToolPanel, open: boolean) {
   openSections.update((kinds) => open ? [...kinds, kind] : kinds.filter((other) => other !== kind));
 }
 
-export function dismissTools() {
-  toolPanel.set(null);
-  temporaryTools.set(false);
-  temporaryExpanded.set(false);
-}
-
 export const workbenchWidthValue = (browser = false) => workbenchWidth() || (browser ? Math.max(DEFAULT_WORKBENCH_WIDTH, Math.round(windowSize().width * 0.492)) : DEFAULT_WORKBENCH_WIDTH);
 export const workbenchMinWidth = MIN_WORKBENCH_WIDTH;
+
+export const splitWidth = signal(0);
+export const besideWorkbench = () => splitWidth() - MIN_CONVERSATION_WIDTH - 1;
+export const splitFits = () => isWide() && (!splitWidth() || besideWorkbench() >= MIN_WORKBENCH_WIDTH);
 
 export const workbenchMaxWidth = () =>
   Math.max(MIN_WORKBENCH_WIDTH, Math.min(Math.round(windowSize().width * 0.7), windowSize().width - MIN_CONVERSATION_WIDTH));

@@ -7,7 +7,7 @@ import { trackSettling } from "./settling";
 import { trackDone } from "./done";
 import { shortcuts } from "../../shared/shortcuts";
 import { chatColumn } from "../../ui/appearance";
-import { composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
+import { composerGutter, isNarrow, readingPane } from "../../ui/layout";
 import { NoticeHost } from "../../ui/TopNotice";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
@@ -52,13 +52,15 @@ import {
   activeWorkbenchPane,
   reopenClosedPane,
   restoreWorkbenchForThread,
+  workbenchCoversChat,
+  workbenchOverlay,
   workbenchOwner,
   toggleWorkbenchMaximized,
   toggleWorkbenchPane,
   workbenchIsMaximized,
   workbenchOpen,
 } from "../../shared/panes";
-import { dismissTools, setWorkbenchWidth, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
+import { besideWorkbench, setWorkbenchWidth, splitWidth, toolPanel, toolsCovering, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
 import { drawerOpen, openSettings, setDrawerOpen, settingsOpen, settingsPage } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
 import { toggleDetails, toggleThreadWorkbench, toolsClearance } from "../workbench/tools";
@@ -70,14 +72,14 @@ import { mainFeed, sideFeed } from "../../store/feed";
 import { ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { ownInput } from "../../lib/input";
 import { HoverPointer } from "../../ui/InteractiveHoverCard";
-import { clearResultPointer, dismissResult, trackingResultPointer } from "../../ui/Result";
+import { clearResultPointer, trackingResultPointer } from "../../ui/Result";
 import { ThreadResults } from "../thread/ThreadResults";
 
 type Opening = { owner: string; browser: boolean };
 
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
-function Main(props: { covered?: boolean }) {
+function Main() {
   const hasThread = () => currentThreadId() !== null;
   const width = signal(0);
   const room = signal(0);
@@ -89,13 +91,13 @@ function Main(props: { covered?: boolean }) {
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
       <NoticeHost />
-      <ThreadResults>
+      <ThreadResults hidden={workbenchCoversChat()}>
         <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
           <MainTitleBar besideWorkbench>
             <If when={hasThread()} else={
               <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
             }>
-              <Topbar width={width()} room={room()} covered={props.covered === true} />
+              <Topbar width={width()} room={room()} />
             </If>
           </MainTitleBar>
           <If when={hasThread() || selectedLaunch() !== undefined} else={<NewThread />}>
@@ -106,9 +108,9 @@ function Main(props: { covered?: boolean }) {
                 }>
                   <Conversation inset={clearance()} />
                 </If>
-                <ToolsVeil over="chat" active={hasThread() && props.covered !== true} />
+                <ToolsVeil active={hasThread()} width={width()} />
               </View>
-              <View class="w-full shrink-0" style={{ paddingRight: clearance() }}>
+              <View class="w-full shrink-0" style={{ paddingRight: clearance(), pointerEvents: "box-none" }}>
               <View
                 class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
                 style={{ maxWidth: chatColumn() }}
@@ -142,9 +144,10 @@ export function Shell() {
   trackAutoPull();
   trackContext();
   watch(workbenchOwner, restoreWorkbenchForThread);
+  watch(workbenchOpen, () => toolsCovering.set(false));
   trackBrowser();
   watch(() => settingsOpen() || !!forgePage() || drawerOpen(), (covered) => {
-    if (covered) dismissTools();
+    if (covered) toolPanel.set(null);
   });
   trackFirstRun();
   watch(() => localOnline() || (catalogReady() && !localEnvironmentEnabled()), (ready) => {
@@ -249,7 +252,7 @@ function WorkspaceLayout(props: { covered: boolean }) {
   };
   return (
     <View testID="shell" class="flex-1 flex-row bg-background" classList={{ hidden: props.covered }} {...ownInput}
-      onTouchStart={() => { ownInput.onTouchStart(); dismissReviewConfirmationOnPointer(); dismissResult(); }}
+      onTouchStart={() => { ownInput.onTouchStart(); dismissReviewConfirmationOnPointer(); }}
       onMouseMove={tracking() ? move : undefined}
       onMouseLeave={(event) => { clearResultPointer(); reset(); pointer?.()?.(event.pagePosition); }}
       onFocusOut={reset}>
@@ -287,14 +290,9 @@ function WorkspaceContent(props: { covered: boolean }) {
 }
 
 function Content(props: { covered: boolean }) {
-  const width = signal(0);
-  const wide = () => isWide() && (!width() || width() >= workbenchMinWidth + 361);
-  const overlay = computed(() => {
-    if (!workbenchOpen() || wide()) return undefined;
-    return isNarrow() || workbenchIsMaximized() ? "full" : "edge";
-  });
+  const overlay = computed(workbenchOverlay);
   const pages = livePages();
-  const maximized = () => workbenchOpen() && !overlay() && workbenchIsMaximized();
+  const maximized = () => !overlay() && workbenchIsMaximized();
   const opening = computed<Opening | null>((last: Opening | null | undefined) => {
     const owner = workbenchOwner();
     if (!owner || !workbenchOpen()) return null;
@@ -304,24 +302,23 @@ function Content(props: { covered: boolean }) {
   });
   return (
     <View testID="split-area" class="relative h-full min-w-0 flex-1 flex-row" classList={{ hidden: props.covered }}
-      onLayout={({ bounds }) => { if (!props.covered) width.set(bounds.size.width); }}>
+      onLayout={({ bounds }) => { if (!props.covered) splitWidth.set(bounds.size.width); }}>
       <Split
         size={workbenchWidthValue(opening()?.browser)}
         minSize={workbenchMinWidth}
-        maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, width() - 361))}
+        maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, besideWorkbench()))}
         label={t("workbench.resize")}
         firstVisible={!maximized()}
         secondVisible={workbenchOpen()}
         overlaySecond={overlay()}
         maximizeSecond={maximized()}
-        first={<If when={!props.covered}><Main covered={!!overlay()} /></If>}
+        first={<If when={!props.covered}><Main /></If>}
         onResize={setWorkbenchWidth}
         second={
           <If when={workbenchOpen() || pages().length > 0}>
             <View class="relative h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
-              <If when={workbenchOpen() && !props.covered}><Workbench overlay={!!overlay()} /></If>
+              <If when={workbenchOpen() && !props.covered}><Workbench /></If>
               <BrowserPages pages={pages()} covered={props.covered} />
-              <ToolsVeil over="workbench" active={!props.covered && (!!overlay() || maximized())} />
             </View>
           </If>
         }

@@ -6,7 +6,7 @@ import { control, corner, rowSlot, type ControlSize } from "./control";
 import type { IconName, MicroIconName } from "./icons";
 import { isNarrow } from "./layout";
 import { turn, Pop, Spinner, Swap } from "./motion";
-import { classes, focusRing, floating, pressScale, type Tone } from "./styles";
+import { classes, focusRing, floating, pressScale, rowHeld, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid" | "soft" | "tail";
@@ -20,6 +20,7 @@ export type IconButtonProps = {
   disabled?: boolean;
   busy?: boolean;
   selected?: boolean;
+  held?: boolean;
   checked?: boolean;
   badge?: boolean;
   turned?: boolean;
@@ -75,7 +76,7 @@ export function IconButton(props: IconButtonProps) {
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
   const frame = () => classes(glyphBox, "disabled:opacity-40", focusRing, !props.opensPopup && pressScale,
-    control[height()].square, shape(), look());
+    control[height()].square, shape(), look(), props.held && rowHeld);
   const shape = () => {
     if (variant() === "plain") return control[height()].corner;
     return variant() === "tail" ? corner.roundEnd : corner.round;

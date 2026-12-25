@@ -1,4 +1,6 @@
-import type { KeyEvent, ViewRef } from "nsh";
+import { context, type KeyEvent, type ViewRef } from "nsh";
+
+export const HoldOpen = context<(() => () => void) | null>(null);
 
 export function revealAndFocus(view?: ViewRef) {
   view?.reveal({ vertical: "nearest", animated: false });

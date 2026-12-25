@@ -152,7 +152,7 @@ function EditorRow(props: { state: ToolsState; open: boolean; editor: string; on
       <View role="button" testID="tools-open-editor" accessibilityLabel={t("details.openIn", { editor: props.editor })}
         class={`min-w-0 flex-1 flex-row items-center gap-2 pl-2 pr-1.5 ${control[28].height} ${corner.rowStart} ${focusRing}`}
         classList={rowClass(props.open, false)} onPress={props.onEditor}>
-        <Glyph kind="location" thread={thread()} tone="3" hover={false} />
+        <Glyph kind="location" thread={thread()} tone="3" />
         <Txt grow lines={1}>{toolLabel("location", thread())}</Txt>
         {() => rowNote("location", props.state)}
       </View>
@@ -179,7 +179,7 @@ function PanelRow(props: { kind: Tool; state: ToolsState; onPress: () => void })
         class={`group ${toolRow} px-2 ${focusRing}`}
         classList={rowClass(open(), !!blocked())}
         onPress={props.onPress}>
-        <View class="w-4 shrink-0 items-center"><Glyph kind={props.kind} thread={thread()} tone="3" hover={false} /></View>
+        <View class="w-4 shrink-0 items-center"><Glyph kind={props.kind} thread={thread()} tone="3" /></View>
         <Txt grow lines={1}>{toolLabel(props.kind, thread())}</Txt>
         {() => rowNote(props.kind, props.state)}
       </View>
@@ -230,7 +230,7 @@ function DirectStrip(props: { state: ToolsState }) {
               accessibilityState={{ disabled: !!blocked() }}
               class={`group min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-1.5 ${control[28].height} ${corner.row} ${focusRing}`}
               classList={rowClass(false, !!blocked())} onPress={() => pressRow(kind(), thread())}>
-              <Glyph kind={kind()} thread={thread()} tone="3" hover={false} />
+              <Glyph kind={kind()} thread={thread()} tone="3" />
               <Txt size="small" tone="2" lines={1} shrink>{toolLabel(kind(), thread())}</Txt>
             </View>
           );
@@ -248,7 +248,7 @@ function ChangesRow(props: { state: ToolsState }) {
   const thread = () => props.state.thread;
   return (
     <Row testID="tools-row-changes" label={toolLabel("changes", thread())}
-      icon={<Glyph kind="changes" thread={thread()} tone="3" hover={false} />}
+      icon={<Glyph kind="changes" thread={thread()} tone="3" />}
       note={rowNote("changes", props.state)} onPress={() => openChanges(thread())} />
   );
 }

@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { clamp, partitionPoint } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
@@ -8,6 +8,7 @@ import { corner } from "../../ui/control";
 import { motionEnabled } from "../../ui/motion";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { focusRing } from "../../ui/styles";
+import { titleBarHeight } from "../../ui/TitleBar";
 import { HoverCardTip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { plainMarkdown } from "./preview";
@@ -45,6 +46,7 @@ const SPACING = 9;
 const TIGHTEST = 5;
 const TICK = 16;
 const PAD = 6;
+const TALLEST = 0.46;
 const ROOMY = 48;
 const FADE_MS = 150;
 
@@ -98,7 +100,6 @@ export function NavRail(props: {
   visible: { first: number; last: number };
   overflowing: boolean;
   margin: number;
-  height: number;
   onJump: (anchor: Anchor) => void;
 }) {
   const chain = ScrollChain();
@@ -106,7 +107,8 @@ export function NavRail(props: {
   const count = () => props.anchors.length;
   const shown = () => count() >= FEWEST && props.overflowing;
   const tucked = () => props.margin < ROOMY;
-  const rail = computed(() => railMarks(count(), props.height * 0.56));
+  const rail = computed(() => railMarks(count(), windowSize().height * TALLEST));
+  const toPageCentre = () => windowSize().height / 2 - titleBarHeight();
   const pointed = computed(() => {
     const id = hover();
     return id === null ? -1 : props.anchors.findIndex((anchor) => anchor.itemId === id);
@@ -138,9 +140,9 @@ export function NavRail(props: {
     <If when={count() >= FEWEST}>
       <View
         testID="nav-rail"
-        class="absolute inset-y-0 left-0 z-20 justify-center"
+        class="absolute left-0 top-0 z-20 justify-center"
         classList={{ "opacity-0": !shown() || (tucked() && pointed() < 0) }}
-        style={{ pointerEvents: shown() ? "box-none" : "none", transitionProperty: "opacity", transitionDuration: motionEnabled() ? FADE_MS : 0 }}
+        style={{ height: 2 * toPageCentre(), pointerEvents: shown() ? "box-none" : "none", transitionProperty: "opacity", transitionDuration: motionEnabled() ? FADE_MS : 0 }}
         accessibilityElementsHidden={!shown()}
       >
         <View

@@ -1,10 +1,11 @@
 import { batch, signal, type Signal } from "nsh";
-import { dismissTools } from "./layout";
+import { splitFits, toolPanel } from "./layout";
 import { json, persisted } from "../lib/persisted";
 import type { FileSubject } from "../store/assets";
 import { currentEnvId, currentThreadId } from "../store/selection";
 import { LOCAL, threadKey } from "../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadRef, ThreadView } from "../store/types";
+import { isNarrow } from "../ui/layout";
 
 type Opening =
   | { kind: "terminal"; terminalId: null; write: (text: string) => void }
@@ -116,6 +117,13 @@ export const canFileBack = () => fileBack().length > 0;
 export const canFileForward = () => fileForward().length > 0;
 export const recentFiles = () => fileRecent();
 export const workbenchIsMaximized = () => panelOpen() && workbenchMaximized();
+
+export function workbenchOverlay() {
+  if (!panelOpen() || splitFits()) return undefined;
+  return isNarrow() || workbenchMaximized() ? "full" : "edge";
+}
+
+export const workbenchCoversChat = () => workbenchIsMaximized() || workbenchOverlay() !== undefined;
 export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === workbenchOwner());
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -193,7 +201,7 @@ function saveWorkbench(threadId: string, state: ThreadWorkbenchState) {
 }
 
 function saveThreadWorkbench() {
-  dismissTools();
+  toolPanel.set(null);
   if (displayedOwner) saveWorkbench(displayedOwner, snapshot());
 }
 
@@ -457,7 +465,7 @@ export function removePanes(ids: Set<string>) {
   const after = withoutPanes(before, ids);
   batch(() => {
     remember(removed);
-    dismissTools();
+    toolPanel.set(null);
     putTabs(owner, after);
   });
   return (pane: WorkbenchPane) => {
@@ -572,7 +580,7 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {
-  dismissTools();
+  toolPanel.set(null);
   workbenchFile.set(null);
   fileTargets.set(new Map());
   displayedOwner = threadId;

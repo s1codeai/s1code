@@ -527,6 +527,7 @@ function AddProject(props: { envId: string; source: ProjectSource }) {
       dismissLabel={choice() ? t("addProject.back") : t("common.cancel")}
       dismissTestID={choice() ? "folder-chooser-back" : "dialog-close"}
       busy={run.busy()}
+      sticky={choice() !== null || Boolean(folder() || repo() || extras().length)}
       status={choice() ? chooser.status() : statusLine()}
       actions={choice() ? chooser.actions() : formActions()}
       onSubmit={() => (choice() ? chooser.submit() : void run())}

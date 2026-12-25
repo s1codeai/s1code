@@ -126,13 +126,7 @@ export function drainLevel(share: number | null): GaugeLevel {
   return share < 0.1 ? "destructive" : "warning";
 }
 
-export type GaugeBase = "fg-1" | "fg-2" | "fg-3";
-
-function levelColor(level: GaugeLevel, base: GaugeBase) {
-  return level === "base" ? token(base) : token(level);
-}
-
-export function GaugeArc(props: { share: number | null; level: GaugeLevel; base: GaugeBase; thickness: number; inset?: number }) {
+function GaugeArc(props: { share: number | null; level: GaugeLevel; thickness: number; inset?: number }) {
   const end = () => gaugeStart + gaugeSweep * clamp(props.share ?? 0, 0, 1);
   return (
     <Canvas
@@ -148,7 +142,7 @@ export function GaugeArc(props: { share: number | null; level: GaugeLevel; base:
         cx.arc(size.width / 2, size.height / 2, radius, gaugeStart, gaugeStart + gaugeSweep);
         cx.stroke();
         if (props.share === null || props.share <= 0) return;
-        cx.strokeStyle = levelColor(props.level, props.base);
+        cx.strokeStyle = token(props.level === "base" ? "fg-2" : props.level);
         cx.beginPath();
         cx.arc(size.width / 2, size.height / 2, radius, gaugeStart, end());
         cx.stroke();
@@ -160,17 +154,17 @@ export function GaugeArc(props: { share: number | null; level: GaugeLevel; base:
 export function GaugeRing(props: { share: number | null; level: GaugeLevel }) {
   return (
     <View class="relative size-4 shrink-0">
-      <GaugeArc share={props.share} level={props.level} base="fg-2" thickness={2} inset={1} />
+      <GaugeArc share={props.share} level={props.level} thickness={2} inset={1} />
     </View>
   );
 }
 
-export function MeterGlyph(props: { used: number | null; left: number | null; base: GaugeBase }) {
+export function MeterGlyph(props: { used: number | null; left: number | null }) {
   return (
     <View class="relative size-[18px]">
-      <GaugeArc share={props.used} level={fillLevel(props.used)} base={props.base} thickness={2} />
+      <GaugeArc share={props.used} level={fillLevel(props.used)} thickness={2} />
       <If when={props.left !== null}>
-        <GaugeArc share={props.left} level={drainLevel(props.left)} base={props.base} thickness={1.75} inset={4} />
+        <GaugeArc share={props.left} level={drainLevel(props.left)} thickness={1.75} inset={4} />
       </If>
     </View>
   );
