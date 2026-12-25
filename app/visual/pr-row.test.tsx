@@ -26,7 +26,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     expect(app.enabled("id:details-pr-fix")).toBe(true);
     await app.press("id:details-pr-open");
     await app.waitFor("id:pr-panel");
-    await app.waitFor("id:details-links", { state: "gone" });
+    await app.waitFor("id:details-pr-open", { state: "gone" });
     expect(app.shows("id:pr-merge")).toBe(false);
     await app.press("id:pr-panel-options");
     await app.press("id:pr-ask-in-chat");

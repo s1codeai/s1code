@@ -1,8 +1,7 @@
 import {
-  detailsRowVisible, dismissTools, setSectionOpen, temporaryExpanded, temporaryTools, toolPanel, toolsExpanded, toolsPreference,
-  type SummaryKind, type ToolPanel,
+  detailsRowVisible, setSectionOpen, toolPanel, toolsBeside, toolsCovering, toolsExpanded, toolsPreference, type SummaryKind, type ToolPanel,
 } from "../../shared/layout";
-import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
+import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchCoversChat, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { chatColumn } from "../../ui/appearance";
@@ -11,47 +10,42 @@ import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
 import { TOOLS_WIDTH } from "./ToolsPanel";
 
-export const railPinned = () => !workbenchOpen() && toolsPreference();
-export const detailsOpen = () => temporaryTools() || railPinned();
+export const toolsOffered = () => !workbenchCoversChat();
+export const detailsOpen = () => toolsOffered() && toolsPreference() && (toolsBeside() || !workbenchOpen());
 
 const RAIL_RESERVE = 36;
 const PANEL_RESERVE = TOOLS_WIDTH + 20;
 const MIN_READING_WIDTH = 480;
 
-export const panelDocks = (width: number) => !isNarrow() && width >= MIN_READING_WIDTH + PANEL_RESERVE;
-export const panelExpanded = (width: number) => !isNarrow() && (temporaryExpanded() || (toolsExpanded() && panelDocks(width)));
-
-export const panelCovers = () => !isNarrow() && detailsOpen() && temporaryExpanded();
+const panelDocks = (width: number) => !isNarrow() && width >= MIN_READING_WIDTH + PANEL_RESERVE;
+export const panelExpanded = (width: number) => !isNarrow() && (toolsCovering() || (toolsExpanded() && panelDocks(width)));
+export const panelCovers = (width: number) => detailsOpen() && panelExpanded(width) && !panelDocks(width);
 
 export function toolsClearance(width: number) {
   if (!detailsOpen()) return 0;
-  const inset = !temporaryExpanded() && toolsExpanded() && panelDocks(width) ? PANEL_RESERVE : RAIL_RESERVE;
+  const inset = panelExpanded(width) && panelDocks(width) ? PANEL_RESERVE : RAIL_RESERVE;
   return Math.max(0, Math.min(inset, chatColumn() + inset * 2 - width));
 }
 
 export function toggleDetails() {
+  if (!toolsOffered()) return;
+  const show = !detailsOpen();
   toolPanel.set(null);
-  temporaryExpanded.set(false);
-  if (workbenchOpen()) temporaryTools.update((shown) => !shown);
-  else if (temporaryTools()) temporaryTools.set(false);
-  else toolsPreference.update((shown) => !shown);
+  toolsCovering.set(false);
+  if (workbenchOpen()) toolsBeside.set(show);
+  if (show || !workbenchOpen()) toolsPreference.set(show);
 }
 
-export function revealContext() {
-  if (!detailsOpen()) temporaryTools.set(true);
-  toolPanel.set("context");
-}
-
-export function expandTools(persist: boolean, focus: ToolPanel[]) {
+export function expandTools(width: number, focus: ToolPanel[]) {
   for (const kind of focus) setSectionOpen(kind, true);
-  if (persist) toolsExpanded.set(true);
-  else temporaryExpanded.set(true);
+  if (panelDocks(width)) toolsExpanded.set(true);
+  else toolsCovering.set(true);
   toolPanel.set(null);
 }
 
-export function collapseTools() {
-  toolsExpanded.set(false);
-  temporaryExpanded.set(false);
+export function collapseTools(width: number) {
+  if (panelDocks(width)) toolsExpanded.set(false);
+  toolsCovering.set(false);
   toolPanel.set(null);
 }
 
@@ -75,14 +69,13 @@ export const expandable = (kind: ToolPanel | null): kind is SummaryKind => kind 
 
 export function expandSummary(kind: SummaryKind) {
   const thread = currentThread();
-  dismissTools();
+  toolPanel.set(null);
   if (thread) expand[kind](thread);
 }
 
 export function toggleThreadWorkbench() {
   const kind = toolPanel();
-  const pinnedOpen = toolsExpanded() || temporaryExpanded();
-  if (!workbenchOpen() && !pinnedOpen && expandable(kind)) expandSummary(kind);
+  if (!workbenchOpen() && expandable(kind)) expandSummary(kind);
   else toggleWorkbench();
 }
 

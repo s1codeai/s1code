@@ -130,6 +130,28 @@ impl Store {
     pub(crate) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<OpenTurn>> {
         open_turn(&self.conn.locked(), thread)
     }
+
+    pub(crate) fn steerable_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
+        let conn = self.conn.locked();
+        let Some(turn) = open_turn(&conn, thread)?.filter(|turn| !turn.stop_requested) else {
+            return Ok(None);
+        };
+        let prompt: Option<(String, u32)> = conn
+            .prepare_cached(
+                "SELECT json_extract(payload_json,'$.text'),
+                        COALESCE(json_array_length(payload_json,'$.attachments'),0)
+                 FROM thread_items WHERE thread_id=?1 AND turn_id=?2 AND kind='user_msg'
+                 ORDER BY first_seq LIMIT 1",
+            )?
+            .query_row(params![thread.as_str(), turn.id.as_str()], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let maintenance = prompt.is_some_and(|(text, attachments)| {
+            attachments == 0 && super::background::maintenance_command(&text)
+        });
+        Ok((!maintenance).then_some(turn.id))
+    }
 }
 
 pub(super) fn open_turn(conn: &Connection, thread: &ThreadId) -> StoreResult<Option<OpenTurn>> {

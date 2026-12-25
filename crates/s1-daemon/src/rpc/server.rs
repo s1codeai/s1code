@@ -683,6 +683,10 @@ impl Client {
             s1_protocol::ops::MessageSend::NAME
                 | s1_protocol::ops::MessageDispatch::NAME
                 | s1_protocol::ops::QueueUpdate::NAME
+                | s1_protocol::ops::AttachmentUpload::NAME
+                | s1_protocol::ops::AttachmentPrepare::NAME
+                | s1_protocol::ops::AttachmentStore::NAME
+                | s1_protocol::ops::AttachmentDiscard::NAME
                 | s1_protocol::ops::ThreadUpdate::NAME
                 | s1_protocol::ops::ThreadDelete::NAME
                 | s1_protocol::ops::TerminalList::NAME
@@ -1007,7 +1011,8 @@ mod admission_tests {
     use s1_protocol::model::ThreadSummary;
     use s1_protocol::ops::ThreadSubscription;
     use s1_protocol::ops::{
-        GitActionInfoGet, GitStatusRefresh, MessageSend, SideLaunch, ThreadFork, ThreadUpdate,
+        AttachmentDiscard, AttachmentPrepare, AttachmentStore, AttachmentUpload, GitActionInfoGet,
+        GitStatusRefresh, MessageSend, SideLaunch, ThreadFork, ThreadUpdate,
     };
     use s1_provider::{AgentRegistry, Env};
     use std::task::{Context, Waker};
@@ -1028,6 +1033,54 @@ mod admission_tests {
             op: op.into(),
             params,
         }
+    }
+
+    #[tokio::test]
+    async fn attachments_are_taken_while_background_work_fills_its_queue() {
+        let (engine, _) = engine_with_a_thread();
+        let (io, peer) = tokio::io::duplex(65536);
+        let (writer, _reader) = Connection::new(io).split();
+        let mut peer = Connection::new(peer);
+        let (mut client, writer) = start_client(engine, Principal::LocalOwner, false, writer);
+        client.greeted = true;
+        let slots = client.operations.available_permits() as u32;
+        let _running = client.operations.clone().acquire_many_owned(slots).await;
+        let _waiting = client
+            .backlog
+            .clone()
+            .acquire_many_owned(CLIENT_BACKLOG as u32 - 4)
+            .await;
+        let file = serde_json::json!({
+            "type":"file","id":"other","name":"a.txt","mimeType":"text/plain","sizeBytes":1
+        });
+        for (op, params) in [
+            (
+                AttachmentPrepare::NAME,
+                serde_json::json!({"name":"a.txt","mime_type":"text/plain","size_bytes":1}),
+            ),
+            (
+                AttachmentUpload::NAME,
+                serde_json::json!({"name":"a.txt","mime_type":"text/plain","data_base64":"?"}),
+            ),
+            (
+                AttachmentStore::NAME,
+                serde_json::json!({"attachment":file}),
+            ),
+            (
+                AttachmentDiscard::NAME,
+                serde_json::json!({"attachment_ids":[]}),
+            ),
+        ] {
+            client.on_request(request(op, params)).await;
+            let answered = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                peer.recv_json::<Response>(),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{op} waits behind background work"));
+            assert_eq!(answered.unwrap().unwrap().id, op);
+        }
+        writer.abort();
     }
 
     #[tokio::test]

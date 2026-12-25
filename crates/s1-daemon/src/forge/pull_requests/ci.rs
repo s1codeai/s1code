@@ -80,13 +80,11 @@ impl Forge {
         let matches: Vec<_> = checks
             .into_iter()
             .filter(|check| {
-                name.map_or_else(
-                    || {
-                        matches!(
-                            check.status,
-                            PullRequestCheckStatus::Failure | PullRequestCheckStatus::Cancelled
-                        )
-                    },
+                name.map_or(
+                    matches!(
+                        check.status,
+                        PullRequestCheckStatus::Failure | PullRequestCheckStatus::Cancelled
+                    ),
                     |name| check.name.eq_ignore_ascii_case(name.trim()),
                 )
             })

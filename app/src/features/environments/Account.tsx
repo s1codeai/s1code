@@ -89,6 +89,7 @@ export function SignInDialog() {
     <Dialog
       testID="connect-sign-in"
       open={attempt() !== null}
+      sticky
       title={t("connect.signInTitle")}
       dismissLabel={t("common.cancel")}
       dismissTestID="connect-sign-in-cancel"

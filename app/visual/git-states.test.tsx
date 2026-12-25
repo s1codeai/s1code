@@ -88,7 +88,6 @@ async function check(app: App, state: string, want: Expected) {
   if (want.primary === "Initialize Git") {
     await app.waitFor("id:changes-git-action-initialize >> text:Initialize Git", { timeout: 15000 });
     expect(app.shows("id:changes-git-action-primary")).toBe(false);
-    expect(app.shows("id:details-changes")).toBe(false);
     await app.screenshot(`app/shots/git-state-${state}.png`);
     return;
   }

@@ -7,7 +7,7 @@ use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
-use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent, Usage};
+use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::AgentKind;
@@ -1176,6 +1176,73 @@ async fn compression_never_steers_into_an_unfinished_answer() {
     driver.end_turn(StopReason::EndTurn);
     driver.prompted("/compact").await;
     assert_ne!(first, h.user_msg_turn("/compact").await);
+}
+
+#[tokio::test]
+async fn a_message_sent_while_a_compact_command_runs_starts_its_own_turn() {
+    for follow_up in [None, Some(FollowUp::Steer)] {
+        let mut h = harness(true).await;
+        h.send("/compact").await;
+        let mut driver = h.driver().await;
+        driver.prompted("/compact").await;
+        let compaction = h.turn_started().await;
+        h.send_with("next", follow_up).await;
+        let queued = h.queued();
+        assert_eq!(queued.len(), 1);
+        let steer = request::<s1_protocol::ops::QueueUpdate>(
+            "steer",
+            serde_json::json!({
+                "thread_id":h.thread, "item_id":queued[0].item_id, "action":"steer", "target":compaction
+            }),
+        );
+        assert_eq!(
+            h.engine.handle(&steer).await.unwrap_err().code,
+            ErrorCode::ThreadBusy
+        );
+        driver.end_turn(StopReason::EndTurn);
+        driver.prompted("next").await;
+        assert_eq!(h.user_msg_turn("next").await, queued[0].turn_id);
+        assert_ne!(queued[0].turn_id, compaction);
+        h.send("steer me").await;
+        driver.prompted("steer me").await;
+        assert_eq!(h.user_msg_turn("steer me").await, queued[0].turn_id);
+    }
+}
+
+#[tokio::test]
+async fn a_steer_during_a_reply_neither_cuts_nor_repeats_it() {
+    let mut h = harness(true).await;
+    h.send("start").await;
+    let mut driver = h.driver().await;
+    driver.prompted("start").await;
+    let text = |delta: &str| DriverEvent::Text {
+        key: "reply".into(),
+        channel: DeltaChannel::Message,
+        delta: delta.into(),
+    };
+    driver.emit(text("The parser "));
+    h.event(|e| matches!(e, ThreadEvent::AgentDelta { .. }))
+        .await;
+    h.send("and the tests").await;
+    driver.prompted("and the tests").await;
+    driver.emit(text("is fixed."));
+    driver.emit(DriverEvent::TextDone {
+        key: "reply".into(),
+        channel: DeltaChannel::Message,
+        text: Some("The parser is fixed.".into()),
+    });
+    driver.end_turn(StopReason::EndTurn);
+    h.event(|e| matches!(e, ThreadEvent::TurnEnded { .. }))
+        .await;
+    let items = h.items().await;
+    let said: Vec<_> = items
+        .iter()
+        .filter_map(|item| match &item.body {
+            ItemBody::UserMsg { text, .. } | ItemBody::AgentMsg { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["start", "The parser is fixed.", "and the tests"]);
 }
 
 fn color_question() -> DriverEvent {

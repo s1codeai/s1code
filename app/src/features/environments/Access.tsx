@@ -177,6 +177,7 @@ function CreateLinkDialog(props: { envId: string; onClose: () => void }) {
     <Dialog
       testID="sharing-create-dialog"
       open
+      sticky={link() !== null}
       title={t("sharing.createTitle")}
       dismissLabel={link() === null ? t("common.cancel") : t("common.close")}
       dismissTestID={link() === null ? "sharing-create-cancel" : "sharing-create-close"}

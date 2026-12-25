@@ -13,6 +13,7 @@ export const fieldFocus = "focus-within:border-fg-4";
 export const handleFocus = "group-focus-visible:w-1 group-focus-visible:bg-focus";
 export const referenceHover = "hover:bg-reference-hover focus-visible:bg-reference-hover";
 export const rowHover = "hover:bg-surface-2";
+export const rowHeld = "bg-surface-2";
 export const rowSelected = "bg-surface-3";
 export const rowShell = `min-w-0 flex-row items-center ${corner.row} ${rowHover}`;
 export const headingFill = `-ml-2 h-7 min-w-0 shrink flex-row items-center gap-1 px-2 group-hover:bg-surface-2 ${corner.row}`;

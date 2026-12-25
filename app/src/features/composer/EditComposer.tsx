@@ -89,7 +89,7 @@ export function EditComposer(props: { open: boolean; draftKey: string; onClose: 
     const next = pendingModel(current);
     return !!current && agentOf(next?.agentId ?? current.agentId, current.envId)?.capabilities.attachments === true;
   };
-  const followUp = computed(() => followUpFor(thread(), false));
+  const followUp = computed(() => followUpFor(scope, false));
   const draftKey = untracked(() => props.draftKey);
   let abandoned = false;
   watch(() => props.open, (open) => { if (open) abandoned = false; });

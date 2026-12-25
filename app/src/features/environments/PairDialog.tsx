@@ -108,6 +108,7 @@ export function PairDialogHost() {
       dismissLabel={t("common.cancel")}
       dismissTestID="pair-cancel"
       busy={busy()}
+      sticky={reviewing()}
       onOpen={() => {}}
       onOpenChange={(open) => {
         if (!open && !busy()) pairRequest.set(null);

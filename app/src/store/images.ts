@@ -1,5 +1,6 @@
 import { computed, context } from "nsh";
 import { Client } from "s1-native";
+import { watch } from "../lib/reactive";
 import { snapshotResource } from "../lib/snapshot";
 import { isHostPath, isOnline, rootOf, threadOf } from "./session";
 import type { ThreadRef } from "./types";
@@ -47,6 +48,23 @@ function sharedRead(target: ImageTarget, key: string) {
   return read;
 }
 
+const onScreen = new Map<string, { url: string; views: number }>();
+
+function keepOnScreen(key: string, url: string) {
+  const entry = onScreen.get(key) ?? { url, views: 0 };
+  entry.views += 1;
+  onScreen.set(key, entry);
+  return () => {
+    entry.views -= 1;
+    if (!entry.views) onScreen.delete(key);
+  };
+}
+
+function savedImage(key: string, mutable: boolean) {
+  const shown = mutable ? undefined : onScreen.get(key);
+  return shown ? { value: shown.url, fresh: true } : Client.recentImage(key, mutable);
+}
+
 export function chatImage(source: () => ImageTarget | string | null) {
   const draftThread = DraftImageThread();
   const input = computed(source);
@@ -75,7 +93,7 @@ export function chatImage(source: () => ImageTarget | string | null) {
     if (upload?.stage === "reading") return null;
     return upload?.local || isOnline(value.envId) ? key() : null;
   });
-  const image = snapshotResource<string | null>(readable, (id) => Client.recentImage(id, target()?.kind === "workspace"), async (id) => {
+  const image = snapshotResource<string | null>(readable, (id) => savedImage(id, target()?.kind === "workspace"), async (id) => {
     const value = target();
     if (!value) return null;
     return (await sharedRead(value, id)) ?? null;
@@ -85,6 +103,9 @@ export function chatImage(source: () => ImageTarget | string | null) {
     if (!id) return null;
     if (!readable()) return previous?.key === id ? previous : null;
     return { key: id, url: image.error() ? null : image() };
+  });
+  watch(shown, (current) => {
+    if (current?.url) return keepOnScreen(current.key, current.url);
   });
   return {
     key,
