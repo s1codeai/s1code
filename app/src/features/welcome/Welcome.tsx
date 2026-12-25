@@ -383,6 +383,7 @@ function Page(props: { intro: boolean }) {
       startNewThread({ envId: far.id, projectId: null });
       return leave(null);
     }
+    if (!reopened()) startNewThread({ envId: LOCAL, projectId: null });
     const first = roster().find((agent) => agent.state === "ready");
     const wanted = preferred();
     const brings = everyone().length > 0;

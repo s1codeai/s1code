@@ -141,6 +141,7 @@ test("the sentence can be changed word by word, and Return carries out what it s
   await app.press("id:welcome-key");
   await app.waitFor("id:welcome-layer", { state: "gone" });
   await app.waitUntil(() => calls.some((call) => call.startsWith("import ")));
+  await app.waitFor("id:new-input");
   expect(calls.filter((call) => !call.startsWith("settings "))).toEqual(["create /projects/atlas", "import prj/projects/atlas /projects/atlas"]);
   const saved = calls.filter((call) => call.startsWith("settings ")).join("\n");
   expect(saved).toContain('"permission_mode":"auto"');
