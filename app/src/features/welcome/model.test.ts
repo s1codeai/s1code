@@ -97,7 +97,7 @@ test("an agent that is not on this computer is never listed, and one that is say
   expect(agentState(agent("claude"), idle)).toBe("ready");
   expect(agentState(agent("codex", { status: "unauthenticated", health: health({ authStatus: "unauthenticated", message: "signInRequired" }) }), idle)).toBe("signin");
   expect(agentState(agent("grok", { health: health({ state: "error", message: "versionUnsupported" }) }), idle)).toBe("old");
-  expect(agentState(agent("agy", { health: health({ state: "error", message: "checkIncomplete" }) }), idle)).toBe("unknown");
+  expect(agentState(agent("pi", { health: health({ state: "warning", authStatus: "unknown", message: "checkIncomplete" }) }), idle)).toBe("unknown");
   expect(agentState(agent("agy", { probePending: true, health: health({ state: "error" }) }), idle)).toBe("checking");
   expect(agentState(agent("pi", { health: health({ installed: false, executable: "/opt/pi" }) }), idle)).toBe("unknown");
 });

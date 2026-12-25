@@ -62,7 +62,8 @@ export function agentState(agent: AgentView, flow: Flow): AgentState | null {
   const health = agent.health;
   if (!health) return agent.status === "unauthenticated" ? "signin" : "ready";
   if (health.message === "versionUnsupported") return "old";
-  if (!health.installed || health.message === "shadowHomeInvalid" || health.state === "error") return agent.probePending || flow.checking ? "checking" : "unknown";
+  const unchecked = health.message === "shadowHomeInvalid" || health.message === "checkIncomplete";
+  if (!health.installed || unchecked || health.state === "error") return agent.probePending || flow.checking ? "checking" : "unknown";
   if (health.authStatus === "unauthenticated") return "signin";
   return "ready";
 }
