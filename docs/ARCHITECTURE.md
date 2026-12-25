@@ -697,7 +697,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 ### 13.7 国际化
 
 - 文案在 `app/locales/app.yml`（rust-i18n 格式，每个键同时列出 `en` 与 `zh-CN`），用 `nsh/i18n` 的 `t(key, params)` 取用。`t` 是响应式的，必须在显示处调用，不能提前存进常量。
-- 默认语言：跟随系统，取系统语言列表里第一个中文或英文，都没有时用英文，再异步读保存的选择覆盖。不能直接用 `setLocale(null)`：`macOS` 报的是 `zh-Hans-CN`，NSH 只会逐段截短去匹配，匹配不到 `zh-CN`。测试用 `storage: { locale: "zh-CN" }` 预置语言，用 `localeSettings` 模拟系统语言。
+- 默认语言：跟随系统，取系统语言列表里第一个中文或英文，都没有时用英文，再异步读保存的选择覆盖。不能直接用 `setLocale(null)`：`macOS` 报的是 `zh-Hans-CN`，NSH 只会逐段截短去匹配，匹配不到 `zh-CN`。系统语言在启动时读一次并记住：选过语言后，`localeSettings()` 把所选语言排在最前，撤销要到下一次环境上报才生效。测试用 `storage: { locale: "zh-CN" }` 预置语言，用 `localeSettings` 模拟系统语言。
 - 回退：键在当前语言缺失时回退到 `en`；`en` 也没有时界面显示 `<语言>.<键>`，缺口一眼可见。
 - NSH 没有 `Intl.PluralRules`：需要区分数量的键拆成 `.one` 与 `.other`。时长与相对时间是本项目自己的紧凑写法（如 `4m`），由 `app/src/i18n` 用文案键拼出，不用 `Intl.RelativeTimeFormat` 的完整句式；数字与日期用 `Intl`。
 - 来自 Rust 与 Daemon 的一切面向用户的信息都是代码加参数，翻译只发生在 TSX。

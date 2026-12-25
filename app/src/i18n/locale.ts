@@ -49,9 +49,11 @@ export function languageFor(languages: readonly string[]): LocaleTag {
   return /^zh/i.test(known) ? "zh-CN" : known;
 }
 
+let ofSystem: LocaleTag | undefined;
+
 function systemLocale(): LocaleTag {
-  setLocale(null);
-  return languageFor(localeSettings().languages);
+  ofSystem ??= languageFor(localeSettings().languages);
+  return ofSystem;
 }
 
 const apply = (next: LocaleChoice) => setLocale(next === "system" ? systemLocale() : next);

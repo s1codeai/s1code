@@ -99,6 +99,19 @@ test("appearance changes are rolled back when their device storage refuses the w
   await expect(id("setting-chat-width-default")).toHaveAttribute("aria-selected", "true");
 });
 
+test("following the system again brings back its language without a restart", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await page.goto("/");
+  await id("nav-settings").click();
+  const lang = page.locator("html");
+  await expect(lang).toHaveAttribute("lang", "en");
+  for (const [choice, shown] of [["zh-CN", "zh-CN"], ["system", "en"], ["en", "en"], ["zh-CN", "zh-CN"], ["system", "en"]]) {
+    await id("setting-locale").click();
+    await id("setting-locale-" + choice).click();
+    await expect(lang).toHaveAttribute("lang", shown);
+  }
+});
+
 test("two views follow device choices and editing a second field keeps the first", async ({ page }) => {
   await page.goto("/");
   const other = await page.context().newPage();
