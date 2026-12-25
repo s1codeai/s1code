@@ -1977,14 +1977,14 @@ async fn open(
         });
     }
     let mut ready = BTreeMap::<usize, Reached<_>>::new();
-    let mut preferred_pending = true;
+    let mut patient = true;
     let head_start = delay(Duration::from_millis(500)).fuse();
     futures::pin_mut!(head_start);
     let mut failure = Failure::EndpointUnavailable;
     let mut older = BTreeMap::new();
     let mut newer = None;
     while !probes.is_empty() || !ready.is_empty() {
-        if !ready.is_empty() && (!preferred_pending || probes.is_empty()) {
+        if !ready.is_empty() && (!patient || !unanswered.contains(&0)) {
             let Some((i, reached)) = ready.pop_first() else {
                 continue;
             };
@@ -2010,10 +2010,9 @@ async fn open(
             }
         }
         tokio::select! {
-            _ = &mut head_start, if preferred_pending => preferred_pending = false,
+            _ = &mut head_start, if patient => patient = false,
             Some((i, checked)) = probes.next() => {
                 unanswered.remove(&i);
-                if i == 0 { preferred_pending = false; }
                 let checked = checked.and_then(|reached| {
                     if reached.descriptor.environment_id == entry.id { Ok(reached) } else { Err(Failure::IdentityMismatch) }
                 });
