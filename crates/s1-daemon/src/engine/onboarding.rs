@@ -168,9 +168,19 @@ struct AuthJob {
 }
 
 #[derive(Default)]
-pub(super) struct Setup {
+pub(crate) struct Setup {
     installs: Mutex<HashMap<AgentKind, Install>>,
     auth: Mutex<HashMap<String, Auth>>,
+}
+
+impl Setup {
+    pub(crate) fn busy(&self) -> bool {
+        self.installs
+            .locked()
+            .values()
+            .any(|job| job.running.is_some())
+            || self.auth.locked().values().any(|job| job.running.is_some())
+    }
 }
 
 fn owner() -> String {

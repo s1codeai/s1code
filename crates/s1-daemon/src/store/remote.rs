@@ -279,6 +279,17 @@ impl Store {
         Ok(None)
     }
 
+    pub(crate) fn has_device_access(&self, now: i64) -> Result<bool, AuthError> {
+        Ok(self.conn.locked().query_row(
+            "SELECT EXISTS(SELECT 1 FROM pairing_links
+                WHERE consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?1)
+             OR EXISTS(SELECT 1 FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id
+                WHERE s.expires_at>?1 AND s.revoked_at IS NULL AND d.revoked_at IS NULL)",
+            [now],
+            |row| row.get(0),
+        )?)
+    }
+
     pub(crate) fn access_snapshot(
         &self,
         current: Option<&str>,
@@ -564,6 +575,9 @@ mod tests {
         );
         store.revoke_sessions(None, Some(&renewed), hour).unwrap();
         assert_eq!(store.live_until(&renewed, &full, hour + 1).unwrap(), None);
+        assert!(store.has_device_access(hour + 1).unwrap());
+        store.revoke_sessions(None, None, hour).unwrap();
+        assert!(!store.has_device_access(hour + 1).unwrap());
     }
     #[test]
     fn expired_grants_and_expired_sessions_cannot_admit_a_socket() {
