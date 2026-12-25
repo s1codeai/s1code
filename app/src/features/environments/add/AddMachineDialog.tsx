@@ -117,6 +117,7 @@ function AddMachineDialog(props: { request: AddRequest }) {
   };
   const view = () => views[way()];
   const back = computed(() => added() ? undefined : view().back());
+  const holds = () => !added() && Object.values(views).some((each) => each.holds());
   const close = () => addRequest.set(null);
   let dismissButton: ViewRef | undefined;
   const target = () => request.to && environmentOf(request.to.envId);
@@ -139,6 +140,7 @@ function AddMachineDialog(props: { request: AddRequest }) {
     <Dialog
       open
       testID="add-machine"
+      sticky={holds()}
       title={title()}
       dismissLabel={dismiss()}
       dismissTestID="add-machine-dismiss"

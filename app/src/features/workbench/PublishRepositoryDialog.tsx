@@ -160,7 +160,7 @@ export function PublishRepositoryDialog(props: {
   };
   return (
     <Dialog testID="publish-repository-dialog" open={!!props.target} title={result() ? t("repository.createdTitle") : t("repository.publish")}
-      busy={busy()} dismissLabel={result() ? t("common.done") : t("common.cancel")}
+      busy={busy()} sticky={result() !== null} dismissLabel={result() ? t("common.done") : t("common.cancel")}
       dismissTestID={result() ? "publish-repository-done" : undefined}
       onOpenChange={(open) => { if (!open) props.onClose(); }}
       onSubmit={result() ? undefined : primary}

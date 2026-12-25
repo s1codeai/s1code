@@ -8,7 +8,7 @@ import { Txt } from "./Txt";
 import { corner } from "./control";
 import { FreshRow } from "./ControlRow";
 import { DialogSubmit, floating } from "./styles";
-import { ownInput } from "../lib/input";
+import { HoldOpen, ownInput } from "../lib/input";
 import { scrollbarTheme } from "./scrollbar";
 import { DialogNotices } from "./TopNotice";
 
@@ -22,6 +22,7 @@ export type DialogProps = {
   dismissTestID?: string;
   dismissRef?: (button: ViewRef) => void;
   busy?: boolean;
+  sticky?: boolean;
   testID?: string;
   size?: DialogSize;
   meta?: JSX.Element;
@@ -106,6 +107,12 @@ export function Dialog(props: DialogProps) {
   const change = (open: boolean) => {
     if (open || !props.busy) props.onOpenChange(open);
   };
+  const edits = signal(0);
+  const hold = () => {
+    edits.update((count) => count + 1);
+    return () => edits.update((count) => count - 1);
+  };
+  const sticky = () => props.busy === true || props.sticky === true || edits() > 0;
   watch(() => props.open, (open) => {
     if (!open) {
       opened = false;
@@ -128,6 +135,7 @@ export function Dialog(props: DialogProps) {
     props.onOpen?.();
   };
   return (
+    <HoldOpen.Provider value={hold}>
     <If
       when={isNarrow()}
       else={
@@ -138,7 +146,7 @@ export function Dialog(props: DialogProps) {
           role="alertdialog"
           accessibilityLabel={props.title}
           closeOnEscape={props.busy !== true}
-          closeOnBackdropPress={props.busy !== true}
+          closeOnBackdropPress={!sticky()}
           onOpen={onOpen}
           onOpenChange={(event) => change(event.open)}
           class={`m-auto ${widths[props.size ?? "default"]} max-w-[92%] max-h-[70%] overflow-hidden ${corner.dock} ${floating} shadow-xl`}
@@ -149,7 +157,7 @@ export function Dialog(props: DialogProps) {
         </BaseDialog>
       }
     >
-      <Sheet open={props.open} label={props.title} testID={props.testID} onOpen={onOpen} onOpenChange={change}>
+      <Sheet open={props.open} label={props.title} sticky={sticky()} testID={props.testID} onOpen={onOpen} onOpenChange={change}>
         <View
           class="min-h-0 shrink"
           style={{
@@ -162,5 +170,6 @@ export function Dialog(props: DialogProps) {
         </View>
       </Sheet>
     </If>
+    </HoldOpen.Provider>
   );
 }

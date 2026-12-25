@@ -3,7 +3,7 @@ import { updateAction } from "../updates/actions";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { detailsOpen, toggleDetails, toggleThreadWorkbench } from "../workbench/tools";
+import { detailsOpen, toggleDetails, toggleThreadWorkbench, toolsOffered } from "../workbench/tools";
 import { openWorktreeSettings } from "../environments/target";
 import { openSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
@@ -244,7 +244,7 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
   };
   return [
     { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: workbenchOpen() ? "workbench-on" : "workbench", run: toggleThreadWorkbench },
-    { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
+    ...(toolsOffered() ? [{ id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details" as const, run: toggleDetails }] : []),
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),
     ...(nativeBrowser && active ? [{ id: "action:browser", label: t("browser.recent"), group, icon: "web" as const, disabled: launcherBlocked("browser") !== null,

@@ -1,5 +1,7 @@
-import { signal, View, type InputRef, type JSX } from "nsh";
+import { computed, signal, View, type InputRef, type JSX } from "nsh";
 import { Input as BaseInput } from "nsh/base";
+import { HoldOpen } from "../lib/input";
+import { watch } from "../lib/reactive";
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import { control } from "./control";
@@ -28,7 +30,11 @@ export type TextFieldProps = {
 };
 
 export function TextField(props: TextFieldProps) {
+  const hold = HoldOpen();
+  const original = signal<string | null>(null);
   const draft = signal<string | null>(null);
+  const text = () => draft() ?? props.value;
+  watch(computed(() => original() !== null && text() !== original()), (edited) => { if (edited) return hold?.(); });
   const type = (value: string | null) => {
     draft.set(value);
     props.onDraft?.(value);
@@ -48,7 +54,7 @@ export function TextField(props: TextFieldProps) {
     <BaseInput
       ref={props.inputRef}
       testID={props.testID}
-      value={draft() ?? props.value}
+      value={text()}
       placeholder={props.placeholder}
       accessibilityLabel={props.label}
       accessibilityDescription={failure.text()}
@@ -62,6 +68,7 @@ export function TextField(props: TextFieldProps) {
       submitBehavior={submitBehavior()}
       onChange={({ value }) => {
         failure.clear();
+        if (original() === null) original.set(text());
         if (props.onEdit) props.onEdit(value);
         else type(value);
       }}

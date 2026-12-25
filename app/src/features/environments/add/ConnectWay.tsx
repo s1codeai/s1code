@@ -154,6 +154,7 @@ export function connectWay(context: WayContext): WayView {
     ),
     back: () => signIn.busy() ? { label: t("common.cancel"), run: cancelSignIn } : undefined,
     dismiss: () => signedIn() ? t("common.close") : undefined,
+    holds: starting,
     submit,
   };
 }

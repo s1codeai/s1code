@@ -154,6 +154,7 @@ export function CreateLinkDialog(props: { envId: string; name: string; choices: 
       testID="sharing-create-dialog"
       open
       busy={create.busy()}
+      sticky={link() !== null}
       title={t("sharing.createTitle", { name: props.name })} titleLines={2}
       dismissLabel={link() === null ? t("common.cancel") : t("common.close")}
       dismissTestID={link() === null ? "sharing-create-cancel" : "sharing-create-close"}

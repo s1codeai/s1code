@@ -1,7 +1,9 @@
-import { context, signal, type Signal, type ViewRef } from "nsh";
+import { computed, context, signal, type Signal, type ViewRef } from "nsh";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
+import { agentOf, isRelayed } from "../../store/session";
 import { answerQuestion, answerSecret, cancelRun, declineSecret, dismissQuestion, implementPlan, stageMessage, updatePermission } from "../../store/threads";
 import type { ActionResult, AnswerView, ItemView, PermissionMode, SecretValueView, ThreadRef, ThreadView, TurnView } from "../../store/types";
+import { runsCompactCommand } from "./rows";
 
 export type ThreadScope = {
   role: "main" | "side";
@@ -12,6 +14,7 @@ export type ThreadScope = {
   itemIds: () => string[];
   loadError: ThreadFeed["loadError"];
   turns: () => TurnView[];
+  steerable: () => boolean;
   queued: () => ItemView[];
   item: (id: string) => ItemView | undefined;
   layout: ThreadFeed["layout"];
@@ -52,6 +55,11 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     itemIds: feed.itemIds,
     loadError: feed.loadError,
     turns: feed.turns,
+    steerable: computed(() => {
+      const thread = feed.thread();
+      return thread !== undefined && !isRelayed(thread) && agentOf(thread.agentId, thread.envId)?.capabilities.steer === true
+        && !runsCompactCommand({ ...feed.rowItems(), turns: feed.turns() });
+    }),
     queued: feed.queued,
     item: feed.item,
     layout: feed.layout,

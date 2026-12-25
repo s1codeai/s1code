@@ -14,6 +14,7 @@ export const fieldFocus = "focus-within:border-fg-4";
 export const handleFocus = "group-focus-visible:w-1 group-focus-visible:bg-focus";
 export const referenceHover = "hover:bg-reference-hover focus-visible:bg-reference-hover";
 export const rowHover = "hover:bg-surface-2";
+export const rowHeld = "bg-surface-2";
 export const rowSelected = "bg-surface-3";
 export const rowGroup = `group ${corner.row}`;
 export const flatRow = "flex-row items-center gap-2 px-3";

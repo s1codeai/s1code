@@ -4,6 +4,7 @@ import { catalogReady, environmentOf, threadOf } from "../../store/session";
 import { currentEnvId, currentThreadId, draftSession, forgePage, isComposingNew, openThread, startNewThread } from "../../store/selection";
 import { returnToNewChat } from "../newthread/drafts";
 import { isNarrow, isWide } from "../../ui/layout";
+import { dismissResult } from "../../ui/Result";
 import { openedReview } from "../forge/targets";
 import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
 import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, type History, type Place } from "./history";
@@ -61,6 +62,7 @@ export const goBack = () => visit(back(history(), exists));
 export const goForward = () => visit(forward(history(), exists));
 
 export function revealThread(thread: ThreadView) {
+  dismissResult();
   const parentId = thread.parentThreadId;
   const parent = parentId ? threadOf(parentId, thread.envId) : undefined;
   if (!parent || parent.archived) {

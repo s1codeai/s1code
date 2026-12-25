@@ -43,7 +43,7 @@ export function appendQuote(target: ThreadRef, { itemId, threadId, title, value,
   requestDraftFocus(target);
 }
 
-export function ThreadResults(props: { children: JSX.Element }) {
+export function ThreadResults(props: { hidden?: boolean; children: JSX.Element }) {
   const scope = ThreadScopeContext();
   const destination = signal<Destination | null>(null);
   const catalog = composerCatalog(() => ({
@@ -76,7 +76,7 @@ export function ThreadResults(props: { children: JSX.Element }) {
     appendQuote(target, { itemId, title, value, format });
   };
   return (
-    <ResultPane scope={key()} copier={copyFeedback} quote={quotable() ? quote : undefined}>
+    <ResultPane scope={props.hidden ? "" : key()} copier={copyFeedback} quote={quotable() ? quote : undefined}>
       <ResultJump.Provider value={destination}>
         <ThreadCatalog.Provider value={catalog}>{props.children}</ThreadCatalog.Provider>
       </ResultJump.Provider>

@@ -526,7 +526,7 @@ export function Conversation(props: { inset?: number }) {
         <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
         <If when={scope.role === "main" && !isNarrow()}>
           <NavRail anchors={anchors()} active={active()} visible={visible()} overflowing={above() || below()}
-            margin={readingMargin(pane().width - inset())} height={pane().height} onJump={jump} />
+            margin={readingMargin(pane().width - inset())} onJump={jump} />
         </If>
       </View>
     </ScrollChain.Provider>

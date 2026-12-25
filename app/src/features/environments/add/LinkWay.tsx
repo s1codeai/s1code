@@ -86,7 +86,8 @@ function MakeLink(props: { ready: WayContext["ready"] }) {
 }
 
 export function linkWay(context: WayContext, start: { address?: string; incoming?: Promise<PairingPreview>; alone: boolean }): WayView {
-  const address = signal(start.address ?? "");
+  const given = start.address ?? "";
+  const address = signal(given);
   const code = signal("");
   const problem = signal<string | null>(null);
   const found = signal<Found | null>(null);
@@ -224,6 +225,7 @@ export function linkWay(context: WayContext, start: { address?: string; incoming
       if (checking()) return { label: t("common.cancel"), run: drop };
       return found() ? { label: t("remote.pair.back"), run: drop } : undefined;
     },
+    holds: () => making() || checking() || found() !== null || address() !== given || code() !== "",
     submit,
   };
 }

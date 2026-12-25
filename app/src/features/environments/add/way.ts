@@ -15,6 +15,7 @@ export type WayView = {
   actions: () => JSX.Element;
   back: () => { label: string; run: () => void } | undefined;
   dismiss?: () => string | undefined;
+  holds: () => boolean;
   submit: () => void;
 };
 

@@ -53,6 +53,29 @@ export async function say(page: Page, text: string) {
   }).toBe(true);
 }
 
+export async function sendImages(page: Page, shapes: Record<string, [width: number, height: number]>) {
+  const names = Object.keys(shapes);
+  const chat = page.getByTestId("conversation");
+  await expect(chat).toContainText("No attachments or file mentions.");
+  const input = page.getByTestId("composer-input");
+  await input.click();
+  await input.locator("textarea").evaluate(async (field, entries) => {
+    const data = new DataTransfer();
+    for (const [index, [name, [width, height]]] of entries.entries()) {
+      const canvas = new OffscreenCanvas(width, height);
+      const brush = canvas.getContext("2d")!;
+      brush.fillStyle = `hsl(${index * 80} 60% 50%)`;
+      brush.fillRect(0, 0, width, height);
+      data.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], name, { type: "image/png" }));
+    }
+    field.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  }, Object.entries(shapes));
+  for (const name of names) await expect(input).toContainText(name);
+  await page.getByTestId("send").click();
+  for (const name of names) await expect(chat).toContainText(`${name} (image/png`);
+  return page.getByRole("button", { name: `Preview ${names[0]}` });
+}
+
 export const pendingChats = (page: Page) => page.getByTestId("pending-chat").filter({ visible: true });
 
 const threadRow = (page: Page, title: string) => page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });

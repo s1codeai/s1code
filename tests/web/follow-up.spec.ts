@@ -94,6 +94,77 @@ test("steering by default still allows individual queued messages with a modifie
   await expect(row).toContainText("Queue");
 });
 
+test("a turn that was steered and compacted on the way folds into one line", async ({ page }) => {
+  const prompt = "Check the whole workspace";
+  const steer = "Also check the formatting";
+  await startScenario(page, "steer-compact", prompt);
+  const chat = page.getByTestId("conversation");
+  const shown = (name: string | RegExp) => chat.getByTestId(name).filter({ visible: true });
+  const compacted = chat.getByText("Compacted conversation", { exact: true }).filter({ visible: true });
+  const command = (text: string) => shown(/^step-itm_/).filter({ hasText: text });
+  await expect(chat).toContainText("Send a follow-up prompt");
+  await expect(compacted).toHaveCount(1);
+  await page.locator("textarea").fill(steer);
+  await page.getByTestId("send").click({ modifiers: ["ControlOrMeta"] });
+  await expect(chat).toContainText(`Following the updated request: ${steer}`);
+  const worked = shown("worked");
+  await expect(worked).toHaveCount(1);
+  const folded = async () => {
+    await expect(worked).toHaveAttribute("aria-expanded", "false");
+    await expect(compacted).toHaveCount(0);
+    for (const text of ["cargo test", "cargo clippy", "cargo fmt"]) await expect(command(text)).toHaveCount(0);
+    await expect(shown(/^bubble-text-/)).toHaveText([prompt, steer]);
+  };
+  await folded();
+  await worked.click();
+  await expect(worked).toHaveCount(1);
+  await expect(compacted).toHaveCount(1);
+  for (const text of ["cargo test", "cargo clippy", "cargo fmt"]) await expect(command(text)).toHaveCount(1);
+  await worked.click();
+  await folded();
+  await markDone(page, prompt);
+});
+
+test("a message written while a compact command runs can only be queued", async ({ page }) => {
+  const held: (string | Buffer)[] = [];
+  let stage: "open" | "armed" | "holding" = "open";
+  const compacting = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      if (stage === "holding") return void held.push(data);
+      route.send(data);
+      if (stage !== "armed" || !String(data).includes("context_compaction")) return;
+      stage = "holding";
+      compacting.resolve(() => {
+        stage = "open";
+        for (const frame of held) route.send(frame);
+      });
+    });
+  });
+  const prompt = "Fix the parser before compacting";
+  await startScenario(page, "markdown", prompt);
+  const chat = page.getByTestId("conversation");
+  const draft = page.getByTestId("composer-input").locator("textarea");
+  const send = page.getByTestId("send");
+  await expect(chat.getByTestId("copy-answer").filter({ visible: true })).toHaveCount(1, { timeout: 20000 });
+  stage = "armed";
+  await draft.fill("/compact");
+  await send.click();
+  const resume = await compacting.promise;
+  await expect(chat.getByTestId("compacting")).toBeVisible();
+  await draft.fill("Now fix the tests");
+  await expect(send).toHaveAccessibleName("Queue message");
+  await page.keyboard.down("ControlOrMeta");
+  await expect(send).toHaveAccessibleName("Queue message");
+  await page.keyboard.up("ControlOrMeta");
+  resume();
+  await expect(send).toHaveAccessibleName("Send");
+  await expect(chat.getByText("Compacted conversation", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await draft.fill("");
+  await markDone(page, prompt);
+});
+
 test("a removed queued bubble leaves at once and comes back only when the host refuses", async ({ page }) => {
   const removals: { id: string; forward: () => void; refuse: () => void }[] = [];
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {

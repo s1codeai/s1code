@@ -32,6 +32,7 @@ import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { hasImage, itemKey, isProviderFailure } from "./rows";
 import { browserSettings } from "../workbench/browser/state";
+import { isCompactCommand } from "../workbench/compact";
 import { WebLink, WebLinks, outputLinks, webLinks } from "./WebLinks";
 import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -183,12 +184,12 @@ function imageEntries(items: ItemView[]): ImageEntry[] {
 function GalleryImage(props: { target: ImageTarget | null; name: string; area?: { width: number; height: number } }) {
   const { src } = chatImage(() => props.target);
   return (
-    <If when={src()} else={<View class="h-full w-full bg-surface-1" />}>
-      {(url) => (
-        <If when={props.area} else={<Image src={url()} role="image" accessibilityLabel={props.name} class="h-full w-full object-cover" />}>
-          {(area) => <LargeImage src={url()} name={props.name} area={area()} />}
-        </If>
-      )}
+    <If when={props.area} else={
+      <If when={src()} else={<View class="h-full w-full bg-surface-1" />}>
+        {(url) => <Image src={url()} role="image" accessibilityLabel={props.name} class="h-full w-full object-cover" />}
+      </If>
+    }>
+      {(area) => <LargeImage src={src()} name={props.name} area={area()} />}
     </If>
   );
 }
@@ -586,7 +587,7 @@ function HandoffDetails(props: { itemId: string; sameAgent: boolean }) {
       const item = id && lookup(id);
       if (!item || (item.kind === "contextReset" && !scope.item(item.itemId)?.handoffFrom)) break;
       if (item.kind === "editDiff" && paths.size < 3) paths.add(relativePath(item.newPath ?? item.path, rootOf(scope.thread())));
-      if (item.kind === "userMsg" && !item.wake && !item.movedFrom && item.text.trim().toLowerCase() !== "/compact") {
+      if (item.kind === "userMsg" && !item.wake && !item.movedFrom && !isCompactCommand(item.text)) {
         request = scope.item(item.itemId);
         break;
       }

@@ -9,6 +9,7 @@ export type SheetProps = {
   open: boolean;
   side?: "bottom" | "left";
   label: string;
+  sticky?: boolean;
   testID?: string;
   children?: JSX.Element;
   onOpen?: () => void;
@@ -22,7 +23,8 @@ export function Sheet(props: SheetProps) {
       open={props.open}
       side={side()}
       accessibilityLabel={props.label}
-      closeOnSwipe={side() === "bottom"}
+      closeOnBackdropPress={props.sticky !== true}
+      closeOnSwipe={side() === "bottom" && props.sticky !== true}
       grabber={side() === "bottom"}
       grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
       onOpen={props.onOpen}

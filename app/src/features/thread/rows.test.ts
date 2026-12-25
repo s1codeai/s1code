@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
-import { buildRows, createRowProjector, queuedRows } from "./rows";
+import { buildRows, createRowProjector, queuedRows, runsCompactCommand } from "./rows";
 import { activeAnchor, anchorsOf, markOf, messageAt, railMarks } from "./NavRail";
 
 test("updating the live turn retains settled rows and recomputes their boundary gaps only when needed", () => {
@@ -496,18 +496,45 @@ test("a rendered page stays out of the folded work and sits above the final repl
   expect(live.slice(0, 3)).toEqual(["working", "step", "render"]);
 });
 
-test("steers split work in place and keep adjacent messages together", () => {
-  const items = ["userMsg", "execCommand", "agentMsg", "userMsg", "userMsg", "readSearch", "agentMsg"].map((kind, index) =>
-    ({ kind, itemId: String(index), turnId: "t", createdAt: index * 100, status: "completed" } as ItemView));
-  for (const endedAt of [null, 800]) {
-    const rows = buildRows({
-      ids: items.map(i => i.itemId), item: id => items[Number(id)],
-      turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
-    });
-    expect(rows.flatMap(row => row.kind === "bubble" || row.kind === "text" ? [row.itemId] : [])).toEqual(["0", "2", "3", "4", "6"]);
-    expect(rows.filter(row => row.kind === "worked" || row.kind === "working").map(row => row.kind)).toEqual(["worked", endedAt ? "worked" : "working"]);
-    expect(new Set(rows.map(row => row.key)).size).toBe(rows.length);
-  }
+const outline = (rows: ReturnType<typeof buildRows>) => rows.map(row => "itemId" in row ? row.itemId : row.kind);
+
+function turnOf(items: Partial<ItemView>[], turn: Partial<TurnView> = {}) {
+  const views = items.map((item, index) => ({ itemId: String(index), turnId: "t", createdAt: index * 100, status: "completed", ...item } as ItemView));
+  return (endedAt: number | null, open: string[] = []) => buildRows({
+    ids: views.map(item => item.itemId), item: id => views[Number(id)],
+    turns: [{ turnId: "t", startedAt: 0, endedAt, ...turn } as TurnView], isToggled: key => open.includes(key),
+  });
+}
+
+const compacted = { kind: "generic", tool: "context_compaction", text: "" } as const;
+
+test("a steered turn keeps one header while it runs and folds as one when it ends", () => {
+  const rows = turnOf(["userMsg", "execCommand", "agentMsg", "userMsg", "userMsg", "readSearch", "agentMsg"].map(kind => ({ kind } as ItemView)));
+  const live = rows(null), folded = rows(800), opened = rows(800, ["turn:t"]);
+  expect(outline(live)).toEqual(["0", "working", "1", "2", "3", "4", "5", "6", "thinking"]);
+  expect(live[1]).toMatchObject({ key: "turn:t", startedAt: 0 });
+  expect(outline(folded)).toEqual(["0", "worked", "2", "3", "4", "6"]);
+  expect(folded[1]).toMatchObject({ key: "turn:t", durationMs: 800, itemIds: ["1", "5"] });
+  expect(outline(opened)).toEqual(["0", "worked", "1", "2", "3", "4", "5", "6"]);
+  expect(folded.flatMap(row => "footer" in row && row.footer ? [row.itemId] : [])).toEqual(["6"]);
+  for (const list of [live, folded, opened]) expect(new Set(list.map(row => row.key)).size).toBe(list.length);
+});
+
+test("a note the agent kept working after folds with the turn even when a steer follows", () => {
+  const rows = turnOf(["userMsg", "agentMsg", "execCommand", "userMsg", "readSearch", "execCommand", "agentMsg"].map(kind => ({ kind } as ItemView)));
+  expect(outline(rows(800))).toEqual(["0", "worked", "3", "6"]);
+  expect(outline(rows(800, ["turn:t"]))).toEqual(["0", "worked", "1", "2", "3", "explored", "6"]);
+});
+
+test("stopping a steered turn folds all of it and keeps the last words", () => {
+  const rows = turnOf(["userMsg", "agentMsg", "execCommand", "userMsg", "execCommand"].map(kind => ({ kind } as ItemView)), { stopReason: "cancelled" });
+  expect(outline(rows(800))).toEqual(["0", "worked", "1", "3"]);
+  expect(rows(800)[1]).toMatchObject({ key: "turn:t", stopped: true, durationMs: 800, itemIds: ["2", "4"] });
+});
+
+test("a steer is set apart from the steps around it", () => {
+  const rows = turnOf(["userMsg", "execCommand", "userMsg", "execCommand"].map(kind => ({ kind } as ItemView)));
+  expect(rows(null).map(row => [row.kind, row.gap])).toEqual([["bubble", 0], ["working", 0], ["step", 4], ["bubble", 16], ["step", 0]]);
 });
 
 test("settling or folding a turn never relocates a caption, page, image, or sent message", () => {
@@ -559,6 +586,45 @@ test("a compaction the agent starts on its own shows its progress inside the tur
     turns: [{ turnId: "t", startedAt: 0, endedAt: null } as TurnView], isToggled: () => false,
   });
   expect(rows.map(row => row.kind)).toEqual(["bubble", "working", "step"]);
+});
+
+test("a compaction the agent starts on its own folds with the turn it happened in", () => {
+  const rows = turnOf([{ kind: "userMsg", text: "Fix the parser" }, { kind: "execCommand" }, compacted, { kind: "readSearch" }, { kind: "agentMsg" }]);
+  expect(rows(null).map(row => row.kind)).toEqual(["bubble", "working", "step", "rule", "step", "text", "thinking"]);
+  expect(outline(rows(800))).toEqual(["0", "worked", "4"]);
+  expect(rows(800)[1]).toMatchObject({ key: "turn:t", durationMs: 800, itemIds: ["1", "2", "3"] });
+  expect(rows(800, ["turn:t"]).map(row => row.kind)).toEqual(["bubble", "worked", "step", "rule", "step", "text"]);
+});
+
+test("a compaction after the final reply does not fold the reply away", () => {
+  const rows = turnOf([{ kind: "userMsg", text: "Fix the parser" }, { kind: "execCommand" }, { kind: "agentMsg" }, compacted]);
+  expect(outline(rows(800))).toEqual(["0", "worked", "2"]);
+  expect(rows(800).at(-1)).toMatchObject({ footer: { itemId: "2", endedAt: 800 } });
+  expect(rows(800, ["turn:t"]).map(row => row.kind)).toEqual(["bubble", "worked", "step", "text", "rule"]);
+});
+
+test("a request recorded in the turn of a compact command keeps its own header and fold", () => {
+  const rows = turnOf([{ kind: "userMsg", text: "/compact" }, compacted, { kind: "userMsg", text: "Fix the parser" }, { kind: "execCommand" }, { kind: "agentMsg" }]);
+  expect(rows(null).map(row => row.kind)).toEqual(["rule", "bubble", "working", "step", "text", "thinking"]);
+  expect(rows(800).map(row => [row.kind, row.key])).toEqual([["rule", "bubble:0"], ["bubble", "bubble:2"], ["worked", "turn:t"], ["text", "text:4"]]);
+});
+
+test("a stopped compact command shows only that it stopped", () => {
+  const rows = turnOf([{ kind: "userMsg", text: "/compact" }, { ...compacted, status: "cancelled" }], { stopReason: "cancelled" });
+  expect(rows(800).map(row => [row.kind, row.key])).toEqual([["step", "bubble:0"]]);
+});
+
+test("only a running compact command keeps later messages out of its turn", () => {
+  const runs = (items: Partial<ItemView>[], endedAt: number | null = null) => {
+    const views = items.map((item, index) => ({ itemId: String(index), turnId: "t", ...item } as ItemView));
+    return runsCompactCommand({ ids: views.map(item => item.itemId), item: id => views[Number(id)], turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView] });
+  };
+  const command = { kind: "userMsg", text: "/compact" } as const;
+  expect(runs([command])).toBe(true);
+  expect(runs([command, compacted, { kind: "userMsg", text: "Not received yet", turnId: "" }])).toBe(true);
+  expect(runs([command, compacted], 100)).toBe(false);
+  expect(runs([{ ...command, turnId: "earlier" }, { kind: "userMsg", text: "Fix the parser" }, compacted])).toBe(false);
+  expect(runs([{ ...command, attachments: [{} as ItemView["attachments"][number]] }])).toBe(false);
 });
 
 test("manual compression has one progress line before the provider reports it", () => {

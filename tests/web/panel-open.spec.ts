@@ -46,7 +46,6 @@ for (const dirty of [false, true]) {
       await page.getByTestId("toggle-workbench").click();
       await page.getByTestId("launch-changes").click();
       await expect(action).toHaveAccessibleName("Loading Git actions…");
-      await page.getByTestId("toggle-details").click();
     }
     await page.getByTestId("tools-expand").click();
     const changes = page.getByTestId("tools-row-changes");
@@ -480,7 +479,7 @@ test("an open agent page follows installs and sign-ins that happen elsewhere", a
   expect(checks).toBe(1);
   await expect(id("provider-fix-grok")).toHaveText("Install");
   await comeBackWith(grok(true, "unauthenticated"));
-  await expect(id("provider-fix-grok")).toHaveText("Sign in");
+  await expect(id("provider-fix-grok")).toHaveAccessibleName("Sign in");
   await id("provider-fix-grok").click();
   await expect(id("provider-account")).toContainText("Sign-in didn't finish");
   await comeBackWith(grok(true, "authenticated"));

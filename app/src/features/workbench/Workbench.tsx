@@ -54,7 +54,7 @@ import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
 import { PullRequestPanel } from "./PullRequestPanel";
-import { ThreadTools, WorkbenchToggle } from "./DetailsCard";
+import { WorkbenchToggle } from "./DetailsCard";
 import { CrewPanel } from "./AgentCrew";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
@@ -217,7 +217,7 @@ function LaunchItems(props: { testPrefix: string }) {
   );
 }
 
-function Strip(props: { overlay: boolean }) {
+function Strip() {
   return (
     <View class="shrink-0 border-b border-line-1">
       <TitleBar left={isNarrow() || (workbenchIsMaximized() && sidebarCollapsed())} right>
@@ -261,9 +261,7 @@ function Strip(props: { overlay: boolean }) {
           onPress={toggleWorkbenchMaximized}
           testID="maximize-workbench"
         />
-        <If when={props.overlay || workbenchIsMaximized() ? currentThread() : undefined} else={<WorkbenchToggle />}>
-          {(thread) => <ThreadTools thread={thread()} width={0} workbenchToggle />}
-        </If>
+        <WorkbenchToggle />
         </ControlRow>
       </TitleBar>
     </View>
@@ -394,7 +392,7 @@ function trackLinkedTargets() {
   });
 }
 
-export function Workbench(props: { overlay?: boolean }) {
+export function Workbench() {
   trackLinkedTargets();
   keymap.bind(shortcuts.close, () => {
     if (cancelReviewConfirmation() || browserEscape()) return;
@@ -404,7 +402,7 @@ export function Workbench(props: { overlay?: boolean }) {
   const width = signal(540);
   return (
     <View testID="workbench" class="w-full flex-col bg-background" classList={{ "min-h-0 flex-1": !paneFor(activeWorkbenchPane()) }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <Strip overlay={props.overlay === true} />
+      <Strip />
       <If when={activeWorkbenchPane()} else={<Launcher />}>
         {(pane) => (
           <>

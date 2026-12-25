@@ -10,7 +10,7 @@ import { contextThread } from "./links";
 import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
-import { agentOf, isOnline, isRelayed } from "../../store/session";
+import { isOnline } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { report, reportAsync } from "../../shared/feedback";
 import { offerUndo } from "../../shared/notices";
@@ -40,6 +40,7 @@ import { BrowserReference, webLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { EditComposer, QueuedComposer } from "../composer/EditComposer";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { isCompactCommand } from "../workbench/compact";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { formatStamp } from "../../i18n/format";
 import { prefs } from "../settings/prefs";
@@ -311,11 +312,8 @@ export function QueuedBubble(props: { itemId: string }) {
   const thread = scope.thread;
   const online = () => isOnline(scope.envId() ?? "");
   const busy = () => thread()?.busy === true;
-  const canSteer = () => {
-    const current = thread();
-    return current?.status === "running" && !isRelayed(current) && agentOf(current.agentId, current.envId)?.capabilities.steer
-      && value()?.text.trim().toLowerCase() !== "/compact";
-  };
+  const compacts = () => isCompactCommand(value()?.text ?? "");
+  const canSteer = () => thread()?.status === "running" && scope.steerable() && !compacts();
   const act = task(async (action: QueueAction) => {
     const target = scope.selection();
     const itemId = props.itemId;
@@ -333,7 +331,7 @@ export function QueuedBubble(props: { itemId: string }) {
   });
   const invalid = () => {
     const text = edit()?.trim() ?? "";
-    return !text || sideQuestion(text) !== null || isClearCommand(text) || text.toLowerCase() === "/compact";
+    return !text || sideQuestion(text) !== null || isClearCommand(text) || isCompactCommand(text);
   };
   watch(() => props.itemId, () => edit.set(undefined));
   const disabled = () => !online() || act.busy();
@@ -363,7 +361,7 @@ export function QueuedBubble(props: { itemId: string }) {
               <IconButton testID={scopedTestId(scope, "queue-send")} icon={busy() ? "steer" : "arrow-up"} tip={{ placement: "bottom" }}
                 label={busy() ? t("composer.steerMessage") : t("composer.send")} disabled={disabled()} onPress={() => void act(busy() ? "steer" : "send")} />
             </If>
-            <If when={value()?.text && value()?.text.trim().toLowerCase() !== "/compact"}>
+            <If when={value()?.text && !compacts()}>
               <IconButton testID={scopedTestId(scope, "queue-edit")} icon="rename" tip={{ placement: "bottom" }}
                 label={t("queue.edit")} disabled={disabled()} onPress={() => edit.set(value()?.text)} />
             </If>

@@ -386,8 +386,22 @@ const HOMES: &[Home] = &[
         fix: "open and resolve workbench tabs through shared/panes",
     },
     Home {
+        name: "outside-press",
+        pattern: r"\b(?:onPressOutside|closeOnPressOutside|closeOnBackdropPress)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/thread/QuotableText.tsx",
+            "app/src/features/workbench/DetailsCard.tsx",
+            "app/src/ui/Dialog.tsx",
+            "app/src/ui/Sheet.tsx",
+        ],
+        fix: "follow the closing rules in docs/FRONTEND.md §8.1: Popover and Menu close on an outside press, Dialog takes `sticky`, and panels stay until their own control closes them",
+    },
+    Home {
         name: "thread-tools",
-        pattern: r"\bfunction\s+(?:expandSummary|toggleThreadWorkbench|toggleDetails|revealContext|expandTools|collapseTools)\b",
+        pattern: r"\bfunction\s+(?:expandSummary|toggleThreadWorkbench|toggleDetails|expandTools|collapseTools)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
@@ -564,6 +578,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/ui/Popover.tsx"],
         fix: "use the shared Popover so a nested menu stays above its parent on macOS",
+    },
+    Home {
+        name: "compact-command",
+        pattern: r#"[=!]==? ?["'`]/compact["'`]"#,
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/compact.ts"],
+        fix: "tell a compact command apart with isCompactCommand from app/src/features/workbench/compact.ts",
     },
     Home {
         name: "press-feedback",
@@ -1984,6 +2007,11 @@ mod tests {
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
             (
+                "compact-command",
+                "text.trim().toLowerCase() === \"/compact\"",
+                "{ name: \"compact\", token: \"/compact\" }",
+            ),
+            (
                 "terminal-stream",
                 "function pendingTerminalInput(env) {}",
                 "const input = pendingTerminalInput(env)",
@@ -2392,6 +2420,11 @@ mod tests {
                 "visual-capture",
                 "try { await app.screenshot(path); } catch {}",
                 "await app.screenshot(path);",
+            ),
+            (
+                "outside-press",
+                "<Overlay onPressOutside={closeEverything}>",
+                "<Popover onOpenChange={open.set}>",
             ),
         ] {
             let rule = HOMES.iter().find(|home| home.name == name).unwrap();

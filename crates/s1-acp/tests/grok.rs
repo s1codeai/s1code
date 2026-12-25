@@ -817,6 +817,54 @@ async fn a_command_sent_while_grok_works_waits_for_its_own_turn() {
 }
 
 #[tokio::test]
+async fn text_written_after_a_message_joins_the_turn_is_a_part_of_its_own() {
+    let (mut agent, writer, reader) = pipe();
+    let said = |text: &str| {
+        json!({"method": "session/update", "params": {"sessionId": "s-1", "update": {
+            "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}
+        }}})
+    };
+    let server = tokio::spawn(async move {
+        greet(&mut agent, &hello("x.2"), &json!("s-1")).await;
+        let mut agent = Scripted { agent };
+        agent.answer("session/set_mode", json!({})).await;
+        agent.answer("session/set_model", json!({})).await;
+        let prompt = agent.agent.read().await;
+        agent.agent.write(&said("The parser is fixed.")).await;
+        agent
+            .answer("_x.ai/interject", json!({"result": {"status": "queued"}}))
+            .await;
+        agent.agent.write(&said("The tests pass too.")).await;
+        respond(&mut agent.agent, &prompt, json!({"stopReason": "end_turn"})).await;
+    });
+    let config = SessionConfig::new("t-1", "/workspace", "grok");
+    let mut handle = session::start_io(AcpProfile::grok(), config, writer, reader)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("go"));
+    let mut events = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Text { .. })
+    })
+    .await;
+    handle.send(DriverCommand::prompt("and the tests"));
+    events.extend(until(&mut handle, turn_ended).await);
+    let mut parts = vec![String::new()];
+    for event in &events {
+        match event {
+            DriverEvent::Text { delta, .. } => parts.last_mut().unwrap().push_str(delta),
+            DriverEvent::TextDone {
+                channel: DeltaChannel::Message,
+                ..
+            } => parts.push(String::new()),
+            _ => {}
+        }
+    }
+    assert_eq!(parts, ["The parser is fixed.", "The tests pass too."]);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_message_sent_while_grok_compacts_by_itself_still_joins_the_turn() {
     let (mut agent, writer, reader) = pipe();
     let server = tokio::spawn(async move {

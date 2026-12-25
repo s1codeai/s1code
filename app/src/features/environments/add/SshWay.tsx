@@ -60,7 +60,8 @@ function IdentityQuestion(props: { prompt: SshPromptView }) {
 }
 
 export function sshWay(context: WayContext, start: { host?: string }): WayView {
-  const host = signal((start.host ?? "").replace(/^ssh:\/\//, ""));
+  const given = (start.host ?? "").replace(/^ssh:\/\//, "");
+  const host = signal(given);
   const port = signal("");
   const user = signal("");
   const password = signal("");
@@ -203,6 +204,7 @@ export function sshWay(context: WayContext, start: { host?: string }): WayView {
         disabled={question() ? false : working() || !complete()} buttonRef={(button) => { confirm = button; }} onPress={submit} testID="add-machine-submit" />
     ),
     back: () => started() === null ? undefined : { label: t("common.cancel"), run: stop },
+    holds: () => started() !== null || host() !== given || [user(), port(), password()].some(Boolean),
     submit,
   };
 }

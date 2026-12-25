@@ -64,6 +64,10 @@ impl QueuedMessage {
             && !crate::mcp::wake::is_wake(self)
     }
 
+    pub(crate) fn is_maintenance(&self) -> bool {
+        self.attachments.is_empty() && super::background::maintenance_command(&self.text)
+    }
+
     pub(crate) fn pending_event(&self) -> ThreadEvent {
         ThreadEvent::UserMsg {
             item: self.pending_item(),

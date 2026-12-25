@@ -47,8 +47,8 @@ test("mark ready immediately and merge after confirmation", async () => {
   await app.waitFor("text:Merged");
   await app.waitFor("id:tab-pr >> id:tab-pr-merged");
   await app.waitFor("id:pr-merge", { state: "gone" });
-  expect(app.shows("id:details-links")).toBe(false);
   await app.press("id:close-workbench");
-  await app.waitFor("id:details-links");
+  await app.waitFor("id:toggle-workbench");
+  expect(app.shows("id:details-links")).toBe(true);
   expect(app.shows("id:details-pr-open")).toBe(false);
 }, 30000);

@@ -4,7 +4,7 @@ import { ResultContext } from "../../ui/Result";
 import { batch, cleanup, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
-import { detailsRowVisible, dismissTools, setSectionOpen, temporaryExpanded, temporaryTools, toolPanel, type ToolPanel } from "../../shared/layout";
+import { detailsRowVisible, setSectionOpen, toolPanel, type ToolPanel } from "../../shared/layout";
 import { workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { isOnline, localOnline } from "../../store/session";
@@ -16,7 +16,7 @@ import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
 import { SideVeil } from "../../ui/SideVeil";
-import { TitleBarClearance, titleBarHeight } from "../../ui/TitleBar";
+import { TitleBarClearance } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { floating, type Tone, cardInset } from "../../ui/styles";
 import { Float } from "../../ui/motion";
@@ -36,10 +36,7 @@ import {
   crewShown, blockedReason, type Badge, type Tool, type ToolsState,
 } from "./toolParts";
 import { TOOLS_WIDTH, ToolsPanel } from "./ToolsPanel";
-import {
-  collapseTools, detailsOpen, expandTools, railPinned, toggleDetails, toggleThreadWorkbench,
-  panelCovers, panelDocks, panelExpanded,
-} from "./tools";
+import { collapseTools, detailsOpen, expandTools, panelCovers, panelExpanded, toggleDetails, toggleThreadWorkbench, toolsOffered } from "./tools";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 const EDGE = 8;
@@ -102,17 +99,14 @@ function ToolRail(props: {
   const button = (kind: Tool) => {
     const active = () => !isDirect(kind) && toolPanel() === kind;
     const blocked = () => blockedReason(kind, thread());
-    const tone = (): Tone => {
-      if (active()) return "1";
-      return kind === "location" && !isOnline(thread().envId) ? "warning" : "3";
-    };
+    const tone = (): Tone => kind === "location" && !isOnline(thread().envId) ? "warning" : "3";
     return (
       <RailButton testID={`details-${kind}`} label={[toolLabel(kind, thread()), toolStatus(kind, props.state)].filter(Boolean).join(" · ")}
         hint={blocked() ?? undefined} active={active()} disabled={!!blocked()} expanded={isDirect(kind) ? undefined : toolPanel() === kind}
         tip={toolPanel() === null} register={(view) => props.state.register(kind, view)}
         onLayout={(y) => props.place(kind, y + (isNarrow() ? 0 : RAIL_HEADER))}
         onPress={() => { if (kind !== "crew" || crewShown(props.state) || toolPanel() === "crew") press(kind, thread()); }}>
-        <Glyph kind={kind} thread={thread()} tone={tone()} hover={!active()} />
+        <Glyph kind={kind} thread={thread()} tone={tone()} />
         <Marker badge={toolBadge(kind, props.state)} testID={`details-${kind}-badge`} />
       </RailButton>
     );
@@ -153,14 +147,12 @@ export function WorkbenchToggle() {
   );
 }
 
-export function ToolsVeil(props: { active: boolean; over: "chat" | "workbench" }) {
+export function ToolsVeil(props: { active: boolean; width: number }) {
   const resultPane = ResultContext();
-  const flush = () => props.over === "workbench";
-  return <SideVeil testID={`tools-veil-${props.over}`} shown={props.active && panelCovers() && !resultPane?.reading()}
-    right={flush() ? 0 : EDGE} width={TOOLS_WIDTH + EDGE + (flush() ? EDGE : 0)} top={flush() ? titleBarHeight() + 1 : undefined} />;
+  return <SideVeil testID="tools-veil" shown={props.active && panelCovers(props.width) && !resultPane?.reading()} right={EDGE} width={TOOLS_WIDTH + EDGE} />;
 }
 
-export function ThreadTools(props: { thread: ThreadView; width: number; room?: number; workbenchToggle: boolean }) {
+export function ThreadTools(props: { thread: ThreadView; width: number; room: number }) {
   const resultPane = ResultContext();
   watch(() => localOnline() && props.thread.threadId, (ready) => { if (ready) void loadEditors(); });
   const crew = computed(() => crewStatus(props.thread));
@@ -169,14 +161,15 @@ export function ThreadTools(props: { thread: ThreadView; width: number; room?: n
   const online = () => isOnline(props.thread.envId);
   const height = () => Math.max(96, windowSize().height - WINDOW_RESERVE);
   const expanded = () => panelExpanded(props.width);
-  const panelHeight = () => panelCovers() && props.room ? Math.max(96, Math.min(height(), props.room - STAGE_TOP - shelfHeight)) : height();
+  const covers = () => panelCovers(props.width);
+  const panelHeight = () => covers() && props.room ? Math.max(96, Math.min(height(), props.room - STAGE_TOP - shelfHeight)) : height();
   const offsets = signal<Partial<Record<Tool, number>>>({});
   const cardHeights = signal<Partial<Record<ToolPanel, number>>>({});
   const refs = new Map<Tool, ViewRef>();
   const swapped = signal(false);
   const clearance = TitleBarClearance();
   let anchor: ViewRef | undefined;
-  let summon: ViewRef | undefined;
+  let toggle: ViewRef | undefined;
   let cardFocused = false;
   let toolsFocused = false;
   const state: ToolsState = {
@@ -215,30 +208,30 @@ export function ThreadTools(props: { thread: ThreadView; width: number; room?: n
   });
   const togglePanel = () => batch(() => {
     swapped.set(true);
-    if (expanded()) return collapseTools();
+    if (expanded()) return collapseTools(props.width);
     const carried = toolPanel();
-    expandTools(panelDocks(props.width) && !temporaryTools(), carried ? [carried, ...attention()] : attention());
+    expandTools(props.width, carried ? [carried, ...attention()] : attention());
   });
-  const summonRail = () => {
+  const switchTools = () => {
     summoned = !detailsOpen();
     toggleDetails();
   };
   const shown = () => detailsOpen() && !resultPane?.reading();
   watch(shown, () => { toolsFocused = false; });
   const card = () => expanded() ? null : toolPanel();
-  const dismissible = () => temporaryTools() || temporaryExpanded() || card() !== null;
+  const closeCard = () => toolPanel.set(null);
   const cancel = () => {
     if (cancelReviewConfirmation()) return;
-    const kind = toolPanel();
-    if (kind && !expanded()) {
+    const kind = card();
+    if (kind) {
       const back = cardFocused;
-      toolPanel.set(null);
+      closeCard();
       if (back) refs.get(kind)?.focus();
-    } else if (temporaryTools() || temporaryExpanded()) {
+    } else {
       const back = toolsFocused;
-      dismissTools();
-      if (back) summon?.focus();
-    } else toolPanel.set(null);
+      collapseTools(props.width);
+      if (back) toggle?.focus();
+    }
   };
   const cards = () => {
     const kind = card();
@@ -269,21 +262,20 @@ export function ThreadTools(props: { thread: ThreadView; width: number; room?: n
     <View ref={(view) => { anchor = view; }} class="shrink-0 flex-row items-center"
       style={{ marginRight: -clearance.right(), paddingRight: clearance.right() }}>
       <GitActionDialogs controls={git} />
-      <If when={!railPinned()}>
-        <View class="relative">
-          <IconButton icon="details" label={detailsOpen() ? t("details.hide") : t("details.show")} buttonRef={(view) => { summon = view; }}
-            tip={{ shortcut: shortcuts.details }} selected={detailsOpen()} onPress={summonRail} testID="toggle-details" />
-          <Marker badge={alert()} testID="details-alert" />
-        </View>
-      </If>
-      <If when={props.workbenchToggle}>
-        <WorkbenchToggle />
+      <If when={workbenchOpen()} else={<WorkbenchToggle />}>
+        <If when={toolsOffered()}>
+          <View class="relative">
+            <IconButton icon="details" label={detailsOpen() ? t("details.hide") : t("details.show")}
+              tip={{ shortcut: shortcuts.details }} held={detailsOpen()} onPress={switchTools} testID="toggle-details" />
+            <Marker badge={alert()} testID="details-alert" />
+          </View>
+        </If>
       </If>
       <If when={shown()}>
         <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE} style={{ pointerEvents: "box-none" }}
           onPosition={({ bounds }) => toolsBounds.set(bounds)}
-          onPressOutside={dismissible() && !dialogShown() ? dismissTools : undefined}
-          onCancel={dismissible() || toolPanel() ? cancel : undefined}>
+          onPressOutside={card() && !dialogShown() ? closeCard : undefined}
+          onCancel={card() || covers() ? cancel : undefined}>
           <ThreadGit.Provider value={git}>
             <Float enter={arrives()} pressThrough>
               <View testID="tools-stage" class="items-end"
@@ -293,10 +285,11 @@ export function ThreadTools(props: { thread: ThreadView; width: number; room?: n
                   <View class="absolute right-0 top-1 z-10">
                     <ContextMenu trigger={
                       <RailButton testID={expanded() ? "tools-collapse" : "tools-expand"} label={expanded() ? t("tools.collapse") : t("tools.expand")}
-                        active={false} tip={toolPanel() === null && !swapped()} expanded={expanded()} onPress={togglePanel} onLeave={() => swapped.set(false)}>
+                        active={false} tip={toolPanel() === null && !swapped()} expanded={expanded()} register={(view) => { toggle = view; }}
+                        onPress={togglePanel} onLeave={() => swapped.set(false)}>
                         <Icon name={expanded() ? "rail-collapse" : "rail-expand"} size={16} tone="3" hoverTone="1" />
                       </RailButton>
-                    } onOpenChange={(open) => { if (open) toolPanel.set(null); }}>
+                    } onOpenChange={(open) => { if (open) closeCard(); }}>
                       <RowsMenu />
                     </ContextMenu>
                   </View>
@@ -307,14 +300,14 @@ export function ThreadTools(props: { thread: ThreadView; width: number; room?: n
                   </View>
                 </If>
                 <If when={!expanded()}>
-                  <ToolRail state={state} maxHeight={height()} close={() => toolPanel.set(null)} place={place} />
+                  <ToolRail state={state} maxHeight={height()} close={closeCard} place={place} />
                 </If>
               </View>
             </Float>
             <Each of={cards()} key={(kind) => kind}>
               {(kind) => (
                 <If when={!isNarrow()} else={
-                  <Sheet open label={toolLabel(kind(), props.thread)} onOpenChange={(open) => { if (!open) toolPanel.set(null); }}>{panel(kind())}</Sheet>
+                  <Sheet open label={toolLabel(kind(), props.thread)} onOpenChange={(open) => { if (!open) closeCard(); }}>{panel(kind())}</Sheet>
                 }>
                   <If when={cardAnchor(kind())}>
                     {(at) => (
