@@ -5,7 +5,7 @@ import { sustained, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
 import { currentThread, currentTurns } from "../../store/selection";
-import type { FailureCode, GitFileStatus, ThreadView } from "../../store/types";
+import type { FailureCode, GitDiffView, GitFileStatus, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
@@ -22,11 +22,11 @@ import {
   baseFor, baseHint, commit, diffError, diffOffline, diffRequest, displayedDiffKey, displayedPlace,
   emptyText, firstLoadFinished, fromHunks, hasCheckpoints, history, largeFiles, load, loadLargeHere,
   loaded, loadedAt, loading, loadMenus, panelTurns, refs, requestDiffScope, retainDisplayedDiff, scope, scopeLabel, selectDiffBase,
-  selectionFallback, totals, tree, turnId, validateDiffSelection,
+  selectionFallback, totals, turnId, validateDiffSelection,
 } from "./diff";
 import { availableCheckout, summaryOf } from "./git";
 import { GitActions } from "./GitActions";
-import { DiffFileList, DiffSkeleton, fileSelectionRecord, patchFiles, useDiffFiles, type FileSelection, type PaneFile } from "./DiffFiles";
+import { DiffFileList, DiffSkeleton, fileSelectionRecord, keepUnchanged, patchFiles, useDiffFiles, type FileSelection, type PaneFile } from "./DiffFiles";
 import { diffPrefs } from "../../shared/diffPrefs";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "./DiffOptions";
 import { diffChunkPath, patchChunks } from "./patch";
@@ -117,9 +117,12 @@ const statuses: Record<GitFileStatus, PaneFile["status"]> = {
   added: "added", deleted: "deleted", modified: "modified", renamed: "renamed", untracked: "added", conflicted: "modified",
 };
 
-const files = computed((): PaneFile[] => {
+const files = computed<PaneFile[]>((last: PaneFile[] | undefined) => {
   const result = loaded();
-  if (!result) return [];
+  return result ? keepUnchanged(paneFiles(result), last) : [];
+});
+
+function paneFiles(result: GitDiffView): PaneFile[] {
   if (!result.files.length) return patchFiles(result.patch);
   const patches = new Map(patchChunks(result.patch).map((patch) => [diffChunkPath(patch), patch]));
   return result.files.flatMap((file) => {
@@ -129,7 +132,7 @@ const files = computed((): PaneFile[] => {
     if (!patch && !file.tooLarge && !file.binary && !file.additions && !file.deletions) return [];
     return [{ path: file.path, patch, status, added: file.additions, deleted: file.deletions, tooLarge: file.tooLarge }];
   });
-});
+}
 
 function LargeFileRow(props: { file: PaneFile }) {
   const state = () => largeFiles().get(props.file.path)?.kind;
@@ -249,11 +252,10 @@ export function DiffPanel(props: { width: number }) {
   cleanup(clearSelectedFile);
 
   const { mode: layoutMode, commands: layout } = diffLayout(minimumWidth, diffOffline);
-  const { items: options, tree: treeCommand } = diffOptions({
-    empty: () => !files().length, allClosed: view.allClosed, whitespaceLocked: fromHunks,
+  const { items: options, tree: treeCommand, panel: treePanel } = diffOptions({
+    narrow: minimumWidth, empty: () => !files().length, allClosed: view.allClosed, whitespaceLocked: fromHunks,
     closeAll: (all) => changeCollapsed(() => ({ all, paths: new Map() })),
   });
-  const showTree = () => tree().tree && files().length > 0;
   const refreshCommand = { shortcut: shortcuts.refreshDiff, disabled: () => diffOffline() || !diffRequest(), run: refresh };
   bindDiffCommands([...layout, ...options, refreshCommand]);
 
@@ -292,7 +294,7 @@ export function DiffPanel(props: { width: number }) {
           </If>
           <DiffOptionsMenu layout={layout} items={options} />
           <IconButton icon="file-tree" size="small" label={treeCommand.label()} disabled={treeCommand.disabled?.()}
-            selected={showTree()} onPress={treeCommand.run} testID={treeCommand.id} />
+            selected={treePanel().shown} onPress={treeCommand.run} testID={treeCommand.id} />
           <GitActions thread={thread()} disabled={!firstLoadFinished()} compact={props.width < 520} />
         </PanelBar>}
       </If>
@@ -318,7 +320,7 @@ export function DiffPanel(props: { width: number }) {
         }>
           <If when={loaded()?.truncated}><PanelNote text={t("diff.truncated")} /></If>
           <DiffFileList testID="workbench-diff" state={view} split={layoutMode() === "split"} wrap={diffPrefs().wrapLines} colorScheme={diffPrefs().colorScheme}
-            tree={{ shown: showTree(), overlay: minimumWidth(), toggle: treeCommand.run }} selection={range()} onSelection={select}
+            tree={treePanel()} selection={range()} onSelection={select}
             onOpen={(path) => openFileInWorkbench(path)} large={(file) => <LargeFileRow file={file} />} />
         </If>
       </If>

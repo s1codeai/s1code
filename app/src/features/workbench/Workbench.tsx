@@ -65,6 +65,7 @@ import { PullRequestDetail } from "../forge/PullRequestDetail";
 import { pullRequestTarget, reviewEntryKey } from "../forge/targets";
 import { openForgePage } from "../shell/navigation";
 import { shortcuts } from "../../shared/shortcuts";
+import { workbenchWidthValue } from "../../shared/layout";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 function filePane(pane: WorkbenchPane) {
@@ -399,7 +400,7 @@ export function Workbench() {
     if (workbenchIsMaximized()) toggleWorkbenchMaximized();
     else hideWorkbench();
   }, { when: "notEditing" });
-  const width = signal(540);
+  const width = signal(workbenchWidthValue());
   return (
     <View testID="workbench" class="w-full flex-col bg-background" classList={{ "min-h-0 flex-1": !paneFor(activeWorkbenchPane()) }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <Strip />

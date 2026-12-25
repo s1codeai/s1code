@@ -1,5 +1,6 @@
-import { keymap } from "nsh";
+import { computed, keymap, signal } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
 import { searchOpen } from "../../shared/dialogs";
 import { diffPrefs, setDiffPrefs } from "../../shared/diffPrefs";
 import { persist } from "../../shared/feedback";
@@ -20,6 +21,8 @@ export type DiffCommand = {
 };
 
 export const widePane = 720;
+
+export type DiffTree = { mounted: boolean; shown: boolean; overlay: boolean; toggle: () => void };
 
 const layoutModes: DiffLayout[] = ["stacked", "split"];
 const layoutLabels: Record<DiffLayout, () => string> = {
@@ -46,26 +49,43 @@ export function diffLayout(narrow: () => boolean, offline: () => boolean) {
   return { mode, commands };
 }
 
+function diffTree(narrow: () => boolean, empty: () => boolean): () => DiffTree {
+  const overCode = signal(false);
+  watch(narrow, () => overCode.set(false));
+  const toggle = () => {
+    if (!narrow()) return tree.set({ tree: !tree().tree });
+    if (!overCode()) tree.set({ tree: true });
+    overCode.set(!overCode());
+  };
+  const open = () => tree().tree && !empty();
+  const shown = () => open() && (!narrow() || overCode());
+  const mounted = computed<boolean>((last: boolean | undefined) => open() && (shown() || last === true));
+  return () => ({ mounted: mounted(), shown: shown(), overlay: narrow(), toggle });
+}
+
 export function diffOptions(source: {
+  narrow: () => boolean;
   empty: () => boolean;
   allClosed: () => boolean;
   closeAll: (closed: boolean) => void;
   whitespaceLocked?: () => boolean;
-}): { items: DiffCommand[]; tree: DiffCommand } {
+}): { items: DiffCommand[]; tree: DiffCommand; panel: () => DiffTree } {
+  const panel = diffTree(source.narrow, source.empty);
   const wrap = () => diffPrefs().wrapLines;
   const whitespace = () => diffPrefs().ignoreWhitespace;
   const locked = () => source.whitespaceLocked?.() === true;
   const treeCommand: DiffCommand = {
     id: "diff-tree-toggle",
-    label: () => tree().tree ? t("diff.hideTree") : t("diff.showTree"),
+    label: () => panel().shown ? t("diff.hideTree") : t("diff.showTree"),
     menuLabel: () => t("diff.fileTree"),
     shortcut: shortcuts.diffTree,
-    selected: () => tree().tree,
+    selected: () => panel().shown,
     disabled: source.empty,
-    run: () => tree.set({ tree: !tree().tree }),
+    run: () => panel().toggle(),
   };
   return {
     tree: treeCommand,
+    panel,
     items: [
       { id: "diff-wrap", label: () => t("diff.wrap"), shortcut: shortcuts.diffWrap, selected: wrap,
         run: () => persist(setDiffPrefs({ wrapLines: !wrap() })) },

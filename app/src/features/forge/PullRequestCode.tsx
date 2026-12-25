@@ -14,7 +14,6 @@ import { fieldFocus, insetCard, textFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 import { diffPrefs } from "../../shared/diffPrefs";
-import { tree } from "../workbench/diff";
 import { DiffFileList, fileSelectionRecord, patchFiles, useDiffFiles, type DiffNote, type FileSelection } from "../workbench/DiffFiles";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "../workbench/DiffOptions";
 import { isTestPath } from "./diffLines";
@@ -225,8 +224,8 @@ export function PullRequestCode(props: CodeProps) {
   </If>;
   const narrow = () => props.width < widePane;
   const { mode, commands: layout } = diffLayout(narrow, () => false);
-  const { items, tree: treeCommand } = diffOptions({
-    empty: () => !files().length, allClosed: view.allClosed, closeAll: (all) => folds.set({ all, paths: new Map() }),
+  const { items, tree: treeCommand, panel: treePanel } = diffOptions({
+    narrow, empty: () => !files().length, allClosed: view.allClosed, closeAll: (all) => folds.set({ all, paths: new Map() }),
   });
   const options = [...items, {
     id: "pr-hide-tests", label: () => t("review.hideTests"), selected: () => hideTests(), run: () => hideTests.update((value) => !value),
@@ -251,7 +250,7 @@ export function PullRequestCode(props: CodeProps) {
         <View class="pr-1"><Txt tone="3" size="small" tabular>{t("review.viewedCount", { count: viewedTotal(), total: files().length })}</Txt></View>
       </If>
       <DiffOptionsMenu layout={layout} items={options} />
-      <IconButton icon="file-tree" label={treeCommand.label()} selected={tree().tree && files().length > 0}
+      <IconButton icon="file-tree" label={treeCommand.label()} selected={treePanel().shown}
         disabled={!files().length} testID="pr-code-files" onPress={treeCommand.run} />
     </PanelBar>
     <If when={jump()}>
@@ -270,7 +269,7 @@ export function PullRequestCode(props: CodeProps) {
         colorScheme={diffPrefs().colorScheme} selection={anchor()} bottomInset={props.bottomInset}
         onSelection={(range) => { if (canComment()) anchor.set(range); }} addLabel={canComment() ? t("review.addLineComment") : undefined}
         notes={(path) => notes().get(path) ?? []} trailing={(file) => checkbox(file.path)}
-        tree={{ shown: tree().tree, overlay: narrow(), toggle: treeCommand.run }} />
+        tree={treePanel()} />
     </If>
   </View>;
 }

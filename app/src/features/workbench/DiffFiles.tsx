@@ -21,6 +21,7 @@ import type { DiffColorScheme } from "../../store/types";
 import { diffLines } from "../forge/diffLines";
 import { baseName } from "../thread/paths";
 import { fileMarks, DiffFileTree } from "./DiffFileTree";
+import type { DiffTree } from "./DiffOptions";
 import { diffSelection, type SelectionRecord } from "./selection";
 import { diffChunkPath, hunkGaps, patchChunks, patchLineTotals } from "./patch";
 
@@ -30,6 +31,7 @@ export type DiffNote = { id: string; side: DiffLineRange["side"]; line: number; 
 
 const row = `${control[28].height} w-full min-w-0 flex-row items-center gap-1 pl-3 pr-3.5`;
 const treeRail = 180;
+const treeOverlay = 220;
 const headerHeight = 28;
 const lineHeight = 20;
 
@@ -64,7 +66,26 @@ function estimatedHeight(patch: string) {
   return Math.max(1, lines) * lineHeight;
 }
 
-const rowKey = (entry: { file: PaneFile; kind: "header" | "body" }) => `${entry.kind}:${entry.file.path}`;
+const rowKey = (entry: FileRow) => `${entry.kind}:${entry.file.path}`;
+
+export function keepUnchanged(next: PaneFile[], last: PaneFile[] | undefined): PaneFile[] {
+  if (!last?.length) return next;
+  const before = new Map(last.map((file) => [file.path, file]));
+  return next.map((file) => {
+    const old = before.get(file.path);
+    return old && old.patch === file.patch && old.status === file.status && old.added === file.added
+      && old.deleted === file.deleted && old.tooLarge === file.tooLarge ? old : file;
+  });
+}
+
+type FileRow = { file: PaneFile; kind: "header" | "body" };
+const fileRows = new WeakMap<PaneFile, { header: FileRow; body: FileRow }>();
+
+function rowsOf(file: PaneFile) {
+  let made = fileRows.get(file);
+  if (!made) fileRows.set(file, made = { header: { file, kind: "header" }, body: { file, kind: "body" } });
+  return made;
+}
 
 const hasBody = (file: PaneFile) => file.tooLarge === true || file.patch.includes("\n@@ ");
 
@@ -77,8 +98,10 @@ export function useDiffFiles(files: () => PaneFile[], fold: {
   const viewportHeight = signal(640);
   const reveal = pending();
   const closed = computed(() => new Set(files().flatMap((file, index) => !hasBody(file) || fold.closed(file, index) ? [file.path] : [])));
-  const rows = computed(() => files().flatMap((file): { file: PaneFile; kind: "header" | "body" }[] =>
-    closed().has(file.path) ? [{ file, kind: "header" }] : [{ file, kind: "header" }, { file, kind: "body" }]));
+  const rows = computed(() => files().flatMap((file) => {
+    const { header, body } = rowsOf(file);
+    return closed().has(file.path) ? [header] : [header, body];
+  }));
   const kept = keptList(list, fold.place, () => rows().map(rowKey));
   const filePlace = (path: string) => JSON.stringify([fold.place(), path]);
   const sticky = computed(() => rows().flatMap((entry, index) => entry.kind === "header" ? [index] : []));
@@ -260,20 +283,33 @@ function DiffCode(props: CodeLook & CodeMarks & { file: PaneFile; viewportHeight
 export function DiffFileList(props: CodeLook & CodeMarks & {
   state: DiffFilesState;
   testID: string;
-  tree: { shown: boolean; overlay: boolean; toggle: () => void };
+  tree: DiffTree;
   onOpen?: (path: string) => void;
   large?: (file: PaneFile) => JSX.Element;
   trailing?: (file: PaneFile) => JSX.Element;
   bottomInset?: number;
 }) {
   const state = props.state;
-  const pickTree = (path: string) => state.reveal(path);
-  const treePlace = () => `tree:${state.place()}`;
+  const overCode = () => props.tree.shown && props.tree.overlay;
+  const pickTree = (path: string) => {
+    if (overCode()) props.tree.toggle();
+    state.reveal(path);
+  };
   return (
     <View class="relative min-h-0 min-w-0 flex-1 flex-row">
-      <If when={props.tree.shown && !props.tree.overlay}>
-        <View class="shrink-0 border-r border-line-1" style={{ width: treeRail }}>
-          <DiffFileTree files={state.files()} onPick={pickTree} accessory={props.trailing} place={treePlace()} />
+      <If when={props.tree.mounted}>
+        <View class="border-r border-line-1" style={{ width: props.tree.overlay ? treeOverlay : treeRail }}
+          testID={props.tree.overlay ? "diff-tree-overlay" : "diff-tree-rail"} classList={{
+            hidden: !props.tree.shown, "shrink-0": !props.tree.overlay,
+            "absolute inset-y-0 left-0 z-20 bg-raised shadow-lg": props.tree.overlay,
+          }}>
+          <If when={props.tree.overlay}>
+            <View class="h-9 flex-row items-center justify-between pl-4 pr-2.5">
+              <Txt size="small" tone="3">{tn("diff.files", state.files().length)}</Txt>
+              <IconButton icon="close" size="small" label={t("common.close")} onPress={props.tree.toggle} />
+            </View>
+          </If>
+          <DiffFileTree files={state.files()} onPick={pickTree} accessory={props.trailing} place={`tree:${state.place()}`} />
         </View>
       </If>
       <List ref={state.list.set} testID={props.testID} each={state.rows()} keyExtractor={rowKey} onScroll={state.scrolled}
@@ -293,18 +329,11 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
             trailing={props.trailing?.(entry().file)} />
         </If>}
       </List>
-      <If when={props.tree.shown && props.tree.overlay}>
-        <View class="absolute inset-0">
+      <If when={overCode()}>
+        <View class="absolute inset-0 z-10">
           <Pressable shape="fill" label={t("diff.hideTree")} onPress={props.tree.toggle}>
             <View class="flex-1 bg-ink/10" />
           </Pressable>
-        </View>
-        <View class="absolute inset-y-0 left-0 w-55 border-r border-line-1 bg-raised shadow-lg" testID="diff-tree-overlay">
-          <View class="h-9 flex-row items-center justify-between pl-4 pr-2.5">
-            <Txt size="small" tone="3">{tn("diff.files", state.files().length)}</Txt>
-            <IconButton icon="close" size="small" label={t("common.close")} onPress={props.tree.toggle} />
-          </View>
-          <DiffFileTree files={state.files()} accessory={props.trailing} place={treePlace()} onPick={(path) => { props.tree.toggle(); pickTree(path); }} />
         </View>
       </If>
     </View>
