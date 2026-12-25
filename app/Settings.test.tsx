@@ -186,16 +186,19 @@ test("a machine reached in several ways lists each way with its own state and ne
   expect(app.shows("id:ways-grip-lan")).toBe(false);
 });
 
-test("an order of connections that is refused goes back and marks the handle that was dragged", async () => {
+test("connections move by their handle or the whole row, and an order that is refused goes back and marks the handle", async () => {
   const app = await open("./EnvironmentHarness.tsx", { reducedMotion: false, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.press("id:env-map-node-studio");
   await app.waitFor("id:way-tailnet >> text:In use");
   const shown = () => ["tailnet", "ssh", "connect", "lan", "public"].toSorted((a, b) => app.layout(`id:way-${a}`)!.y - app.layout(`id:way-${b}`)!.y);
   const before = shown();
   expect(before).toEqual(["tailnet", "ssh", "connect", "lan", "public"]);
-  await app.drag("id:ways-grip-connect", { y: -2 * app.layout("id:way-ssh")!.height });
-  await app.waitFor("id:ways-grip-connect-failed");
-  await app.waitUntil(() => shown().join() === before.join());
+  const height = app.layout("id:way-ssh")!.height;
+  for (const [held, way] of [["id:ways-grip-connect", "connect"], ["id:way-lan", "lan"]] as const) {
+    await app.drag(held, { y: -2 * height });
+    await app.waitFor(`id:ways-grip-${way}-failed`);
+    await app.waitUntil(() => shown().join() === before.join());
+  }
 });
 
 test("a machine that left the account can be added again or removed, without a reconnect spinner", async () => {
