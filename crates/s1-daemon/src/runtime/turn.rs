@@ -661,7 +661,6 @@ impl Runtime {
             return false;
         }
         self.shared.mcp.notices.status_changed();
-        self.end_stream();
         if !prompt.wake && entry.delegated_from.is_none() {
             self.cancel_secrets();
         }
