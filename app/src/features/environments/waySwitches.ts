@@ -199,8 +199,8 @@ export function connectSwitch(env: () => EnvironmentView, host: ConnectHostState
     canSet: () => !!view() && !view()?.error && !link.disabled(),
     giveUp: () => link.problem() && !link.linked() && !way() ? link.forget : undefined,
     button: () => {
-      if (refused()) return { label: () => t("remote.retry"), testID: "sharing-connect-retry", run: () => retryConnectHost(env().envId) };
-      if (link.problem()) return { label: () => t("remote.retry"), testID: "way-connect-again", busy: link.toggle.busy, run: () => void set(true) };
+      if (refused()) return { label: () => t("ways.tryAgain"), testID: "sharing-connect-retry", run: () => retryConnectHost(env().envId) };
+      if (link.problem()) return { label: () => t("ways.tryAgain"), testID: "way-connect-again", busy: link.toggle.busy, run: () => void set(true) };
       if (unused() && link.linked()) return { label: () => t("ways.use"), testID: "way-connect-use", busy: using.busy, run: () => void using() };
       return undefined;
     },

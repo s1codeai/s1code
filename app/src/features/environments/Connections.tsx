@@ -103,7 +103,7 @@ function WayMenu(props: { env: EnvironmentView; way: Way; first: boolean; testID
       <If when={!last() && props.way.routes.length}>
         <MenuItem checkable label={t("ways.useFirst")} checked={props.first} onSelect={() => { if (!props.first) preferWay(props.env, props.way); }} testID={`${props.testID}-first`} />
       </If>
-      <If when={leadOf(props.way)}>
+      <If when={props.way.kind === "connect" ? undefined : leadOf(props.way)}>
         {(route) => <MenuItem label={t("remote.route.copy")} description={address(route().origin)} onSelect={() => copyText(route().origin, "address")} testID={`${props.testID}-copy`} />}
       </If>
       {props.children}
