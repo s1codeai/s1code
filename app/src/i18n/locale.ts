@@ -1,4 +1,4 @@
-import { platform, signal } from "nsh";
+import { localeSettings, platform, signal } from "nsh";
 import { readStored, writeStored } from "../lib/persisted";
 import { setLocale, t, type LocaleTag } from "nsh/i18n";
 
@@ -39,13 +39,24 @@ export function desktopText(key: keyof typeof desktopLabels, locale?: LocaleTag)
 export type LocaleChoice = "en" | "zh-CN" | "system";
 
 const storageKey = "locale";
-const choice = signal<LocaleChoice>("en");
+const choice = signal<LocaleChoice>("system");
 
 export const localeChoice = () => choice();
 
+export function languageFor(languages: readonly string[]): LocaleTag {
+  const known = languages.find((tag) => /^(en|zh)(-|$)/i.test(tag));
+  if (!known) return "en";
+  return /^zh/i.test(known) ? "zh-CN" : known;
+}
+
+function systemLocale(): LocaleTag {
+  setLocale(null);
+  return languageFor(localeSettings().languages);
+}
+
 function apply(next: LocaleChoice) {
   choice.set(next);
-  setLocale(next === "system" ? null : next);
+  setLocale(next === "system" ? systemLocale() : next);
 }
 
 export function chooseLocale(next: LocaleChoice): Promise<void> {
@@ -54,7 +65,7 @@ export function chooseLocale(next: LocaleChoice): Promise<void> {
 }
 
 export async function restoreLocale() {
-  apply("en");
+  apply("system");
   const saved = await readStored(storageKey);
   if (saved === "en" || saved === "zh-CN" || saved === "system") apply(saved);
 }
