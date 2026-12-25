@@ -1,2 +1,4 @@
+include = [{ path = "local.toml", optional = true }]
+
 [alias]
 xtask = "run -q -p xtask --"

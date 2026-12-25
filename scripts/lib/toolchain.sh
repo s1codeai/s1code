@@ -16,3 +16,6 @@ fi
 export S1_NSH_REAL_CARGO="${CARGO:-cargo}"
 web_patch="$(git hash-object --no-filters "$root"/scripts/lib/{nsh-web.patch,web-cargo.sh,web-runtime.mjs} "$root/app/ext/s1-native/Cargo.toml" | git hash-object --stdin)"
 export CARGO_S1_WEB_PATCH="$web_patch"
+if [ -z "${CI:-}" ]; then
+  node "$root/scripts/lib/build-cache.mjs" configure
+fi
