@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openSeededThread } from "./checkout";
+import { afterFirstRun, openSeededThread } from "./checkout";
 import { pickScenario } from "./scenarios";
 
 const worked = (page: Page) => page.getByTestId("conversation").getByTestId("worked").filter({ visible: true });
@@ -17,6 +17,7 @@ async function start(page: Page, prompt: string) {
 
 test("the sidebar opens when the first conversation arrives during a press", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 820 });
+  await afterFirstRun(page);
   const pressed = Promise.withResolvers<void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
