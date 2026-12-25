@@ -28,6 +28,7 @@ pub mod settings;
 pub mod store;
 mod sync;
 pub mod titles;
+pub mod uninstall;
 pub(crate) mod usage;
 pub mod workbench;
 mod worktree;

@@ -26,10 +26,21 @@ Root: HKCU; Subkey: "Software\Classes\s1code\shell\open\command"; ValueType: str
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Handler: String;
+  Daemon, Handler: String;
+  ResultCode, Attempts: Integer;
 begin
   if CurUninstallStep = usUninstall then
+  begin
+    Daemon := ExpandConstant('{app}\s1-daemon.exe');
+    Exec(Daemon, 'stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Attempts := 0;
+    while FileExists(Daemon) and (not DeleteFile(Daemon)) and (Attempts < 50) do
+    begin
+      Sleep(100);
+      Attempts := Attempts + 1;
+    end;
     if RegQueryStringValue(HKCU, 'Software\Classes\s1code\shell\open\command', '', Handler) then
       if CompareText(Handler, ExpandConstant('"{app}\s1code.exe" "%1"')) = 0 then
         RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\s1code');
+  end;
 end;

@@ -658,8 +658,9 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 | `s1code://` 与 `s1code://open` | 由 `NSH` 转交冷启动和运行中链接，`reopen` 恢复并聚焦主窗口。普通唤起不触发配对 |
 | `s1code://pair` 链接 | `nsh.json` 声明应用协议，冷启动和运行时打开事件进入配对预览 |
 | 审批通知 | 窗口不在前台时，新出现的审批用 `Notifications.show` 发系统通知（id 为 `approval:<requestId>`），审批消失时收回；点通知打开窗口并跳到对应 Thread |
-| 关窗与退出 | `Windows` 和 `macOS` 关窗后保留客户端，从系统托盘或 `Dock` 重新打开。普通退出保留本机 `Daemon` 和任务。`Windows` 托盘另提供「完全退出」，`macOS` 通过系统应用菜单或 `⌘Q` 普通退出 |
+| 关窗与退出 | `Windows` 和 `macOS` 关窗后保留客户端，从系统托盘或 `Dock` 重新打开。普通退出保留本机 `Daemon` 和任务。「完全退出」在 `Windows` 托盘菜单和 `macOS` 应用菜单里，`⌘Q` 是普通退出 |
 | 完全退出 | 每次本机上线时重新读取 `Daemon` 的停止权限，未知时禁用。确认前关窗即取消，重连后旧确认失效。确认后先中断本机启动等待与重连，再请求 `daemon.stop`，收到确认才退出。失败恢复本机连接。保留本地环境开关，下次启动仍连接本机。独立后台服务、远程环境和 `Web` 不提供此操作 |
+| 卸载 | 客户端以 `serve --supervised --app <应用程序路径>` 启动本机 `Daemon`。该路径连续两次检查都不存在时视为已卸载，`Daemon` 按 `daemon.stop` 的流程停止任务并退出；应用更新在同一路径上瞬间替换文件，不会触发。盯应用而不是 `Daemon` 自己，是因为 `Windows` 删不掉正在运行的 `s1-daemon.exe`。`Windows` 卸载器会先运行 `s1-daemon stop`，等它退出再删文件。通过 `service install` 或 `connect` 安装的后台服务是用户单独装的，不随应用卸载，用 `s1-daemon service uninstall` 移除 |
 | 本机重连 | 只有套接字或管道不存在、拒绝连接时才尝试启动。客户端通过数据目录里的 `client-launch.lock` 串行启动，并检查 `Daemon` 和服务启动器的持锁状态。锁文件存在不等于正在运行。已有进程占用时继续重连，手动重连仅提前下一次连接尝试 |
 | 单实例 | `nsh.json` 声明 `singleInstance` 与 `schemes`。`nsh package` 把两者写进 `Windows` 包的 `nsh/app.json`，宿主在启动应用前读取它，并把 `schemes` 注册到当前用户，让重复启动和登录回调都转交给运行中的实例；demo 包去掉 `schemes`，不抢正式版的链接，也因此不打 MSIX（清单会直接声明协议）。`macOS` 由系统转交链接 |
 | 隐藏标题栏 | 左栏顶部留出窗口控制按钮的位置 |
