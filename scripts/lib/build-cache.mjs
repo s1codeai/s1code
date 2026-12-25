@@ -70,6 +70,11 @@ function finished(unit) {
   return files.some((name) => name.endsWith(".json") && statSync(join(marks, name.slice(0, -5)), { throwIfNoEntry: false })?.size > 0);
 }
 
+function shareable(units, name, names) {
+  const patched = units.includes("/wasm32-unknown-unknown/") && name.startsWith("nsh-");
+  return names.has(name) && !patched;
+}
+
 function clone(sources, destination) {
   execFileSync("/bin/cp", ["-Rcp", ...sources, destination]);
 }
@@ -80,7 +85,7 @@ export function harvest(from, seed, names) {
   try {
     for (const target of TARGETS) {
       for (const units of unitRoots(join(from, target))) {
-        for (const name of readdirSync(units).filter((entry) => names.has(entry))) {
+        for (const name of readdirSync(units).filter((entry) => shareable(units, entry, names))) {
           const kept = join(seed, "tree", relative(from, units), name);
           const missing = readdirSync(join(units, name)).filter((unit) => !existsSync(join(kept, unit)) && finished(join(units, name, unit)));
           if (missing.length === 0) continue;

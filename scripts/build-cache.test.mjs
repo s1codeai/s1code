@@ -88,7 +88,7 @@ test("configure points Cargo at the shared slots", (t) => {
 test("a new checkout starts with finished dependencies and no workspace crate", { skip: process.platform !== "darwin" }, (t) => {
   const dir = scratch(t);
   const unit = (path, done) => {
-    const full = join(dir, "old/target/debug/build", path);
+    const full = join(dir, "old/target", path.includes("wasm32") ? "" : "debug/build", path);
     mkdirSync(join(full, "fingerprint"), { recursive: true });
     writeFileSync(join(full, "fingerprint/lib-x.json"), "{}");
     writeFileSync(join(full, "fingerprint/lib-x"), done ? "0123456789abcdef" : "");
@@ -97,14 +97,16 @@ test("a new checkout starts with finished dependencies and no workspace crate", 
   unit("serde/1", true);
   unit("serde/2", false);
   unit("s1-daemon/3", true);
+  unit("wasm32-unknown-unknown/debug/build/nsh-core/4", true);
   mkdirSync(join(dir, "new"));
-  assert.equal(harvest(join(dir, "old"), join(dir, "seed"), new Set(["serde"])), 1);
-  assert.equal(harvest(join(dir, "old"), join(dir, "seed"), new Set(["serde"])), 0);
+  assert.equal(harvest(join(dir, "old"), join(dir, "seed"), new Set(["serde", "nsh-core"])), 1);
+  assert.equal(harvest(join(dir, "old"), join(dir, "seed"), new Set(["serde", "nsh-core"])), 0);
   assert.deepEqual(plant(join(dir, "seed"), join(dir, "new")), ["target"]);
   const built = join(dir, "new/target/debug/build");
   assert.equal(readFileSync(join(built, "serde/1/artifact"), "utf8"), "serde/1");
   assert.equal(existsSync(join(built, "serde/2")), false);
   assert.equal(existsSync(join(built, "s1-daemon")), false);
+  assert.equal(existsSync(join(dir, "new/target/wasm32-unknown-unknown")), false);
   assert.deepEqual(plant(join(dir, "seed"), join(dir, "new")), []);
   assert.deepEqual(readdirSync(dirname(join(dir, "new/target"))), ["target"]);
 });
