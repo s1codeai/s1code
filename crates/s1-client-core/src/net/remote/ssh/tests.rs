@@ -616,6 +616,78 @@ async fn a_real_machine_is_set_up_released_and_set_up_again() {
     .await;
 }
 
+#[tokio::test]
+#[ignore = "needs S1_SSH_TARGET, S1_SSH_TEST_HOME, and a machine that accepts key sign-in from the ssh on PATH"]
+async fn a_real_machine_moves_to_ssh_once_it_is_put_first() {
+    use crate::net::{Update, remote};
+    use s1_protocol::ops::PairIssue;
+    let target = std::env::var("S1_SSH_TARGET").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let host: Target = target.parse().unwrap();
+    crate::net::with_application_home(home.path().into(), async {
+        let invitation = remote::preview_ssh(&target).await.unwrap();
+        let signed = invitation.link.clone().unwrap();
+        let mut saved = signed_in(invitation).await;
+        let lease = connected(&mut saved).await;
+        let issue = async |handle: crate::net::SessionHandle| {
+            let blank = Default::default();
+            handle.request::<PairIssue>(&blank).await.unwrap().code
+        };
+        let code = through_forward(lease, &mut saved, issue).await.unwrap();
+        let id = remote::save_pairing(&saved).await.unwrap().id;
+        let ssh = Ssh::client().await.unwrap();
+        let port = free_port(None).await.unwrap();
+        let direct = ssh.forward(&host, signed.remote, &id, port);
+        let direct = direct.await.unwrap_or_else(|error| panic!("{error:?}"));
+        let link = format!("{}/pair#token={code}", direct.origin);
+        let paired = signed_in(remote::preview(&link).await.unwrap()).await;
+        assert_eq!(remote::save_pairing(&paired).await.unwrap().routes.len(), 2);
+        drop((saved, signed));
+        close_all().await;
+
+        let own = format!("ssh://{target}");
+        let order = async |ways: [&str; 2], live: bool| {
+            let order = remote::CatalogEdit::Order(ways.map(str::to_owned).to_vec());
+            let saved = remote::edit(&id, order, live).await;
+            saved.unwrap_or_else(|_| panic!("the order was refused"))
+        };
+        let entry = order([&direct.origin, &own], false).await;
+        let (handle, inbox) = crate::net::remote_channel();
+        let (updates, mut seen) = tokio::sync::mpsc::channel(128);
+        let (wake, signal) = tokio::sync::watch::channel(remote::Wake::default());
+        let mut reached = async |way: &str, online: bool| {
+            let mut switching = false;
+            loop {
+                let Update::Remote(status) = seen.recv().await.unwrap() else {
+                    continue;
+                };
+                assert!(!online || status.phase == remote::Phase::Connected);
+                switching |= status.switching.as_deref() == Some(way);
+                if status.active_route.as_deref() == Some(way) {
+                    return switching;
+                }
+            }
+        };
+        let moved = async {
+            reached(&direct.origin, false).await;
+            order([&own, &direct.origin], true).await;
+            let started = std::time::Instant::now();
+            wake.send_modify(remote::Wake::reread);
+            assert!(reached(&own, true).await);
+            println!("moved to SSH: {} ms", started.elapsed().as_millis());
+            drop(handle);
+        };
+        tokio::select! {
+            () = moved => (),
+            _ = remote::supervise(entry, inbox, updates, signal) => panic!("the connection ended"),
+        }
+        let left = remote::load().await.unwrap().remove(0);
+        remote::remove(&id).await.unwrap();
+        retire(&id, retiring(&left.status(), None)).await.unwrap();
+    })
+    .await;
+}
+
 async fn signed_in(invitation: crate::net::remote::Invitation) -> crate::net::remote::Saved {
     let label = "SSH test".into();
     let saved = crate::net::remote::confirm(invitation, label)

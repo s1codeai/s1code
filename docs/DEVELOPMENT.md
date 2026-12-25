@@ -248,6 +248,8 @@ S1_SSH_TEST_HOME="s1t-$(uuidgen)" cargo test -p s1-client-core --features net --
 
 The test can download a daemon, pair, upload, reconnect, leave so that the daemon stops, and set it up again. Set `S1CODE_RELEASES_URL` to serve a build that is not published yet. A container with an SSH server works as the host, including Alpine, where `ps` and `flock` come from BusyBox. The test launcher puts its remote data in the named directory under `/tmp` on Unix or the SSH user's profile on Windows. Setup registers a user service there, or a detached launcher when the host has no service manager, and it must keep running after the client quits. Forgetting the last device stops it, so check that final shutdown even after the last forward is gone. A failed test can leave the service running. Verify the launcher, process and directory before removing any test data. Discard the disposable host when finished.
 
+`a_real_machine_moves_to_ssh` takes the same variables. It pairs the machine a second time through a separate forward, puts SSH first in the order, and checks that the live connection moves over without going offline. It leaves the daemon running on the host.
+
 ### Diagnosing a failed shard
 
 1. Match the failing job and attempt to the PR commit, then start from the first failed assertion or compiler diagnostic because the `Check` job only summarizes its dependencies.
