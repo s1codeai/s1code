@@ -40,6 +40,8 @@ async fn captured_url(file: UrlCapture, valid: fn(&str) -> bool) -> Option<Strin
     }
 }
 
+pub const API_KEY_METHOD: &str = "apiKey";
+
 pub struct AuthContext {
     pub state: watch::Sender<AuthState>,
     pub input: mpsc::Receiver<String>,
@@ -53,6 +55,18 @@ impl AuthContext {
             s.interaction = Some(interaction);
             s.authorization_url = url;
         });
+    }
+
+    pub async fn api_key(&mut self) -> Option<String> {
+        self.waiting(
+            Interaction::Credentials {
+                id: API_KEY_METHOD.into(),
+                field: API_KEY_METHOD.into(),
+                secret: true,
+            },
+            None,
+        );
+        self.input.recv().await
     }
 
     pub fn verifying(&self) {

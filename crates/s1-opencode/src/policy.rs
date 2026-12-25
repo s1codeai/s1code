@@ -29,6 +29,17 @@ pub(crate) fn rule(action: &str, resource: &str, effect: &str) -> Value {
     json!({"action": action, "resource": resource, "effect": effect})
 }
 
+fn covers(pattern: &str, resource: &str) -> bool {
+    let any = regex::escape(&pattern.replace('\\', "/"))
+        .replace("\\*", ".*")
+        .replace("\\?", ".");
+    let whole = match any.strip_suffix(" .*") {
+        Some(command) => format!("(?s)^{command}( .*)?$"),
+        None => format!("(?s)^{any}$"),
+    };
+    regex::Regex::new(&whole).is_ok_and(|whole| whole.is_match(&resource.replace('\\', "/")))
+}
+
 fn permissions(
     mode: PermissionMode,
     interaction: InteractionMode,
@@ -172,6 +183,25 @@ impl Policy {
         self.grants.entry(session.to_owned()).or_default()
     }
 
+    pub fn granted(&self, request: &Value) -> bool {
+        let grants = request["sessionID"]
+            .as_str()
+            .and_then(|session| self.grants.get(session));
+        let (Some(grants), Some(resources)) = (grants, request["resources"].as_array()) else {
+            return false;
+        };
+        !resources.is_empty()
+            && resources.iter().all(|resource| {
+                grants.iter().any(|grant| {
+                    grant["action"] == request["action"]
+                        && grant["resource"]
+                            .as_str()
+                            .zip(resource.as_str())
+                            .is_some_and(|(pattern, resource)| covers(pattern, resource))
+                })
+            })
+    }
+
     pub fn rules(&self, grants: &[Value]) -> Vec<Value> {
         let mut paths = agent_paths(&self.agents, agent_name(self.interaction), self.interaction);
         paths.extend_from_slice(&self.tracked_paths);
@@ -222,6 +252,27 @@ impl Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_patterns_cover_what_opencode_would_match() {
+        for (pattern, resource) in [
+            ("*", "src/a b.rs"),
+            ("cargo test *", "cargo test"),
+            ("cargo test *", "cargo test --all"),
+            ("docs/*.md", "docs\\guide\\start.md"),
+            ("file?.txt", "file1.txt"),
+        ] {
+            assert!(covers(pattern, resource), "{pattern} {resource}");
+        }
+        for (pattern, resource) in [
+            ("cargo test *", "cargo testing"),
+            ("cargo test *", "cd x && cargo test"),
+            ("docs/*.md", "docs/a.md.exe"),
+            ("a.b", "axb"),
+        ] {
+            assert!(!covers(pattern, resource), "{pattern} {resource}");
+        }
+    }
 
     #[test]
     fn mode_rules_keep_plan_paths_and_scope_mcp_in_full_access() {

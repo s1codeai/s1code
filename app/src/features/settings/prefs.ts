@@ -6,6 +6,7 @@ export type TimeFormat = "relative" | "12h" | "24h";
 export type SendKey = "enter" | "mod-enter";
 
 export type Prefs = {
+  onboarding_started_at: string | null;
   onboarding_completed_at: string | null;
   timeFormat: TimeFormat;
   sendKey: SendKey;
@@ -19,6 +20,7 @@ export type Prefs = {
 const storageKey = "prefs";
 
 export const defaultPrefs: Prefs = {
+  onboarding_started_at: null,
   onboarding_completed_at: null,
   timeFormat: "relative",
   sendKey: "enter",
@@ -66,8 +68,10 @@ function parsePrefs(raw: string | null): Prefs {
     return defaultPrefs;
   }
   const flag = (key: keyof Prefs) => (typeof data[key] === "boolean" ? (data[key] as boolean) : (defaultPrefs[key] as boolean));
+  const stamp = (key: "onboarding_started_at" | "onboarding_completed_at") => (typeof data[key] === "string" ? (data[key] as string) : null);
   return {
-    onboarding_completed_at: typeof data.onboarding_completed_at === "string" ? data.onboarding_completed_at : null,
+    onboarding_started_at: stamp("onboarding_started_at"),
+    onboarding_completed_at: stamp("onboarding_completed_at"),
     timeFormat: pick(data.timeFormat, ["relative", "12h", "24h"] as const, defaultPrefs.timeFormat),
     sendKey: pick(data.sendKey, ["enter", "mod-enter"] as const, defaultPrefs.sendKey),
     notifyApproval: flag("notifyApproval"),
@@ -96,6 +100,11 @@ export function restorePrefs(): Promise<boolean> {
     });
   }
   return restoring;
+}
+
+export function startOnboarding(): Promise<void> {
+  if (prefs().onboarding_started_at) return Promise.resolve();
+  return setPref("onboarding_started_at", new Date().toISOString());
 }
 
 let completing: Promise<void> | undefined;

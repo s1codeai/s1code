@@ -315,7 +315,7 @@ mod tests {
             assert!(!crate::state::known(LOCAL));
             assert!(crate::updates::view().machines.is_empty());
             assert_eq!(
-                crate::onboarding::first_run(true).decision,
+                crate::onboarding::first_run(true, false).decision,
                 crate::codes::FirstRunDecision::App
             );
             assert_eq!(

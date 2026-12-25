@@ -438,6 +438,22 @@ async fn welcome_scans_three_histories_and_atomically_imports_visible_resumable_
             json!({"type":"message","id":"3","parentId":"1","message":{"role":"assistant","content":"Answer"}}),
         ],
     );
+    let stale = ".claude/projects/project/stale.jsonl";
+    transcript(
+        dir.path(),
+        stale,
+        &[
+            json!({"type":"user","cwd":root,"sessionId":"stale-id","message":{"content":"Question"}}),
+            json!({"type":"assistant","message":{"content":[{"type":"text","text":"Answer"}]}}),
+        ],
+    );
+    let forty_days = std::time::Duration::from_secs(40 * 24 * 60 * 60);
+    std::fs::File::options()
+        .write(true)
+        .open(dir.path().join(stale))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - forty_days)
+        .unwrap();
     let CatalogResult::History(scan) = h
         .client
         .request::<AgentCatalog>(&CatalogQuery::History {
@@ -454,7 +470,8 @@ async fn welcome_scans_three_histories_and_atomically_imports_visible_resumable_
         scan.candidates[0].project_id.as_ref(),
         Some(&h.project.project_id)
     );
-    assert_eq!(scan.candidates[0].thread_count, 3);
+    assert_eq!(scan.candidates[0].thread_count, 4);
+    assert_eq!(scan.candidates[0].recent_thread_count, Some(3));
     let mut p = ImportParams {
         project_id: h.project.project_id.clone(),
         expected_workspace_root: "changed".into(),
@@ -624,6 +641,51 @@ async fn welcome_only_the_owning_provider_manager_can_answer_a_sign_in() {
         .await
         .unwrap();
     assert_eq!(cancelled.phase, AuthPhase::Cancelled);
+}
+
+#[tokio::test]
+async fn a_claude_key_is_saved_for_the_agent_and_signing_in_with_an_account_drops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    install_script(
+        dir.path(),
+        "claude",
+        include_str!("../fixtures/welcome/claude.sh"),
+    );
+    let h = welcome(dir.path()).await;
+    let environment = async || {
+        h.client
+            .request::<SettingsGet>(&Empty {})
+            .await
+            .unwrap()
+            .agent_or_default("claude")
+            .env
+    };
+    let state = start_auth(&h, "claude", "apiKey", CallbackMode::Client).await;
+    let state = auth_phase(&h, state, AuthPhase::Waiting).await;
+    let submitted = h
+        .client
+        .request::<ProviderAuthRespond>(&AuthRespond {
+            flow: flow(&state),
+            interaction_id: "apiKey".into(),
+            values: [("apiKey".into(), "fixture-key".into())].into(),
+        })
+        .await
+        .unwrap();
+    auth_phase(&h, submitted, AuthPhase::Succeeded).await;
+    assert_eq!(environment().await["ANTHROPIC_API_KEY"], "fixture-key");
+
+    let state = start_auth(&h, "claude", "claudeai", CallbackMode::Client).await;
+    let state = auth_phase(&h, state, AuthPhase::Waiting).await;
+    let submitted = h
+        .client
+        .request::<ProviderAuthComplete>(&AuthComplete {
+            flow: flow(&state),
+            callback_url: "fixture-code".into(),
+        })
+        .await
+        .unwrap();
+    auth_phase(&h, submitted, AuthPhase::Succeeded).await;
+    assert!(environment().await.is_empty());
 }
 
 #[tokio::test]

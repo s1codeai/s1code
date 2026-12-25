@@ -114,8 +114,8 @@ pub struct Client;
 
 #[module]
 impl Client {
-    pub fn first_run_workspace(catalog_ready: bool) -> FirstRunView {
-        onboarding::first_run(catalog_ready)
+    pub fn first_run_workspace(catalog_ready: bool, started: bool) -> FirstRunView {
+        onboarding::first_run(catalog_ready, started)
     }
     pub async fn agent_session_scan(env_id: String) -> SessionScanView {
         onboarding::scan(&env_id).await

@@ -9,6 +9,7 @@ pub mod probe;
 mod recovery;
 pub mod server;
 pub mod session;
+pub mod setup;
 mod turn;
 
 use std::sync::Arc;

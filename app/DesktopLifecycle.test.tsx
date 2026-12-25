@@ -83,12 +83,22 @@ for (const connection of ["connecting", "offline", "reconnecting"] as const) {
     await app.press("id:settings-nav-about");
     await app.waitFor("id:about-open-welcome");
     await app.press("id:about-open-welcome");
-    await app.waitFor("id:welcome-agents");
-    expect(app.shows("id:local-connection-issue")).toBe(connection !== "connecting");
-    if (connection === "connecting") return;
-    if (connection === "offline") await app.waitFor("text:Cannot connect to the local daemon.");
-    await app.press("id:local-retry");
-    await app.waitUntil(() => app.accessibility("id:local-retry")?.description === "Not connected to the daemon");
+    await app.waitFor("id:welcome-key");
+    const key = () => app.accessibility("id:welcome-key");
+    const sentence = () => app.accessibility("id:welcome-sentence")?.label;
+    if (connection === "connecting") {
+      expect(sentence()).toBe("Use");
+      expect(key()?.label).toBe("Looking at this computer…");
+      expect(app.enabled("id:welcome-key")).toBe(false);
+      return;
+    }
+    expect(sentence()).toBe("The s1code background service isn't running.");
+    expect(key()?.label).toBe("Try again");
+    await app.press("id:welcome-key");
+    await app.waitUntil(() => key()?.description === "Not connected to the daemon");
+    await app.waitUntil(() => sentence() === "The background service still isn't running.");
+    await app.waitFor(connection === "offline" ? "text:Cannot connect to the local daemon." : "text:Reconnecting…");
+    expect(app.shows("id:welcome-link-diagnose")).toBe(true);
   });
 }
 

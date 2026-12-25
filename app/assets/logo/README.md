@@ -12,6 +12,7 @@
 | `lockup.svg` | 早期手绘的 `S1code` 完整字标，保留作设计参考 |
 | `mark-inline.svg` | 与 `mark.svg` 同形，视口裁到图形边缘，用来和文字排在同一行 |
 | `mark-animated.svg` | 动态版，`1` 从上方落进来，颜色跟随 `currentColor`，系统开启「减少动态效果」时静止 |
+| `mark-s.svg` / `mark-one.svg` | `mark-inline.svg` 拆成的 `S` 与 `1` 两半，视口相同，叠在一起就是完整标志；欢迎页开场用，`S` 让开，`1` 变成写句子的光标 |
 
 ## 构造
 

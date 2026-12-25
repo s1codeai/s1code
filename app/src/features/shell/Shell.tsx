@@ -41,7 +41,7 @@ import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
 import { RenameDialog } from "../environments/RenameDialog";
-import { trackFirstRun, WelcomePage, welcomeVisible } from "../welcome/Welcome";
+import { trackFirstRun, WelcomeLayer, welcomeShown, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { AddProjectHost } from "../newthread/AddProject";
@@ -201,8 +201,8 @@ export function Shell() {
       }}
     >
       <If when={settingsOpen()}><SettingsView /></If>
-      <If when={!settingsOpen() && welcomeVisible()}><WelcomePage /></If>
       <Workspace covered={covered()} />
+      <If when={!settingsOpen() && welcomeShown()}><WelcomeLayer /></If>
       <SearchPalette />
       <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
       <WhatsNewHost />
