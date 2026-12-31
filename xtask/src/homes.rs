@@ -1409,6 +1409,15 @@ const HOMES: &[Home] = &[
         fix: "wait for the expected state with waitFor or waitUntil instead of a fixed delay",
     },
     Home {
+        name: "app-ready",
+        pattern: r#"\benabled\("id:nav-new"\)|\bopen\("\.{1,2}/App\.tsx"[^;]*;\s*(?:await \w+\.waitFor\("id:(?:sidebar|sidebar-updates|nav-[a-z]+)"[^;]*;\s*)?await \w+\.press\("#,
+        scan: &["app"],
+        extensions: TSX,
+        code: Code::Tests,
+        homes: &["app/LiveTestKit.ts"],
+        fix: "wait with `appReady` from app/LiveTestKit.ts before the first press: the first-run layer covers the window until the daemon has answered",
+    },
+    Home {
         name: "test-sleep",
         pattern: r"\b(?:time|thread)::sleep\s*\(",
         scan: PLATFORM_RUST,
@@ -2654,6 +2663,21 @@ mod tests {
                 "app-test-delay",
                 "phone.wait(300)",
                 "app.waitFor('id:approval-once')",
+            ),
+            (
+                "app-ready",
+                "await app.waitUntil(() => app.enabled(\"id:nav-new\"));",
+                "await appReady(app);",
+            ),
+            (
+                "app-ready",
+                "const app = await open(\"./App.tsx\", { storage: {} });\n  await app.press(\"id:nav-new\");",
+                "const app = await open(\"./App.tsx\", { storage: {} });\n  await appReady(app);\n  await app.press(\"id:nav-new\");",
+            ),
+            (
+                "app-ready",
+                "const app = await open(\"../App.tsx\", {});\n  await app.waitFor(\"id:sidebar\", { timeout: 10000 });\n  await app.press(\"id:nav-settings\");",
+                "const app = await open(\"../App.tsx\", {});\n  await app.waitFor(\"text:Worked for\");\n  await app.press(\"id:nav-settings\");",
             ),
             (
                 "visual-capture",

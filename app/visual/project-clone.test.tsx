@@ -1,10 +1,11 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`adding a project by cloning in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 760, storage: { locale } });
     await app.setColorScheme("light");
-    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-projects");
     await app.waitFor("id:setting-clone-base");

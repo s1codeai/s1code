@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { missingKeys, wide } from "./LiveTestKit";
+import { appReady, missingKeys, wide } from "./LiveTestKit";
 
 const desktops = ["macos", "windows", "linux"] as const;
 const settingsPages = ["general", "appearance", "chat", "shortcuts", "agents", "permissions", "browser", "usage", "projects", "git", "diffs", "worktrees", "machines", "about"];
@@ -8,7 +8,7 @@ for (const platform of desktops) {
   for (const locale of ["en", "zh-CN"]) {
     test(`every settings page renders in ${locale} on ${platform}`, async () => {
       const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
-      await app.waitFor("id:sidebar", { timeout: 10000 });
+      await appReady(app);
       await app.press("id:nav-settings");
       for (const page of settingsPages) {
         await app.press(`id:settings-nav-${page}`);
@@ -42,7 +42,7 @@ for (const [locale, reason] of [
 ] as const) {
   test(`a daemon that cannot restart itself disables Restart and says why in ${locale}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
-    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-machines");
     await app.waitFor("id:env-map-details");
@@ -56,7 +56,7 @@ for (const [locale, reason] of [
 for (const platform of desktops) {
   test(`a desktop explains what to turn on before it can make a link for another computer on ${platform}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale: "en" } });
-    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-machines");
     await app.waitFor("id:env-local-switch");
@@ -80,7 +80,7 @@ for (const platform of desktops) {
   ] as const) {
     test(`the SSH form checks what was typed and keeps it while another way is open in ${locale} on ${platform}`, async () => {
       const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
-      await app.waitFor("id:sidebar", { timeout: 10000 });
+      await appReady(app);
       await app.press("id:nav-settings");
       await app.press("id:settings-nav-machines");
       await app.press("id:machines-add");
@@ -227,7 +227,7 @@ test("a machine with S1 Connect off waits quietly, and one that removed this dev
 
 test("cleanup rules live on their own page and survive leaving it", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-worktrees");
   await app.waitUntil(() => app.accessibility("id:worktree-cleanup-auto")?.checked === "true");
@@ -245,7 +245,7 @@ test("cleanup rules live on their own page and survive leaving it", async () => 
 
 test("client preferences persist and search jumps to a specific row", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:setting-notify-done");
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").notifyDone === true);
@@ -275,7 +275,7 @@ test("client preferences persist and search jumps to a specific row", async () =
 
 test("Usage sits with the agent pages and saves and removes a price override", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-settings");
   expect(app.layout("id:settings-nav-agents")!.y).toBeLessThan(app.layout("id:settings-nav-usage")!.y);
   expect(app.layout("id:settings-nav-usage")!.y).toBeLessThan(app.layout("id:settings-nav-projects")!.y);
@@ -324,6 +324,7 @@ test("keyboard activation closes an interactive hover card", async () => {
 
 test("the agents page switches an agent off and on and pauses background checks", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-agents");
   await app.waitFor("id:provider-toggle-fake");
@@ -355,6 +356,7 @@ test("the agents page switches an agent off and on and pauses background checks"
 
 test("your own command becomes an agent with its own switch, models and removal", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-agents");
   await app.press("id:provider-add");
@@ -388,6 +390,7 @@ test("your own command becomes an agent with its own switch, models and removal"
 
 test("the registry confirms installation and opens the installed agent", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-agents");
   await app.press("id:provider-add");

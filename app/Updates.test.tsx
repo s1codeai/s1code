@@ -1,4 +1,5 @@
 import { expect, open, test, type App } from "nsh/test";
+import { appReady } from "./LiveTestKit";
 
 const size = { width: 1200, height: 820 };
 
@@ -41,7 +42,7 @@ async function startFromAbout(app: App) {
 
 test("agent updates live on the Agents page and never raise the sidebar button", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: { locale: "en" } });
-  await app.waitFor("id:nav-settings", { timeout: 20000 });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-nav-agents >> text:1", { timeout: 20000 });
   await app.press("id:settings-nav-about");
@@ -92,6 +93,7 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   const fixture = JSON.stringify({ stable: { version: "9.1.0" } });
   const storage = { locale: "en", "app-updater-fixture": fixture };
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage });
+  await appReady(app);
   await app.waitFor("id:sidebar-updates", { timeout: 20000 });
   expectAlignedIcons(app);
   expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update all");
@@ -139,6 +141,7 @@ test("about updates everything in place and retries a failed download from the s
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", prefs: JSON.stringify({ updateChannel: "stable" }), "app-updater-fixture": fixture,
   } });
+  await appReady(app);
   await app.waitFor("id:sidebar-updates", { timeout: 20000 });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-agents");
@@ -187,6 +190,7 @@ async function manualNightlyRestart(platform: "macos" | "windows") {
     ...size,
     storage: { locale: "en", "app-updater-fixture": fixture },
   });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-update-channel");
@@ -236,6 +240,7 @@ test("about shows download progress as a ring beside the percent on the same lin
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-updater-fixture": fixture,
   } });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
@@ -256,6 +261,7 @@ test("the sidebar update button keeps its size and centers its spinner while dow
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-updater-fixture": fixture,
   } });
+  await appReady(app);
   await app.waitFor("id:sidebar-updates", { timeout: 20000 });
   const rest = app.layout("id:sidebar-updates");
   await app.press("id:sidebar-updates");
@@ -293,6 +299,7 @@ test("the update panel keeps its size and its button in place while an update fa
 test("about keeps one status line when the nightly check fails", async () => {
   const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820, storage: { locale: "en", "app-updater-fixture": fixture } });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-update-channel");
@@ -317,6 +324,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 400, height: 760, storage: {
     locale: "zh-CN", "app-updater-fixture": fixture,
   } });
+  await appReady(app);
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar-updates");
   expectAlignedIcons(app);
@@ -329,6 +337,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   const manual = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-updater-fixture": JSON.stringify({ stable: { version: "9.2.0", url: "https://example.com", canInstall: false } }),
   } });
+  await appReady(manual);
   await manual.waitFor("id:sidebar-updates");
   await manual.press("id:nav-settings");
   await manual.press("id:settings-nav-about");
@@ -341,6 +350,7 @@ test("a failed update stays on its About row when the window reopens", async () 
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": "99.9.9", "app-updater-fixture": fixture,
   } });
+  await appReady(app);
   await app.waitUntil(() => app.storage()["app-upgrade-target"] === "");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
@@ -357,6 +367,7 @@ test("the restart marker is consumed whether or not the restart verified", async
   const first = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": "99.9.9",
   } });
+  await appReady(first);
   await first.waitUntil(() => first.storage()["app-upgrade-target"] === "");
   await first.press("id:nav-settings");
   await first.press("id:settings-nav-about");
@@ -371,6 +382,7 @@ test("the restart marker is consumed whether or not the restart verified", async
   const noted = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": JSON.stringify({ version, at: Date.now(), failures: [], notes: "- Faster restarts" }),
   } });
+  await appReady(noted);
   await noted.waitFor("id:sidebar >> id:updates-updated");
   await noted.press("id:nav-settings");
   await noted.waitFor(`id:updates-updated >> text:Updated to ${version}`);

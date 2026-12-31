@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "./LiveTestKit";
 
 const short = { width: 1000, height: 520 };
 const tall = { width: 1000, height: 300 };
@@ -211,7 +212,7 @@ test("an image staged on the new chat page can be removed, picked again and trav
 
 test("a mixed file selection keeps inline chips in the sent Markdown and only media in the row", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.type("id:new-input", "Review **these** ");
@@ -258,7 +259,7 @@ test("a mixed file selection keeps inline chips in the sent Markdown and only me
 
 test("editing and resending keeps the original attachment and its inline position", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.type("id:new-input", "Inspect ");
@@ -281,7 +282,7 @@ test("editing and resending keeps the original attachment and its inline positio
 
 test("only exact inline code names belonging to this message regain attachment chips", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: { locale: "zh-CN" } });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.type("id:new-input", "查看 `diagram.svg` 和 `diagram.SVG`，再看 ");
@@ -295,7 +296,7 @@ test("only exact inline code names belonging to this message regain attachment c
 
 test("a message gallery pages from a screenshot to video and audio with a download action", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   app.onPick(() => [
@@ -332,7 +333,7 @@ test("a message gallery pages from a screenshot to video and audio with a downlo
 
 test("a new chat with only an image gets a generated title", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.paste("id:new-input", { files: [shot] });

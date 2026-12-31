@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { wide } from "./LiveTestKit";
+import { appReady, wide } from "./LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`an unreadable draft warns without hiding the other drafts in ${locale}`, async () => {
@@ -59,7 +59,7 @@ test("icon-only buttons and menu triggers show their label as a tooltip", async 
 
 test("a rejected setting value turns its field red and replaces the hint with the reason", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitFor("id:nav-settings");
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.type("id:settings-search", "too much space");
   await app.press("id:settings-result-settings.worktree.limit");
@@ -96,7 +96,7 @@ for (const locale of ["en", "zh-CN"]) {
       reducedMotion: true, ...wide, platform: "macos", storage: { locale },
       modules: { "s1-native": { "Client.updateSettings": async () => refuse ? { ok: false, code: "disconnected" } : { ok: true } } },
     });
-    await app.waitFor("id:nav-settings", { timeout: 10000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-git");
     const toggle = "id:settings-auto-pull";
@@ -167,7 +167,7 @@ test("a refused send marks the send button until the draft changes", async () =>
 
 test("the About page copies diagnostics in place", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-copy");

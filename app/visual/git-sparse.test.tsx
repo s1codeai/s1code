@@ -1,11 +1,12 @@
 import { open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`find the project sparse checkout setting in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true,
       platform: "macos", width: 1200, height: 860, storage: { locale, theme: "light" },
     });
-    await app.waitFor("id:nav-settings");
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-projects");
     await app.waitFor("id:settings-page-projects >> text:sparse-demo");

@@ -1,11 +1,12 @@
 import { open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 const shots = "app/shots/connect";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`connections settings in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
-    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     for (const page of ["environment", "sharing"]) {
       await app.press(`id:settings-nav-${page}`);

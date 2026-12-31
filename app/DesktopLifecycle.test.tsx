@@ -1,12 +1,12 @@
 import { expect, open, test } from "nsh/test";
 import { local } from "./EnvironmentFixtures";
-import { wide } from "./LiveTestKit";
+import { appReady, wide } from "./LiveTestKit";
 
 for (const platform of ["macos", "windows", "web"] as const) {
   test(`About omits exit actions and search entries on ${platform}`, async () => {
     const locale = platform === "windows" ? "zh-CN" : "en";
     const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
-    await app.waitFor("id:nav-settings");
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-nav-about");
     await app.press("id:settings-nav-about");
@@ -20,8 +20,12 @@ for (const platform of ["macos", "windows", "web"] as const) {
 }
 
 test("cancelling complete quit or closing its window keeps the app running", async () => {
-  const app = await open("./DesktopLifecycleHarness.tsx", { reducedMotion: true, platform: "windows", ...wide, storage: {} });
-  await app.waitFor("text:fix parser");
+  let quit: MenuEntry | undefined;
+  const app = await open("./DesktopLifecycleHarness.tsx", {
+    reducedMotion: true, platform: "windows", ...wide, storage: {},
+    modules: { "nsh/desktop": { "Tray.set": (tray: { menu: MenuEntry[] }) => { quit = tray.menu.at(-1); } } },
+  });
+  await app.waitUntil(() => quit?.label === "Quit completely" && quit.disabled === false);
   await app.keyboard.press("mod+shift+2");
   await app.waitFor("id:confirm-cancel");
   expect(app.quit()).toBe(false);
@@ -74,7 +78,7 @@ for (const connection of ["connecting", "offline", "reconnecting"] as const) {
         "Client.retryEnvironment": { ok: false, code: "disconnected" },
       } },
     });
-    await app.waitFor("id:nav-settings");
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-nav-machines");
     await app.press("id:settings-nav-machines");
