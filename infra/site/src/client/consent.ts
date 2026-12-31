@@ -9,20 +9,14 @@ import {
   signInPage,
 } from "./clerk.ts";
 import { team } from "./crew.ts";
+import { introduce, offerSwitch } from "./request.ts";
 
 declare const CLERK_ORIGIN: string;
 
-const SCOPES: Record<string, () => string> = {
-  openid: () => pick("Know which account is yours", "知道哪个账号是你的"),
-  profile: () => pick("Read your name and picture", "读取你的名字和头像"),
-  email: () => pick("Read your email address", "读取你的邮箱"),
-  offline_access: () => pick("Stay signed in until you sign out", "保持登录，直到你退出"),
-};
 const OWNED_BY_THE_FORM = ["consented", "organization_id"];
 
 const you = team(370);
 const form = find<HTMLFormElement>("form");
-const buttons = [...form.querySelectorAll<HTMLButtonElement>("[name=consented]")];
 const request = `${CLERK_ORIGIN}/oauth/authorize?${params}`;
 
 const load = async () => {
@@ -39,24 +33,8 @@ const load = async () => {
     ...(scope && { scope }),
     redirectUri,
   });
-  const address = addressOf(clerk.user);
-  find("[data-app]").textContent = info.oauthApplicationName;
-  find("[data-email]").textContent = address;
   find("[data-destination]").textContent = new URL(redirectUri).host;
   find("[data-redirect]").textContent = redirectUri;
-  you.name(address);
-
-  const list = find("[data-scopes]");
-  const sample = list.firstElementChild!;
-  list.replaceChildren(
-    ...info.scopes
-      .filter(({ requiresConsent }) => requiresConsent)
-      .map(({ scope, description }) => {
-        const item = sample.cloneNode(true) as HTMLElement;
-        item.lastElementChild!.textContent = SCOPES[scope]?.() ?? description ?? scope;
-        return item;
-      }),
-  );
   find("[data-fields]").replaceChildren(
     ...[...params]
       .filter(([name]) => !OWNED_BY_THE_FORM.includes(name))
@@ -65,8 +43,8 @@ const load = async () => {
       ),
   );
   form.action = clerk.oauthApplication.buildConsentActionUrl({ clientId });
-  for (const button of buttons) button.disabled = false;
-  form.removeAttribute("data-pending");
+  you.name(addressOf(clerk.user));
+  introduce(clerk.user, info.oauthApplicationName, info.scopes);
 };
 
 form.addEventListener("submit", (event) => {
@@ -74,9 +52,6 @@ form.addEventListener("submit", (event) => {
   you.go(allowed ? 560 : 0);
 });
 
-find("[data-switch]").addEventListener("click", async () => {
-  const clerk = await loading;
-  await clerk.signOut({ redirectUrl: signInPage(request) });
-});
+offerSwitch(() => request);
 
 load().catch((error) => say(messageFor(error)));

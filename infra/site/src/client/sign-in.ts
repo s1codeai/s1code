@@ -19,6 +19,7 @@ import {
   signInPage,
 } from "./clerk.ts";
 import { team } from "./crew.ts";
+import { slots } from "./slots.ts";
 
 type View = "start" | "code" | "busy" | "in";
 type Provider = "oauth_github" | "oauth_google";
@@ -34,8 +35,6 @@ const target = asked || SIGN_IN_URL;
 const known = params.has("returned") || /__client_uat(_\w+)?=[1-9]/.test(document.cookie);
 const form = find<HTMLFormElement>(".mail");
 const email = find<HTMLInputElement>("input", form);
-const digits = find<HTMLInputElement>(".sl input");
-const boxes = [...document.querySelectorAll<HTMLElement>(".sl i")];
 const again = find<HTMLButtonElement>("[data-again]");
 const check = find<HTMLDivElement>("[data-check]");
 const controls = [...document.querySelectorAll<HTMLButtonElement>("[data-provider], .mail button")];
@@ -47,14 +46,6 @@ const show = (view: View) => {
   }
   you.go(PLACE[view]);
   if (view === "code") digits.focus();
-};
-
-const draw = () => {
-  boxes.forEach((box, i) => {
-    box.textContent = digits.value[i] ?? "";
-    box.className = i === digits.value.length ? "at" : "";
-  });
-  find(".sl").classList.remove("bad");
 };
 
 const failed = (error: unknown) => {
@@ -127,8 +118,7 @@ const send = async (current: Attempt) => {
     await cleared(at);
     await prepare(current);
   }
-  digits.value = "";
-  draw();
+  digits.clear();
   show("code");
   cool();
 };
@@ -196,20 +186,19 @@ form.addEventListener("submit", (event) => {
   });
 });
 
-digits.addEventListener("input", async () => {
-  digits.value = digits.value.replace(/\D/g, "").slice(0, 6);
-  draw();
-  say("");
-  you.go(PLACE.code + digits.value.length * 23);
-  if (digits.value.length < 6) return;
-  digits.disabled = true;
-  await working(null, () => verify(digits.value));
-  digits.disabled = false;
-  if (find(".er").hidden) return;
-  find(".sl").classList.add("bad");
-  digits.focus();
-  digits.select();
-});
+const digits = slots(
+  find(".sl"),
+  (text) => text.replace(/\D/g, ""),
+  async (code) => {
+    say("");
+    you.go(PLACE.code + code.length * 23);
+    if (code.length < 6) return;
+    digits.lock(true);
+    await working(null, () => verify(code));
+    digits.lock(false);
+    if (!find(".er").hidden) digits.refuse();
+  },
+);
 
 again.addEventListener("click", () => working(null, () => send(attempt!)));
 

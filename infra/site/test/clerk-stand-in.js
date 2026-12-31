@@ -96,6 +96,26 @@
           })),
         };
       },
+      lookupDeviceVerification: async ({ userCode }) => {
+        record("device.lookup", userCode);
+        const found = { WDJBMJHT: "pending", GONEGONE: "consumed" }[userCode];
+        if (!found)
+          return fail(userCode === "LATELATE" ? "oauth_device_code_expired" : "resource_not_found");
+        return {
+          oauthApplicationName: "s1code",
+          status: found,
+          scopes: [
+            { scope: "openid", description: null, requiresConsent: false },
+            { scope: "email", description: null, requiresConsent: true },
+          ],
+        };
+      },
+      submitDeviceVerification: async (answer) => {
+        record("device.submit", answer);
+        return plan.decided
+          ? fail("bad_request")
+          : { status: answer.approved ? "approved" : "denied" };
+      },
       buildConsentActionUrl: ({ clientId }) =>
         `https://clerk.s1code.dev/v1/me/oauth/consent/${clientId}`,
     },

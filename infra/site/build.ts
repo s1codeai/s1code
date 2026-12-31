@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { fileURLToPath } from "node:url";
 import { build, transform } from "esbuild";
 import { CLERK } from "./src/clerk.ts";
-import { consent, signIn } from "./src/pages/auth.ts";
+import { consent, device, signIn } from "./src/pages/auth.ts";
 import { missing, privacy } from "./src/pages/doc.ts";
 import { home } from "./src/pages/home.ts";
 import { returned } from "./src/pages/returned.ts";
@@ -37,7 +37,7 @@ const script = async (name: string) => {
 };
 
 export const render = async () => {
-  const [homeStyles, authStyles, docStyles, homeScript, signInScript, consentScript] =
+  const [homeStyles, authStyles, docStyles, homeScript, signInScript, consentScript, deviceScript] =
     await Promise.all([
       styles("base", "window", "home"),
       styles("base", "auth"),
@@ -45,6 +45,7 @@ export const render = async () => {
       script("home"),
       script("sign-in"),
       script("consent"),
+      script("device"),
     ]);
   const pages = new Map([
     ["privacy.html", privacy(docStyles)],
@@ -57,6 +58,7 @@ export const render = async () => {
       `${lang}/oauth-consent.html`,
       consent({ lang, styles: authStyles, script: consentScript }),
     );
+    pages.set(`${lang}/device.html`, device({ lang, styles: authStyles, script: deviceScript }));
   }
   return pages;
 };
