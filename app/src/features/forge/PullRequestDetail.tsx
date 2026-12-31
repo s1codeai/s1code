@@ -31,6 +31,7 @@ import { useGuideWriter } from "./guide/writer";
 import { PullRequestCard, type CardSection } from "./PullRequestCard";
 import { ReviewChat, useReviewChat } from "./ReviewChat";
 import { PullRequestCode } from "./PullRequestCode";
+import { keepUnchanged, patchFiles, type PaneFile } from "../workbench/DiffFiles";
 import { PullRequestHeader } from "./PullRequestHeader";
 import { awaitsChecks, useChangeSignal, usePanelPolling, usePullRequestRead } from "./pullRequestReads";
 import { ReviewHandoff, usePullRequestReview, type Ask, type PullRequestReview } from "./PullRequestReview";
@@ -109,7 +110,7 @@ const askElsewhere = (handoff: (message: string) => void): Ask => (message, sele
   handoff([...quoted, message].filter(Boolean).join("\n\n"));
 };
 
-const patchCache = new Map<string, string>();
+const loadedFiles = new Map<string, PaneFile[]>();
 
 function PullRequestPatch(props: {
   envId: string; read: PullRequestReader; cacheKey: string | null; online: boolean; head?: string; review: PullRequestReview; canResolve?: boolean;
@@ -117,8 +118,8 @@ function PullRequestPatch(props: {
 }) {
   const source = computed(() => props.online ? props.cacheKey : null);
   const data = resource(source, async (scope, info) => {
-    const cached = patchCache.get(scope);
-    if (cached !== undefined && !info.refetching) return { patch: cached, scope };
+    const cached = loadedFiles.get(scope);
+    if (cached && !info.refetching) return { files: cached, scope };
     const head = props.head;
     const chunks: string[] = [];
     const cursors = new Set<string>();
@@ -136,33 +137,31 @@ function PullRequestPatch(props: {
       if (cursor && cursors.has(cursor)) throw new Error("Repeated pull request diff cursor");
       if (cursor) cursors.add(cursor);
     } while (cursor && !info.signal.aborted);
-    const patch = chunks.join("");
+    const files = keepUnchanged(patchFiles(chunks.join("")), cached);
     if (!info.signal.aborted) {
-      patchCache.delete(scope);
-      patchCache.set(scope, patch);
-      if (patchCache.size > 12) {
-        const oldest = patchCache.keys().next().value;
-        if (oldest !== undefined) patchCache.delete(oldest);
+      loadedFiles.delete(scope);
+      loadedFiles.set(scope, files);
+      if (loadedFiles.size > 12) {
+        const oldest = loadedFiles.keys().next().value;
+        if (oldest !== undefined) loadedFiles.delete(oldest);
       }
     }
-    return { patch, scope };
+    return { files, scope };
   });
-  const patch = () => {
+  const files = computed(() => {
     const value = data();
-    if (value && value.scope === props.cacheKey) return value;
-    const key = props.cacheKey;
-    const cached = key ? patchCache.get(key) : undefined;
-    return cached === undefined ? undefined : { patch: cached };
-  };
+    if (value && value.scope === props.cacheKey) return value.files;
+    return props.cacheKey ? loadedFiles.get(props.cacheKey) : undefined;
+  });
   return (
-    <If when={patch()} else={
+    <If when={files()} else={
       <If when={data.error() || !props.online} else={<DiffSkeleton count={5} />}>
         <View class="px-4 py-2">
           <ReadFailure message={props.online ? t("pr.loadFailed") : t("pr.offline")} canRetry={props.online} retry={() => data.refetch()} />
         </View>
       </If>
     }>
-      {(value) => <PullRequestCode envId={props.envId} patch={value().patch} review={props.review} head={props.head} canResolve={props.canResolve}
+      {(value) => <PullRequestCode envId={props.envId} files={value()} review={props.review} head={props.head} canResolve={props.canResolve}
         jump={props.jump} active={props.active} width={props.width} bottomInset={chatRoom} onOpen={props.onOpen} />}
     </If>
   );
@@ -242,7 +241,8 @@ export function PullRequestDetail(props: DetailProps) {
   const stack = useReviewStack(props, state.key, panel);
   refreshStack = stack.refresh;
   const view = computed<DetailView>(() => sectionOf(props.scopeKey) === "changes" ? "changes" : "summary");
-  const opened = computed<boolean>((before: boolean | undefined) => before || view() === "changes");
+  const seen = (name: DetailView) => computed<boolean>((before: boolean | undefined) => before || view() === name);
+  const opened: Record<DetailView, () => boolean> = { summary: seen("summary"), changes: seen("changes") };
   const width = signal(0);
   const height = signal(0);
   const chrome = DetailChrome();
@@ -306,19 +306,19 @@ export function PullRequestDetail(props: DetailProps) {
   const places: Partial<Record<Section, ViewRef>> = {};
   const targets: Partial<Record<ReturnType<typeof sectionOf>, Section>> = { checks: "checks", reviews: "reviews", commits: "activity", guide: "guide" };
   const settle = pending();
-  let scroller: ScrollRef | undefined;
+  const scroller = signal<ScrollRef | null>(null);
   let scrollY = 0;
   const reveal = (section: Section) => {
     setOpen(section, true);
     settle.frame(() => {
       const place = places[section];
       if (!place) return;
-      void Promise.all([scroller?.measure(), place.measure()]).then(([scroll, target]) => {
-        if (scroll && target) scroller?.scrollTo({ y: Math.max(0, scrollY + target.pagePosition.y - scroll.pagePosition.y - 12), animated: false });
+      void Promise.all([scroller()?.measure(), place.measure()]).then(([scroll, target]) => {
+        if (scroll && target) scroller()?.scrollTo({ y: Math.max(0, scrollY + target.pagePosition.y - scroll.pagePosition.y - 12), animated: false });
       });
     });
   };
-  watch(computed(() => panel() && scroller ? targets[requested()] : undefined), (section) => { if (section) reveal(section); });
+  watch(computed(() => panel() && scroller() ? targets[requested()] : undefined), (section) => { if (section) reveal(section); });
 
   const showSkeleton = delayedSkeleton(() => Boolean(online() && data.loading() && !panel()));
   const activitySkeleton = delayedSkeleton(() => Boolean(online() && review.activity.loading() && !review.activityValue()));
@@ -433,15 +433,17 @@ export function PullRequestDetail(props: DetailProps) {
       <DetailNotice headChanged={detail.headChanged()} head={pinned()} loading={state.asked()} online={online()} loadNewHead={() => { jump.set(undefined); state.loadNewHead(); }}
         text={(legacy() ? actions?.status?.() : undefined) ?? review.status()} tone={(legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone()} />
       <View class="relative min-h-0 min-w-0 flex-1">
-        <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
-          <DetailScroll testID="pr-summary" wide={wide()} scrollRef={(next) => { scroller = next; }} onScroll={(y) => { scrollY = y; }}
-            card={card} header={<PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
-              author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review}
-              action={tightPrimary() ? primary() : undefined} />}>
-            {sections()}
-          </DetailScroll>
-        </View>
-        <If when={opened()}>
+        <If when={opened.summary()}>
+          <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
+            <DetailScroll testID="pr-summary" wide={wide()} scrollRef={scroller.set} onScroll={(y) => { scrollY = y; }}
+              card={card} header={<PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
+                author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review}
+                action={tightPrimary() ? primary() : undefined} />}>
+              {sections()}
+            </DetailScroll>
+          </View>
+        </If>
+        <If when={opened.changes()}>
           <View class="absolute inset-0" classList={{ invisible: view() !== "changes" }} disabled={view() !== "changes"} accessibilityElementsHidden={view() !== "changes"}>
             <PullRequestPatch jump={jump()} envId={props.target.envId} read={props.read} online={online()} head={pinned() ?? undefined} review={review}
               cacheKey={pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null} canResolve={panel()?.permissions?.canResolve}

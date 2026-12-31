@@ -17,6 +17,7 @@ mod item_pages;
 mod lint_app;
 mod live_tests;
 mod public;
+mod read_keys;
 mod rebuilds;
 mod source;
 mod stale_copy;

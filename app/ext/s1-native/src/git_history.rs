@@ -77,11 +77,12 @@ view_from!(GitHistoryRef => GitHistoryRefView { name, kind, current });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct GitHistoryThreadView {
+    pub thread_id: Option<String>,
     pub title: String,
     pub worktree: bool,
 }
 
-view_from!(GitHistoryThread => GitHistoryThreadView { title, worktree });
+view_from!(GitHistoryThread => GitHistoryThreadView { thread_id, title, worktree });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct GitHistoryPullRequestView {

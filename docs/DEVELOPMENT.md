@@ -50,7 +50,7 @@ A headless app test draws nothing.
 | `check-i18n` | Literal text, missing or unused keys, wrong placeholders, broken copy rules | `xtask/src/i18n/` |
 | `check-deps` | A new edge between crates, versions that disagree | `xtask/src/check_deps.rs` |
 | `check-homes` | A second copy of something that has one home, silent storage errors, sleeps and one-shot reads in tests | `xtask/src/homes.rs` |
-| `lint-app` | oxlint, colors, control sizes, alignment, test IDs, tests that expect removed copy | `app/.oxlintrc.json`, `xtask/src/lint_app.rs` |
+| `lint-app` | oxlint, colors, control sizes, alignment, test IDs, read keys, tests that expect removed copy | `app/.oxlintrc.json`, `xtask/src/lint_app.rs` |
 | `check-docs` | Text that is not English, dead paths and anchors, documents over their size | `xtask/src/docs/` |
 | `check-public` | Personal paths, hosts, addresses and keys in the repository, commits signed with a private address | `xtask/src/public.rs` |
 | `dev-commands` | Unsafe commands in scripts and workflows | `xtask/src/dev_commands.rs` |
@@ -120,6 +120,7 @@ Use the lowest layer that shows the problem.
 - GitHub: `scripts/fake-github.py` serves a copy of `scripts/fixtures/fake-github/state.json`. A fake `gh` is in `scripts/fixtures/fake-github/bin`.
 - Several machines: `machine-access.spec.ts` starts its own daemons. The fake relay must answer `offline` like the real one for a machine that is not ready yet.
 - SSH against a real host: `S1_SSH_TARGET=<alias> S1_SSH_TEST_HOME=<new name> cargo test -p s1-client-core --features net --lib a_real_machine_is_set_up -- --ignored --nocapture`. Use a disposable host.
+- Speed: count rows, requests or processes, not time.
 - A state that lasts one frame: record it with `changesTo` from `tests/web/changes.ts`.
 
 ## Running the daemon by hand

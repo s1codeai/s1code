@@ -451,6 +451,21 @@ test("chat scroll and input stay independent of a pending review and a long disc
   await expect(chat.getByText("Read message 59", { exact: true })).toBeInViewport();
 });
 
+test("coming back to a pull request's code builds the summary only when it is asked for", async ({ page, baseURL }) => {
+  const { open, id } = await fixture(page, baseURL!);
+  await open();
+  await id("pr-tab-changes").click();
+  await expect(id("pr-changes")).toContainText("hello");
+  await page.keyboard.press("Escape");
+  await expect(id("review-page")).toHaveCount(0);
+  await id("nav-review").click();
+  await expect(id("pr-changes")).toContainText("hello");
+  await expect(id("pr-summary")).toHaveCount(0);
+  await id("pr-tab-summary").click();
+  await expect(id("pr-summary")).toContainText("Check the boundary");
+  await expect(id("pr-changes")).not.toBeVisible();
+});
+
 test("a watched head change keeps the displayed patch pinned until accepted", async ({ page, baseURL }) => {
   const { open, id, push, state } = await fixture(page, baseURL!, "watch");
   await open();
