@@ -52,8 +52,6 @@ function UpdateControl() {
           cardID="updates-card"
           placement="top"
           offset={8}
-          delay={250}
-          hoverCorridor
           triggerClass={roundTrigger}
           onPointerPress={isNarrow() || !action().main ? undefined : action().press}
           trigger={<UpdateMark icon={action().main ? action().icon : "info"} active={action().busy === true} failed={phase() === "finished"} />}

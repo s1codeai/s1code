@@ -429,7 +429,7 @@ export function usePullRequestReview(options: {
     return actionLabels[action]();
   };
   const actionItem = (action: Action, destructive = false) => <MenuItem
-    label={menuActionLabel(action)}
+    label={menuActionLabel(action)} labels={[busyLabel[action](), confirmLabels[action]?.(panel()?.baseBranch) ?? actionLabels[action]()]}
     disabled={!writable() || busy()} destructive={destructive} testID={`pr-action-${action}`}
     closeOnSelect={!confirmLabels[action] || armed(action, "menu")}
     onSelect={() => trigger(action, "menu", () => void mutate(action, action === "merge" || action === "enableAutoMerge" ? method() ?? undefined : undefined))} />;

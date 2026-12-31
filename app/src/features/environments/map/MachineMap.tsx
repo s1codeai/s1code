@@ -528,7 +528,7 @@ export function MachineMap(props: {
         picked={active()} choose={choose} selectMachine={selectMachine} refresh={props.refresh}
         request={request()} open={request.set}
         tools={<If when={props.machines.length > 2}>
-          <MapBatch selected={selected().size} clear={clearPicked} sources={sources()} batch={batch} />
+          <MapBatch selected={selected().size} most={props.machines.length} clear={clearPicked} sources={sources()} batch={batch} />
         </If>} />
     </View>
   );

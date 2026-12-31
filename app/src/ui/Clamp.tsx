@@ -22,7 +22,7 @@ export function Clamp(props: { limit: number; slack?: number; identity: string; 
       </View>
       <If when={long()}>
         <View class="-ml-2 items-start">
-          <Button size="small" label={open() ? t("pr.showLess") : t("pr.readMore")} testID={props.testID}
+          <Button size="small" label={open() ? t("pr.showLess") : t("pr.readMore")} labels={[t("pr.showLess"), t("pr.readMore")]} testID={props.testID}
             trailing={<View class={turn} classList={{ "rotate-180": open() }}><Icon name="chevron-down" size={12} tone="3" /></View>} onPress={() => open.update((value) => !value)} />
         </View>
       </If>

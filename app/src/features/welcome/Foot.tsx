@@ -45,7 +45,7 @@ export function WelcomeFoot(props: { machines: Machine[]; hover: string | null; 
             </LandingPeek>
           </If>
           <LandingPeek id="pair" onPeek={props.onPeek}>
-            <Button quiet="4" label={sshAvailable() ? t("welcome.foot.ssh") : t("welcome.foot.pair")} testID="welcome-pair"
+            <Button quiet="4" label={sshAvailable() ? t("welcome.foot.ssh") : t("welcome.foot.pair")} labels={[t("welcome.foot.ssh"), t("welcome.foot.pair")]} testID="welcome-pair"
               onPress={() => openAddMachineBy(sshAvailable() ? "ssh" : "link")} />
           </LandingPeek>
         </View>

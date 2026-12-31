@@ -41,6 +41,7 @@ export function CopyButton(props: CopyButtonProps) {
     <Button
       icon={copy.copied() ? "check" : "copy"}
       label={copy.copied() ? t("toast.copied") : props.label}
+      labels={[t("toast.copied"), props.label]}
       variant={props.variant}
       size={props.size}
       testID={props.testID}

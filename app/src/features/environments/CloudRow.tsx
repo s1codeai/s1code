@@ -53,7 +53,7 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
       }>
       <Button
         variant="outline"
-        label={waiting() === null ? t("connect.add") : t("connect.checkAgain")}
+        label={waiting() === null ? t("connect.add") : t("connect.checkAgain")} labels={[t("connect.add"), t("connect.checkAgain")]}
         busy={busy()}
         disabled={busy()}
         onPress={() => void add()}

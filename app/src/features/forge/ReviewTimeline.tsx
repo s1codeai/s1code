@@ -76,7 +76,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
                 onPress={() => props.review.fix({ thread: props.thread })} />
             </If>
             <If when={props.canResolve}>
-              <Button size="small" label={props.thread.resolved ? t("review.unresolve") : t("review.resolve")}
+              <Button size="small" label={props.thread.resolved ? t("review.unresolve") : t("review.resolve")} labels={[t("review.unresolve"), t("review.resolve")]}
                 disabled={!props.review.writable() || resolve.busy()} onPress={() => void resolve()} />
             </If>
           </>}>
@@ -88,7 +88,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
     } />
   </View>;
   return <If when={props.review.ask} else={body()}>
-    <ContextMenu trigger={body()}>
+    <ContextMenu area trigger={body()}>
       <MenuItem label={t("review.addToChat")} onSelect={() => props.review.ask?.(discussionContext(props.thread))} />
     </ContextMenu>
   </If>;

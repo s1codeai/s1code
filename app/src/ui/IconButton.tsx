@@ -38,7 +38,7 @@ export type IconButtonProps = {
 
 const looks: Record<IconButtonVariant, string> = {
   plain: "hover:bg-surface-2 selected:bg-surface-3",
-  solid: "bg-ink hover:opacity-85",
+  solid: "bg-ink hover:opacity-90",
   soft: "bg-surface-2 hover:bg-surface-3",
   tail: "hover:bg-on-material/10 selected:bg-on-material/15",
 };

@@ -166,7 +166,7 @@ function Engine(props: { disabled: boolean; env: string }) {
               size="small" testID="browser-runtime-remove-old" onPress={() => void manage("remove")} />
           </If>
           <Button testID="browser-runtime-action" disabled={props.disabled || status.loading() || !status()?.location} busy={manage.busy()}
-            label={status()?.previousVersion ? t("browser.update") : installLabel()} size="small" variant="outline"
+            label={status()?.previousVersion ? t("browser.update") : installLabel()} labels={[t("browser.update"), t("browser.removeEngine"), t("browser.download")]} size="small" variant="outline"
             onPress={() => void manage(status()?.installed ? "remove" : "install")} />
         </SettingRow>
       </If>

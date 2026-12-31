@@ -98,11 +98,11 @@ function Step(props: CardProps & { step: PostStepView }) {
   };
   return (
     <If when={!props.post.stepped} else={
-      <If when={chat()} else={<Button variant="outline" disabled label={props.step.kind === "follow" ? t("feed.stepped.follow") : t("feed.stepped.open")} testID="feed-stepped" />}>
+      <If when={chat()} else={<Button variant="outline" disabled label={props.step.kind === "follow" ? t("feed.stepped.follow") : t("feed.stepped.open")} labels={[t("feed.stepped.follow"), t("feed.stepped.open")]} testID="feed-stepped" />}>
         {(thread) => <Button variant="outline" label={t("feed.stepped.chat")} testID="feed-step-chat" onPress={() => showProjectChat(props.project, thread())} />}
       </If>
     }>
-      <Button variant="outline" label={stepLabels[props.step.kind](props.project, props.step)} testID={`feed-step-${props.step.kind}`} onPress={take} />
+      <Button variant="outline" label={stepLabels[props.step.kind](props.project, props.step)} cut testID={`feed-step-${props.step.kind}`} onPress={take} />
     </If>
   );
 }

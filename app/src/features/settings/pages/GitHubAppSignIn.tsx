@@ -116,7 +116,7 @@ export function GitHubAppSignIn(props: { envId: string; entry: SettingEntry; sig
       <RowEnd>
         <If when={props.signedIn} else={
           <If when={prompt()} else={
-            <Button testID="github-app-sign-in" label={error() ? t("settings.githubApp.retry") : t("settings.githubApp.signIn")}
+            <Button testID="github-app-sign-in" label={error() ? t("settings.githubApp.retry") : t("settings.githubApp.signIn")} labels={[t("settings.githubApp.retry"), t("settings.githubApp.signIn")]}
               disabled={!hasPermission(props.envId, "settingsWrite") || start.busy()} busy={start.busy()} onPress={() => void start()} />
           }>
             <Button testID="github-app-cancel" label={t("common.cancel")} onPress={cancel} />

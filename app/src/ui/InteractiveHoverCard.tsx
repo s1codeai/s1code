@@ -5,6 +5,7 @@ import { pending } from "../lib/timers";
 import { popupFade, popupStart } from "./motion";
 import { hoverHeight, hoverMargin, panelWidth, type PanelSize } from "./layout";
 import { corner } from "./control";
+import { within, withinCorridor } from "./corridor";
 import { FreshRow } from "./ControlRow";
 import { focusRing, floating, markHover } from "./styles";
 import { scrollbarTheme } from "./scrollbar";
@@ -12,27 +13,8 @@ import { outerHoverClaim } from "./Tip";
 
 export const HoverPointer = context<Signal<((point: Point) => void) | null> | null>(null);
 
-type Span = { y: number; left: number; right: number };
-
-function contains(box: Bounds, point: Point): boolean {
-  return point.x >= box.origin.x && point.x <= box.origin.x + box.size.width
-    && point.y >= box.origin.y && point.y <= box.origin.y + box.size.height;
-}
-
-function between(point: Point, from: Span, to: Span): boolean {
-  const progress = (point.y - from.y) / (to.y - from.y || 1);
-  if (progress < 0 || progress > 1) return false;
-  return point.x >= from.left + progress * (to.left - from.left) && point.x <= from.right + progress * (to.right - from.right);
-}
-
-function withinCorridor(point: Point, exit: Point | null, trigger: Bounds, card: Bounds): boolean {
-  if (contains(trigger, point) || contains(card, point)) return true;
-  const above = card.origin.y < trigger.origin.y;
-  const edge = { y: above ? card.origin.y + card.size.height : card.origin.y, left: card.origin.x, right: card.origin.x + card.size.width };
-  const near = { y: above ? trigger.origin.y : trigger.origin.y + trigger.size.height, left: trigger.origin.x, right: trigger.origin.x + trigger.size.width };
-  const apex = exit ?? { x: trigger.origin.x + trigger.size.width / 2, y: trigger.origin.y + trigger.size.height / 2 };
-  return between(point, near, edge) || between(point, { y: apex.y, left: apex.x, right: apex.x }, edge);
-}
+const opensAfter = 250;
+const closesAfter = 160;
 
 export function InteractiveHoverCard(props: {
   label: string;
@@ -46,9 +28,7 @@ export function InteractiveHoverCard(props: {
   align?: "start" | "end";
   offset?: number;
   hover?: boolean;
-  hoverCorridor?: boolean;
   onPointerPress?: () => void;
-  delay?: number;
   children: (close: () => void, first: (button: ViewRef) => void) => JSX.Element;
 }) {
   const open = signal(false);
@@ -84,15 +64,14 @@ export function InteractiveHoverCard(props: {
   const visible = () => open() && (keyboard() || pinned() || props.hover !== false);
   const claimOuter = outerHoverClaim();
   const syncOuter = () => claimOuter(untracked(visible));
-  const track = () => props.hoverCorridor && pointer;
   const inCorridor = (point: Point) => corridor && withinCorridor(point, exit, corridor.trigger, corridor.card);
   const checkPointer = (point: Point) => {
     position = point;
     if (!corridor) return;
-    if (contains(corridor.trigger, point)) exit = point;
+    if (within(corridor.trigger, point)) exit = point;
     else if (!inCorridor(point)) close();
   };
-  watch(() => visible() && !keyboard() && !pinned() && track(), (active) => {
+  watch(() => visible() && !keyboard() && !pinned() && pointer, (active) => {
     if (!active) return;
     active.set(checkPointer);
     return () => { if (active() === checkPointer) active.set(null); };
@@ -109,8 +88,8 @@ export function InteractiveHoverCard(props: {
     >
       <BaseHoverCard
         open={visible()}
-        openDelay={props.hover === false ? Infinity : props.delay ?? 0}
-        closeDelay={160}
+        openDelay={props.hover === false ? Infinity : opensAfter}
+        closeDelay={closesAfter}
         placement={props.placement ?? "top"}
         align={props.align ?? "end"}
         offset={props.offset ?? 5}
@@ -118,7 +97,7 @@ export function InteractiveHoverCard(props: {
         popupClass={`${corner.card} ${floating} shadow-lg ${popupFade}`}
         popupStyle={{ width: panelWidth(props.size) }}
         popupStartingClass={popupStart()}
-        onPosition={track() ? ({ bounds }) => {
+        onPosition={pointer ? ({ bounds }) => {
           const fresh = newest();
           void anchor?.measure().then((found) => {
             if (!found || !fresh() || !open()) return;
@@ -150,13 +129,11 @@ export function InteractiveHoverCard(props: {
               } else if (props.onPointerPress) {
                 close();
                 props.onPointerPress();
-              } else if (props.hoverCorridor) {
-                if (pinned()) close();
-                else {
-                  pinned.set(true);
-                  open.set(true);
-                  syncOuter();
-                }
+              } else if (pinned()) close();
+              else {
+                pinned.set(true);
+                open.set(true);
+                syncOuter();
               }
             }}
           >

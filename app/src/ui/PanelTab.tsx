@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { FileIcon } from "./FileIcon";
 import { isNarrow } from "./layout";
-import { menuTriggerOpen } from "./Menu";
+import { AroundMenu } from "./RowHold";
 import { scrollEdges } from "./scrollEdges";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
@@ -35,6 +35,8 @@ export function PanelTab(props: PanelTabProps) {
   const hovered = signal(false);
   const focused = signal(false);
   const closeHovered = signal(false);
+  const around = AroundMenu();
+  const held = () => around?.() === true;
   const edges = scrollEdges("horizontal");
   const lit = () => props.selected || props.dragging === true;
   const showClose = () => !props.dragging && (hovered() || focused() || (isNarrow() && props.selected));
@@ -48,12 +50,12 @@ export function PanelTab(props: PanelTabProps) {
         ref={props.buttonRef}
         selected={props.selected}
         accessibilityLabel={props.label}
-        tooltip={tip() ? <Tip label={tip() ?? ""} suppressed={closeHovered() || props.dragging === true || menuTriggerOpen()} /> : undefined}
+        tooltip={tip() ? <Tip label={tip() ?? ""} suppressed={closeHovered() || props.dragging === true || held()} /> : undefined}
         onPress={props.onPress}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
         class={`group w-full min-w-0 flex-row items-center gap-1.5 pl-2 pr-1 ${control[28].height} ${control[28].corner} selected:bg-surface-3 ${focusRing}`}
-        classList={{ "hover:bg-surface-2": !props.selected, "bg-surface-2": props.dragging === true && !props.selected }}
+        classList={{ "hover:bg-surface-2": !props.selected, "bg-surface-2": (props.dragging === true || held()) && !props.selected }}
       >
         <View class="relative size-4 shrink-0 items-center justify-center">
           <If when={props.file || props.mark} else={

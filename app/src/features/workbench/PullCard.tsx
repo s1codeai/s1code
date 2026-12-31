@@ -46,7 +46,7 @@ type Gate = {
   label: string;
   tone?: Tone;
   note?: string;
-  action?: { label: string; testID: string; busy?: boolean; disabled?: boolean; press: () => void };
+  action?: { label: string; labels?: string[]; testID: string; busy?: boolean; disabled?: boolean; press: () => void };
 };
 
 const methodHint: Record<PullRequestMergeMethod, () => string> = {
@@ -70,7 +70,7 @@ function GateRow(props: { gate: Gate; read: unknown }) {
       <If when={props.gate.action}>
         {(action) => (
           <View class="-mr-2 shrink-0">
-            <Button size="small" label={action().label} busy={action().busy} disabled={action().disabled || action().busy}
+            <Button size="small" label={action().label} labels={action().labels ?? []} busy={action().busy} disabled={action().disabled || action().busy}
               testID={action().testID} onPress={action().press} />
           </View>
         )}
@@ -262,7 +262,7 @@ function useCleanup(props: Props, step: PullStep) {
     const refused = tidy.refused();
     if (tidy.worktreeLeft()) list.push({
       id: "worktree", ...mark(refused ? "alert-circle" : "worktree", refused ? "warning" : "3"), label: refused ?? t("pull.worktree"),
-      action: { label: refused ? t("files.retry") : t("pull.cleanUp"), testID: "pull-clean-worktree", busy: tidy.cleanWorktree.busy(), press: () => void tidy.cleanWorktree() },
+      action: { label: refused ? t("files.retry") : t("pull.cleanUp"), labels: [t("files.retry"), t("pull.cleanUp")], testID: "pull-clean-worktree", busy: tidy.cleanWorktree.busy(), press: () => void tidy.cleanWorktree() },
     });
     else if (props.thread.worktreePath && (props.thread.worktreeRemoved || tidy.recovered() !== null)) {
       list.push({ id: "worktree", ...mark("check-circle", "3"), label: t("pull.worktreeGone"),

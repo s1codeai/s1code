@@ -4,6 +4,7 @@ import { sustained } from "../lib/reactive";
 import { control, corner } from "./control";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { rowGap } from "./menuLevel";
 import { Spinner } from "./motion";
 import { scrollbarTheme } from "./scrollbar";
 import { SkeletonRows } from "./Skeleton";
@@ -47,19 +48,20 @@ export type CommandPaletteProps = {
 };
 
 const ROW = 32;
+const PITCH = ROW + rowGap;
 const SHOWN_ROWS = 4;
-const LIST_PADDING = 5;
+const LIST_PADDING = 4;
 const REFRESH_SHOWN_AFTER = 300;
-const cutThroughRow = (room: number) => Math.max(1, Math.floor((room - LIST_PADDING) / ROW - 0.5) + 0.5) * ROW + LIST_PADDING;
-const visibleRows = (count: number) => Math.min(count, SHOWN_ROWS + 0.5) * ROW;
-export const paletteSectionHeight = (rows: number, fixed: number) => visibleRows(rows) + fixed * ROW + 36;
+const cutThroughRow = (room: number) => Math.max(1, Math.floor((room - LIST_PADDING) / PITCH - 0.5) + 0.5) * PITCH + LIST_PADDING;
+const visibleRows = (count: number) => Math.min(count, SHOWN_ROWS + 0.5) * PITCH;
+export const paletteSectionHeight = (rows: number, fixed: number) => visibleRows(rows) + fixed * PITCH + 35;
 
 export function PaletteRow(props: { testID: string; label: string; checked?: boolean; disabled?: boolean; tip?: string; onPress: () => void; children: JSX.Element }) {
   return (
     <BaseButton testID={props.testID} role={props.checked === undefined ? "button" : "radio"} accessibilityLabel={props.label}
       accessibilityState={{ checked: props.checked }} disabled={props.disabled}
       tooltip={props.tip ? <Tip label={props.tip} placement="right" /> : undefined} onPress={props.onPress}
-      class={`w-full min-w-0 px-2.5 hover:bg-surface-2 disabled:opacity-40 ${control[ROW].height} ${control[ROW].corner} ${pressScale} ${focusRing}`}>
+      class={`my-px w-full min-w-0 px-2.5 hover:bg-surface-2 disabled:opacity-40 ${control[ROW].height} ${control[ROW].corner} ${pressScale} ${focusRing}`}>
       {props.children}
     </BaseButton>
   );
@@ -67,7 +69,7 @@ export function PaletteRow(props: { testID: string; label: string; checked?: boo
 
 export function PaletteSection(props: { title: string; testID: string; rows: number; children: JSX.Element; fixed?: JSX.Element }) {
   return (
-    <View class="border-t border-line-1 p-[5px]" role="radiogroup" accessibilityLabel={props.title} testID={props.testID}>
+    <View class="border-t border-line-1 px-[5px] pb-1 pt-[5px]" role="radiogroup" accessibilityLabel={props.title} testID={props.testID}>
       <View class="h-6 justify-center px-2.5"><Txt size="small" tone="3" lines={1}>{props.title}</Txt></View>
       <Scroll scrollbar={scrollbarTheme} style={{ height: visibleRows(props.rows) }}>{props.children}</Scroll>
       {props.fixed}
@@ -82,7 +84,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   const roomForList = () => {
     const usual = props.anchored ? anchoredListHeight : 362;
     const room = Math.max(0, (props.maxHeight ?? Infinity) - (props.footer || props.action ? 84 : 40));
-    return room < usual && props.items.length * ROW + 2 * LIST_PADDING > room ? cutThroughRow(room) : Math.min(usual, room);
+    return room < usual && props.items.length * PITCH + 2 * LIST_PADDING > room ? cutThroughRow(room) : Math.min(usual, room);
   };
   const list = (
       <Command
@@ -98,9 +100,9 @@ export function CommandPalette(props: CommandPaletteProps) {
         accessibilityLabel={props.accessibilityLabel}
         searchBarClass="h-10 flex-row items-center gap-2 border-b border-line-1 px-[15px]"
         searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
-        listClass={props.items.length > 0 ? "p-[5px]" : ""}
+        listClass={props.items.length > 0 ? "px-[5px] py-1" : ""}
         listStyle={props.listHeight !== undefined ? { height: props.listHeight } : { maxHeight: roomForList() }}
-        itemClass={`px-2.5 disabled:opacity-40 ${corner.box} ${onAction() ? "" : "focus:bg-surface-2"}`}
+        itemClass={`my-px px-2.5 disabled:opacity-40 ${corner.box} ${onAction() ? "" : "focus:bg-surface-2"}`}
         groupClass="px-2.5 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={props.searchPrefix ?? <Icon name="search" tone="3" />}
         searchSuffix={skeleton() ? (
@@ -125,7 +127,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       </If>
       <If when={props.action}>
         {(action) => (
-          <View class="border-t border-line-1 p-[5px]">
+          <View class="border-t border-line-1 px-[5px] py-1">
             <View onMouseEnter={() => onAction.set(true)} onMouseLeave={() => onAction.set(false)}>
               <PaletteRow testID={action().testID} label={action().label} onPress={action().onPress}>
                 <View class="h-full min-w-0 flex-row items-center gap-2">

@@ -209,7 +209,7 @@ export function sshWay(context: WayContext, start: { host?: string }): WayView {
       </View>
     ),
     actions: () => (
-      <Button variant="solid" label={question() ? t("add.ssh.confirmIdentity") : t("remote.pair.connect")} busy={working() && !question()}
+      <Button variant="solid" label={question() ? t("add.ssh.confirmIdentity") : t("remote.pair.connect")} labels={[t("add.ssh.confirmIdentity"), t("remote.pair.connect")]} busy={working() && !question()}
         disabled={question() ? false : working() || !complete()} buttonRef={(button) => { confirm = button; }} onPress={submit} testID="add-machine-submit" />
     ),
     back: () => started() === null ? undefined : { label: t("common.cancel"), run: stop },

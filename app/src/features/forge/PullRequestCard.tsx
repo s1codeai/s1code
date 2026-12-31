@@ -54,7 +54,7 @@ function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestRevi
         <If when={rest() > 0}>
           <Reveal open={all()} animate content={<View><CheckList checks={checks().slice(shownChecks)} onFix={fix()} durations={props.durations} /></View>} />
           <View class="items-start pt-0.5">
-            <Button size="small" testID="pr-checks-more" label={all() ? t("pr.showLess") : t("pr.showMore", { count: rest() })} onPress={() => all.update((value) => !value)} />
+            <Button size="small" testID="pr-checks-more" label={all() ? t("pr.showLess") : t("pr.showMore", { count: rest() })} labels={[t("pr.showLess"), t("pr.showMore", { count: rest() })]} onPress={() => all.update((value) => !value)} />
           </View>
         </If>
       </View>

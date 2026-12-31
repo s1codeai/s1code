@@ -458,7 +458,7 @@ export function ComposerBar(props: {
         onFileDrop={dropFiles}
       >
         <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) dismiss(); }}>
-          <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
+          <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} highlighted={highlighted()} onHighlight={highlighted.set} onChoose={choose} />
         </Popover>
         <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
           <DraftAttachments envId={props.envId} items={media()} refused={refused()} onRemove={editor.removeAttachment}

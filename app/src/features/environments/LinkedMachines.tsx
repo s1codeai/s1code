@@ -295,13 +295,13 @@ export function LinkDialog(props: LinkDialogProps) {
       meta={<IconButton icon="close" label={t("common.close")} disabled={submit.busy()} onPress={props.close} testID="peer-close" />}
       onSubmit={() => void submit()} onOpenChange={(open) => { if (!open) props.close(); }}
       actions={<Button variant="solid" icon="arrow-right" testID="peer-confirm" busy={submit.busy()} steady={submit.busy()}
-        disabled={submit.busy() || !canLink()} label={confirmLabel()} onPress={() => void submit()} />}>
+        disabled={submit.busy() || !canLink()} label={confirmLabel()} labels={[t("peer.linking"), t("peer.useExisting"), t("peer.both"), t("peer.link")]} onPress={() => void submit()} />}>
       <Txt size="small" tone="2">{instructions()}</Txt>
       <View class="gap-1">
         <View class="flex-row flex-wrap items-center gap-x-2">
           <Txt size="small" weight="medium" grow>{t("peer.destination")}</Txt>
           <If when={canPaste() && (!forward() || offline())}>
-            <Button size="small" label={paste() ? t("peer.automatic") : t("peer.paste")} testID="peer-paste"
+            <Button size="small" label={paste() ? t("peer.automatic") : t("peer.paste")} labels={[t("peer.automatic"), t("peer.paste")]} testID="peer-paste"
               disabled={submit.busy()} onPress={useManual} />
           </If>
         </View>
@@ -316,7 +316,7 @@ export function LinkDialog(props: LinkDialogProps) {
           <View class="min-w-35 flex-1" tooltip={<Tip label={t("peer.offlineHelp")} placement="top" />}>
             <Txt tone="warning">{t("peer.offlineTitle", { name: machineName(env()) })}</Txt>
           </View>
-          <Button variant="outline" label={env().enabled ? t("remote.retry") : t("settings.env.local.turnOn")} testID="peer-reconnect"
+          <Button variant="outline" label={env().enabled ? t("remote.retry") : t("settings.env.local.turnOn")} labels={[t("remote.retry"), t("settings.env.local.turnOn")]} testID="peer-reconnect"
             busy={reconnecting()} disabled={submit.busy() || reconnecting()} onPress={() => env().enabled ? retry(env()) : toggleEnabled(env())} />
         </View>}
       </If>
@@ -498,14 +498,14 @@ export function BatchDialog(props: {
       onSubmit={() => void submit()} onOpenChange={(open) => { if (!open) props.close(); }}
       actions={<If when={!results().size || submit.busy() || chosen().length}>
         <Button variant="solid" icon="arrow-right" testID="peer-batch-confirm"
-          label={submit.busy() ? t("peer.linking") : t("peer.batchConfirm", { count: chosen().length })}
+          label={submit.busy() ? t("peer.linking") : t("peer.batchConfirm", { count: chosen().length })} labels={[t("peer.linking"), t("peer.batchConfirm", { count: selectable().length })]}
           disabled={locked() || !chosen().length || lan.required()} steady={submit.busy()} busy={submit.busy()} onPress={() => void submit()} />
       </If>}>
       <Txt tone="2" size="small">{t("peer.batchHint")}</Txt>
       <View class="gap-1">
         <View class="flex-row items-center justify-between">
           <Txt size="small" weight="medium">{t("peer.batchTargets")}</Txt>
-          <Button size="small" testID="peer-batch-all" label={all() ? t("peer.selectNone") : t("peer.selectAll")}
+          <Button size="small" testID="peer-batch-all" label={all() ? t("peer.selectNone") : t("peer.selectAll")} labels={[t("peer.selectNone"), t("peer.selectAll")]}
             disabled={locked() || !selectable().length}
             onPress={() => select(new Set(all() ? [] : selectable().map((entry) => entry.envId)))} />
         </View>
@@ -565,7 +565,7 @@ export function UnlinkButton(props: {
   });
   return (
     <Button variant="dangerOutline" size="small" icon="trash" testID={props.testID}
-      label={busy() ? t("map.unlinking") : t("peer.remove")} busy={busy()} steady={busy()}
+      label={busy() ? t("map.unlinking") : t("peer.remove")} labels={[t("map.unlinking"), t("peer.remove")]} busy={busy()} steady={busy()}
       disabled={remove.busy() || busy()} onPress={() => void remove()} />
   );
 }

@@ -100,7 +100,7 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused
       </If>
       <Button variant="outline"
         testID={`${entry().removalIncomplete ? "retry-worktree" : "remove-worktree"}-${entry().path}`}
-        label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")}
+        label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")} labels={[t("worktree.retryRemoval"), t("worktree.remove")]}
         disabled={props.busy || (!entry().removalIncomplete && badge() != null) || !canWriteSourceControlIn(props.envId)} onPress={props.remove} />
     </SettingRow>
   );
@@ -235,7 +235,7 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
           <SettingsScope />
           <IconButton icon="refresh" label={t("worktree.refresh")} disabled={!online()} onPress={() => void refresh(true)} testID="worktree-refresh" />
           <Button variant="outline" testID="worktree-cleanup-run" disabled={busy() || !hasPermission(envId, "maintain") || !settingsIn(envId).worktreeCleanup.enabled}
-            label={busy() ? t("worktree.cleanup.deleting") : t("settings.worktree.cleanNow")} onPress={() => void run()} />
+            label={busy() ? t("worktree.cleanup.deleting") : t("settings.worktree.cleanNow")} labels={[t("worktree.cleanup.deleting"), t("settings.worktree.cleanNow")]} onPress={() => void run()} />
         </>
       } />
       <View testID="settings-managed-worktrees">

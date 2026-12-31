@@ -120,12 +120,12 @@ function AccountGroup(props: { agent: AgentView; action?: Action; writable: bool
                 <Button variant="solid" label={t("new.addProject")} onPress={() => startProjectIn(env())} testID="provider-add-project" />
               </If>
               <If when={canSignIn()}>
-                <Button variant="outline" label={known() ? t("settings.provider.switchAccount") : t("settings.provider.signIn")} disabled={!props.writable}
+                <Button variant="outline" label={known() ? t("settings.provider.switchAccount") : t("settings.provider.signIn")} labels={[t("settings.provider.switchAccount"), t("settings.provider.signIn")]} disabled={!props.writable}
                   onPress={signIn} testID="provider-sign-in" />
               </If>
             </>
           }>
-            <RowEnd><Button label={setup.cancelLabel()} onPress={setup.cancel} testID="provider-sign-in-cancel" /></RowEnd>
+            <RowEnd><Button label={setup.cancelLabel()} labels={[t("common.close"), t("common.cancel")]} onPress={setup.cancel} testID="provider-sign-in-cancel" /></RowEnd>
           </If>
         </SettingRow>
       </Target>

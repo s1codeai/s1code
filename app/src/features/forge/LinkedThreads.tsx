@@ -69,6 +69,6 @@ export function OpenLinkedChat(props: { linked: LinkedThread[]; quiet: boolean; 
     if (several()) openSearch(props.url);
     else if (only) openThread(only.id, only.envId);
   };
-  return <Button variant={props.quiet ? "outline" : "solid"} icon="chat" label={several() ? tn("review.openChats", props.linked.length) : t("review.openChat")}
+  return <Button variant={props.quiet ? "outline" : "solid"} icon="chat" label={several() ? tn("review.openChats", props.linked.length) : t("review.openChat")} labels={[t("review.openChat"), tn("review.openChats", 9)]}
     testID="forge-open-thread" onPress={open} />;
 }

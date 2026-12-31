@@ -239,6 +239,8 @@ export const loadMenus = shareInFlight((kind: keyof Menus) => JSON.stringify([me
   menus.update((current) => new Map(current).set(key, { ...current.get(key), ...part }));
 });
 
+export const scopeLabels = () => [t("diff.scope.base"), t("diff.scope.uncommitted"), t("diff.scope.latestTurn"), t("diff.scope.thread")];
+
 export function scopeLabel(): string {
   if (scope() === "uncommitted") return t("diff.scope.uncommitted");
   if (scope() === "turn") {

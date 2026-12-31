@@ -38,7 +38,7 @@ export function CommentField(props: {
       <If when={roomy()}>
         <ControlRow height={28} spacing="buttons" class="justify-end">
           <If when={props.value.trim() ? props.changesTo : undefined}>
-            {(state) => <Button label={stateLabel[state()]()} disabled={!props.ready} testID={`${props.testID}-state`} onPress={() => send(state())} />}
+            {(state) => <Button label={stateLabel[state()]()} labels={Object.values(stateLabel).map((text) => text())} disabled={!props.ready} testID={`${props.testID}-state`} onPress={() => send(state())} />}
           </If>
           <IconButton variant={props.ready ? "solid" : "soft"} icon="arrow-up" label={t("review.comment")}
             tip={{ shortcut: "mod+enter" }} disabled={!props.ready} testID={`${props.testID}-send`} onPress={() => send()} />

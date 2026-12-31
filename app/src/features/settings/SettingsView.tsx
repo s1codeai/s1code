@@ -310,7 +310,7 @@ function Content() {
       <NoticeHost />
       <TitleBar left={isNarrow()} right>
         <If when={isNarrow()}>
-          <Button icon="arrow-left" label={settingsSubpage() ? section()?.label() ?? t("nav.settings") : t("nav.settings")}
+          <Button icon="arrow-left" label={settingsSubpage() ? section()?.label() ?? t("nav.settings") : t("nav.settings")} labels={[t("nav.settings")]}
             onPress={backToSettingsNav} testID="settings-narrow-back" />
         </If>
       </TitleBar>

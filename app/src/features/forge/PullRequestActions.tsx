@@ -41,6 +41,7 @@ export const mergeLabel: Record<PullRequestMergeMethod, () => string> = {
   rebase: () => t("pr.rebase"),
   fastForward: () => t("pr.fastForward"),
 };
+const mergeLabels = () => [t("pr.merge"), ...Object.values(mergeLabel).map((text) => text())];
 const BASE_LIMIT = 16;
 
 export const confirmMergeText = (base?: string | null) => {
@@ -81,7 +82,7 @@ export function BlockedMerge(props: { panel?: PullRequestPanelView; method: Pull
     return props.panel ? mergeReasons(props.panel) : [];
   };
   return <View class="shrink-0" testID="pr-merge-blocked" tooltip={<Tip label={t("pr.cannotMerge")} detail={joinParts(reasons())} placement="bottom" />}>
-    <Button variant="outline" icon="merged" disabled label={props.method ? mergeLabel[props.method]() : t("pr.merge")} />
+    <Button variant="outline" icon="merged" disabled label={props.method ? mergeLabel[props.method]() : t("pr.merge")} labels={mergeLabels()} />
   </View>;
 }
 
@@ -470,7 +471,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
         </If>
       } />
     }>
-      <Button variant="outline" label={action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh")}
+      <Button variant="outline" label={action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh")} labels={[t("pr.loadNewCommits"), t("pr.refresh")]}
         disabled={!isOnline(props.thread.envId) || detail.refreshing()} busy={detail.refreshing()} onPress={() => refresh()} />
       </If>
     }><If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} readOnly /></If></If>,

@@ -85,6 +85,7 @@ export type ClipTextProps = {
   weight?: "normal" | "medium";
   tone?: Tone;
   hoverTone?: "1" | "2";
+  middle?: boolean;
   fill?: boolean;
   onClip: (clipped: boolean) => void;
 };
@@ -96,7 +97,7 @@ export function ClipText(props: ClipTextProps) {
   return (
     <View class="relative min-w-0" classList={{ "flex-1": props.fill === true, shrink: props.fill !== true }}
       onLayout={({ bounds }) => shown.set(bounds.size.height)}>
-      <Txt size={props.size} weight={props.weight} tone={props.tone} hoverTone={props.hoverTone} lines={1}>
+      <Txt size={props.size} weight={props.weight} tone={props.tone} hoverTone={props.hoverTone} middle={props.middle} lines={1}>
         {props.text}
       </Txt>
       <If when={props.probe}>

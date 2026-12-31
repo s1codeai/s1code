@@ -173,6 +173,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       <WebLinks prefix="terminal" thread={props} urls={urls()} />
       {web ? terminal() : undefined}
       <ContextMenu
+        area
         open={web ? webMenuOpen() : undefined}
         anchorPoint={web ? webMenuPoint() : undefined}
         onOpenChange={changeContextMenu}

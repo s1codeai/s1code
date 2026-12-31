@@ -112,7 +112,7 @@ function ToolRail(props: {
   };
   const item = (kind: ToolPanel) => <If when={shown(kind)}>{button(kind)}</If>;
   return (
-    <ContextMenu trigger={
+    <ContextMenu area trigger={
       <View testID="details-card" class="w-7 overflow-hidden"
         onTouchStartCapture={() => holding.set(crewShown(props.state))} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
         style={{ maxHeight: props.maxHeight }}>

@@ -289,7 +289,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
       </If>
       <Morph class="w-full" tint={bubbleTint} open={editing()} identity={editKey()} rest={(surface) => (
         <View class="w-full items-end" classList={{ "pb-4": isNarrow() && !pending() }}>
-          <ContextMenu trigger={bubble(surface)} open={rewindable() ? undefined : false}>
+          <ContextMenu area trigger={bubble(surface)} open={rewindable() ? undefined : false}>
             <MenuItem label={t("rewind.menu")} disabled={!rewindable() || scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
               testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
           </ContextMenu>

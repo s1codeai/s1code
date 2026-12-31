@@ -121,7 +121,7 @@ function EmptyList(props: {
           <Button label={t("forge.clearSearch")} variant="outline" onPress={props.clearSearch} />
         </If>
         <If when={props.state !== "offline" && props.state !== "projects" && props.state !== "trackers" && props.state !== "hidden"}>
-          <Button label={props.state === "error" ? t("forge.retry") : t("forge.checkAgain")} icon="refresh" variant="outline"
+          <Button label={props.state === "error" ? t("forge.retry") : t("forge.checkAgain")} labels={[t("forge.retry"), t("forge.checkAgain")]} icon="refresh" variant="outline"
             onPress={props.refresh} testID="forge-retry" />
         </If>
       </View>
@@ -352,7 +352,7 @@ export function ReviewList(props: {
             <If when={more().length}>
               <View class="items-center gap-1 pt-3">
                 <If when={retryMore()}><Txt size="small" tone="warning">{t("forge.partialError")}</Txt></If>
-                <Button size="small" label={retryMore() ? t("forge.retryMore") : t("forge.more")} variant="outline"
+                <Button size="small" label={retryMore() ? t("forge.retryMore") : t("forge.more")} labels={[t("forge.retryMore"), t("forge.more")]} variant="outline"
                   testID={retryMore() ? "forge-more-retry" : "forge-more"} busy={loadingMore()}
                   disabled={lists.loading() || loadingMore()} onPress={() => more().forEach((list) => list.loadMore())} />
               </View>

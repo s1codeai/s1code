@@ -46,7 +46,7 @@ function WriteButton(props: { writer: GuideWriter }) {
       <If when={writer.unavailable()} else={
         <Button size="small" variant="outline" testID="pr-guide-write" busy={writer.running()}
           disabled={writer.disabled()} onPress={() => void writer.write()}
-          label={writer.failure() ? t("guide.retry") : writeLabel(writer)} />
+          label={writer.failure() ? t("guide.retry") : writeLabel(writer)} labels={[t("guide.retry"), t("guide.rewrite"), t("guide.write")]} />
       }>
         <Txt size="small" tone="warning" shrink>{t("guide.noProvider")}</Txt>
       </If>

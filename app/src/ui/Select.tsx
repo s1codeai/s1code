@@ -3,6 +3,7 @@ import { FailureMark, failureSlot, pressing } from "./failure";
 import { Icon } from "./Icon";
 import { fitMenuToTrigger, Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
+import { Widest } from "./Widest";
 import { control } from "./control";
 import { fieldFrame, focusRing } from "./styles";
 
@@ -29,7 +30,7 @@ export type SelectProps<V extends string = string> = {
   onChange: (value: V) => void;
 };
 
-export function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean; fill?: boolean }) {
+export function SelectTrigger(props: { text: string; texts: readonly string[]; leading?: () => JSX.Element; testID?: string; disabled?: boolean; fill?: boolean }) {
   const fit = fitMenuToTrigger();
   return (
     <View
@@ -45,9 +46,9 @@ export function SelectTrigger(props: { text: string; leading?: () => JSX.Element
       }}
     >
       {props.leading?.()}
-      <Txt lines={1} shrink grow={props.fill}>
-        {props.text}
-      </Txt>
+      <Widest texts={props.fill ? [] : props.texts} align="start" grow={props.fill}>
+        <Txt lines={1} shrink>{props.text}</Txt>
+      </Widest>
       <Icon name="chevron-down" size={12} tone="3" hoverTone="1" />
     </View>
   );
@@ -55,18 +56,20 @@ export function SelectTrigger(props: { text: string; leading?: () => JSX.Element
 
 export function Select<V extends string>(props: SelectProps<V>) {
   const current = () => props.mixed ? undefined : props.options.find((option) => option.value === props.value) ?? props.options[0];
-  const text = () => props.mixed ?? current()?.short ?? current()?.label ?? "";
+  const shown = (option?: SelectOption<V>) => option?.short ?? option?.label ?? "";
+  const text = () => props.mixed ?? shown(current());
+  const texts = () => props.options.map(shown);
   const explained = () => props.options.some((option) => option.description !== undefined);
   const failure = failureSlot();
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
     <FailureMark slot={failure} testID={props.testID ? `${props.testID}-failed` : undefined} />
-    <If when={!props.disabled} else={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} fill={props.fill} disabled />}>
+    <If when={!props.disabled} else={<SelectTrigger text={text()} texts={texts()} leading={current()?.leading} testID={props.testID} fill={props.fill} disabled />}>
       <Menu
         label={props.label}
         align="end"
         wide={explained()}
-        trigger={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} fill={props.fill} />}
+        trigger={<SelectTrigger text={text()} texts={texts()} leading={current()?.leading} testID={props.testID} fill={props.fill} />}
       >
         <Each of={props.options} key={(option) => option.value}>
           {(option) => (

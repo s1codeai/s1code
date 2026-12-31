@@ -164,7 +164,7 @@ export function PullRequestSpeedActions(props: { row: ForgeEntryView; speed: Spe
           origin: key(), group: props.group, point: { x: touch.pageX, y: touch.pageY }, keys: new Set([key()]), active: false,
         });
       }}>
-        <Button variant="outline" size="small" label={labels[action()]()} testID={`forge-speed-${action()}`}
+        <Button variant="outline" size="small" label={labels[action()]()} labels={[]} testID={`forge-speed-${action()}`}
           selected={action() === "close" && props.speed.sweep()?.keys.has(key())}
           busy={busy()} disabled={busy() || !forgeWritable(props.row.target.envId) || (action() === "merge" && Boolean(mergeBlocker(props.row)))}
           onPress={() => void props.speed.single(props.row, action())} />

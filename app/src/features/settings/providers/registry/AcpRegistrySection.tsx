@@ -129,7 +129,7 @@ export function AcpRegistrySection(props: {
                 <If when={!query().trim() && results().length > 3}>
                   <RegistryLine>
                     <Txt grow size="small" tone="3" lines={1}>{expanded() ? "" : remaining()}</Txt>
-                    <RowEnd><Button label={expanded() ? t("sidebar.less") : t("settings.registry.showAll")}
+                    <RowEnd><Button label={expanded() ? t("sidebar.less") : t("settings.registry.showAll")} labels={[t("sidebar.less"), t("settings.registry.showAll")]}
                       testID="provider-registry-show-all" onPress={() => expanded.set(!expanded())} /></RowEnd>
                   </RegistryLine>
                 </If>
@@ -141,7 +141,7 @@ export function AcpRegistrySection(props: {
                 <View class="mt-1 flex-row items-center justify-end gap-1">
                   <Button label={t("common.cancel")} disabled={!!preparing()}
                     testID="provider-registry-cancel-install" onPress={() => { confirmation.set(null); failure.set(null); }} />
-                  <Button label={preparing() ? t("settings.registry.installing") : t("settings.provider.install")}
+                  <Button label={preparing() ? t("settings.registry.installing") : t("settings.provider.install")} labels={[t("settings.registry.installing"), t("settings.provider.install")]}
                     busy={!!preparing()} disabled={!!preparing() || !hasPermission(env(), "providersManage")} variant="solid"
                     testID="provider-registry-install" onPress={() => void prepare(agent(), true)} />
                 </View>
@@ -184,7 +184,7 @@ function RegistryRow(props: { agent: RegistryAgentView; preparing: string | null
           onPress={() => void openUrl(url())} />
       )}</If>
       <Button
-        label={actionLabel()}
+        label={actionLabel()} labels={[t("settings.registry.added"), t("settings.model.add"), t("settings.registry.installPrompt")]}
         variant="outline" busy={pending()} disabled={added() || needsRunner() || props.preparing !== null || !props.online}
         testID={`provider-registry-agent-${agent().agentId}`} onPress={props.choose}
       />

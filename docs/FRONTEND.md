@@ -32,7 +32,7 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 - Status order: needs you, working, failed, waiting, unread, draft, idle. Link mark order: pull request, issue, cloud.
 - Hovering shows one card, which follows the pointer from row to row. It reads local state only.
 - The same repository on several machines is one group. The user picks a machine in the draft, not in the sidebar.
-- "Workspace" means a folder. "Project" means a chat that leads others. Never mix the two words.
+- "Workspace" means a folder. "Project" means a chat that leads others. Never mix them.
 - A chat takes its final place when the user submits it, and nothing else moves when the machine confirms.
 - "Done" is the only word for finished chats.
 
@@ -89,7 +89,7 @@ A short reconnect has a grace period. Afterwards check that data is fresh and co
 - The top notice is for something the user just did that left no trace: a copy from a menu, an undo, a failure whose control is gone. One at a time.
 - What can be undone runs at once and offers undo. What cannot asks first. Never both.
 - Status text replaces the row's description. It never adds a row.
-- A button whose label changes takes the width of its longest label (`labels`).
+- A control whose text changes is as wide as its longest text (`labels`). Free text shortens in the middle (`cut`).
 - Loading shows a skeleton of the same height, once. After that keep the last content.
 
 ### Closing
@@ -135,7 +135,6 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Press and pointer
 
 - Buttons shrink on press. Rows, tabs and menu items do not, nor does a button that opens something (`opensPopup`).
-- No press changes a fill or an opacity.
 - Every control keeps the arrow. Only links that open a URL or a reference show the hand.
 
 ### Focus
@@ -147,7 +146,10 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Popups
 
 - Menus fit their content between 160 and 320 px. Other popups take `small`, `medium` or `large` from `panelWidths`.
-- In one menu either every row has an icon or none does.
+- An open menu keeps its place, width and row count. Pass `wide` if rows arrive later, `values` or `labels` if a text changes.
+- Each menu level lights one row, for pointer and keys alike. Gaps, separators and labels keep it lit. Only a pointer heading into an open submenu or card may cross other rows.
+- A row stays lit while its menu is open. A context menu around a whole panel takes `area`.
+- In one menu every row has an icon or none does.
 - A tooltip has two lines at most. A trigger with a hover card gets no tooltip.
 - A trigger with a context menu uses the read-only `HoverCard` from `Tip`, because an interactive one swallows the right click.
 

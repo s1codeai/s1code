@@ -380,6 +380,9 @@ function AddProject(props: ProjectTarget) {
     }),
   };
   const primary = () => primaries[source()]();
+  const primaryLabels = () => [
+    t("addProject.action.open"), t("addProject.action.add"), t("addProject.action.create"), t("addProject.action.addExisting"), t("addProject.action.clone"),
+  ];
   const run = task(async () => {
     const action = primary().run;
     if (!action || !writable()) return;
@@ -550,7 +553,7 @@ function AddProject(props: ProjectTarget) {
       <If when={canClone()}>
         <DialogField label="">
           <Button size="small" variant="ghost" icon={source() === "clone" ? "folder-open" : "branch"} testID="add-checkout-source"
-            label={source() === "clone" ? t("new.checkoutUseFolder") : t("new.checkoutClone")}
+            label={source() === "clone" ? t("new.checkoutUseFolder") : t("new.checkoutClone")} labels={[t("new.checkoutUseFolder"), t("new.checkoutClone")]}
             onPress={() => source.set(source() === "clone" ? "folder" : "clone")} />
         </DialogField>
       </If>
@@ -578,7 +581,7 @@ function AddProject(props: ProjectTarget) {
     return fixedMachine() ? <Txt tone="3" shrink lines={1}>{placeName(env())}</Txt> : machineMenu(false);
   };
   const formActions = () => (
-    <Button testID="add-project-submit" variant="solid" label={primary().label} disabled={!primary().run || !writable() || run.busy()} busy={run.busy()}
+    <Button testID="add-project-submit" variant="solid" label={primary().label} labels={primaryLabels()} disabled={!primary().run || !writable() || run.busy()} busy={run.busy()}
       onPress={() => void run()} />
   );
   return (
