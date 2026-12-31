@@ -1,6 +1,6 @@
 import { locale } from "nsh";
 import { formatAge } from "../../i18n/format";
-import type { GitHistoryCommitView } from "../../store/types";
+import type { GitHistoryCommitView, ThreadView } from "../../store/types";
 
 type PullRequest = GitHistoryCommitView["pullRequests"][number];
 type Thread = GitHistoryCommitView["threads"][number];
@@ -28,7 +28,19 @@ function splitRemote(name: string): [string, string] {
   return at < 0 ? [name, ""] : [name.slice(0, at), name.slice(at + 1)];
 }
 
-export function historyChips(item: GitHistoryCommitView, current: string | null): HistoryChip[] {
+export function historyInputs(thread: ThreadView, peers: readonly ThreadView[]): string {
+  const status = thread.gitStatus;
+  return JSON.stringify([
+    thread.worktreeRemoved, thread.worktreeSetup,
+    status && [status.branch, status.headSha, status.ahead, status.behind, status.hasUpstream, status.refsRevision, status.dirtyFiles > 0],
+    peers.map((peer) => [
+      peer.threadId, peer.archived, peer.branch, peer.gitStatus?.branch, peer.worktreePath, peer.worktreeRemoved, Boolean(peer.worktreeSetup),
+      peer.pullRequests.map((pr) => [pr.host, pr.repository, pr.number, pr.state, pr.isDraft, pr.baseBranch, pr.stackKind, pr.stackDepth]),
+    ]),
+  ]);
+}
+
+export function historyChips(item: GitHistoryCommitView, current: string | null, titleOf: (threadId: string) => string | undefined = () => undefined): HistoryChip[] {
   const branches = item.refs.filter((ref) => ref.kind === "branch" && !ref.current).map((ref) => ref.name);
   const merged = new Map<string, string>();
   const remotes: HistoryChip[] = [];
@@ -45,7 +57,10 @@ export function historyChips(item: GitHistoryCommitView, current: string | null)
     ...remotes,
     ...item.refs.filter((ref) => ref.kind === "tag").map((ref): HistoryChip => ({ kind: "tag", label: ref.name, name: ref.name })),
     ...item.pullRequests.map((pr): HistoryChip => ({ kind: "pr", pr })),
-    ...item.threads.map((thread): HistoryChip => ({ kind: "thread", thread })),
+    ...item.threads.map((thread): HistoryChip => ({
+      kind: "thread",
+      thread: { ...thread, title: (thread.threadId ? titleOf(thread.threadId) : undefined) ?? thread.title },
+    })),
   ];
 }
 
@@ -58,7 +73,7 @@ export function chipKey(chip: HistoryChip): string {
     case "pr":
       return `pr:${chip.pr.number}`;
     case "thread":
-      return `thread:${chip.thread.title}`;
+      return `thread:${chip.thread.threadId ?? chip.thread.title}`;
   }
 }
 

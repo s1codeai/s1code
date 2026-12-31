@@ -38,6 +38,7 @@ Lint covers the mechanical rules and explains each one. These need judgement:
 - **Local first.** The core shows the result of an action at once and the daemon's reply only confirms it or takes it back. Never `await` the reply before you navigate, close something or move a row. See [Local first](docs/ARCHITECTURE.md#local-first).
 - **Check again before destroying.** Validate once more right before you delete, revert or remove a worktree, while you hold the reservation.
 - **Shell commands** are classified with `s1_protocol::shell::effective_words`, which sees through `rtk`.
+- **Fast at full size.** Mount only what is near the visible part. Read again only when something the answer depends on changed, and never while hidden. A change to a list, a panel or subscribed data needs a test that counts its work with far more content than you expect: mounted rows (`tests/web/large-lists.spec.ts`), requests, Git processes (`counting_starts`). Report the numbers.
 - **Agents** run through their official interface with the user's own configuration and hooks. Never disable those to fix a bug. The shared ACP layer has no vendor branches. See [Agents](docs/ARCHITECTURE.md#agents).
 - **A mistake that comes back becomes a lint rule** if code can recognize it. Otherwise it becomes a regression test at the lowest layer. Never silence a Rust lint without asking, and then only with `#[expect(lint, reason = "…")]`.
 

@@ -441,6 +441,7 @@ fn add_badges(
             let badges = threads.entry(id).or_default();
             if badges.len() < MAX_LABELS {
                 badges.push(GitHistoryThread {
+                    thread_id: Some(member.thread_id.clone()),
                     title: member.title.clone(),
                     worktree: member.worktree_path.is_some(),
                 });

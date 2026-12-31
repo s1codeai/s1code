@@ -33,7 +33,7 @@ pub(crate) use push_guard::PushHooks;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use s1_protocol::model::{GitBranchChanges, GitLineChanges, GitStatus};
@@ -390,7 +390,9 @@ impl Git {
     pub(crate) async fn live_status(&self) -> Result<Option<GitStatus>, RpcError> {
         static READS: LazyLock<SharedReads<Option<GitStatus>>> = LazyLock::new(Default::default);
         READS
-            .read(self, |git| async move { git.read_live_status().await })
+            .read(self, |git| async move {
+                process::asking_once(git.read_live_status()).await
+            })
             .await
     }
 
@@ -543,7 +545,9 @@ impl Git {
     pub async fn summary(&self) -> Result<GitSummary, RpcError> {
         static READS: LazyLock<SharedReads<GitSummary>> = LazyLock::new(Default::default);
         READS
-            .read(self, |git| async move { git.read_summary().await })
+            .read(self, |git| async move {
+                process::asking_once(git.read_summary()).await
+            })
             .await
     }
 
@@ -683,7 +687,18 @@ impl Git {
         Ok(parse_log(&lossy(&listed)))
     }
 
-    pub async fn status(&self) -> Option<StatusMap> {
+    pub async fn status(&self) -> Option<Arc<StatusMap>> {
+        static READS: LazyLock<SharedReads<Option<Arc<StatusMap>>>> =
+            LazyLock::new(Default::default);
+        READS
+            .read(self, |git| async move {
+                Ok(git.read_status().await.map(Arc::new))
+            })
+            .await
+            .ok()?
+    }
+
+    async fn read_status(&self) -> Option<StatusMap> {
         if !self.is_repo().await.ok()? {
             return None;
         }
@@ -782,6 +797,81 @@ mod tests {
         std::fs::write(root.path().join(".git"), "gitdir: ./missing\n").unwrap();
         assert!(git.summary().await.is_err());
         assert!(git.live_status().await.is_err());
+    }
+
+    async fn edited_branch() -> tempfile::TempDir {
+        use crate::checkpoint::snapshot::tests::{git, repository};
+
+        let project = repository(true).await;
+        let root = project.path();
+        git(
+            root,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/s1-test/demo.git",
+            ],
+        )
+        .await;
+        git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]).await;
+        git(
+            root,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        )
+        .await;
+        git(root, &["switch", "-q", "-c", "topic"]).await;
+        std::fs::write(root.join("committed.txt"), "one\n").unwrap();
+        git(root, &["add", "-A"]).await;
+        git(root, &["commit", "-q", "-m", "Topic"]).await;
+        std::fs::write(root.join("committed.txt"), "two\n").unwrap();
+        std::fs::write(root.join("untracked.txt"), "three\n").unwrap();
+        project
+    }
+
+    #[tokio::test]
+    async fn one_read_never_asks_git_the_same_question_twice() {
+        let project = edited_branch().await;
+        let git = Git::new(project.path(), None);
+        let (status, live) = process::counting_starts(git.live_status()).await;
+        let status = status.unwrap().unwrap();
+        assert_eq!((status.dirty_files, status.ahead_of_default), (2, 1));
+        let (summary, summed) = process::counting_starts(git.summary()).await;
+        assert_eq!(summary.unwrap().against_base.files, 2);
+        for (started, most) in [(live, 12), (summed, 14)] {
+            let different: HashSet<_> = started.iter().collect();
+            assert_eq!(different.len(), started.len(), "{started:#?}");
+            assert!(started.len() <= most, "{started:#?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_not_kept_for_the_next_read() {
+        let project = edited_branch().await;
+        let git = Git::new(project.path(), None);
+        assert_eq!(git.live_status().await.unwrap().unwrap().dirty_files, 2);
+        std::fs::write(project.path().join("another.txt"), "four\n").unwrap();
+        assert_eq!(git.live_status().await.unwrap().unwrap().dirty_files, 3);
+    }
+
+    #[tokio::test]
+    async fn open_folders_share_the_status_of_their_checkout() {
+        let project = edited_branch().await;
+        let git = Git::new(project.path(), None);
+        let folders = (0..20).map(|_| git.status());
+        let (statuses, started) =
+            process::counting_starts(futures::future::join_all(folders)).await;
+        assert!(statuses.iter().all(|status| {
+            status.as_ref().is_some_and(|status| {
+                status.file("untracked.txt") == Some(GitFileStatus::Untracked)
+            })
+        }));
+        let reads = started.iter().filter(|args| args.contains("--porcelain"));
+        assert!(reads.count() <= 2, "{started:#?}");
     }
 
     #[test]

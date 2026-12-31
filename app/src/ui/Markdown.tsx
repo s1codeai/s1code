@@ -7,7 +7,7 @@ import { pending } from "../lib/timers";
 import { TextView, type TextViewBlock, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewDocument, type TextViewImage, type TextViewTable } from "nsh/base";
 import { t } from "nsh/i18n";
 import { codeText } from "./appearance";
-import { CodeResult, TableActions } from "./MarkdownResult";
+import { codeLook, CodeResult, TableActions, type CodeLook } from "./MarkdownResult";
 import { readableMarkdown } from "./markdownSource";
 import { MERMAID, MermaidBlock } from "./Mermaid";
 import { ResultContext } from "./Result";
@@ -191,13 +191,13 @@ function keepsState(block: TextViewBlock): boolean {
   switch (block.type) {
     case "details":
     case "custom":
-    case "codeBlock":
-    case "table":
       return true;
     case "blockquote":
       return block.children.some(keepsState);
     case "list":
       return block.items.some(item => item.children.some(keepsState));
+    case "codeBlock":
+    case "table":
     case "paragraph":
     case "heading":
     case "math":
@@ -330,7 +330,14 @@ export function Markdown(props: MarkdownProps) {
     const name = anchorName(url);
     spots.go(name.startsWith(FOOTNOTE) ? FOOTNOTE : name);
   };
-  const code = (block: TextViewCodeBlock) => <CodeResult block={block} small={small()} />;
+  const codeLooks = new Map<string, CodeLook>();
+  const lookOf = (block: TextViewCodeBlock) => {
+    const key = `${block.language ?? ""}\n${block.code}`;
+    const look = codeLooks.get(key) ?? codeLook(block);
+    codeLooks.set(key, look);
+    return look;
+  };
+  const code = (block: TextViewCodeBlock) => <CodeResult block={block} look={lookOf(block)} small={small()} />;
   const table = (value: TextViewTable) => (
     <TableActions table={value} classes={markdownParts(small())} renderCustom={custom}
       renderImage={renderImage()} onLinkPress={({ url, modifiers }) => pressLink(url, modifiers)} />

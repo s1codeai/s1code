@@ -1,13 +1,17 @@
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::process::capture::{self, Captured, ExchangeError, Limits, Observe};
 use crate::process::{configure_group, configure_no_window, kill_group};
+use crate::sync::LockExt;
+use s1_provider::BoxFuture;
 use tokio::process::{Child, Command};
-use tokio::sync::Semaphore;
+use tokio::sync::{OnceCell, Semaphore};
 
 mod progress;
 
@@ -39,6 +43,37 @@ const SERVER_CONFIG: [(&str, &str); 3] = [
 tokio::task_local! {
     pub(crate) static SETUP_CANCEL: tokio::sync::watch::Receiver<bool>;
     pub(crate) static REPOSITORY_HOOKS: RepositoryHooks;
+    static ANSWERS: Answers;
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct Question {
+    cwd: PathBuf,
+    args: Vec<OsString>,
+    env: Vec<(OsString, OsString)>,
+    allow_non_zero_exit: bool,
+    max_output_bytes: usize,
+}
+
+type Answers = Mutex<HashMap<Question, Arc<OnceCell<GitOutput>>>>;
+
+pub(crate) async fn asking_once<T>(reads: impl Future<Output = T>) -> T {
+    ANSWERS.scope(Answers::default(), Box::pin(reads)).await
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static STARTED: Mutex<Vec<String>>;
+}
+
+#[cfg(test)]
+pub(crate) async fn counting_starts<T>(work: impl Future<Output = T>) -> (T, Vec<String>) {
+    STARTED
+        .scope(Mutex::default(), async {
+            let result = work.await;
+            (result, STARTED.with(|started| started.locked().clone()))
+        })
+        .await
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +121,7 @@ fn exit_detail(code: i32, stderr: &str) -> String {
     }
 }
 
+#[derive(Clone)]
 pub struct GitOutput {
     pub code: i32,
     pub stdout: Vec<u8>,
@@ -95,7 +131,7 @@ pub struct GitOutput {
     pub(crate) commit_hook_failure: Option<CommitHookFailure>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct CommitHookFailure {
     pub(crate) name: String,
     pub(crate) exit_code: i32,
@@ -359,7 +395,32 @@ impl GitCommand {
     }
 
     pub async fn run(self) -> Result<GitOutput, GitProcessError> {
-        self.run_with_progress(None).await
+        let Some(answer) = self.shared_answer() else {
+            return self.start().await;
+        };
+        answer.get_or_try_init(|| self.start()).await.cloned()
+    }
+
+    fn start(self) -> BoxFuture<Result<GitOutput, GitProcessError>> {
+        Box::pin(self.run_with_progress(None))
+    }
+
+    fn shared_answer(&self) -> Option<Arc<OnceCell<GitOutput>>> {
+        if !matches!(self.tool, Tool::Git) || self.stdin.is_some() || self.keep_record.is_some() {
+            return None;
+        }
+        ANSWERS
+            .try_with(|answers| {
+                let question = Question {
+                    cwd: self.cwd.clone(),
+                    args: self.args.clone(),
+                    env: self.env.clone(),
+                    allow_non_zero_exit: self.allow_non_zero_exit,
+                    max_output_bytes: self.max_output_bytes,
+                };
+                answers.locked().entry(question).or_default().clone()
+            })
+            .ok()
     }
 
     pub(super) fn sibling(&self) -> Self {
@@ -404,6 +465,11 @@ impl GitCommand {
         if self.args.first().is_some_and(|arg| arg == "update-ref") {
             cancellation = None;
         }
+        #[cfg(test)]
+        let _ = STARTED.try_with(|started| {
+            let words: Vec<_> = self.args.iter().map(|arg| arg.to_string_lossy()).collect();
+            started.locked().push(words.join(" "));
+        });
         let grouped = cancellation.is_some();
         let mut command = self.command();
         if grouped {
@@ -653,6 +719,12 @@ mod tests {
 
     fn text(bytes: &[u8]) -> String {
         String::from_utf8_lossy(bytes).trim().to_owned()
+    }
+
+    #[test]
+    fn a_command_stays_small_in_the_reads_that_wait_for_it() {
+        let size = size_of_val(&GitCommand::new(Path::new(".")).run());
+        assert!(size <= 1024, "{size}");
     }
 
     #[test]

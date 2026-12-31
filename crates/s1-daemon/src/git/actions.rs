@@ -530,6 +530,10 @@ impl Engine {
         &self,
         thread_id: &ThreadId,
     ) -> Result<GitActionInfo, RpcError> {
+        super::process::asking_once(self.read_action_info(thread_id)).await
+    }
+
+    async fn read_action_info(&self, thread_id: &ThreadId) -> Result<GitActionInfo, RpcError> {
         let thread = self.store().thread(thread_id)?;
         let root = self.thread_workspace(thread_id)?;
         let git = self.git_at(&root);

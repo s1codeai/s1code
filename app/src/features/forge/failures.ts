@@ -12,8 +12,12 @@ const failedLabels: Record<ForgeListFailureReason, () => string> = {
   invalid: () => t("forge.invalidResponse"),
 };
 
-export function pausedUntil(time: number, scope: string) {
-  return t("review.paused", { time: formatClock(time, "24h"), scope });
+const DAY = 86_400_000;
+
+const resumesAt = (time: number, now: number) => formatClock(time, "24h", time - now < DAY ? time : now);
+
+export function pausedUntil(time: number, scope: string, now = Date.now()) {
+  return t("review.paused", { time: resumesAt(time, now), scope });
 }
 
 export function listFailure(failure: ForgeListView["failures"][number]) {
@@ -31,7 +35,7 @@ export function failureMessage(failure: PullRequestPanelLoad, target: Pick<Forge
 
 
 export function writeFailure(failure: ReviewWriteResult, target?: ForgeTargetView) {
-  if (failure.retryAt) return t("pr.rateLimitedUntil", { time: formatClock(failure.retryAt, "24h") });
+  if (failure.retryAt) return t("pr.rateLimitedUntil", { time: resumesAt(failure.retryAt, Date.now()) });
   if (failure.failure === "forbidden" || failure.error === "insufficientScope") return t("pr.noWriteAccess");
   if (failure.failure === "unauthenticated") return t("forge.signInDetail");
   if (target && (failure.failure === "notFound" || failure.error === "notFound")) {

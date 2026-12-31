@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, View, type Signal } from "nsh";
 import { TextView, type TextViewCodeBlock, type TextViewDocument, type TextViewProps, type TextViewTable } from "nsh/base";
 import { t } from "nsh/i18n";
 import { CodeView } from "./CodeView";
@@ -16,20 +16,21 @@ function resultTitle(label: string, detail?: string) {
   return `${label} · ${short}${short.length < value.length ? "…" : ""}`;
 }
 
-export function CodeResult(props: { block: TextViewCodeBlock; small: boolean }) {
-  const wrap = signal(props.block.wrap === true);
-  const numbers = signal(true);
+export type CodeLook = { wrap: Signal<boolean>; numbers: Signal<boolean> };
+export const codeLook = (block: TextViewCodeBlock): CodeLook => ({ wrap: signal(block.wrap === true), numbers: signal(true) });
+
+export function CodeResult(props: { block: TextViewCodeBlock; look: CodeLook; small: boolean }) {
   const options = signal(false);
   const title = () => resultTitle(t("result.code"), props.block.language);
   const body = (enlarged = false) => (
-    <View class={`overflow-hidden py-2.5 ${well}`} classList={{ "pl-2": !numbers() }}>
+    <View class={`overflow-hidden py-2.5 ${well}`} classList={{ "pl-2": !props.look.numbers() }}>
       <CodeView
         text={props.block.code}
         path={props.block.language ?? ""}
         inline={props.small ? "small" : "body"}
         enlarged={enlarged}
-        lineNumbers={numbers()}
-        wrap={wrap()}
+        lineNumbers={props.look.numbers()}
+        wrap={props.look.wrap()}
       />
     </View>
   );
@@ -42,11 +43,11 @@ export function CodeResult(props: { block: TextViewCodeBlock; small: boolean }) 
           <View class="gap-3 px-3 py-2.5">
             <View class="flex-row items-center gap-5">
               <Txt grow>{t("files.wrap")}</Txt>
-              <Switch testID="code-block-wrap" label={t("files.wrap")} checked={wrap()} onChange={wrap.set} />
+              <Switch testID="code-block-wrap" label={t("files.wrap")} checked={props.look.wrap()} onChange={props.look.wrap.set} />
             </View>
             <View class="flex-row items-center gap-5">
               <Txt grow>{t("result.lineNumbers")}</Txt>
-              <Switch testID="code-block-numbers" label={t("result.lineNumbers")} checked={numbers()} onChange={numbers.set} />
+              <Switch testID="code-block-numbers" label={t("result.lineNumbers")} checked={props.look.numbers()} onChange={props.look.numbers.set} />
             </View>
           </View>
         </Popover>

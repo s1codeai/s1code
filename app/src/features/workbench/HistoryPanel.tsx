@@ -23,7 +23,7 @@ import { VirtualRows } from "../../ui/VirtualRows";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { commit, requestDiffScope } from "./diff";
 import { gitInfoRevision } from "./git";
-import { commitBody, commitDate, historyChips, type HistoryChip } from "./history";
+import { commitBody, commitDate, historyChips, historyInputs, type HistoryChip } from "./history";
 import {
   Chip, CommitRow, DirtyRow, FileRow, graphWidth, GraphSkeleton, LaneRail, laneStep, LoadMoreRow, syncIcons, syncWords, type Lanes,
 } from "./HistoryParts";
@@ -58,11 +58,7 @@ function without<T>(source: Map<string, T>, key: string) {
 }
 
 function historyKey(thread: ThreadView) {
-  const peers = allThreadsOf(thread);
-  return JSON.stringify([
-    threadKey(thread), rootOf(thread), thread.worktreeRemoved, thread.worktreeSetup, thread.gitStatus, gitInfoRevision(),
-    peers.map((peer) => [peer.threadId, peer.title, peer.archived, peer.branch, peer.worktreePath, peer.worktreeRemoved, peer.pullRequests]),
-  ]);
+  return JSON.stringify([threadKey(thread), rootOf(thread), gitInfoRevision(), historyInputs(thread, allThreadsOf(thread))]);
 }
 
 function FailureLine(props: { code: FailureCode; testID: string; onRetry: () => void }) {
@@ -272,9 +268,11 @@ export function HistoryPanel(props: { active: boolean }) {
 
   let lastKey = "";
   watch(() => {
+    if (!props.active) return undefined;
     const current = thread();
     return current && online() && !isScratchThread(current) ? historyKey(current) : null;
   }, (next) => {
+    if (next === undefined) return;
     if (next === null) {
       lastKey = "";
       return;
@@ -346,7 +344,11 @@ export function HistoryPanel(props: { active: boolean }) {
   const staleSince = () => failure() && loaded() ? loaded()?.at ?? null : null;
   const list = signal<ListRef | null>(null);
   const { scrolled } = keptList(list, () => view() ? `history:${owner()}` : null, () => view()?.commits.map((item) => item.commit.sha) ?? []);
-  const chipsOf = (item: GitHistoryCommitView) => historyChips(item, view()?.branch ?? branch());
+  const titles = computed(() => {
+    const current = thread();
+    return new Map(current ? allThreadsOf(current).map((peer) => [peer.threadId, peer.title]) : []);
+  });
+  const chipsOf = (item: GitHistoryCommitView) => historyChips(item, view()?.branch ?? branch(), (id) => titles().get(id));
 
   return (
     <View testID="history-panel" class="min-h-0 flex-1" classList={{ hidden: !props.active }}

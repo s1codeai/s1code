@@ -34,7 +34,7 @@ function commitPatch(file: PullRequestFileView) {
 }
 
 type CodeProps = {
-  patch: string; envId: string; review: PullRequestReview; active: boolean; width: number; bottomInset?: number;
+  files: PaneFile[]; envId: string; review: PullRequestReview; active: boolean; width: number; bottomInset?: number;
   head?: string; canResolve?: boolean; jump?: GuideJump; onOpen: (path: string) => void;
 };
 
@@ -99,7 +99,7 @@ export function PullRequestCode(props: CodeProps) {
     return value && value.commit === scope() && !scoped.error() ? value.files.map(commitPatch).join("") : "";
   };
   const jump = () => scope() ? undefined : props.jump;
-  const allFiles = computed<PaneFile[]>((last: PaneFile[] | undefined) => keepUnchanged(patchFiles(scope() ? scopedPatch() : props.patch), last));
+  const allFiles = computed<PaneFile[]>((last: PaneFile[] | undefined) => scope() ? keepUnchanged(patchFiles(scopedPatch()), last) : props.files);
   const files = computed(() => {
     if (!hideTests()) return allFiles();
     const target = jump()?.path;
@@ -137,7 +137,7 @@ export function PullRequestCode(props: CodeProps) {
     return JSON.stringify(["line", props.head, current?.path, current?.side, line, startLine]);
   });
   const body = () => draft() ?? "";
-  watch(() => [props.patch, scope()], () => anchor.set(null));
+  watch(() => [props.files, scope()], () => anchor.set(null));
   const discussions = computed(() => new Map(props.review.activityValue()?.threads.map(thread => [thread.id, thread])));
   const notes = computed(() => {
     const byPath = new Map<string, DiffNote[]>();

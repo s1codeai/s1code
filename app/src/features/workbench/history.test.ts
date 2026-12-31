@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import type { GitHistoryCommitView } from "../../store/types";
-import { commitAge, commitBody, historyChips, shortBranch } from "./history";
+import type { GitHistoryCommitView, ThreadView } from "../../store/types";
+import { commitAge, commitBody, historyChips, historyInputs, shortBranch } from "./history";
 
 function item(refs: GitHistoryCommitView["refs"], extra: Partial<GitHistoryCommitView> = {}): GitHistoryCommitView {
   return {
@@ -48,10 +48,34 @@ test("a local branch and its remote on the same commit become one chip", () => {
 test("pull requests and chats follow the refs", () => {
   const chips = historyChips(item([{ name: "origin/s1code/other", kind: "remote", current: false }], {
     pullRequests: [{ number: 128, state: "open", draft: false }],
-    threads: [{ title: "Fix the sidebar", worktree: false }],
+    threads: [{ threadId: "thr_1", title: "Fix the sidebar", worktree: false }],
   } as Partial<GitHistoryCommitView>), current);
   expect(chips.map((chip) => chip.kind)).toEqual(["remote", "pr", "thread"]);
   expect(chips[0]).toEqual({ kind: "remote", label: "other", name: "origin/s1code/other" });
+});
+
+test("a chat label follows the chat's current title", () => {
+  const commit = item([], { threads: [{ threadId: "thr_1", title: "Old title", worktree: false }, { threadId: null, title: "From an older machine", worktree: false }] });
+  const titles = historyChips(commit, current, (id) => id === "thr_1" ? "New title" : undefined).map((chip) => chip.kind === "thread" && chip.thread.title);
+  expect(titles).toEqual(["New title", "From an older machine"]);
+});
+
+test("the history is read again for commits, branches and pull requests, not for titles, line counts or checks", () => {
+  const pr = { host: "github.com", repository: "s1-test/demo", number: 7, state: "open", isDraft: false, checksState: "pending", title: "Draft" };
+  const status = { branch: "topic", headSha: "a", ahead: 0, behind: 0, hasUpstream: true, dirtyFiles: 1, workingTree: { insertions: 1, deletions: 0 }, refsRevision: 1 };
+  const chat = { threadId: "thr_1", title: "Old", branch: "topic", pullRequests: [pr], gitStatus: status } as unknown as ThreadView;
+  const read = (change: object = {}) => {
+    const next = { ...chat, ...change } as ThreadView;
+    return historyInputs(next, [next]);
+  };
+  expect(read({ title: "New" })).toBe(read());
+  expect(read({ gitStatus: { ...status, dirtyFiles: 4, workingTree: { insertions: 90, deletions: 3 } } })).toBe(read());
+  expect(read({ pullRequests: [{ ...pr, checksState: "success", title: "Ready" }] })).toBe(read());
+  expect(read({ gitStatus: { ...status, headSha: "b" } })).not.toBe(read());
+  expect(read({ gitStatus: { ...status, dirtyFiles: 0 } })).not.toBe(read());
+  expect(read({ gitStatus: { ...status, refsRevision: 2 } })).not.toBe(read());
+  expect(read({ branch: "other" })).not.toBe(read());
+  expect(read({ pullRequests: [{ ...pr, state: "merged" }] })).not.toBe(read());
 });
 
 test("the time column is short for recent commits and a date for older ones", () => {
