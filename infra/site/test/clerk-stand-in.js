@@ -63,7 +63,10 @@
     session: plan.signedIn ? { id: "sess_0" } : null,
     user: plan.signedIn ? signedIn : null,
     load: async (options) => record("load", options),
-    setActive: async ({ redirectUrl }) => location.assign(redirectUrl),
+    setActive: async ({ redirectUrl }) => {
+      if (redirectUrl) return location.assign(redirectUrl);
+      window.Clerk.user = signedIn;
+    },
     redirectWithAuth: async (url) => location.assign(url),
     signOut: async ({ redirectUrl }) => {
       sessionStorage.setItem("signed-out", "1");

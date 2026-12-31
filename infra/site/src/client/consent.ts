@@ -1,4 +1,13 @@
-import { clerk as loading, find, messageFor, params, pick, say, signInPage } from "./clerk.ts";
+import {
+  addressOf,
+  clerk as loading,
+  find,
+  messageFor,
+  params,
+  pick,
+  say,
+  signInPage,
+} from "./clerk.ts";
 import { team } from "./crew.ts";
 
 declare const CLERK_ORIGIN: string;
@@ -30,7 +39,7 @@ const load = async () => {
     ...(scope && { scope }),
     redirectUri,
   });
-  const address = clerk.user.primaryEmailAddress?.emailAddress ?? clerk.user.id;
+  const address = addressOf(clerk.user);
   find("[data-app]").textContent = info.oauthApplicationName;
   find("[data-email]").textContent = address;
   find("[data-destination]").textContent = new URL(redirectUri).host;

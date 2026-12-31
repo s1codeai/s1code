@@ -100,10 +100,12 @@ const laneAt = (index: number): Record<Part, Lane> => {
 
 export const TRACK = Array.from({ length: LANES }, (_, index) => laneAt(index));
 
-export const lap = (car: Car) => {
-  const lane = TRACK[car.lane]!;
-  return lane.s.length + JUMP + lane.one.length + car.size + 30;
+export const finish = (lane: number) => {
+  const { s, one } = TRACK[lane]!;
+  return s.length + JUMP + one.length;
 };
+
+export const lap = (car: Car) => finish(car.lane) + car.size + 30;
 
 export const pose = (car: Car, part: Part, wasBack = false): Pose | null => {
   const lane = TRACK[car.lane]!;

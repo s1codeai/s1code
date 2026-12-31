@@ -27,7 +27,9 @@ Sign-in and consent are custom pages on top of Clerk's browser library, followin
 
 Clerk can ask for a security check at any step, most often for a new account. The sign-in page runs that check and shows its box when a person has to tick it. An automated browser always has to, so trying out a new account needs a person.
 
-The device-code page and the account page stay on Clerk's Account Portal. Set `S1CODE_SITE_CLERK` to another Clerk Frontend API address to build against that instance.
+Nobody is sent to Clerk's Account Portal for this: its pages list Clerk's icon before ours, and signing out there ends on Clerk's sign-in page whatever the paths say. Someone who opens the sign-in page without a request from an app sees the account on that page. Only the device-code page and the deletion of an account are still on the portal.
+
+Set `S1CODE_SITE_CLERK` to another Clerk Frontend API address to build against that instance.
 
 ## Return page
 

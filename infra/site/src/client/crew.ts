@@ -1,6 +1,6 @@
 import { PACE, crew } from "../agents.ts";
 import { calm, racers, tween } from "../motion.ts";
-import { WIDTH } from "../track.ts";
+import { WIDTH, finish } from "../track.ts";
 import { find, pick } from "./clerk.ts";
 
 const SHORTEST = 74;
@@ -57,6 +57,6 @@ export const team = (position: number) => {
       you.label(shown);
       move(180, { size: address ? Math.max(SHORTEST, fit(shown)) : resting });
     },
-    go: (to: number) => move(700, { position: to }),
+    go: (to: number) => move(700, { position: Math.min(to, finish(you.car.lane) - goal.size) }),
   };
 };
