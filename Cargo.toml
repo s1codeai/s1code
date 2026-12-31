@@ -1,0 +1,97 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/s1-wire",
+    "crates/s1-protocol",
+    "crates/s1-transport",
+    "crates/s1-provider",
+    "crates/s1-acp",
+    "crates/s1-claude",
+    "crates/s1-codex",
+    "crates/s1-pi",
+    "crates/s1-opencode",
+    "crates/s1-daemon",
+    "crates/s1-client-core",
+    "xtask",
+]
+exclude = ["app/ext"]
+
+[workspace.package]
+license = "MIT"
+version = "0.1.5"
+edition = "2024"
+
+[workspace.dependencies]
+s1-wire = { path = "crates/s1-wire" }
+s1-protocol = { path = "crates/s1-protocol" }
+s1-transport = { path = "crates/s1-transport" }
+s1-provider = { path = "crates/s1-provider" }
+s1-acp = { path = "crates/s1-acp" }
+s1-claude = { path = "crates/s1-claude" }
+s1-codex = { path = "crates/s1-codex" }
+s1-pi = { path = "crates/s1-pi" }
+s1-opencode = { path = "crates/s1-opencode" }
+nix = { version = "0.32.0", features = ["signal", "process", "user"] }
+command-fds = { version = "0.3.3", features = ["tokio"] }
+toml = "1.2.3"
+anyhow = "1.0.105"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+futures = "0.3.34"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.154"
+similar = "3.2.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+tokio-util = { version = "0.7.20", features = ["codec", "compat"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+ulid = "3.0.0"
+tempfile = "3"
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http = "1"
+http-body-util = "0.1"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+getrandom = "0.3"
+file-id = "0.2.3"
+flate2 = "1.1"
+fs4 = { version = "1.1.1", default-features = false }
+process-wrap = { version = "11.1.0", default-features = false, features = ["tokio1", "creation-flags"] }
+win32job = "2.1.0"
+uuid = { version = "1.29", features = ["v4"] }
+jiff = "1.0.3"
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+jsonschema = { version = "0.64", default-features = false }
+unicode-normalization = "0.1"
+unicode-segmentation = "1.13"
+portable-pty = "0.9.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

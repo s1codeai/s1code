@@ -1,0 +1,26 @@
+[
+  {
+    "agent": "claude",
+    "parent_prompt": "For this test, the harbor signal is COBALT. Acknowledge the fact briefly without using tools.",
+    "parent_reply": "Got it: for this test, the harbor signal is COBALT.",
+    "side_prompt": "What is the harbor signal from the main chat? Reply with just its value. Do not use tools.",
+    "side_reply": "COBALT",
+    "forwarded_prompt": "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.\n\nMain chat context (oldest first; older messages may be omitted):\nUser: For this test, the harbor signal is COBALT. Acknowledge the fact briefly without using tools.\n\nAssistant: Got it: for this test, the harbor signal is COBALT.\n\nUse s1_thread_read on thread <parent_id> to see the main thread's live state.\n\nSide chat question:\n\nWhat is the harbor signal from the main chat? Reply with just its value. Do not use tools."
+  },
+  {
+    "agent": "codex",
+    "parent_prompt": "For this test, the harbor signal is COBALT. Acknowledge the fact briefly without using tools.",
+    "parent_reply": "The harbor signal is COBALT.",
+    "side_prompt": "What is the harbor signal from the main chat? Reply with just its value. Do not use tools.",
+    "side_reply": "COBALT",
+    "forwarded_prompt": "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.\n\nMain chat context (oldest first; older messages may be omitted):\nUser: For this test, the harbor signal is COBALT. Acknowledge the fact briefly without using tools.\n\nAssistant: The harbor signal is COBALT.\n\nUse s1_thread_read on thread <parent_id> to see the main thread's live state.\n\nSide chat question:\n\nWhat is the harbor signal from the main chat? Reply with just its value. Do not use tools."
+  },
+  {
+    "agent": "agy",
+    "parent_prompt": "For this test, the harbor signal is COBALT. Acknowledge the fact briefly without using tools.",
+    "parent_reply": "Understood—the harbor signal is COBALT.",
+    "side_prompt": "What is the harbor signal from the main chat? Reply with just its value. Do not use tools.",
+    "side_reply": "COBALT",
+    "forwarded_prompt": "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.\n\nMain chat context (oldest first; older messages may be omitted):\nUser: For this test, the harbor signal is COBALT. Acknowledge the fact briefly without using tools.\n\nAssistant: Understood—the harbor signal is COBALT.\n\nUse s1_thread_read on thread <parent_id> to see the main thread's live state.\n\nSide chat question:\n\nWhat is the harbor signal from the main chat? Reply with just its value. Do not use tools."
+  }
+]

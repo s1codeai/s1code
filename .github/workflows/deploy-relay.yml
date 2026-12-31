@@ -1,0 +1,91 @@
+name: Deploy S1 Connect relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Relay stage. Its GitHub Environment is relay-<stage>.
+        type: choice
+        options:
+          - prod
+          - dev-owner
+      action:
+        description: Deploy the stage, or destroy a development stage that is not needed.
+        type: choice
+        options:
+          - deploy
+          - destroy
+      force:
+        description: Redeploy every resource, including ones with no detected changes.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-${{ inputs.stage }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: ${{ inputs.action == 'destroy' && 'Destroy' || 'Deploy' }} relay ${{ inputs.stage }}
+    if: github.repository == 's1codeai/s1code' && !(inputs.action == 'destroy' && inputs.stage == 'prod')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: relay-${{ inputs.stage }}
+    defaults:
+      run:
+        working-directory: infra/relay
+    env:
+      ALCHEMY_TELEMETRY_DISABLED: "1"
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+      CLERK_JWT_AUDIENCE: ${{ vars.CLERK_JWT_AUDIENCE }}
+      S1CODE_CLERK_CLIENT_ID: ${{ vars.S1CODE_CLERK_CLIENT_ID }}
+      S1CODE_RELAY_TUNNEL_CLEANUP_MODE: ${{ vars.S1CODE_RELAY_TUNNEL_CLEANUP_MODE }}
+      S1CODE_RELAY_LEGACY_TUNNEL_CLEANUP_MODE: ${{ vars.S1CODE_RELAY_LEGACY_TUNNEL_CLEANUP_MODE }}
+      S1CODE_RELAY_HYPERDRIVE_ID: ${{ secrets.S1CODE_RELAY_HYPERDRIVE_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: infra/relay/package-lock.json
+      - run: npm ci --ignore-scripts
+      - if: inputs.action != 'destroy'
+        run: npm run typecheck && npm test
+      - name: Inventory production tunnels before deployment
+        if: inputs.action == 'deploy' && inputs.stage == 'prod'
+        run: npm run tunnels:census -- prod
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - if: inputs.action != 'destroy'
+        run: npm run migrate
+        env:
+          RELAY_DATABASE_MIGRATION_URL: ${{ secrets.RELAY_DATABASE_MIGRATION_URL }}
+      - if: inputs.action != 'destroy'
+        run: npm run deploy -- --stage ${{ inputs.stage }} --yes --no-input ${{ inputs.force && '--force' || '' }}
+        env:
+          S1CODE_RELAY_CLIENT_CONFIG_ENV: ${{ runner.temp }}/relay-client-config.env
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CLERK_WEBHOOK_SIGNING_SECRET: ${{ secrets.CLERK_WEBHOOK_SIGNING_SECRET }}
+      - name: Verify the installed trigger and database health
+        if: inputs.action == 'deploy'
+        run: node scripts/verify-deployment.ts ${{ inputs.stage }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Inventory production tunnels after deployment
+        if: inputs.action == 'deploy' && inputs.stage == 'prod'
+        run: npm run tunnels:census -- prod
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - if: inputs.action == 'destroy'
+        run: npm run destroy -- --stage ${{ inputs.stage }} --yes --no-input
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CLERK_WEBHOOK_SIGNING_SECRET: ${{ secrets.CLERK_WEBHOOK_SIGNING_SECRET }}

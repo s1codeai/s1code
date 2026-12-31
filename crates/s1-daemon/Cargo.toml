@@ -1,0 +1,98 @@
+[package]
+name = "s1-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "s1-daemon"
+path = "src/main.rs"
+
+[features]
+fake-agent = ["s1-provider/fake-agent"]
+dev-ws = []
+
+[dependencies]
+anyhow.workspace = true
+futures.workspace = true
+tokio-tungstenite.workspace = true
+clap.workspace = true
+rusqlite.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+s1-client-core = { path = "../s1-client-core", features = ["net"] }
+s1-acp.workspace = true
+s1-claude.workspace = true
+s1-codex.workspace = true
+s1-opencode.workspace = true
+s1-pi.workspace = true
+s1-protocol.workspace = true
+s1-provider.workspace = true
+s1-transport.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+semver = "1"
+thiserror.workspace = true
+toml.workspace = true
+tokio.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+rmcp.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http.workspace = true
+httpdate = "1"
+
+http-body-util.workspace = true
+tower-http = { version="0.6",features=["fs"] }
+bytes.workspace = true
+bzip2 = "0.6"
+zstd = "0.14"
+flate2.workspace = true
+ignore = "0.4"
+regex = "1"
+tar = "0.4"
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+futures-util = { version = "0.3", features = ["sink"] }
+qrcode = { version = "0.14", default-features = false }
+subtle = "2"
+ring = "0.17"
+url = "2"
+percent-encoding = "2"
+serde_urlencoded = "0.7"
+sha2.workspace = true
+hmac.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+jiff.workspace = true
+time.workspace = true
+jsonschema.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
+portable-pty.workspace = true
+notify = "8.2"
+memchr = "2"
+roxmltree = "0.21"
+encoding_rs = "0.8"
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+file-id.workspace = true
+fs4.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["dir", "hostname", "net", "poll", "term"] }
+command-fds.workspace = true
+
+[dev-dependencies]
+s1-provider = { workspace = true, features = ["fake-agent", "testing"] }
+s1-transport = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

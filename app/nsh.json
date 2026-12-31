@@ -1,0 +1,16 @@
+{
+  "name": "s1code",
+  "id": "dev.s1code.app",
+  "version": "0.1.5",
+  "build": 1,
+  "icon": "assets/logo/app-icon-macos.png",
+  "schemes": ["s1code"],
+  "singleInstance": true,
+  "theme": "theme.json",
+  "locales": ["en", "zh-CN"],
+  "dependencies": {
+    "s1-native": {
+      "path": "ext/s1-native"
+    }
+  }
+}

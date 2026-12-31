@@ -1,0 +1,679 @@
+use std::path::PathBuf;
+
+use s1_protocol::ids::{PostId, RoutineId, ThreadId, WatchId};
+use s1_protocol::model::Actor;
+use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
+use s1_protocol::workstream::feed::{PostContext, PostKind, PostOption, WorkstreamPost};
+use s1_protocol::workstream::folder::{MEMORY_INDEX, NOTE_CHARS, note, topic_name};
+use s1_protocol::workstream::routine::{
+    RoutineEdit, RoutinePatch, RoutineSchedule, WorkstreamRoutine,
+};
+use s1_protocol::workstream::watch::{
+    UpstreamWait, WatchBlock, WatchEdit, WatchEditParams, WatchKind, WorkstreamWatch,
+};
+use serde::{Deserialize, Serialize};
+
+use super::Context;
+use crate::mcp::error::{FailureCode, ToolError, ToolResult};
+use crate::store::Writer;
+use crate::workstream::feed::{self, Draft, Revision};
+use crate::workstream::folder::{Book, Contents, Folder};
+use crate::workstream::routines;
+
+const POSTS_LISTED: u32 = 20;
+
+fn root(cx: &Context<'_>) -> ToolResult<ThreadId> {
+    cx.store()
+        .workstream_root(&cx.scope.thread_id)?
+        .ok_or_else(|| ToolError::invalid("This thread does not belong to a Project."))
+}
+
+fn owned(cx: &Context<'_>) -> ToolResult<ThreadId> {
+    let project = root(cx)?;
+    if project == cx.scope.thread_id {
+        Ok(project)
+    } else {
+        Err(ToolError::invalid("Only the Project itself may do this."))
+    }
+}
+
+fn book<'a>(cx: &'a Context<'_>, project: &'a ThreadId) -> Book<'a> {
+    Book {
+        engine: cx.engine,
+        project,
+        writer: Writer {
+            author: Actor::Agent,
+            thread: Some(&cx.scope.thread_id),
+        },
+    }
+}
+
+fn required<T>(value: Option<T>, name: &str) -> ToolResult<T> {
+    value.ok_or_else(|| ToolError::invalid(format!("Pass `{name}` for this action.")))
+}
+
+fn readable(cx: &Context<'_>, requested: &str) -> ToolResult<PathBuf> {
+    let caller = cx.caller()?;
+    let path = cx.engine.thread_file(&caller.thread_id, requested)?;
+    let workspace = canonicalize(cx.engine.thread_workspace(&caller.thread_id)?)
+        .map_err(|error| ToolError::invalid(error.to_string()))?;
+    if caller.permission_mode != PermissionMode::FullAccess && !path.starts_with(&workspace) {
+        return Err(ToolError::new(
+            FailureCode::CapabilityDenied,
+            "Only full-access threads may save a file from outside their workspace.",
+        ));
+    }
+    Ok(path)
+}
+
+fn name_of(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum MemoryAction {
+    Read,
+    Save,
+    Replace,
+    Forget,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MemoryArgs {
+    action: MemoryAction,
+    text: Option<String>,
+    old: Option<String>,
+    topic: Option<String>,
+    detail: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MemoryView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memory: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<&'static str>,
+}
+
+fn told(message: &'static str) -> MemoryView {
+    MemoryView {
+        memory: None,
+        message: Some(message),
+    }
+}
+
+pub fn memory(cx: &Context<'_>, args: &MemoryArgs) -> ToolResult<MemoryView> {
+    let project = root(cx)?;
+    let book = book(cx, &project);
+    let topic = match args.topic.as_deref() {
+        Some(topic) => {
+            Some(topic_name(topic).ok_or_else(|| ToolError::invalid("Name the topic in words."))?)
+        }
+        None => None,
+    };
+    let text = || {
+        note(required(args.text.as_deref(), "text")?).ok_or_else(|| {
+            ToolError::invalid(format!(
+                "Save one sentence of at most {NOTE_CHARS} characters. Put more in `detail` with a `topic`."
+            ))
+        })
+    };
+    match args.action {
+        MemoryAction::Read => {
+            let name = topic.as_deref().unwrap_or(MEMORY_INDEX);
+            let memory = book
+                .folder()
+                .memory_text(name)
+                .map_err(|error| ToolError::invalid(error.to_string()))?;
+            Ok(MemoryView {
+                memory: Some(memory),
+                message: None,
+            })
+        }
+        MemoryAction::Save => {
+            let detail = match (topic.as_deref(), args.detail.as_deref()) {
+                (Some(topic), Some(detail)) => Some((topic, detail)),
+                (None, Some(_)) => {
+                    return Err(ToolError::invalid(
+                        "Pass `topic` to say where `detail` goes.",
+                    ));
+                }
+                (Some(_), None) => {
+                    return Err(ToolError::invalid("Pass `detail`, or leave `topic` out."));
+                }
+                (None, None) => None,
+            };
+            Ok(told(if book.remember(&text()?, detail)? {
+                "Saved. The user sees it."
+            } else {
+                "Already in memory."
+            }))
+        }
+        MemoryAction::Replace => {
+            let old = required(args.old.as_deref(), "old")?.trim();
+            if old.is_empty() {
+                return Err(ToolError::invalid(
+                    "Pass `old`: words of the line to replace.",
+                ));
+            }
+            book.correct(old, &text()?)?;
+            Ok(told("Replaced."))
+        }
+        MemoryAction::Forget => {
+            let words = required(args.text.as_deref(), "text")?.trim();
+            if words.chars().count() < 3 {
+                return Err(ToolError::invalid(
+                    "Pass `text`: words that name what to forget.",
+                ));
+            }
+            book.forget(words)?;
+            Ok(told("Forgotten."))
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FilesAction {
+    List,
+    Save,
+    Move,
+    Remove,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FilesArgs {
+    action: FilesAction,
+    path: Option<String>,
+    to: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLine {
+    path: String,
+    size_bytes: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FilesView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<Vec<FileLine>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Existing {
+    Replace,
+    Keep,
+}
+
+async fn save_file(
+    cx: &Context<'_>,
+    project: &ThreadId,
+    source: PathBuf,
+    name: String,
+    existing: Existing,
+) -> ToolResult<String> {
+    let (engine, project) = (cx.engine.clone(), project.clone());
+    let thread = cx.scope.thread_id.clone();
+    let saved = crate::engine::blocking(move || {
+        let book = Book {
+            engine: &engine,
+            project: &project,
+            writer: Writer {
+                author: Actor::Agent,
+                thread: Some(&thread),
+            },
+        };
+        let name = match existing {
+            Existing::Replace => name,
+            Existing::Keep => book.folder().name_beside(&name, &source)?,
+        };
+        book.save_file(&name, &Contents::Copy(&source))
+    })
+    .await??;
+    Ok(saved)
+}
+
+pub async fn files(cx: &Context<'_>, args: FilesArgs) -> ToolResult<FilesView> {
+    let project = root(cx)?;
+    let done = |saved: Option<String>| FilesView {
+        folder: None,
+        saved,
+        files: None,
+    };
+    match args.action {
+        FilesAction::List => {
+            let folder = Folder::of(&cx.engine.home(), &project);
+            let files = folder
+                .listing()
+                .map_err(|error| ToolError::invalid(error.to_string()))?;
+            Ok(FilesView {
+                folder: Some(folder.files().to_string_lossy().into_owned()),
+                saved: None,
+                files: Some(
+                    files
+                        .into_iter()
+                        .filter(|file| !file.folder)
+                        .map(|file| FileLine {
+                            path: file.path,
+                            size_bytes: file.size_bytes,
+                        })
+                        .collect(),
+                ),
+            })
+        }
+        FilesAction::Save => {
+            let source = readable(cx, &required(args.path, "path")?)?;
+            let name = args.to.unwrap_or_else(|| name_of(&source));
+            Ok(done(Some(
+                save_file(cx, &project, source, name, Existing::Replace).await?,
+            )))
+        }
+        FilesAction::Move => {
+            let to = required(args.to.as_deref(), "to")?;
+            let from = required(args.path.as_deref(), "path")?;
+            let moved = book(cx, &project).move_file(from, to)?;
+            Ok(done(Some(moved)))
+        }
+        FilesAction::Remove => {
+            book(cx, &project).remove_file(required(args.path.as_deref(), "path")?)?;
+            Ok(done(None))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BriefArgs {
+    text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Saved {
+    message: &'static str,
+}
+
+pub fn brief(cx: &Context<'_>, args: &BriefArgs) -> ToolResult<Saved> {
+    let project = owned(cx)?;
+    book(cx, &project).write_brief(&args.text)?;
+    Ok(Saved {
+        message: "Saved. Every new chat reads it.",
+    })
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PostAction {
+    Post,
+    Edit,
+    Remove,
+    List,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostArgs {
+    action: PostAction,
+    id: Option<String>,
+    kind: Option<PostKind>,
+    title: Option<String>,
+    body: Option<String>,
+    files: Option<Vec<String>>,
+    pull_request: Option<String>,
+    options: Option<Vec<PostOption>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostLine {
+    id: String,
+    kind: PostKind,
+    title: String,
+    mine: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    waits_for_user: bool,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct PostView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    posts: Option<Vec<PostLine>>,
+}
+
+async fn attached(
+    cx: &Context<'_>,
+    project: &ThreadId,
+    files: Vec<String>,
+) -> ToolResult<Vec<String>> {
+    let folder = Folder::of(&cx.engine.home(), project);
+    let mut names = Vec::new();
+    for file in files {
+        let kept = folder
+            .inside(std::path::Path::new(&file))
+            .or_else(|| folder.inside(&folder.files().join(&file)));
+        names.push(match kept {
+            Some(name) => name,
+            None => {
+                let source = readable(cx, &file)?;
+                let name = name_of(&source);
+                save_file(cx, project, source, name, Existing::Keep).await?
+            }
+        });
+    }
+    Ok(names)
+}
+
+fn pull_request(url: Option<String>) -> ToolResult<Option<String>> {
+    match url.map(|url| url.trim().to_owned()) {
+        Some(url) if url.starts_with("https://") && url.len() < 500 => Ok(Some(url)),
+        Some(_) => Err(ToolError::invalid(
+            "`pullRequest` is the pull request's full URL.",
+        )),
+        None => Ok(None),
+    }
+}
+
+fn line(cx: &Context<'_>, post: WorkstreamPost) -> PostLine {
+    PostLine {
+        waits_for_user: post.waits(),
+        mine: post.thread_id == cx.scope.thread_id,
+        id: post.post_id.into_string(),
+        kind: post.kind,
+        title: post.title,
+    }
+}
+
+pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
+    let project = root(cx)?;
+    let author = &cx.scope.thread_id;
+    let id = || required(args.id.as_deref().map(PostId::from), "id");
+    match args.action {
+        PostAction::Post => {
+            let kind = args.kind.unwrap_or(PostKind::Update);
+            let options = args.options.unwrap_or_default();
+            if kind == PostKind::Ask && options.len() == 1 {
+                return Err(ToolError::invalid(
+                    "Offer at least two `options`, or none for a free answer.",
+                ));
+            }
+            if author == &project
+                && kind != PostKind::Ask
+                && !cx.store().watch_on(&project, WatchKind::Findings)?
+            {
+                return Err(ToolError::invalid(
+                    "The user switched off the Project's own posts. Say it in this chat, only if they need it.",
+                ));
+            }
+            let draft = Draft {
+                kind,
+                title: required(args.title, "title")?,
+                body: args.body,
+                files: attached(cx, &project, args.files.unwrap_or_default()).await?,
+                pull_request: pull_request(args.pull_request)?,
+                options,
+                context: PostContext::default(),
+            };
+            let id = feed::add(cx.engine, &project, author, &draft)?;
+            Ok(PostView {
+                id: Some(id.into_string()),
+                message: Some(match kind {
+                    PostKind::Update => "Posted. Do not repeat it in chat.",
+                    PostKind::Ask | PostKind::Idea => {
+                        "Posted. The answer arrives here as a message. Go on with what does not depend on it, or end your turn."
+                    }
+                }),
+                posts: None,
+            })
+        }
+        PostAction::Edit => {
+            let id = id()?;
+            let files = match args.files {
+                Some(files) => Some(attached(cx, &project, files).await?),
+                None => None,
+            };
+            let change = Revision {
+                title: args.title,
+                body: args.body,
+                files,
+                pull_request: pull_request(args.pull_request)?,
+            };
+            feed::revise(cx.engine, &project, author, &id, &change)?;
+            Ok(PostView {
+                message: Some("Updated."),
+                ..Default::default()
+            })
+        }
+        PostAction::Remove => {
+            let id = id()?;
+            feed::own(cx.engine, &project, author, &id)?;
+            cx.store().remove_post(&project, &id)?;
+            crate::workstream::folder::publish(cx.engine, &project)?;
+            Ok(PostView {
+                message: Some("Removed."),
+                ..Default::default()
+            })
+        }
+        PostAction::List => {
+            let mut posts = cx.store().open_asks(&project)?;
+            posts.extend(cx.store().newest_posts(&project, POSTS_LISTED)?);
+            Ok(PostView {
+                posts: Some(
+                    posts
+                        .into_iter()
+                        .map(|stored| line(cx, stored.post))
+                        .collect(),
+                ),
+                ..Default::default()
+            })
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ScheduleAction {
+    List,
+    Create,
+    Change,
+    Run,
+    Remove,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleArgs {
+    action: ScheduleAction,
+    id: Option<String>,
+    name: Option<String>,
+    prompt: Option<String>,
+    time: Option<String>,
+    every_minutes: Option<u32>,
+    weekdays: Option<Vec<u8>>,
+    enabled: Option<bool>,
+    quiet: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ScheduleView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    routines: Vec<WorkstreamRoutine>,
+}
+
+fn schedule(args: &ScheduleArgs) -> ToolResult<Option<RoutineSchedule>> {
+    let weekdays = args.weekdays.clone().unwrap_or_default();
+    match (&args.time, args.every_minutes) {
+        (Some(_), Some(_)) => Err(ToolError::invalid(
+            "Pass `time` or `everyMinutes`, not both.",
+        )),
+        (Some(time), None) => Ok(Some(RoutineSchedule::At {
+            time: time.clone(),
+            weekdays,
+        })),
+        (None, Some(minutes)) => Ok(Some(RoutineSchedule::Every { minutes, weekdays })),
+        (None, None) if args.weekdays.is_some() => Err(ToolError::invalid(
+            "Pass `time` or `everyMinutes` with `weekdays`.",
+        )),
+        (None, None) => Ok(None),
+    }
+}
+
+pub async fn schedules(cx: &Context<'_>, args: ScheduleArgs) -> ToolResult<ScheduleView> {
+    let project = owned(cx)?;
+    let id = || required(args.id.as_deref().map(RoutineId::from), "id");
+    let patch = RoutinePatch {
+        schedule: schedule(&args)?,
+        name: args.name.clone(),
+        prompt: args.prompt.clone(),
+        enabled: args.enabled,
+        quiet: args.quiet,
+    };
+    let edit = match args.action {
+        ScheduleAction::List => None,
+        ScheduleAction::Create => Some(RoutineEdit::Create { patch }),
+        ScheduleAction::Change => Some(RoutineEdit::Change {
+            routine_id: id()?,
+            patch,
+        }),
+        ScheduleAction::Run => Some(RoutineEdit::Run { routine_id: id()? }),
+        ScheduleAction::Remove => Some(RoutineEdit::Remove { routine_id: id()? }),
+    };
+    let id = match edit {
+        Some(edit) => routines::edit(cx.engine, &project, edit).await?,
+        None => None,
+    };
+    Ok(ScheduleView {
+        id: id.map(RoutineId::into_string),
+        routines: cx.store().routines(&project)?.routines,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WatchAction {
+    List,
+    Add,
+    Switch,
+    Look,
+    Remove,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WatchArgs {
+    action: WatchAction,
+    id: Option<String>,
+    repository: Option<String>,
+    enabled: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WatchLine {
+    id: WatchId,
+    kind: WatchKind,
+    enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repository: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    waits: Vec<UpstreamWait>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked: Option<WatchBlock>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WatchView {
+    watches: Vec<WatchLine>,
+}
+
+fn watched(watch: WorkstreamWatch) -> WatchLine {
+    WatchLine {
+        id: watch.watch_id,
+        kind: watch.kind,
+        enabled: watch.enabled,
+        repository: watch.repository,
+        waits: watch.waits,
+        blocked: watch.blocked,
+    }
+}
+
+pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView> {
+    let project = owned(cx)?;
+    let watch_id = || required(args.id.as_deref().map(WatchId::from), "id");
+    let edit = match args.action {
+        WatchAction::List => None,
+        WatchAction::Add => Some(WatchEdit::Add {
+            repository: required(args.repository.clone(), "repository")?,
+        }),
+        WatchAction::Switch => Some(WatchEdit::Switch {
+            watch_id: watch_id()?,
+            enabled: required(args.enabled, "enabled")?,
+        }),
+        WatchAction::Look => Some(WatchEdit::Look {
+            watch_id: watch_id()?,
+        }),
+        WatchAction::Remove => Some(WatchEdit::Remove {
+            watch_id: watch_id()?,
+        }),
+    };
+    let shown = match edit {
+        Some(edit) => {
+            let params = WatchEditParams {
+                thread_id: project,
+                edit,
+            };
+            cx.engine.edit_workstream_watch(params).await?
+        }
+        None => cx.engine.workstream_watches(&project)?,
+    };
+    Ok(WatchView {
+        watches: shown.watches.into_iter().map(watched).collect(),
+    })
+}
+
+pub(super) async fn keep_page(cx: &Context<'_>, thread: &ThreadId, title: &str, page: &str) {
+    let project = match cx.store().workstream_root(thread) {
+        Ok(Some(project)) => project,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(%thread, %error, "project lookup failed");
+            return;
+        }
+    };
+    let engine = cx.engine.clone();
+    let name = format!("{}.html", title.replace(['/', '\\'], "-"));
+    let page = match crate::workstream::page::standalone(title, page) {
+        Ok(page) => page,
+        Err(error) => {
+            tracing::warn!(%error, "building a standalone page failed");
+            page.to_owned()
+        }
+    };
+    let thread = thread.clone();
+    let saved = crate::engine::blocking(move || {
+        let book = Book {
+            engine: &engine,
+            project: &project,
+            writer: Writer {
+                author: Actor::Agent,
+                thread: Some(&thread),
+            },
+        };
+        book.save_file(&name, &Contents::Text(&page))
+    })
+    .await
+    .and_then(|saved| saved);
+    if let Err(error) = saved {
+        tracing::warn!(?error, "saving a rendered page to the project failed");
+    }
+}

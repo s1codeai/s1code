@@ -1,0 +1,32 @@
+# s1code.dev
+
+The home page, the S1 Connect sign-in and consent pages, and the privacy page. `build.ts` renders each page to one HTML file with its styles, script and artwork inside, so a page needs a single request. `worker.ts` answers `/`, `/sign-in` and `/oauth-consent` in the visitor's language.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm run typecheck
+npm test
+npm run deploy
+```
+
+`npm test` needs Google Chrome. It serves the pages with their real headers, uses a stand-in for Clerk, and fails when a page exceeds its transfer budget or loads anything it should not.
+
+## Performance rules
+
+- Nothing outside the page is loaded, except Clerk's script on the two sign-in pages. There are no web fonts.
+- The artwork is drawn in the HTML. Scripts only move it.
+- Motion runs only while it is on screen, and one lane at a time. Off screen the page does no work.
+
+## Clerk
+
+Sign-in and consent are custom pages on top of Clerk's browser library, following its [custom consent page](https://clerk.com/docs/guides/configure/auth-strategies/oauth/custom-consent-page) requirements. The production instance needs these settings:
+
+- Paths: sign-in and sign-up at `https://s1code.dev/sign-in`, OAuth consent at `https://s1code.dev/oauth-consent`. Deploy the pages before changing the paths.
+- Password off, email code on.
+
+The device-code page and the account page stay on Clerk's Account Portal. Set `S1CODE_SITE_CLERK` to another Clerk Frontend API address to build against that instance.
+
+## Return page
+
+The app and the daemon answer the sign-in callback themselves with `crates/s1-client-core/src/net/remote/returned.html`. It is generated from `src/pages/returned.ts` by `npm run return-page`, and a test fails when the two differ.

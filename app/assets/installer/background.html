@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 660px; height: 420px; overflow: hidden; }
+  body {
+    background: #fafafa;
+    color: rgb(28 28 30);
+    -webkit-font-smoothing: antialiased;
+    position: relative;
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgb(28 28 30 / 0.10) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+    background-position: 8px 8px;
+    -webkit-mask-image: radial-gradient(ellipse 70% 62% at 50% 46%, transparent 38%, #000 100%);
+  }
+  .brand {
+    position: absolute; top: 22px; left: 24px; display: flex; align-items: flex-end; gap: 3px;
+    font: 600 15px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.01em;
+  }
+  .brand svg { height: 13px; width: auto; margin-bottom: 1px; }
+  .pad {
+    position: absolute; width: 168px; height: 168px; border-radius: 50%;
+    top: 103px;
+    border: 1.5px dashed rgb(28 28 30 / 0.16);
+  }
+  .pad.from { left: 86px; }
+  .pad.to { left: 406px; }
+  svg.path { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+
+  <div class="brand">
+    <svg viewBox="99 99 314 314"><path fill="currentColor" d="M194 99H238A33 33 0 0 1 238 165H194A29 29 0 0 0 194 223H224A95 95 0 0 1 224 413H132A33 33 0 0 1 132 347H224A29 29 0 0 0 224 289H194A95 95 0 0 1 194 99Z"/><path fill="currentColor" d="M332 99H380A33 33 0 0 1 413 132V380A33 33 0 0 1 347 380V165H332A33 33 0 0 1 332 99Z"/></svg>
+    <span>Code</span>
+  </div>
+
+  <div class="pad from"></div>
+  <div class="pad to"></div>
+
+  <svg class="path" width="660" height="420" viewBox="0 0 660 420">
+    <path d="M262 172 C 300 92, 350 86, 386 149" fill="none" stroke="rgb(28 28 30)" stroke-width="3" stroke-linecap="round" stroke-dasharray="0 11"/>
+    <path d="M399 172 L396 155.8 L387 160.8 Z" fill="rgb(28 28 30)" stroke="rgb(28 28 30)" stroke-width="2.5" stroke-linejoin="round"/>
+  </svg>
+
+</body>
+</html>

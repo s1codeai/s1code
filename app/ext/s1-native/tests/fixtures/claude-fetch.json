@@ -1,0 +1,66 @@
+[
+  {
+    "type": "turn_started",
+    "turn_id": "trn_01M8RK9QGGYRRZPM245V44WFTP",
+    "trigger": "user",
+    "at": 1796121878033
+  },
+  {
+    "type": "permission",
+    "permission": {
+      "request_id": "prq_01M8RK9Z13XZ4GSESVCERPNNNH",
+      "thread_id": "thr_01M8RK9QGGBYC3Z5BSXJHMHTEE",
+      "item_id": "itm_01M8RK9Z13DTFD912W65JE08KG",
+      "action": "fetch",
+      "title": "https://example.com/",
+      "cwd": "/private/tmp/s1trace.lrTxy5/claude",
+      "scope": {
+        "key": "fetch"
+      },
+      "created_at": 1796121885731
+    }
+  },
+  {
+    "type": "permission",
+    "permission": {
+      "request_id": "prq_01M8RK9Z13XZ4GSESVCERPNNNH",
+      "thread_id": "thr_01M8RK9QGGBYC3Z5BSXJHMHTEE",
+      "item_id": "itm_01M8RK9Z13DTFD912W65JE08KG",
+      "action": "fetch",
+      "title": "https://example.com/",
+      "cwd": "/private/tmp/s1trace.lrTxy5/claude",
+      "scope": {
+        "key": "fetch"
+      },
+      "created_at": 1796121885731
+    },
+    "outcome": "approved_once"
+  },
+  {
+    "type": "item",
+    "item": {
+      "item_id": "itm_01M8RK9Z13DTFD912W65JE08KG",
+      "turn_id": "trn_01M8RK9QGGYRRZPM245V44WFTP",
+      "status": "completed",
+      "kind": "generic",
+      "action": "fetch",
+      "tool": "WebFetch",
+      "target": "https://example.com/",
+      "result": "Fetched https://example.com/ from a non-preapproved source (HTTP 200 OK, text/html, 172 characters).\n<fetched-web-content>\nExample Domain\n\nThis domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.\n</fetched-web-content>",
+      "created_at": 1796121885731,
+      "updated_at": 1796121885997
+    }
+  },
+  {
+    "type": "turn_ended",
+    "turn_id": "trn_01M8RK9QGGYRRZPM245V44WFTP",
+    "stop_reason": "end_turn",
+    "at": 1796121928463,
+    "usage": {
+      "input_tokens": 385136,
+      "output_tokens": 7126,
+      "context_tokens": 62963,
+      "context_window": 1000000
+    }
+  }
+]

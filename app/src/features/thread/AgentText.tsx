@@ -1,0 +1,104 @@
+import { computed, View } from "nsh";
+import { LOCAL, rootOf } from "../../store/session";
+import { Markdown, type MarkdownTag } from "../../ui/Markdown";
+import { Mention, type MentionKind } from "../../ui/Mention";
+import type { MessageReferences } from "../../ui/MessageText";
+import { codeReference, createLinkTagger, fileTarget, LINK_TAG, linkReference, threadTarget } from "./links";
+import { Footer, turnHover } from "./Footer";
+import { threadImageResolver } from "./images";
+import { webLinks } from "./WebLinks";
+import { failureSlot, FailureMark } from "../../ui/failure";
+import { ResultContext } from "../../ui/Result";
+import { FileMenu } from "./openFile";
+import { openLink } from "./open";
+import { safeDecode } from "./paths";
+import { fileHint, forgeReference, threadHint } from "./references";
+import { QuotableText } from "./QuotableText";
+import { rowText } from "./reading";
+import type { TurnFooter } from "./rows";
+import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
+
+export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
+  const scope = ThreadScopeContext();
+  const host = ResultContext();
+  const failure = failureSlot();
+  const url = () => safeDecode(props.node.attributes?.href ?? "");
+  const label = () => props.node.text ?? "";
+  const thread = () => threadTarget(url(), props.envId);
+  const forge = () => (thread() ? undefined : forgeReference(url(), scope.thread()));
+  const file = () => (thread() || forge() ? null : fileTarget(url(), props.root));
+  const kind = (): MentionKind => {
+    if (thread()) return "thread";
+    return forge()?.kind ?? "file";
+  };
+  const hint = () => {
+    const target = thread();
+    if (target) return threadHint(target, label());
+    const reference = forge();
+    if (reference) return reference.hint;
+    const path = file();
+    return path ? fileHint(path.path, path.line) : undefined;
+  };
+  const mention = () => (
+    <Mention
+      kind={kind()}
+      state={forge()?.state}
+      label={label()}
+      place="message"
+      size={props.size}
+      copyText={forge() ? url() : label()}
+      hint={hint()}
+      onPress={(event) => openLink(url(), event?.modifiers, scope.thread(), host)}
+    >
+      <FailureMark slot={failure} />
+    </Mention>
+  );
+  return (
+    <If when={file()} else={mention()}>
+      {(target) => <FileMenu subject={{ kind: "workspace", envId: props.envId, threadId: scope.threadId(), ...target() }}
+        trigger={mention()} failure={failure} open={() => openLink(url(), undefined, scope.thread(), host)} />}
+    </If>
+  );
+}
+
+export function messageReferences(scope: ThreadScope): MessageReferences {
+  const root = () => rootOf(scope.thread());
+  return {
+    link: (url, text) => linkReference(url, text, root()),
+    code: (code) => codeReference(code, root()),
+    render: (node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />,
+  };
+}
+
+export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: () => boolean }) {
+  const scope = ThreadScopeContext();
+  const host = ResultContext();
+  const value = () => scope.item(props.itemId);
+  const text = rowText(props.bound, () => value()?.text);
+  const root = computed(() => rootOf(scope.thread()));
+  const streaming = computed(() => value()?.status === "running");
+  const tagInternalLinks = createLinkTagger();
+  return (
+    <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
+      <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
+        <QuotableText>
+          <Markdown
+            windowed
+            text={text()}
+            transformText={(text) => tagInternalLinks(text, root(), streaming())}
+            streaming={streaming()}
+            hostLinks={webLinks(scope.selection())}
+            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)}
+            tags={[LINK_TAG]}
+            diagrams
+            resolveImage={threadImageResolver(scope.envId(), props.bound() ? scope.threadId() : null, undefined, props.itemId)}
+            renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
+          />
+        </QuotableText>
+      </View>
+      <If when={props.footer}>
+        {(footer) => <Footer itemId={footer().itemId} endedAt={footer().endedAt} />}
+      </If>
+    </View>
+  );
+}

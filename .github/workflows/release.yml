@@ -1,0 +1,493 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  NSH_VERSION: 0.11.1
+  S1_UPDATER_PUBLIC_KEY: ${{ vars.S1_UPDATER_PUBLIC_KEY }}
+  S1_NSHPKG_ROOT_PUBLIC_KEY: ${{ vars.S1_NSHPKG_ROOT_PUBLIC_KEY }}
+  KEEP_NIGHTLIES: 8
+
+jobs:
+  version:
+    if: github.repository == 's1codeai/s1code' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      nightly: ${{ steps.release.outputs.nightly }}
+    env:
+      PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: release
+        run: |
+          [[ "$PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]]
+          : "${S1_UPDATER_PUBLIC_KEY:?Configure S1_UPDATER_PUBLIC_KEY}"
+          core='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+          base=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          [[ "$base" =~ ^$core$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$base" ]] || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml $base"; exit 1; }
+            [[ "$(jq -r .version app/nsh.json)" == "$base" ]] || { echo "::error::app/nsh.json version must match Cargo.toml $base"; exit 1; }
+            version="$base"
+            nightly=false
+          else
+            stable=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isPrerelease,isDraft -q '[.[] | select((.isPrerelease or .isDraft) | not)][0].tagName // ""')
+            if [[ -n "$stable" ]] && [[ "v$base" == "$stable" || "$(printf '%s\n' "${stable#v}" "$base" | sort -V | tail -n 1)" != "$base" ]]; then
+              echo "::error::Cargo.toml $base is not ahead of the latest release $stable, so its nightly would sort below it. Bump main to the next patch version."
+              exit 1
+            fi
+            version="$base-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+            nightly=true
+          fi
+          printf 'version=%s\nnightly=%s\n' "$version" "$nightly" >> "$GITHUB_OUTPUT"
+      - name: Require green CI for this commit
+        run: |
+          for attempt in $(seq 1 90); do
+            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json status,conclusion -q '
+              if any(.[]; .conclusion == "success") then "success"
+              elif any(.[]; .status != "completed") then "pending"
+              elif length == 0 then "missing"
+              else "failure" end')
+            echo "CI for $GITHUB_SHA: $state"
+            case "$state" in
+              success) exit 0 ;;
+              failure) echo "::error::CI failed for $GITHUB_SHA"; exit 1 ;;
+              missing) (( attempt < 10 )) || { echo "::error::no CI run for $GITHUB_SHA"; exit 1; } ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI did not finish for $GITHUB_SHA"
+          exit 1
+
+  linux-daemon:
+    name: Linux daemon (${{ matrix.arch }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - arch: arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: s1-daemon-linux-${{ matrix.arch }}.tar.gz
+      TARGET_CC: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.outputs.nightly == 'true' && 'thin' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.outputs.nightly == 'true' && '16' || '1' }}
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
+      S1_RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --locked --release --target "$TARGET" -p s1-daemon --no-default-features
+      - name: Verify and archive
+        run: |
+          binary="target/$TARGET/release/s1-daemon"
+          readelf -lW "$binary" > "$RUNNER_TEMP/segments"
+          readelf -dW "$binary" > "$RUNNER_TEMP/dynamic"
+          if grep -w INTERP "$RUNNER_TEMP/segments" || grep -F '(NEEDED)' "$RUNNER_TEMP/dynamic"; then
+            exit 1
+          fi
+          if grep -aq S1_FAKE_AGENT_UPDATE_EXIT_CODE "$binary"; then
+            exit 1
+          fi
+          python3 scripts/check-release-endpoints.py "$binary"
+          [[ "$("$binary" --version)" == "s1-daemon $S1_DAEMON_VERSION" ]]
+          tar -czf "$ARCHIVE" -C "target/$TARGET/release" s1-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  macos:
+    name: macOS app (${{ matrix.arch }})
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            package: arm64
+            updater_arch: aarch64
+            target: aarch64-apple-darwin
+          - arch: x64
+            package: x86_64
+            updater_arch: x86_64
+            target: x86_64-apple-darwin
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      S1_APP_VERSION: ${{ needs.version.outputs.version }}
+      UPDATE_ARCHIVE: s1code-${{ needs.version.outputs.version }}-macos-${{ matrix.updater_arch }}.tar.gz
+      DMG: s1code-macos-${{ matrix.arch }}.dmg
+      ARCHIVE: s1-daemon-macos-${{ matrix.arch }}.tar.gz
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.outputs.nightly == 'true' && 'thin' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.outputs.nightly == 'true' && '16' || '1' }}
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
+      S1_RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      S1_APP_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+          workspaces: |
+            . -> target/macos/production
+            app/.nsh/rust -> target/macos/production
+      - id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh
+      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Import Developer ID certificate
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          [[ -n "$CERTIFICATE" && -n "$CERTIFICATE_PASSWORD" && -n "$IDENTITY" ]]
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          security find-identity -v -p codesigning "$keychain" | grep -Fq "$IDENTITY"
+          echo "S1_MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - name: Configure app version and updater
+        run: bash scripts/configure-app-updater.sh
+      - name: Package and notarize
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]
+          ./scripts/package-macos.sh --arch ${{ matrix.package }} --dmg --notarize
+      - name: Verify the bundle
+        run: |
+          app=target/macos/s1code.app
+          daemon="$app/Contents/MacOS/s1-daemon"
+          [[ "$(lipo -archs "$daemon")" == "${{ matrix.package }}" ]]
+          [[ "$(lipo -archs "$app/Contents/MacOS/s1code")" == "${{ matrix.package }}" ]]
+          if [[ "$(uname -m)" == "${{ matrix.package }}" ]]; then
+            [[ "$("$daemon" --version)" == "s1-daemon $VERSION" ]]
+          fi
+          [[ ! -e "$app/Contents/Resources/web" ]]
+          [[ "$(jq -r .version "$app/Contents/Resources/assets/nsh-updater.json")" == "$VERSION" ]]
+          [[ "$(jq -r .build "$app/Contents/Resources/assets/nsh-updater.json")" == "$S1_APP_BUILD" ]]
+          test -f "target/macos/$DMG"
+      - name: Archive the macOS daemon
+        run: |
+          [[ -n "${S1_MACOS_SIGN_IDENTITY:-}" ]]
+          mkdir -p dist "$RUNNER_TEMP/daemon"
+          mv "target/macos/$DMG" "target/macos/$UPDATE_ARCHIVE" dist/
+          install -m 755 "target/macos/production/${{ matrix.target }}/release/s1-daemon" "$RUNNER_TEMP/daemon/s1-daemon"
+          codesign --force --sign "$S1_MACOS_SIGN_IDENTITY" --timestamp --options runtime "$RUNNER_TEMP/daemon/s1-daemon"
+          codesign --verify --strict "$RUNNER_TEMP/daemon/s1-daemon"
+          python3 scripts/check-release-endpoints.py "$RUNNER_TEMP/daemon/s1-daemon"
+          COPYFILE_DISABLE=1 tar -czf "dist/$ARCHIVE" -C "$RUNNER_TEMP/daemon" s1-daemon
+      - name: Delete temporary keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          if [[ -f "$keychain" ]]; then
+            security delete-keychain "$keychain"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows app (x64)
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      S1_DAEMON_VERSION: ${{ needs.version.outputs.version }}
+      S1_RELEASE_PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      S1_APP_BUILD: ${{ github.run_number }}
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.outputs.nightly == 'true' && 'thin' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.outputs.nightly == 'true' && '16' || '1' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows-x64
+          workspaces: |
+            . -> target/windows/production
+            app/.nsh/rust -> target/windows/production
+            app/ext/s1-native -> target/windows/production
+      - id: nsh-cache-win
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache-win.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = "v$env:NSH_VERSION"
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            try {
+              irm https://nsh.dev/install.ps1 | iex
+              exit 0
+            } catch {
+              if ($attempt -eq 4) { throw }
+              Start-Sleep -Seconds ($attempt * 15)
+            }
+          }
+      - shell: pwsh
+        run: '"$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      - name: Configure app version and updater
+        run: bash scripts/configure-app-updater.sh
+      - name: Package Windows app and daemon
+        shell: pwsh
+        run: |
+          & scripts/package-windows.ps1 -Format bundle
+          $config = Get-Content -Raw "target\windows\s1code\nsh\assets\nsh-updater.json" | ConvertFrom-Json
+          if ($config.version -ne $env:VERSION -or $config.build -ne $env:S1_APP_BUILD -or
+              $config.publicKey -cne $env:S1_UPDATER_PUBLIC_KEY -or $config.source -ne 'runtime') {
+            throw "Windows updater metadata differs from the release"
+          }
+          $daemon = "target\windows\s1code\s1-daemon.exe"
+          python scripts/check-release-endpoints.py $daemon "target\windows\s1code\s1code.exe"
+          if ($LASTEXITCODE -ne 0) { throw "development endpoint found in Windows package" }
+          $reported = (& $daemon --version).Trim()
+          if ($reported -ne "s1-daemon $env:S1_DAEMON_VERSION") {
+            throw "unexpected daemon version: $reported"
+          }
+      - name: Sign Windows binaries and build the installer and updater archive
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.S1_WINDOWS_SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.S1_WINDOWS_SIGNING_PASSWORD }}
+          REQUIRE_SIGNATURE: ${{ vars.S1_WINDOWS_REQUIRE_SIGNATURE }}
+        run: |
+          $thumbprint = ""
+          if ($env:SIGNING_PFX -or $env:SIGNING_PASSWORD -or $env:REQUIRE_SIGNATURE -eq "true") {
+            if (!$env:SIGNING_PFX -or !$env:SIGNING_PASSWORD) { throw "Missing Windows signing credentials" }
+            $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
+            try {
+              [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX))
+              $password = ConvertTo-SecureString $env:SIGNING_PASSWORD -AsPlainText -Force
+              $certs = @(Import-PfxCertificate -FilePath $pfx -Password $password -CertStoreLocation Cert:\CurrentUser\My |
+                Where-Object HasPrivateKey)
+              if ($certs.Count -ne 1) { throw "Expected one signing certificate with a private key in the PFX" }
+              $thumbprint = $certs[0].Thumbprint
+            } finally {
+              Remove-Item $pfx -ErrorAction SilentlyContinue
+              Remove-Item Env:SIGNING_PFX, Env:SIGNING_PASSWORD
+            }
+          } else {
+            Write-Output "::warning::No Windows certificate configured. Publishing without Authenticode."
+          }
+          $bundle = (Resolve-Path "target\windows\s1code").Path
+          try {
+            & scripts/windows-setup.ps1 -Bundle $bundle -Version $env:VERSION -SigningThumbprint $thumbprint
+          } finally {
+            if ($thumbprint) { Remove-Item "Cert:\CurrentUser\My\$thumbprint" -DeleteKey }
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Move-Item "target\windows\s1code-windows-x64-setup.exe" dist
+          Move-Item "target\windows\s1code-$env:VERSION-windows-x86_64.zip" dist
+          Compress-Archive -Path "$bundle\s1-daemon.exe", "$bundle\LICENSE.txt" -DestinationPath "dist\s1-daemon-windows-x64.zip" -Force
+      - name: Verify Windows installation and removal
+        shell: pwsh
+        run: |
+          & scripts/test-windows-setup.ps1 -Setup "dist\s1code-windows-x64-setup.exe" -Archive "dist\s1code-$env:VERSION-windows-x86_64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, linux-daemon, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NIGHTLY: ${{ needs.version.outputs.nightly }}
+      PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+      - if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh
+      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Configure app version and updater
+        run: bash scripts/configure-app-updater.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Download previous app archives
+        id: previous
+        run: |
+          mkdir -p previous
+          if ! previous_tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isPrerelease,isDraft \
+            --jq '[.[] | select((.isDraft | not) and (.isPrerelease == (env.NIGHTLY == "true")) and
+              (.tagName != ("v" + env.VERSION)))][0].tagName // ""'); then
+            echo "::warning::Could not list earlier releases; skipping delta patches"
+          elif [[ -n "$previous_tag" ]] && ! gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern 's1code-*-macos-*.tar.gz' --dir previous; then
+            echo "::warning::Could not download app archives from $previous_tag; skipping delta patches"
+            rm -f previous/*.tar.gz
+          fi
+          printf 'tag=%s\n' "$previous_tag" >> "$GITHUB_OUTPUT"
+      - name: Write release notes
+        working-directory: dist
+        env:
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
+        run: |
+          notes_args=()
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            notes_args+=(-f "previous_tag_name=$PREVIOUS_TAG")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" --method POST \
+            -f "tag_name=v$VERSION" -f "target_commitish=$GITHUB_SHA" "${notes_args[@]}" --jq .body \
+            > "$RUNNER_TEMP/changes.md"
+          size() { du -k "$1" | awk '{printf "%.0f MB", $1 / 1024}'; }
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+          {
+            echo "## Download"
+            echo
+            echo "| Platform | Installer |"
+            echo "| :--- | :--- |"
+            echo "| macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg]($base/s1code-macos-arm64.dmg) · $(size s1code-macos-arm64.dmg) |"
+            echo "| macOS 14+ on Intel | [s1code-macos-x64.dmg]($base/s1code-macos-x64.dmg) · $(size s1code-macos-x64.dmg) |"
+            echo "| Windows 10/11 (x64) | [s1code-windows-x64-setup.exe]($base/s1code-windows-x64-setup.exe) · $(size s1code-windows-x64-setup.exe) |"
+            echo "| Linux desktop | Coming soon |"
+            echo
+            echo "macOS: open the disk image and drag **s1code** onto **Applications**."
+            echo "Windows: run the installer and open **s1code** from the Start menu. It is not signed yet, so Windows may warn about an unknown publisher."
+            echo
+            echo "[MIT License](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/LICENSE) · [Third-party notices](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/THIRD_PARTY_NOTICES.md) · [Code signing policy](https://github.com/$GITHUB_REPOSITORY/blob/main/README.md#code-signing-policy)"
+            echo
+            echo "<details><summary>Other files</summary>"
+            echo
+            echo "- \`install.sh\`: sets up a Linux server or a Mac without the app. Run \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | sh\` there."
+            echo "- \`s1-daemon-linux-*.tar.gz\`, \`s1-daemon-macos-*.tar.gz\`, \`s1-daemon-windows-*.zip\`: the headless daemon for remote machines. Paired Unix machines update themselves from these."
+            echo "- \`SHA256SUMS\`: checksums of every file, signed with the release key in \`SHA256SUMS.sig\` (Ed25519)."
+            echo
+            echo "</details>"
+            echo
+            cat "$RUNNER_TEMP/changes.md"
+          } > "$RUNNER_TEMP/notes.md"
+      - name: Sign the updater manifest
+        env:
+          UPDATE_KEY: ${{ secrets.S1_UPDATER_SIGNING_KEY }}
+        run: |
+          : "${UPDATE_KEY:?Configure S1_UPDATER_SIGNING_KEY}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_KEY" > "$key"
+          unset UPDATE_KEY
+          shopt -s nullglob
+          previous_args=()
+          for archive in previous/*.tar.gz; do
+            previous_args+=(--previous "$archive")
+          done
+          nsh update-manifest "dist/s1code-$VERSION-macos-aarch64.tar.gz" "dist/s1code-$VERSION-macos-x86_64.tar.gz" "dist/s1code-$VERSION-windows-x86_64.zip" \
+            --entry app --key "$key" "${previous_args[@]}" --notes "$RUNNER_TEMP/changes.md" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" -o dist
+      - name: Sign SHA256SUMS
+        working-directory: dist
+        env:
+          SIGNING_KEY: ${{ secrets.S1_RELEASE_SIGNING_KEY }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          spki=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 256)
+          [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
+          cp ../scripts/install.sh .
+          files=(install.sh s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64-setup.exe s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
+          shopt -s nullglob
+          files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" "s1code-$VERSION-windows-x86_64.zip" *.patch latest.json latest.json.sig)
+          sha256sum "${files[@]}" > SHA256SUMS
+          openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
+          (( $(wc -c < SHA256SUMS.sig) == 64 ))
+      - name: Publish GitHub Release
+        working-directory: dist
+        run: |
+          args=(--verify-tag --title "s1code $VERSION")
+          if [[ "$NIGHTLY" == true ]]; then
+            args=(--prerelease --latest=false --target "$GITHUB_SHA" --title "s1code nightly $VERSION")
+          fi
+          shopt -s nullglob
+          gh release create "v$VERSION" install.sh s1code-macos-*.dmg s1code-windows-x64-setup.exe s1-daemon-*.tar.gz s1-daemon-*.zip \
+            s1code-*-macos-*.tar.gz "s1code-$VERSION-windows-x86_64.zip" *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
+            --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" "${args[@]}"
+      - name: Prune old nightlies
+        if: needs.version.outputs.nightly == 'true'
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isPrerelease \
+            -q '[.[] | select(.isPrerelease) | .tagName] | .[(env.KEEP_NIGHTLIES | tonumber):] | .[]' \
+            | while read -r tag; do
+                gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              done

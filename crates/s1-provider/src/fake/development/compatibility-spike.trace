@@ -1,0 +1,216 @@
+Collect profile samples and reference behavior
+Instrument the local matrix runner
+Compare Rust and Node fixture results
+@@ message
+I’ll build a local compatibility matrix for the records emitted by the three profiles. The question is whether each source counts the same physical lines and treats the same values as records. I’ll start with captured samples, then record the cases where the JavaScript analysis diverges from the Rust importer.
+@@ message
+For this spike I’ll measure parity at the fixture level. Both runtimes can decode the same UTF-8 records; a count can still drift because the line iterator and the JavaScript split treat terminal line endings differently. I’ll inspect where the current runner trims text first, then compare the result with the Rust CLI using files that make the physical row boundaries visible.
+@@ list tools
+
+@@ list fixture
+
+@@ scan readFile|split|includes
+tools/matrix.mjs src/parser.rs src/import.rs tests/import.rs
+@@ scan Profile|separator|record
+src/profiles.rs tests/profiles.rs docs/nursery.md docs/field.md docs/greenhouse.md
+@@ web Node readFile utf8 CRLF fixture matrix
+Node.js File system API: https://nodejs.org/api/fs.html#fspromisesreadfilepath-options
+Reading with an encoding returns a string. Physical line boundaries still need interpreting at the caller.
+@@ web https://doc.rust-lang.org/std/io/trait.BufRead.html#method.lines
+BufRead::lines yields one Result<String> per line. It removes a trailing newline and a carriage return before that newline.
+@@ scan name|owner|unbroken|stock|<
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ message
+### Where the runner can disagree
+
+CRLF is the obvious delimiter difference, but trailing blank rows are more revealing. A trim operation on the entire document can remove whitespace belonging to valid rows as well as the final delimiter. The records that remain may all parse correctly, which can hide that the physical line count is wrong. Counting starts from the source as read and removes at most the final terminator that would otherwise create another array entry.
+
+The empty-file case needs its own behavior. Splitting an empty string ordinarily produces an array containing one empty element. The Rust iterator yields no rows for that input. The runner can distinguish empty input before it applies the split so the resulting counts represent the same physical lines.
+@@ command 0 940 node tools/matrix.mjs fixture/basic.env fixture/crlf.env fixture/empty.env
+{"fixture":"fixture/basic.env","physicalLines":3,"accepted":3}
+{"fixture":"fixture/crlf.env","physicalLines":4,"accepted":2}
+{"fixture":"fixture/empty.env","physicalLines":3,"accepted":3}
+@@ command 1 360 node tools/matrix.mjs fixture/empty
+Error: ENOENT: no such file or directory, open 'fixture/empty'
+  code: 'ENOENT'
+  syscall: 'open'
+  path: 'fixture/empty' 
+@@ message
+The first run gives me aggregate counts. It cannot explain which line failed or separate blank lines from missing separators. I’ll preserve those states in the output and keep the source strings in the local fixture files. Anyone comparing machines will be able to share the report without pasting source records into a transcript.
+@@ question Should the matrix report preserve inputs locally and share only counters and rejected line numbers?
+
+@@ message
+I’ll keep the output shape stable at one JSON object per input so it can still be captured with a shell redirect or read by line in a tool. Adding the blank and rejected fields lets a reviewer explain the counts without needing the raw source in the log. The fixture names and one-based locations provide enough information to open the relevant file and compare it with the CLI.
+
+The research scope is local fixture behavior. Different inventory profiles can provide different examples, but their current separator metadata is the same. I’m keeping the profile name descriptive and testing the delimiter rules on varied inputs. That avoids treating three labels for the same grammar as evidence of three independent parsers.
+@@ plan 1
+
+@@ edit tools/matrix.mjs
+  const lines = source.trimEnd().split(/\r?\n/);
+  const accepted = lines.filter((line) => line.includes("=")).length;
+  console.log(JSON.stringify({ fixture, physicalLines: lines.length, accepted }));
+---
+  const lines = source === "" ? [] : source.replace(/\r?\n$/, "").split(/\r?\n/);
+  let accepted = 0;
+  let blank = 0;
+  const rejected = [];
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim()) {
+      blank += 1;
+    } else if (line.includes("=")) {
+      accepted += 1;
+    } else {
+      rejected.push(index + 1);
+    }
+  }
+  console.log(JSON.stringify({ fixture, physicalLines: lines.length, accepted, blank, rejected }));
+@@ create fixture/trailing-blank.env
+name=elm
+
+    
+@@ create docs/compatibility.md
+# Import compatibility matrix
+
+Run the local analysis with Node and the Rust command with the same input.
+
+~~~sh
+node tools/matrix.mjs fixture/basic.env fixture/crlf.env fixture/unicode.env
+cargo run --quiet -- fixture/crlf.env
+~~~
+
+| Input | Accepted | Blank | Rejected locations |
+| --- | ---: | ---: | --- |
+| Basic | 3 | 0 | None |
+| CRLF | 2 | 1 | 3 |
+| Unicode | 2 | 0 | 3 |
+
+The matrix reports rejected physical line numbers and counts. Input text
+stays in the fixtures. The scanner follows the baseline import format.
+@@ scan accepted|blank|rejected|entries
+tools/matrix.mjs docs/compatibility.md src/import.rs tests/import.rs
+@@ message
+### Counter invariants
+
+For these files, the physical line count should equal the accepted count plus the blank count plus the number of rejected locations. Each row must enter exactly one branch. Record-shaped rows with an empty value still add to the accepted count under the current baseline grammar. Rows without a separator can be located from the rejected array. A whitespace-only row contributes to the blank count and can change the location of the next rejection.
+
+The baseline scanner intentionally mirrors the parser’s current first-separator rule. This spike records gaps as fixture evidence before we consider a broader contract. For example, changing how the parser interprets missing keys is a separate code decision and would need a matching matrix check.
+@@ compact
+I reduced the working context to the fixture contract, the runner changes, and the remaining cross-checks. The output still records physical line numbers. Next I’m comparing the Node result with the Rust CLI on CRLF and Unicode.
+@@ delegate grove-review-profiles Review compatibility fixture scope
+Check whether profile guides imply behavior this matrix does not exercise.
+@@ command 0 1700 node tools/matrix.mjs fixture/crlf.env fixture/unicode.env fixture/trailing-blank.env
+{"fixture":"fixture/crlf.env","physicalLines":4,"accepted":2,"blank":1,"rejected":[3]}
+{"fixture":"fixture/unicode.env","physicalLines":3,"accepted":2,"blank":0,"rejected":[3]}
+{"fixture":"fixture/trailing-blank.env","physicalLines":3,"accepted":1,"blank":2,"rejected":[]}
+@@ message
+The comparison at this stage is between one report line and one import result per fixture. I’ll use CRLF and Unicode first because they exercise distinct stages. CRLF concerns the iterator boundary. Unicode concerns decoded content and trimming, without changing how we count physical rows. A fixture with trailing blank rows checks that the Node implementation has stopped removing arbitrary whitespace from the end of the file.
+
+I’m also checking the runner’s behavior when it is given a missing path. The first command already shows a precise open error. Keeping that failure visible is preferable to treating an unreadable fixture as an empty file, which would make the matrix report a plausible but meaningless zero count.
+@@ plan 2
+
+@@ scan separator|line|name|備|=
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env fixture/trailing-blank.env
+@@ scan matrix|profile|report
+Cargo.toml src/lib.rs src/main.rs README.md docs/compatibility.md
+@@ message
+### Interpreting a mismatch
+
+If accepted counts differ but physical counts agree, I’d compare the separator and whitespace classification on the corresponding row. If the physical counts differ, I’d first inspect the file’s ending and then the delimiter split. If only the reported locations differ, I’d look for filtering before enumeration. Those three cases give a maintainer a way to investigate a future discrepancy without reconstructing the entire research turn.
+
+The compatibility notes use a small reproducible command with stock Node and the Rust project. They show the counters and locations for the reference inputs, and leave the complete strings in the local fixture directory. That arrangement is enough to compare results on another machine and to follow the exact edge case if counts drift.
+@@ matrix 0 3250 cargo test --all-targets
+matrix::basic
+matrix::crlf
+matrix::unicode
+matrix::whitespace
+matrix::long
+matrix::markup
+matrix::empty_value
+matrix::missing_separator
+matrix::trailing_blank
+matrix::embedded_equals
+parity::basic
+parity::crlf
+parity::unicode
+parity::whitespace
+parity::long
+parity::markup
+parity::empty_value
+parity::missing_separator
+parity::trailing_blank
+parity::embedded_equals
+cli::basic
+cli::crlf
+cli::unicode
+cli::whitespace
+cli::long
+cli::markup
+cli::empty_value
+cli::missing_separator
+cli::trailing_blank
+cli::embedded_equals
+import::basic
+import::crlf
+import::unicode
+import::whitespace
+import::long
+import::markup
+import::empty_value
+import::missing_separator
+import::trailing_blank
+import::embedded_equals
+parser::basic
+parser::crlf
+parser::unicode
+parser::whitespace
+parser::long
+parser::markup
+parser::empty_value
+parser::missing_separator
+parser::trailing_blank
+parser::embedded_equals
+@@ message
+### Reproduce on another machine
+
+Use the same fixture paths when comparing a report from two machines. The JSON has one record per supplied path, in argument order. Counts are simple integers and rejected positions are ordered by the physical rows encountered by the scanner. A reader can take any reported row, open the matching fixture, and check the classification. The runner depends only on standard Node file reading and basic string handling.
+
+The Rust CLI exposes accepted records and diagnostics separately, which makes a direct comparison of aggregate counts possible without changing runtime output. The Node runner summarizes the same basic grammar in one compact JSON object. Two implementations agreeing is helpful here because the regression we traced sits at an input boundary. Rust removes its own line terminators, while JavaScript receives and splits the full decoded file. Neither API controls the caller’s whitespace classification.
+
+An empty input needs separate treatment from a blank line at the end of a nonempty file. The former contributes no physical rows. A terminating newline finishes the final row and does not introduce another input row by itself. A second terminating newline can represent an actual blank row. The trailing-blank sample exercises that distinction and documents why the JavaScript scanner removes exactly one terminal delimiter.
+
+The comparison also records one deliberate limitation. Profiles refer to business examples, and these fixtures share the same operational grammar. A future profile with another separator or an alternate escape convention needs more than a new row in the table. It needs a corresponding checked-in example and a rule in both implementations. The existing report can make that difference visible once the new input is represented accurately.
+
+The compatibility document includes the commands and a small tabular result. The source remains available locally for inspecting specific rows. The shared report carries no source text, so a count can be exchanged without inviting the reader to infer formatting from a shortened excerpt. It also keeps the console output compact enough to scan for disagreement and leaves the detailed source in its natural place.
+
+The missing-file run is included as part of the evidence because a scanner that swallowed failures could report an incorrect zero. That would look similar to a valid empty input despite representing an entirely different condition.
+@@ diff tools/matrix.mjs
+
+@@ list docs
+
+@@ message
+The next comparison can reuse the same command without reconstructing the raw terminal log. A maintainer only needs to add the new fixture path and decide which counter should change. A line rejected by one implementation and accepted by another will show its physical position in the output. That lets the maintainer isolate the parser rule involved before investigating differences elsewhere in the pipeline.
+@@ plan 3
+
+@@ message
+## Fixture compatibility matrix
+
+The [Node runner](tools/matrix.mjs) now returns one JSON record per fixture. Each record reports physical lines, accepted rows, blank rows, and one-based rejected locations. The [compatibility notes](docs/compatibility.md) show the exact commands for the Rust and Node inputs.
+
+| Fixture | Rust accepted | Node accepted | Rejected |
+| --- | ---: | ---: | --- |
+| Basic nursery list | 3 | 3 | None |
+| CRLF field survey | 2 | 2 | Line 3 |
+| Unicode greenhouse list | 2 | 2 | Line 3 |
+| Trailing blank lines | 1 | 1 | None |
+
+~~~json
+{"fixture":"fixture/crlf.env","physicalLines":4,"accepted":2,"blank":1,"rejected":[3]}
+~~~
+
+The difference between a blank physical line and a rejected record matters for locations. Both are absent from the accepted list. The blank line still contributes to the position of the next rejected row. In an earlier implementation, trimming the entire string before splitting also dropped whitespace-only rows at the end. That made the total look valid even when it disagreed with the importer.
+
+[Node’s file API](https://nodejs.org/api/fs.html#fspromisesreadfilepath-options) supplies the decoded source string. The runner handles delimiters explicitly. [Rust’s buffered reader](https://doc.rust-lang.org/std/io/trait.BufRead.html#method.lines) handles CRLF at the boundary, then the importer decides which lines represent records. The tests document the shared rule at the level where those implementations meet.
+
+### What the comparison covers
+
+The input labels are representative of the three profiles. The same separator and line rules apply to all of them. The counters describe these checked-in samples, so a change in profile metadata can still require a separate test. No source values appear in the JSON output. This makes the matrix easier to compare while keeping complete input available in the sandbox for anyone investigating a discrepancy.

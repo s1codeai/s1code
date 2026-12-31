@@ -1,0 +1,136 @@
+[
+  {
+    "updates": [
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_1",
+        "title": "bash",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "command": "python3 job.py",
+          "description": "Run job.py in background",
+          "run_in_background": true
+        }
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_1",
+        "status": "completed",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "started background job bash-0123456789abcdef"
+            }
+          }
+        ]
+      }
+    ],
+    "prompt_result": {
+      "stopReason": "end_turn"
+    }
+  },
+  {
+    "updates": [
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_2",
+        "title": "job_list",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {}
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_2",
+        "status": "completed",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "bash-0123456789abcdef [bash] running — python3 job.py"
+            }
+          }
+        ]
+      },
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_3",
+        "title": "job_output",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "job_id": "bash-0123456789abcdef",
+          "wait": false
+        }
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_3",
+        "status": "completed",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "(no new output)\n[status: running]"
+            }
+          }
+        ]
+      },
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_4",
+        "title": "job_kill",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "job_id": "bash-0123456789abcdef",
+          "reason": "Requested by user"
+        }
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4",
+        "status": "completed",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "requested cancellation of job bash-0123456789abcdef"
+            }
+          }
+        ]
+      },
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_5",
+        "title": "job_list",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {}
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_5",
+        "status": "completed",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "bash-0123456789abcdef [bash] killed — python3 job.py"
+            }
+          }
+        ]
+      }
+    ],
+    "prompt_result": {
+      "stopReason": "end_turn"
+    }
+  }
+]

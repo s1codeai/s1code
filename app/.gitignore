@@ -1,0 +1,6 @@
+.nsh/*
+!.nsh/rust/
+.nsh/rust/*
+!.nsh/rust/Cargo.lock
+target/
+shots/

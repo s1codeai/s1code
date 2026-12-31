@@ -1,0 +1,66 @@
+import { expect, open, test } from "nsh/test";
+
+test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
+  await app.waitFor("id:nav-new", { timeout: 20000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-worktree-toggle");
+  await app.press("id:new-worktree-toggle");
+  await app.waitUntil(() => app.accessibility("id:new-worktree-toggle")?.pressed === "true");
+  await app.type("id:new-input", "A managed worktree");
+  await app.press("id:new-send");
+  await app.waitFor("id:approval-once", { timeout: 20000 });
+  await app.press("id:approval-once");
+  await app.waitFor("id:composer-branch-picker >> text:s1code/fix-parser", { timeout: 20000 });
+  await app.keyboard.press("mod+k");
+  await app.type("id:search-command", "Worktrees");
+  await app.waitFor("text:Worktrees");
+  await app.keyboard.press("enter");
+  await app.press("id:worktree-list-open");
+  await app.waitFor("id:settings-managed-worktrees");
+  await app.waitFor("text:Agent session is still open");
+  const checkout = app.texts().find((text) => text.includes("/worktrees/sandbox/"));
+  expect(checkout).toBeTruthy();
+  expect(app.shows(`id:worktree-row-size-${checkout}`)).toBe(true);
+  expect(app.enabled(`id:clear-worktree-cache-${checkout}`)).toBe(false);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("across 1 worktree") && !text.includes("1 worktrees")));
+  await app.screenshot("app/shots/managed-worktrees.png");
+  await app.press("text:Remove eligible worktrees…");
+  await app.waitFor("id:worktree-bulk-dialog");
+  await app.screenshot("app/shots/worktree-bulk-en.png");
+  await app.press("id:worktree-bulk-dialog >> text:Cancel");
+  await app.waitFor("id:worktree-bulk-dialog", { state: "gone" });
+  await app.press("id:settings-subpage-back");
+  await app.press("id:worktree-budget");
+  await app.waitUntil(() => app.value("id:worktree-budget-days") === "20");
+  await app.press("id:worktree-list-open");
+  await app.press("id:worktree-cleanup-run");
+  await app.waitFor("text:0 removed, 1 kept, 0 failed");
+  await app.screenshot("app/shots/worktree-cleanup-report.png");
+  await app.waitFor("text:Within budget");
+  await app.screenshot("app/shots/worktree-budget-en.png");
+});
+
+
+test("the Worktrees storage overview and workspace preview in zh-CN", async () => {
+  const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "zh-CN" } });
+  await app.waitUntil(() => app.enabled("id:nav-search"), { timeout: 20000 });
+  await app.keyboard.press("mod+k");
+  await app.type("id:search-command", "Worktree");
+  await app.press("id:search-dialog >> text:Worktree");
+  await app.press("id:worktree-list-open");
+  await app.waitFor("id:worktree-storage-overview", { timeout: 20000 });
+  await app.waitFor("text:Worktree 磁盘占用");
+  const checkout = app.texts().find((text) => text.includes("/worktrees/sandbox/"));
+  expect(checkout).toBeTruthy();
+  expect(app.shows(`id:worktree-row-size-${checkout}`)).toBe(true);
+  expect(app.enabled(`id:clear-worktree-cache-${checkout}`)).toBe(false);
+  await app.screenshot("app/shots/worktree-management-zh-CN.png");
+  await app.press("text:移除符合条件的 Worktree…");
+  await app.waitFor("id:worktree-bulk-dialog");
+  await app.screenshot("app/shots/worktree-bulk-zh-CN.png");
+  await app.press("id:worktree-bulk-dialog >> text:取消");
+  await app.scroll("id:settings-page-scroll", 1000);
+  await app.waitFor("text:在预算内");
+  await app.screenshot("app/shots/worktree-budget-zh-CN.png");
+});

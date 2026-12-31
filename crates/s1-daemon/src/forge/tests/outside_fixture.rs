@@ -1,0 +1,538 @@
+use s1_protocol::context::{ContextRecord, MessageContext, ProjectItemKind};
+use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::model::Timestamp;
+use s1_protocol::ops::{
+    MessageSend, MessageSendParams, ThreadCreateParams, WorkstreamCreate, WorkstreamPostEdit,
+    WorkstreamWatchEdit,
+};
+use s1_protocol::rpc::Op;
+use s1_protocol::workstream::feed::{
+    Basis, FeedParams, PostEdit, PostEditParams, PostStep, Vote, WorkstreamFeed, WorkstreamPost,
+};
+use s1_protocol::workstream::watch::{
+    WatchBlock, WatchEdit, WatchEditParams, WatchKind, WatchOrigin, WorkstreamWatch,
+    WorkstreamWatches,
+};
+use s1_protocol::workstream::{WorkstreamCreateParams, WorkstreamLook};
+use s1_protocol::{ErrorCode, RpcError};
+
+use super::watch_fixture::watched_engine;
+use super::*;
+use crate::store::Writer;
+use crate::workstream::folder::Book;
+
+const HOUR: Timestamp = 60 * 60 * 1_000;
+const DAY: Timestamp = 24 * HOUR;
+
+struct Outside {
+    engine: Arc<Engine>,
+    project: ThreadId,
+    state: PathBuf,
+    now: Timestamp,
+    _server: Child,
+    _temp: tempfile::TempDir,
+}
+
+fn iso(at: Timestamp) -> String {
+    pull_requests::timestamp(at)
+}
+
+fn repository(name: &str, about: &str) -> Value {
+    json!({ "full_name": name, "description": about, "stargazers_count": 900, "default_branch": "main" })
+}
+
+fn pull(number: u64, title: &str, merged: Timestamp) -> Value {
+    json!({
+        "number": number, "title": title, "body": format!("{title}, in detail"),
+        "html_url": format!("https://github.com/acme/peer/pull/{number}"), "merged_at": iso(merged),
+    })
+}
+
+async fn ask<O: Op>(engine: &Arc<Engine>, params: &O::Params) -> Result<O::Output, RpcError> {
+    let request = Request::new::<O>("1", params).unwrap();
+    engine
+        .handle(&request)
+        .await
+        .map(|value| serde_json::from_value(value).unwrap())
+}
+
+async fn commit(root: &Path, message: &str) {
+    for args in [vec!["add", "-A"], vec!["commit", "-q", "-m", message]] {
+        let run = crate::git::process::GitCommand::new(root)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .run()
+            .await
+            .unwrap();
+        assert!(run.success(), "{}", run.stderr_text());
+    }
+}
+
+async fn repo(root: &Path) {
+    fs::create_dir(root).unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec![
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/s1-test/demo.git",
+        ],
+    ] {
+        let run = crate::git::process::GitCommand::new(root)
+            .args(args)
+            .run()
+            .await
+            .unwrap();
+        assert!(run.success());
+    }
+    fs::write(
+        root.join("AGENTS.md"),
+        "Compare with `acme/peer`.\nWe use https://github.com/acme/font.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("list.rs"),
+        "until https://github.com/acme/shell/issues/7 ships\n",
+    )
+    .unwrap();
+    commit(root, "Start").await;
+}
+
+impl Outside {
+    async fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let (server, address, state) = fixture(temp.path()).await;
+        let env = fake_path(temp.path());
+        let engine = watched_engine(temp.path(), address, &env).await;
+        let root = temp.path().join("repo");
+        repo(&root).await;
+        engine.set_paths(DaemonPaths {
+            home: temp.path().join("home"),
+            ..Default::default()
+        });
+        let place = engine
+            .store()
+            .create_project(root.to_str().unwrap(), "Demo", None, 1)
+            .unwrap();
+        let create = WorkstreamCreateParams {
+            command_id: ClientMsgId::from_raw("project-1"),
+            create: ThreadCreateParams {
+                workspace_strategy: None,
+                project_id: place.project_id,
+                agent_id: "fake".into(),
+                title: Some("Speed up launch".into()),
+                permission_mode: None,
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                interaction_mode: None,
+            },
+            look: WorkstreamLook::default(),
+            fallback_model: None,
+            goal: None,
+        };
+        let project = ask::<WorkstreamCreate>(&engine, &create).await.unwrap();
+        let outside = Self {
+            now: project.updated_at,
+            engine,
+            project: project.thread_id,
+            state,
+            _server: server,
+            _temp: temp,
+        };
+        outside.answers(json!({}));
+        outside
+    }
+
+    fn answers(&self, more: Value) {
+        let mut routes = json!({
+            "GET /user": { "body": { "login": "s1-test" } },
+            "GET /repos/s1-test/demo": { "body": repository("s1-test/demo", "Ours") },
+            "GET /repos/s1-test/demo/issues": { "body": [] },
+            "GET /repos/s1-test/demo/actions/runs": { "body": { "workflow_runs": [] } },
+            "GET /repos/acme/peer": { "body": repository("acme/peer", "An editor for agents") },
+            "GET /repos/acme/peer/pulls": { "body": [] },
+            "GET /repos/acme/peer/releases": { "body": [] },
+            "GET /repos/acme/font": { "body": repository("acme/font", "A font") },
+            "GET /repos/acme/shell": { "body": repository("acme/shell", "A shell") },
+            "GET /repos/acme/shell/issues/7": { "body": {
+                "title": "The list rests past its end", "state": "open",
+                "html_url": "https://github.com/acme/shell/issues/7" } },
+            "GET /repos/acme/shell/releases": { "body": [] },
+            "GET /search/repositories": { "body": { "items": [
+                repository("acme/peer", "Known"), repository("other/bench", "A bench for agents") ] } },
+        });
+        for (key, value) in more.as_object().unwrap() {
+            routes[key] = value.clone();
+        }
+        let state = json!({ "routes": routes });
+        fs::write(&self.state, serde_json::to_vec(&state).unwrap()).unwrap();
+    }
+
+    async fn look(&self, at: Timestamp) {
+        self.engine.look_outside(at).await.unwrap();
+    }
+
+    fn feed(&self) -> WorkstreamFeed {
+        let params = FeedParams {
+            thread_id: self.project.clone(),
+            limit: 60,
+        };
+        self.engine.workstream_feed(&params).unwrap()
+    }
+
+    fn outside_posts(&self) -> Vec<WorkstreamPost> {
+        let mut posts = self.feed().posts;
+        posts.retain(|post| post.context.source.is_some());
+        posts
+    }
+
+    fn watch(&self, kind: WatchKind, repository: &str) -> WorkstreamWatch {
+        self.engine
+            .workstream_watches(&self.project)
+            .unwrap()
+            .watches
+            .into_iter()
+            .find(|watch| {
+                watch.kind == kind
+                    && (kind == WatchKind::Upstream
+                        || watch.repository.as_deref() == Some(repository))
+            })
+            .unwrap()
+    }
+
+    async fn edit(&self, edit: WatchEdit) -> Result<WorkstreamWatches, RpcError> {
+        let thread_id = self.project.clone();
+        ask::<WorkstreamWatchEdit>(&self.engine, &WatchEditParams { thread_id, edit }).await
+    }
+
+    async fn edit_post(&self, post: &WorkstreamPost, edit: PostEdit) -> WorkstreamFeed {
+        let params = PostEditParams {
+            thread_id: self.project.clone(),
+            post_id: post.post_id.clone(),
+            edit,
+            limit: 60,
+        };
+        ask::<WorkstreamPostEdit>(&self.engine, &params)
+            .await
+            .unwrap()
+    }
+
+    fn remember(&self, text: &str) {
+        Book {
+            engine: &self.engine,
+            project: &self.project,
+            writer: Writer::USER,
+        }
+        .remember(text, None)
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_new_project_looks_around_once_and_asks_before_following_strangers() {
+    let o = Outside::new().await;
+    o.look(o.now).await;
+    let feed = o.feed();
+    let [post] = &feed.posts[..] else {
+        panic!("one post, got {:?}", feed.posts);
+    };
+    let around = post.context.around.as_ref().unwrap();
+    assert_eq!(around.named, ["acme/peer"]);
+    assert_eq!(around.found, ["other/bench"]);
+    assert_eq!(around.waits, 1);
+    assert_eq!(post.context.basis, Some(Basis::LookAround));
+    assert_eq!(post.context.step, Some(PostStep::Follow));
+
+    let named = o.watch(WatchKind::Peer, "acme/peer");
+    assert_eq!((named.origin, named.enabled), (WatchOrigin::Named, true));
+    assert_eq!(named.place.as_deref(), Some("AGENTS.md"));
+    let found = o.watch(WatchKind::Peer, "other/bench");
+    assert_eq!((found.origin, found.enabled), (WatchOrigin::Found, false));
+    let upstream = o.watch(WatchKind::Upstream, "");
+    assert_eq!(upstream.waits[0].place, "list.rs:1");
+    assert!(!upstream.waits[0].fixed);
+
+    let feed = o
+        .edit_post(post, PostEdit::Step { text: "yes".into() })
+        .await;
+    assert!(feed.posts[0].stepped);
+    assert!(o.watch(WatchKind::Peer, "other/bench").enabled);
+    o.look(o.now + DAY).await;
+    assert_eq!(o.feed().posts.len(), 1);
+}
+
+#[tokio::test]
+async fn only_news_that_touches_the_project_is_posted_and_at_most_three_a_day() {
+    let o = Outside::new().await;
+    o.remember("Startup reads every plugin");
+    let at = o.now - HOUR;
+    let titles = [
+        "Load each plugin when startup needs it",
+        "Rename a colour",
+        "Startup draws the window first",
+        "Startup skips the plugin cache",
+        "Startup keeps one plugin thread",
+    ];
+    let pulls: Vec<Value> = titles
+        .iter()
+        .zip(1..)
+        .map(|(title, number)| pull(number, title, at))
+        .chain([pull(9, "Startup of last month", o.now - 30 * DAY)])
+        .collect();
+    o.answers(json!({ "GET /repos/acme/peer/pulls": { "body": pulls } }));
+    o.look(o.now).await;
+    let posts = o.outside_posts();
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    let first = posts.last().unwrap();
+    assert!(first.title.starts_with(titles[0]), "{}", first.title);
+    assert_eq!(
+        first.context.basis,
+        Some(Basis::Memory {
+            text: "Startup reads every plugin".into()
+        })
+    );
+    assert_eq!(first.context.step, Some(PostStep::Open));
+    assert_eq!(first.context.source.as_ref().unwrap().name, "acme/peer");
+    assert_eq!(
+        first.context.link.as_ref().unwrap().url,
+        "https://github.com/acme/peer/pull/1"
+    );
+    assert!(posts.iter().all(|post| !post.title.contains("colour")));
+    let peer = o.watch(WatchKind::Peer, "acme/peer");
+    assert_eq!((peer.posts, peer.held_back), (3, 1));
+
+    o.look(o.now + DAY).await;
+    assert_eq!(o.outside_posts().len(), 3, "nothing is told twice");
+}
+
+#[tokio::test]
+async fn a_repository_added_again_does_not_repeat_its_news() {
+    let o = Outside::new().await;
+    o.remember("Startup reads every plugin");
+    let news = pull(1, "Load each plugin when startup needs it", o.now - HOUR);
+    o.answers(json!({
+        "GET /repos/acme/extra": { "body": repository("acme/extra", "Another editor") },
+        "GET /repos/acme/extra/pulls": { "body": [news] },
+        "GET /repos/acme/extra/releases": { "body": [] },
+    }));
+    for _ in 0..2 {
+        let add = WatchEdit::Add {
+            repository: "acme/extra".into(),
+        };
+        o.edit(add).await.unwrap();
+        o.look(o.now).await;
+        assert_eq!(o.outside_posts().len(), 1);
+        let watch_id = o.watch(WatchKind::Peer, "acme/extra").watch_id;
+        o.edit(WatchEdit::Remove { watch_id }).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_upstream_fix_is_told_once_it_is_released() {
+    let o = Outside::new().await;
+    o.look(o.now).await;
+    let closed = |released: Value| {
+        json!({
+            "GET /repos/acme/shell/issues/7": { "body": {
+                "title": "The list rests past its end", "state": "closed",
+                "closed_at": iso(o.now), "html_url": "https://github.com/acme/shell/issues/7" } },
+            "GET /repos/acme/shell/releases": { "body": released },
+        })
+    };
+    let release = |tag: &str, at| json!({ "tag_name": tag, "html_url": "https://github.com/acme/shell/releases", "published_at": iso(at) });
+    let look = WatchEdit::Look {
+        watch_id: o.watch(WatchKind::Upstream, "").watch_id,
+    };
+    o.answers(closed(json!([release("v1", o.now - DAY)])));
+    assert!(
+        o.edit(look.clone())
+            .await
+            .unwrap()
+            .watches
+            .iter()
+            .any(|w| w.looking)
+    );
+    o.look(o.now + HOUR).await;
+    assert!(o.outside_posts().is_empty());
+    let waiting = o.watch(WatchKind::Upstream, "");
+    assert!(waiting.waits[0].fixed && !waiting.looking);
+
+    o.answers(closed(json!([
+        release("v2", o.now + HOUR),
+        release("v1", o.now - DAY)
+    ])));
+    o.edit(look).await.unwrap();
+    o.look(o.now + 2 * HOUR).await;
+    let posts = o.outside_posts();
+    let [post] = &posts[..] else {
+        panic!("one post, got {posts:?}");
+    };
+    assert!(
+        matches!(&post.context.basis, Some(Basis::Place { text }) if text.contains("list rests"))
+    );
+    assert!(o.watch(WatchKind::Upstream, "").waits.is_empty());
+}
+
+#[tokio::test]
+async fn checks_that_turn_red_and_strangers_issues_are_told() {
+    let o = Outside::new().await;
+    let runs = |conclusion: &str| {
+        json!({ "GET /repos/s1-test/demo/actions/runs": { "body": { "workflow_runs": [{
+            "workflow_id": 1, "name": "CI", "conclusion": conclusion, "display_title": "Change",
+            "html_url": "https://github.com/s1-test/demo/actions/runs/1" }] } } })
+    };
+    o.answers(runs("failure"));
+    o.look(o.now).await;
+    assert!(
+        o.outside_posts().is_empty(),
+        "the first look only takes note"
+    );
+    o.look(o.now + HOUR).await;
+    assert!(o.outside_posts().is_empty());
+    o.answers(runs("success"));
+    o.look(o.now + 2 * HOUR).await;
+    let mut red = runs("failure");
+    red["GET /repos/s1-test/demo/issues"] = json!({ "body": [
+        { "title": "Crash on an empty file", "html_url": "https://github.com/s1-test/demo/issues/4",
+          "created_at": iso(o.now + 2 * HOUR + 60_000), "user": { "login": "stranger", "type": "User" } },
+        { "title": "My own note", "html_url": "https://github.com/s1-test/demo/issues/5",
+          "created_at": iso(o.now + 2 * HOUR + 60_000), "user": { "login": "s1-test", "type": "User" } } ] });
+    o.answers(red);
+    o.look(o.now + 3 * HOUR).await;
+    let posts = o.outside_posts();
+    let titles: Vec<_> = posts.iter().map(|post| post.title.as_str()).collect();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    assert!(titles[1].starts_with("CI: "), "{titles:?}");
+    assert!(
+        titles[0].starts_with("Crash on an empty file"),
+        "{titles:?}"
+    );
+    assert!(
+        posts
+            .iter()
+            .all(|post| post.context.basis == Some(Basis::Repository))
+    );
+}
+
+#[tokio::test]
+async fn a_repository_the_user_adds_must_exist_and_is_followed_once() {
+    let o = Outside::new().await;
+    let add = |repository: &str| WatchEdit::Add {
+        repository: repository.into(),
+    };
+    let reason = |error: RpcError| {
+        assert_eq!(error.code, ErrorCode::WorkstreamRefused);
+        error.params["reason"].as_str().unwrap().to_owned()
+    };
+    let shown = o.edit(add("https://github.com/ACME/peer")).await;
+    assert!(shown.is_err(), "the fixture knows only the exact address");
+    let shown = o.edit(add("acme/peer")).await.unwrap();
+    let added = shown.watches.last().unwrap().clone();
+    assert_eq!((added.origin, added.enabled), (WatchOrigin::Added, true));
+    assert_eq!(
+        reason(o.edit(add("acme/peer")).await.unwrap_err()),
+        "watch_known"
+    );
+    assert_eq!(
+        reason(o.edit(add("nothing")).await.unwrap_err()),
+        "watch_name"
+    );
+    o.answers(json!({ "GET /repos/acme/gone": { "status": 404, "body": {} } }));
+    assert_eq!(
+        reason(o.edit(add("acme/gone")).await.unwrap_err()),
+        "watch_missing"
+    );
+    let left = o
+        .edit(WatchEdit::Remove {
+            watch_id: added.watch_id,
+        })
+        .await
+        .unwrap();
+    assert!(
+        left.watches
+            .iter()
+            .all(|watch| watch.kind != WatchKind::Peer)
+    );
+}
+
+#[tokio::test]
+async fn a_signed_out_machine_says_so_and_tries_again() {
+    let o = Outside::new().await;
+    o.answers(json!({ "GET /user": { "status": 401, "body": {} } }));
+    o.look(o.now).await;
+    assert!(o.feed().posts.is_empty());
+    let upstream = o.watch(WatchKind::Upstream, "");
+    assert_eq!(upstream.blocked, Some(WatchBlock::SignIn));
+    o.answers(json!({}));
+    o.look(o.now + 60_000).await;
+    assert!(o.feed().posts.is_empty(), "not before an hour has passed");
+    o.look(o.now + HOUR).await;
+    assert_eq!(o.feed().posts.len(), 1);
+    assert_eq!(o.watch(WatchKind::Upstream, "").blocked, None);
+}
+
+#[tokio::test]
+async fn a_thumb_becomes_a_line_of_memory_that_the_user_can_change_and_take_back() {
+    let o = Outside::new().await;
+    o.look(o.now).await;
+    let post = o.feed().posts[0].clone();
+    let learned = async || {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let mut events = o.engine.hub().subscribe_env();
+            loop {
+                let post = o.feed().posts[0].clone();
+                if !post.learning {
+                    return post;
+                }
+                events.recv().await.unwrap();
+            }
+        })
+        .await
+        .unwrap()
+    };
+    let memory = || o.engine.workstream_contents(&o.project).unwrap().entries;
+    let press = |vote| PostEdit::Vote { vote };
+
+    let shown = o.edit_post(&post, press(Some(Vote::Up))).await;
+    assert!(shown.posts[0].learning);
+    let lesson = learned().await.lesson.unwrap();
+    assert_eq!(lesson.text, "More about Looked");
+    assert_eq!(memory()[0].evidence.len(), 1);
+
+    o.edit_post(&post, press(Some(Vote::Down))).await;
+    let lesson = learned().await.lesson.unwrap();
+    assert_eq!(lesson.text, "Less about Looked");
+    assert_eq!(memory().len(), 1, "the changed vote replaces its line");
+
+    let record = ContextRecord::ProjectItem {
+        version: 1,
+        context_id: "ctx".into(),
+        label: "Looked".into(),
+        item: ProjectItemKind::Post,
+        id: post.post_id.to_string(),
+        thread_id: None,
+        text: post.title.clone(),
+    };
+    let message = MessageSendParams {
+        follow_up: None,
+        thread_id: o.project.clone(),
+        client_msg_id: ClientMsgId::new(),
+        text: format!("{} Only when it is new", record.reference()),
+        title_seed: None,
+        fresh_context: false,
+        context: Some(MessageContext::new(vec![record])),
+        attachments: Vec::new(),
+    };
+    ask::<MessageSend>(&o.engine, &message).await.unwrap();
+    let lesson = learned().await.lesson.unwrap();
+    assert_eq!(lesson.text, "Told: Only when it is new");
+    assert!(lesson.told);
+    assert_eq!(memory().len(), 1);
+
+    let gone = o.edit_post(&post, press(None)).await;
+    assert!(gone.posts[0].lesson.is_none());
+    assert!(memory().is_empty());
+    assert!(o.engine.store().forgotten(&o.project).unwrap().is_empty());
+}

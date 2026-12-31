@@ -1,0 +1,1211 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+
+use nsh_core::prelude::*;
+use s1_client_core::source::Source;
+use s1_client_core::workstream::{BookEdit, BookPage, BookReply, Workstreams, is_unsaved, stuck};
+use s1_protocol::attachment::{Attachment, AttachmentKind, AttachmentRejection};
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::Actor;
+use s1_protocol::ops::{
+    WorkstreamBriefWrite, WorkstreamContentsGet, WorkstreamFeedGet, WorkstreamFileAdd,
+    WorkstreamFileEdit, WorkstreamMemoryEdit, WorkstreamMemoryRead, WorkstreamPostEdit,
+    WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamUpdate, WorkstreamWatchEdit,
+    WorkstreamWatchesGet,
+};
+use s1_protocol::workstream::feed::{
+    self, Basis, FeedParams, NeedKind, PostContext, PostEdit, PostEditParams, PostStep,
+    WorkstreamPost,
+};
+use s1_protocol::workstream::folder::{
+    self, BriefWriteParams, FileAddParams, FileEdit, FileEditParams, FolderEntry, MemoryChange,
+    MemoryEdit, MemoryEditParams, MemoryEntry, MemoryFileParams,
+};
+use s1_protocol::workstream::routine::{
+    RoutineEdit, RoutineEditParams, RoutinePatch, RoutineSchedule, WorkstreamRoutine,
+};
+use s1_protocol::workstream::watch::{WatchEdit, WatchEditParams, WorkstreamWatch};
+use s1_protocol::workstream::{
+    self as w, Workstream, WorkstreamLook, WorkstreamRefusal, WorkstreamSource,
+    WorkstreamUpdateParams,
+};
+use s1_protocol::{ErrorCode, RpcError};
+
+use crate::actions::publish_thread;
+use crate::attachments::{AttachmentInput, RejectedAttachment};
+use crate::bridge::Bridge;
+use crate::codes::{
+    BasisKind, FailureCode, MemoryBy, PermissionMode, PostKind, PostVote, RoutineRunStatus,
+    StepKind, SystemCode, WatchBlock, WatchKind, WatchOrigin, WorkstreamColor,
+};
+use crate::live::{self, Session};
+use crate::rpc::{self, Failure, Fallible, thread_ref};
+use crate::topics::{self, ThreadKey};
+use crate::view::env::ModelSelectionView;
+use crate::view::item::ItemView;
+use crate::{background, uploads};
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkstreamLookView {
+    pub icon: Option<String>,
+    pub color: Option<WorkstreamColor>,
+}
+
+impl From<WorkstreamLookView> for WorkstreamLook {
+    fn from(look: WorkstreamLookView) -> Self {
+        Self {
+            icon: look.icon,
+            color: look.color.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkstreamView {
+    pub icon: Option<String>,
+    pub color: Option<WorkstreamColor>,
+    pub child_model: Option<ModelSelectionView>,
+    pub fallback_model: Option<ModelSelectionView>,
+    pub child_permission: PermissionMode,
+    pub child_limit: u32,
+    pub paused: bool,
+    pub auto_memory: bool,
+    pub asking: Vec<String>,
+    pub unread: u32,
+}
+
+impl From<Workstream> for WorkstreamView {
+    fn from(stream: Workstream) -> Self {
+        Self {
+            icon: stream.look.icon,
+            color: stream.look.color.bridge(),
+            child_model: stream.child_model.map(Into::into),
+            fallback_model: stream.fallback_model.map(Into::into),
+            child_permission: stream.child_permission.into(),
+            child_limit: stream.child_limit,
+            paused: stream.paused,
+            auto_memory: stream.auto_memory,
+            asking: stream
+                .asking
+                .into_iter()
+                .map(|id| id.into_string())
+                .collect(),
+            unread: stream.unread,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkstreamStart {
+    pub look: WorkstreamLookView,
+    pub fallback_model: Option<ModelSelectionView>,
+    pub goal: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkstreamPatch {
+    pub look: Option<WorkstreamLookView>,
+    pub child_model: Option<ModelSelectionView>,
+    pub inherit_model: bool,
+    pub fallback_model: Option<ModelSelectionView>,
+    pub no_fallback: bool,
+    pub child_permission: Option<PermissionMode>,
+    pub child_limit: Option<u32>,
+    pub paused: Option<bool>,
+    pub auto_memory: Option<bool>,
+}
+
+impl WorkstreamPatch {
+    fn changes(self) -> Vec<w::WorkstreamChange> {
+        use w::WorkstreamChange as Change;
+        let model = self
+            .child_model
+            .map(|model| Some(model.into()))
+            .or_else(|| self.inherit_model.then_some(None));
+        let fallback = self
+            .fallback_model
+            .map(|model| Some(model.into()))
+            .or_else(|| self.no_fallback.then_some(None));
+        [
+            self.look.map(|look| Change::Look(look.into())),
+            model.map(Change::ChildModel),
+            fallback.map(Change::FallbackModel),
+            self.child_permission
+                .map(|mode| Change::ChildPermission(mode.into())),
+            self.child_limit.map(Change::ChildLimit),
+            self.paused.map(Change::Paused),
+            self.auto_memory.map(Change::AutoMemory),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkstreamMemoryView {
+    pub name: String,
+    pub lines: u32,
+    pub modified_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkstreamNoteView {
+    pub id: f64,
+    pub text: String,
+    pub unsaved: bool,
+    pub by_user: bool,
+    pub thread_id: Option<String>,
+    pub thread_title: Option<String>,
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkstreamFileView {
+    pub path: String,
+    pub folder: bool,
+    pub pinned: bool,
+    pub mime_type: String,
+    pub size_bytes: f64,
+    pub modified_at: f64,
+    pub file: String,
+    pub by_user: bool,
+    pub thread_id: Option<String>,
+    pub thread_title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkstreamUploadView {
+    pub id: String,
+    pub name: String,
+    pub failure: Option<FailureCode>,
+    pub failure_detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostFileView {
+    pub path: String,
+    pub mime_type: String,
+    pub file: String,
+    pub missing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostOptionView {
+    pub label: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LessonView {
+    pub text: String,
+    pub told: bool,
+    pub posts: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BasisView {
+    pub kind: BasisKind,
+    pub thread_id: Option<String>,
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostSourceView {
+    pub watch_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostLinkView {
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostStepView {
+    pub kind: StepKind,
+    pub thread_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SurroundingsView {
+    pub named: Vec<String>,
+    pub found: Vec<String>,
+    pub waits: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostView {
+    pub post_id: String,
+    pub thread_id: String,
+    pub kind: PostKind,
+    pub title: String,
+    pub body: Option<String>,
+    pub files: Vec<PostFileView>,
+    pub pull_request: Option<String>,
+    pub options: Vec<PostOptionView>,
+    pub waits: bool,
+    pub answered: bool,
+    pub vote: Option<PostVote>,
+    pub learning: bool,
+    pub lesson: Option<LessonView>,
+    pub basis: Option<BasisView>,
+    pub source: Option<PostSourceView>,
+    pub link: Option<PostLinkView>,
+    pub step: Option<PostStepView>,
+    pub around: Option<SurroundingsView>,
+    pub stepped: bool,
+    pub step_thread: Option<String>,
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MemoryEvidenceView {
+    pub post_id: String,
+    pub title: String,
+    pub vote: PostVote,
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MemoryEntryView {
+    pub text: String,
+    pub by: MemoryBy,
+    pub from: Option<String>,
+    pub day: Option<String>,
+    pub topic: Option<String>,
+    pub told: bool,
+    pub evidence: Vec<MemoryEvidenceView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UpstreamWaitView {
+    pub repository: String,
+    pub number: f64,
+    pub place: String,
+    pub text: String,
+    pub fixed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WatchView {
+    pub watch_id: String,
+    pub kind: WatchKind,
+    pub origin: WatchOrigin,
+    pub enabled: bool,
+    pub repository: Option<String>,
+    pub place: Option<String>,
+    pub waits: Vec<UpstreamWaitView>,
+    pub looked_at: Option<f64>,
+    pub posted_at: Option<f64>,
+    pub posts: u32,
+    pub held_back: u32,
+    pub blocked: Option<WatchBlock>,
+    pub looking: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FeedQuestionView {
+    pub thread_id: String,
+    pub at: f64,
+    pub item: ItemView,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FeedStoppedView {
+    pub thread_id: String,
+    pub at: f64,
+    pub code: SystemCode,
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct RoutineScheduleView {
+    pub time: Option<String>,
+    pub minutes: Option<u32>,
+    pub weekdays: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RoutineRunView {
+    pub at: f64,
+    pub status: RoutineRunStatus,
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RoutineView {
+    pub routine_id: String,
+    pub name: String,
+    pub prompt: String,
+    pub schedule: RoutineScheduleView,
+    pub enabled: bool,
+    pub quiet: bool,
+    pub thread_id: Option<String>,
+    pub next_at: Option<f64>,
+    pub runs: Vec<RoutineRunView>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct RoutineChange {
+    pub name: Option<String>,
+    pub prompt: Option<String>,
+    pub schedule: Option<RoutineScheduleView>,
+    pub enabled: Option<bool>,
+    pub quiet: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkstreamBookView {
+    pub contents_loaded: bool,
+    pub feed_loaded: bool,
+    pub routines_loaded: bool,
+    pub watches_loaded: bool,
+    pub error: Option<FailureCode>,
+    pub root: String,
+    pub brief: String,
+    pub memory: Vec<WorkstreamMemoryView>,
+    pub entries: Vec<MemoryEntryView>,
+    pub notes: Vec<WorkstreamNoteView>,
+    pub files: Vec<WorkstreamFileView>,
+    pub uploads: Vec<WorkstreamUploadView>,
+    pub seen_at: f64,
+    pub started_at: f64,
+    pub questions: Vec<FeedQuestionView>,
+    pub stopped: Vec<FeedStoppedView>,
+    pub asks: Vec<PostView>,
+    pub posts: Vec<PostView>,
+    pub more: bool,
+    pub routines: Vec<RoutineView>,
+    pub watches: Vec<WatchView>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct MemoryTextView {
+    pub text: Option<String>,
+    pub error: Option<FailureCode>,
+}
+
+impl Fallible for MemoryTextView {
+    fn failed(failure: Failure) -> Self {
+        Self {
+            text: None,
+            error: Some(failure.code),
+        }
+    }
+}
+
+struct Origin {
+    by_user: bool,
+    thread_id: Option<String>,
+    thread_title: Option<String>,
+}
+
+fn origin(source: Option<WorkstreamSource>) -> Origin {
+    let Some(source) = source else {
+        return Origin {
+            by_user: true,
+            thread_id: None,
+            thread_title: None,
+        };
+    };
+    Origin {
+        by_user: source.author == Actor::User && source.thread_id.is_none(),
+        thread_id: source.thread_id.bridge(),
+        thread_title: source
+            .title
+            .map(|title| s1_protocol::context::plain_context_text(&title).into_owned()),
+    }
+}
+
+fn note(change: MemoryChange) -> WorkstreamNoteView {
+    let unsaved = is_unsaved(&change);
+    let origin = origin(Some(change.source));
+    WorkstreamNoteView {
+        id: change.id as f64,
+        text: change.text,
+        unsaved,
+        by_user: origin.by_user,
+        thread_id: origin.thread_id,
+        thread_title: origin.thread_title,
+        at: change.at as f64,
+    }
+}
+
+fn file(entry: FolderEntry) -> WorkstreamFileView {
+    let origin = origin(entry.source);
+    WorkstreamFileView {
+        path: entry.path,
+        folder: entry.folder,
+        pinned: entry.pinned,
+        mime_type: entry.mime_type,
+        size_bytes: entry.size_bytes as f64,
+        modified_at: entry.modified_at as f64,
+        file: entry.file,
+        by_user: origin.by_user,
+        thread_id: origin.thread_id,
+        thread_title: origin.thread_title,
+    }
+}
+
+fn basis(basis: Basis) -> BasisView {
+    let (kind, thread_id, text) = match basis {
+        Basis::Chat { thread_id } => (BasisKind::Chat, Some(thread_id.into_string()), None),
+        Basis::Memory { text } => (BasisKind::Memory, None, Some(text)),
+        Basis::Brief { text } => (BasisKind::Brief, None, Some(text)),
+        Basis::Place { text } => (BasisKind::Place, None, Some(text)),
+        Basis::Repository => (BasisKind::Repository, None, None),
+        Basis::LookAround => (BasisKind::LookAround, None, None),
+        Basis::Day => (BasisKind::Day, None, None),
+    };
+    BasisView {
+        kind,
+        thread_id,
+        text,
+    }
+}
+
+fn step(step: PostStep) -> PostStepView {
+    let (kind, thread_id) = match step {
+        PostStep::Tell { thread_id } => (StepKind::Tell, Some(thread_id.into_string())),
+        PostStep::Open => (StepKind::Open, None),
+        PostStep::Follow => (StepKind::Follow, None),
+    };
+    PostStepView { kind, thread_id }
+}
+
+fn entry(entry: MemoryEntry) -> MemoryEntryView {
+    MemoryEntryView {
+        text: entry.text,
+        by: entry.by.into(),
+        from: entry.from,
+        day: entry.day,
+        topic: entry.topic,
+        told: entry.told,
+        evidence: entry
+            .evidence
+            .into_iter()
+            .map(|post| MemoryEvidenceView {
+                post_id: post.post_id.into_string(),
+                title: post.title,
+                vote: post.vote.into(),
+                at: post.at as f64,
+            })
+            .collect(),
+    }
+}
+
+fn watched(watch: WorkstreamWatch) -> WatchView {
+    WatchView {
+        watch_id: watch.watch_id.into_string(),
+        kind: watch.kind.into(),
+        origin: watch.origin.into(),
+        enabled: watch.enabled,
+        repository: watch.repository,
+        place: watch.place,
+        waits: watch
+            .waits
+            .into_iter()
+            .map(|wait| UpstreamWaitView {
+                repository: wait.repository,
+                number: wait.number as f64,
+                place: wait.place,
+                text: wait.text,
+                fixed: wait.fixed,
+            })
+            .collect(),
+        looked_at: watch.looked_at.map(|at| at as f64),
+        posted_at: watch.posted_at.map(|at| at as f64),
+        posts: watch.posts,
+        held_back: watch.held_back,
+        blocked: watch.blocked.bridge(),
+        looking: watch.looking,
+    }
+}
+
+fn posted(post: WorkstreamPost) -> PostView {
+    let PostContext {
+        basis: why,
+        source,
+        link,
+        step: next,
+        around,
+    } = post.context.clone();
+    PostView {
+        waits: post.waits(),
+        post_id: post.post_id.into_string(),
+        thread_id: post.thread_id.into_string(),
+        kind: post.kind.into(),
+        title: post.title,
+        body: post.body,
+        files: post
+            .files
+            .into_iter()
+            .map(|file| PostFileView {
+                path: file.path,
+                mime_type: file.mime_type,
+                file: file.file,
+                missing: file.missing,
+            })
+            .collect(),
+        pull_request: post.pull_request,
+        options: post
+            .options
+            .into_iter()
+            .map(|option| PostOptionView {
+                label: option.label,
+                detail: option.detail,
+            })
+            .collect(),
+        answered: post.answered,
+        vote: post.vote.bridge(),
+        learning: post.learning,
+        lesson: post.lesson.map(|lesson| LessonView {
+            text: lesson.text,
+            told: lesson.told,
+            posts: lesson.posts,
+        }),
+        basis: why.map(basis),
+        source: source.map(|source| PostSourceView {
+            watch_id: source.watch_id.into_string(),
+            name: source.name,
+        }),
+        link: link.map(|link| PostLinkView {
+            url: link.url,
+            title: link.title,
+        }),
+        step: next.map(step),
+        around: around.map(|around| SurroundingsView {
+            named: around.named,
+            found: around.found,
+            waits: around.waits,
+        }),
+        stepped: post.stepped,
+        step_thread: post.step_thread.bridge(),
+        at: post.at as f64,
+    }
+}
+
+impl From<RoutineSchedule> for RoutineScheduleView {
+    fn from(schedule: RoutineSchedule) -> Self {
+        let (time, minutes, weekdays) = match schedule {
+            RoutineSchedule::At { time, weekdays } => (Some(time), None, weekdays),
+            RoutineSchedule::Every { minutes, weekdays } => (None, Some(minutes), weekdays),
+        };
+        Self {
+            time,
+            minutes,
+            weekdays: weekdays.into_iter().map(u32::from).collect(),
+        }
+    }
+}
+
+fn schedule(view: RoutineScheduleView) -> Option<RoutineSchedule> {
+    let weekdays = view
+        .weekdays
+        .into_iter()
+        .map(|day| u8::try_from(day).ok())
+        .collect::<Option<_>>()?;
+    let schedule = match (view.time, view.minutes) {
+        (Some(time), None) => RoutineSchedule::At { time, weekdays },
+        (None, Some(minutes)) => RoutineSchedule::Every { minutes, weekdays },
+        (Some(_), Some(_)) | (None, None) => return None,
+    };
+    schedule.is_valid().then_some(schedule)
+}
+
+fn routine(routine: WorkstreamRoutine) -> RoutineView {
+    RoutineView {
+        routine_id: routine.routine_id.into_string(),
+        name: routine.name,
+        prompt: routine.prompt,
+        schedule: routine.schedule.into(),
+        enabled: routine.enabled,
+        quiet: routine.quiet,
+        thread_id: routine.thread_id.bridge(),
+        next_at: routine.next_at.map(|at| at as f64),
+        runs: routine
+            .runs
+            .into_iter()
+            .map(|run| RoutineRunView {
+                at: run.at as f64,
+                status: run.status.into(),
+                summary: run.summary,
+            })
+            .collect(),
+    }
+}
+
+struct Adding {
+    key: ThreadKey,
+    folder: Option<String>,
+    file: Attachment,
+    sending: bool,
+    failure: Option<Failure>,
+}
+
+#[derive(Default)]
+struct Shelves {
+    loading: HashSet<(ThreadKey, BookPage)>,
+    errors: HashMap<ThreadKey, FailureCode>,
+    stuck: HashMap<ThreadKey, Vec<String>>,
+    adding: Vec<Adding>,
+}
+
+thread_local! {
+    static SHELVES: RefCell<Shelves> = RefCell::default();
+}
+
+fn feed_view(view: &mut WorkstreamBookView, books: &Workstreams, id: &ThreadId) {
+    let Some(feed) = books.feed(id) else {
+        return;
+    };
+    view.feed_loaded = true;
+    view.seen_at = feed.seen_at as f64;
+    view.started_at = feed.started_at as f64;
+    view.asks = feed.asks.into_iter().map(posted).collect();
+    view.posts = feed.posts.into_iter().map(posted).collect();
+    view.more = feed.more;
+    for need in feed.needs {
+        let (thread_id, at) = (need.thread_id.into_string(), need.at as f64);
+        match need.need {
+            NeedKind::Question { item } => view.questions.push(FeedQuestionView {
+                thread_id,
+                at,
+                item: crate::view::item::item(&item),
+            }),
+            NeedKind::Stopped { code, text } => view.stopped.push(FeedStoppedView {
+                thread_id,
+                at,
+                code: code.into(),
+                text,
+            }),
+        }
+    }
+}
+
+pub fn view(env_id: &str, id: &ThreadId) -> WorkstreamBookView {
+    let mut view = crate::state::with_store(env_id, |store| {
+        let books = &store.workstreams;
+        let mut view = WorkstreamBookView::default();
+        if let Some(contents) = books.contents(id) {
+            view.contents_loaded = true;
+            view.root = contents.root;
+            view.brief = contents.brief;
+            view.memory = contents
+                .memory
+                .into_iter()
+                .map(|file| WorkstreamMemoryView {
+                    name: file.name,
+                    lines: file.lines,
+                    modified_at: file.modified_at as f64,
+                })
+                .collect();
+            view.entries = contents.entries.into_iter().map(entry).collect();
+            view.notes = contents.changes.into_iter().map(note).collect();
+            view.files = contents.files.into_iter().map(file).collect();
+        }
+        feed_view(&mut view, books, id);
+        if let Some(routines) = books.routines(id) {
+            view.routines_loaded = true;
+            view.routines = routines.routines.into_iter().map(routine).collect();
+        }
+        if let Some(watches) = books.watches(id) {
+            view.watches_loaded = true;
+            view.watches = watches.watches.into_iter().map(watched).collect();
+        }
+        view
+    })
+    .unwrap_or_default();
+    let key = (env_id.to_owned(), id.to_string());
+    SHELVES.with_borrow(|shelves| {
+        view.error = shelves.errors.get(&key).copied();
+        view.uploads = shelves
+            .adding
+            .iter()
+            .filter(|adding| adding.key == key)
+            .map(|adding| WorkstreamUploadView {
+                id: adding.file.id.clone(),
+                name: adding.file.name.clone(),
+                failure: adding.failure.as_ref().map(|failure| failure.code),
+                failure_detail: adding
+                    .failure
+                    .as_ref()
+                    .and_then(|failure| failure.text("reason"))
+                    .map(str::to_owned),
+            })
+            .collect();
+    });
+    view
+}
+
+fn post(env_id: &str, id: &ThreadId) {
+    topics::post_workstream(env_id, id, || view(env_id, id));
+}
+
+pub fn listen(env_id: String, thread_id: String, listener: Callback<WorkstreamBookView>) -> Stop {
+    let id = ThreadId::from_raw(thread_id.clone());
+    let stop = topics::listen(
+        |s| &mut s.workstreams,
+        (env_id.clone(), thread_id),
+        listener,
+    );
+    refresh(&env_id, &id);
+    stop
+}
+
+pub fn follow(env_id: &str, all: bool, changed: &[ThreadId]) {
+    for thread_id in topics::watched_workstreams(env_id) {
+        let id = ThreadId::from_raw(thread_id);
+        if all || changed.contains(&id) {
+            post(env_id, &id);
+        }
+        refresh(env_id, &id);
+    }
+}
+
+fn refresh(env_id: &str, id: &ThreadId) {
+    let key = (env_id.to_owned(), id.to_string());
+    let found = crate::state::with_store(env_id, |store| {
+        let current = store.env().thread(id)?.workstream.as_ref()?.revision;
+        let behind: Vec<BookPage> = BookPage::ALL
+            .into_iter()
+            .filter(|page| store.workstreams.revision(id, *page) < Some(current))
+            .collect();
+        Some((behind, stuck(id, store.env().threads())))
+    });
+    let Some((mut pages, stuck)) = found.flatten() else {
+        return;
+    };
+    SHELVES.with_borrow_mut(|shelves| {
+        if shelves.stuck.get(&key) != Some(&stuck) && !pages.contains(&BookPage::Feed) {
+            pages.push(BookPage::Feed);
+        }
+        pages.retain(|page| shelves.loading.insert((key.clone(), *page)));
+        if pages.contains(&BookPage::Feed) {
+            shelves.stuck.insert(key.clone(), stuck);
+        }
+    });
+    for page in pages {
+        let (env_id, id, key) = (env_id.to_owned(), id.clone(), key.clone());
+        background::run(async move {
+            let result = load(&env_id, &id, page).await;
+            let loaded = result.is_ok();
+            SHELVES.with_borrow_mut(|shelves| {
+                shelves.loading.remove(&(key.clone(), page));
+                match &result {
+                    Ok(()) => shelves.errors.remove(&key),
+                    Err(failure) => {
+                        shelves.stuck.remove(&key);
+                        shelves.errors.insert(key, failure.code)
+                    }
+                };
+            });
+            post(&env_id, &id);
+            if loaded {
+                refresh(&env_id, &id);
+            }
+        });
+    }
+}
+
+async fn load(env_id: &str, id: &ThreadId, page: BookPage) -> Result<(), Failure> {
+    let project = thread_ref(id.to_string());
+    let reply = match page {
+        BookPage::Contents => {
+            BookReply::Contents(rpc::call::<WorkstreamContentsGet>(env_id, &project).await?)
+        }
+        BookPage::Feed => {
+            let params = FeedParams {
+                thread_id: id.clone(),
+                limit: feed_limit(env_id, id),
+            };
+            BookReply::Feed(rpc::call::<WorkstreamFeedGet>(env_id, &params).await?)
+        }
+        BookPage::Routines => {
+            BookReply::Routines(rpc::call::<WorkstreamRoutinesGet>(env_id, &project).await?)
+        }
+        BookPage::Watches => {
+            BookReply::Watches(rpc::call::<WorkstreamWatchesGet>(env_id, &project).await?)
+        }
+    };
+    live::with_live(env_id, |l| l.store.workstreams.received(id, reply));
+    Ok(())
+}
+
+fn feed_limit(env_id: &str, id: &ThreadId) -> u32 {
+    crate::state::with_store(env_id, |store| store.workstreams.feed_limit(id))
+        .unwrap_or(feed::FEED_PAGE)
+}
+
+pub async fn show_more(env_id: &str, thread_id: String) -> Result<(), Failure> {
+    let id = ThreadId::from_raw(thread_id);
+    live::with_live(env_id, |l| l.store.workstreams.show_more(&id));
+    load(env_id, &id, BookPage::Feed).await?;
+    post(env_id, &id);
+    Ok(())
+}
+
+pub async fn update(
+    env_id: &str,
+    thread_id: String,
+    patch: WorkstreamPatch,
+) -> Result<(), Failure> {
+    let id = ThreadId::from_raw(thread_id);
+    for change in patch.changes() {
+        let params = WorkstreamUpdateParams {
+            thread_id: id.clone(),
+            change,
+        };
+        let session = rpc::session(env_id)?;
+        let (generation, ticket) = live::with_live(env_id, |l| {
+            let now = nsh_core::time::unix_ms() as i64;
+            (l.generation, l.store.begin_workstream_edit(&params, now))
+        })
+        .ok_or(FailureCode::Disconnected)?;
+        let ticket = ticket.map_err(FailureCode::from)?;
+        publish_thread(env_id, &id);
+        let result = session.request::<WorkstreamUpdate>(&params).await;
+        live::with_live(env_id, |l| {
+            if l.generation == generation {
+                l.store.finish_edit(&id, ticket, result.as_ref().ok());
+            }
+        });
+        publish_thread(env_id, &id);
+        result?;
+    }
+    Ok(())
+}
+
+async fn send(session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError> {
+    Ok(match edit {
+        BookEdit::Brief(params) => {
+            BookReply::Contents(session.request::<WorkstreamBriefWrite>(params).await?)
+        }
+        BookEdit::Memory(params) => {
+            BookReply::Contents(session.request::<WorkstreamMemoryEdit>(params).await?)
+        }
+        BookEdit::File(params) => {
+            BookReply::Contents(session.request::<WorkstreamFileEdit>(params).await?)
+        }
+        BookEdit::Post(params) => {
+            BookReply::Feed(session.request::<WorkstreamPostEdit>(params).await?)
+        }
+        BookEdit::Routine(params) => {
+            BookReply::Routines(session.request::<WorkstreamRoutineEdit>(params).await?)
+        }
+        BookEdit::Watch(params) => {
+            BookReply::Watches(session.request::<WorkstreamWatchEdit>(params).await?)
+        }
+    })
+}
+
+async fn edit(env_id: &str, edit: BookEdit) -> Result<(), Failure> {
+    let session = rpc::session(env_id)?;
+    let id = edit.thread_id().clone();
+    let (generation, ticket) = live::with_live(env_id, |l| {
+        let now = nsh_core::time::unix_ms() as i64;
+        (l.generation, l.store.workstreams.begin(edit.clone(), now))
+    })
+    .ok_or(FailureCode::Disconnected)?;
+    let ticket = ticket.map_err(FailureCode::from)?;
+    post(env_id, &id);
+    let result = send(&session, &edit).await;
+    let (reply, outcome) = match result {
+        Ok(reply) => (Some(reply), Ok(())),
+        Err(error) => (None, Err(error.into())),
+    };
+    live::with_live(env_id, |l| {
+        if l.generation == generation {
+            l.store.workstreams.finish(&id, ticket, reply);
+        }
+    });
+    post(env_id, &id);
+    outcome
+}
+
+fn refused(reason: WorkstreamRefusal) -> Failure {
+    RpcError::new(ErrorCode::WorkstreamRefused)
+        .with("reason", reason.as_str())
+        .into()
+}
+
+pub async fn write_brief(env_id: &str, thread_id: String, text: String) -> Result<(), Failure> {
+    let thread_id = ThreadId::from_raw(thread_id);
+    edit(
+        env_id,
+        BookEdit::Brief(BriefWriteParams { thread_id, text }),
+    )
+    .await
+}
+
+pub async fn read_memory(env_id: &str, thread_id: String, name: String) -> MemoryTextView {
+    let params = MemoryFileParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        name,
+    };
+    rpc::read::<WorkstreamMemoryRead, _>(env_id, &params, |read| MemoryTextView {
+        text: Some(read.text),
+        error: None,
+    })
+    .await
+}
+
+fn noted(text: &str) -> Result<String, Failure> {
+    folder::note(text).ok_or_else(|| refused(WorkstreamRefusal::MemoryText))
+}
+
+pub async fn edit_memory(
+    env_id: &str,
+    thread_id: String,
+    change: MemoryEdit,
+) -> Result<(), Failure> {
+    let change = match change {
+        MemoryEdit::Remember { text } => MemoryEdit::Remember {
+            text: noted(&text)?,
+        },
+        MemoryEdit::Correct { old, text } => MemoryEdit::Correct {
+            old,
+            text: noted(&text)?,
+        },
+        MemoryEdit::Forget { .. }
+        | MemoryEdit::Write { .. }
+        | MemoryEdit::Remove { .. }
+        | MemoryEdit::Undo { .. } => change,
+    };
+    let params = MemoryEditParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        edit: change,
+    };
+    edit(env_id, BookEdit::Memory(params)).await
+}
+
+pub async fn edit_file(env_id: &str, thread_id: String, change: FileEdit) -> Result<(), Failure> {
+    let params = FileEditParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        edit: change,
+    };
+    edit(env_id, BookEdit::File(params)).await
+}
+
+pub async fn edit_post(
+    env_id: &str,
+    thread_id: String,
+    post_id: String,
+    change: PostEdit,
+) -> Result<(), Failure> {
+    let thread_id = ThreadId::from_raw(thread_id);
+    let params = PostEditParams {
+        limit: feed_limit(env_id, &thread_id),
+        thread_id,
+        post_id: post_id.into(),
+        edit: change,
+    };
+    edit(env_id, BookEdit::Post(params)).await
+}
+
+pub async fn save_routine(
+    env_id: &str,
+    thread_id: String,
+    routine_id: Option<String>,
+    change: RoutineChange,
+) -> Result<(), Failure> {
+    let schedule = match change.schedule {
+        Some(view) => {
+            Some(schedule(view).ok_or_else(|| refused(WorkstreamRefusal::RoutineSchedule))?)
+        }
+        None => None,
+    };
+    let patch = RoutinePatch {
+        name: change.name,
+        prompt: change.prompt,
+        schedule,
+        enabled: change.enabled,
+        quiet: change.quiet,
+    };
+    let change = match routine_id {
+        Some(id) => RoutineEdit::Change {
+            routine_id: id.into(),
+            patch,
+        },
+        None => RoutineEdit::Create { patch },
+    };
+    edit_routine(env_id, thread_id, change).await
+}
+
+pub async fn edit_routine(
+    env_id: &str,
+    thread_id: String,
+    change: RoutineEdit,
+) -> Result<(), Failure> {
+    let params = RoutineEditParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        edit: change,
+    };
+    edit(env_id, BookEdit::Routine(params)).await
+}
+
+pub async fn edit_watch(env_id: &str, thread_id: String, change: WatchEdit) -> Result<(), Failure> {
+    if let WatchEdit::Add { repository } = &change
+        && w::watch::repository_name(repository).is_none()
+    {
+        return Err(refused(WorkstreamRefusal::WatchName));
+    }
+    let params = WatchEditParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        edit: change,
+    };
+    edit(env_id, BookEdit::Watch(params)).await
+}
+
+fn shelve(
+    key: &ThreadKey,
+    folder: Option<&String>,
+    name: String,
+    mime: &str,
+    source: Source,
+) -> Result<(), AttachmentRejection> {
+    let mime_type = s1_client_core::attachment::attachment_mime(&name, mime);
+    let size_bytes = source.size();
+    s1_protocol::attachment::check_upload("application/octet-stream", size_bytes)?;
+    uploads::admits(source.in_memory())?;
+    let file = Attachment {
+        kind: AttachmentKind::File,
+        id: String::new(),
+        name,
+        mime_type,
+        size_bytes,
+        source: None,
+    };
+    let file = uploads::add(&key.0, file, Some(source));
+    SHELVES.with_borrow_mut(|shelves| {
+        shelves.adding.push(Adding {
+            key: key.clone(),
+            folder: folder.cloned(),
+            file,
+            sending: false,
+            failure: None,
+        });
+    });
+    Ok(())
+}
+
+fn shelve_all(
+    env_id: &str,
+    thread_id: String,
+    folder: Option<&String>,
+    files: impl IntoIterator<Item = (String, String, Result<Source, AttachmentRejection>)>,
+) -> Vec<RejectedAttachment> {
+    let key = (env_id.to_owned(), thread_id);
+    let mut rejected = Vec::new();
+    for (name, mime, source) in files {
+        let shelved = source.and_then(|source| shelve(&key, folder, name.clone(), &mime, source));
+        if let Err(reason) = shelved {
+            rejected.push(RejectedAttachment {
+                name,
+                reason: reason.into(),
+            });
+        }
+    }
+    post(env_id, &ThreadId::from_raw(key.1));
+    uploads::start(env_id);
+    rejected
+}
+
+pub fn add_files(
+    env_id: &str,
+    thread_id: String,
+    folder: Option<&String>,
+    files: Vec<AttachmentInput>,
+) -> Vec<RejectedAttachment> {
+    let files = files.into_iter().map(|file| {
+        let source = file.data.map(Source::from);
+        (
+            file.name,
+            file.mime,
+            source.ok_or(AttachmentRejection::Unreadable),
+        )
+    });
+    shelve_all(env_id, thread_id, folder, files)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn add_uris(
+    env_id: &str,
+    thread_id: String,
+    folder: Option<&String>,
+    uris: &[String],
+) -> Vec<RejectedAttachment> {
+    use s1_client_core::attachment::{file_name, path_from_uri};
+    let files = uris
+        .iter()
+        .filter_map(|uri| path_from_uri(uri))
+        .map(|path| {
+            let name = file_name(&path.to_string_lossy());
+            (name, String::new(), Source::open(path))
+        });
+    shelve_all(env_id, thread_id, folder, files)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn add_uris(
+    _env_id: &str,
+    _thread_id: String,
+    _folder: Option<&String>,
+    _uris: &[String],
+) -> Vec<RejectedAttachment> {
+    Vec::new()
+}
+
+pub fn holds(upload: &str) -> bool {
+    SHELVES.with_borrow(|shelves| shelves.adding.iter().any(|adding| adding.file.id == upload))
+}
+
+pub fn dismiss(upload: &str) {
+    let gone = SHELVES.with_borrow_mut(|shelves| {
+        let index = shelves.adding.iter().position(|a| a.file.id == upload)?;
+        Some(shelves.adding.remove(index).key)
+    });
+    if let Some((env_id, thread_id)) = gone {
+        uploads::sweep();
+        post(&env_id, &ThreadId::from_raw(thread_id));
+    }
+}
+
+pub fn uploaded(upload: &str, remote: &Attachment) {
+    let key = SHELVES.with_borrow_mut(|shelves| {
+        let adding = shelves.adding.iter_mut().find(|a| a.file.id == upload)?;
+        (!std::mem::replace(&mut adding.sending, true))
+            .then(|| (adding.key.clone(), adding.folder.clone()))
+    });
+    let Some(((env_id, thread_id), folder)) = key else {
+        return;
+    };
+    let params = FileAddParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        attachment: remote.clone(),
+        folder,
+    };
+    let upload = upload.to_owned();
+    background::run(async move {
+        match rpc::call::<WorkstreamFileAdd>(&env_id, &params).await {
+            Ok(contents) => {
+                live::with_live(&env_id, |l| {
+                    let contents = BookReply::Contents(contents);
+                    l.store.workstreams.received(&params.thread_id, contents);
+                });
+                dismiss(&upload);
+            }
+            Err(failure) => {
+                SHELVES.with_borrow_mut(|shelves| {
+                    if let Some(adding) = shelves.adding.iter_mut().find(|a| a.file.id == upload) {
+                        adding.sending = false;
+                        adding.failure = Some(failure);
+                    }
+                });
+                post(&env_id, &params.thread_id);
+            }
+        }
+    });
+}

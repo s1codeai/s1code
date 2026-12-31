@@ -1,0 +1,81 @@
+{
+  "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "Antigravity ACP Server",
+      "version": "1.5.17"
+    },
+    "agentCapabilities": {
+      "loadSession": true,
+      "promptCapabilities": {
+        "image": true,
+        "audio": false,
+        "embeddedContext": true
+      },
+      "sessionCapabilities": {
+        "resume": {},
+        "close": {},
+        "load": {},
+        "list": {}
+      }
+    }
+  },
+  "session_new": {
+    "sessionId": "8ac05936-1814-4251-8a91-47d68ad61fff",
+    "models": {
+      "availableModels": [
+        { "modelId": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)" },
+        { "modelId": "gemini-4-neon-medium", "name": "Gemini 4 Neon (Medium)" }
+      ],
+      "currentModelId": "gemini-4-neon-high"
+    },
+    "modes": {
+      "currentModeId": "default",
+      "availableModes": [
+        { "id": "default", "name": "Default" },
+        { "id": "accept-edits", "name": "Accept edits" },
+        { "id": "auto", "name": "Auto" },
+        { "id": "plan", "name": "Plan" }
+      ]
+    },
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-4-neon",
+        "options": [
+          { "value": "gemini-4-neon", "name": "Gemini 4 Neon" },
+          { "value": "gemini-4-carbon", "name": "Gemini 4 Carbon" }
+        ]
+      },
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          { "value": "low", "name": "Low" },
+          { "value": "medium", "name": "Medium" },
+          { "value": "high", "name": "High" },
+          { "value": "xhigh", "name": "Extra" }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          { "value": "default", "name": "Default" },
+          { "value": "accept-edits", "name": "Accept edits" },
+          { "value": "auto", "name": "Auto" },
+          { "value": "plan", "name": "Plan" }
+        ]
+      }
+    ]
+  }
+}

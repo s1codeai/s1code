@@ -1,0 +1,27 @@
+[package]
+name = "s1-acp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+url = "2"
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client"] }
+s1-protocol.workspace = true
+s1-provider.workspace = true
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+s1-provider = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

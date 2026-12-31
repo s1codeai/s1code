@@ -1,0 +1,392 @@
+[[pick]]
+name = "layers"
+en = "Layers"
+zh = "叠层"
+words = "默认 project layers 综合"
+icon = "project"
+
+[[pick]]
+name = "bolt"
+en = "Bolt"
+zh = "闪电"
+words = "性能 速度 启动 快 优化 performance speed fast"
+icon = "zap"
+
+[[pick]]
+name = "gauge"
+en = "Gauge"
+zh = "仪表"
+words = "性能 测量 监控 指标 performance metrics monitor"
+
+[[pick]]
+name = "trend"
+en = "Trend"
+zh = "趋势"
+words = "增长 分析 数据 舆情 行情 股票 growth trend analytics"
+
+[[pick]]
+name = "rocket"
+en = "Rocket"
+zh = "火箭"
+words = "发布 上线 版本 release launch ship deploy"
+
+[[pick]]
+name = "flag"
+en = "Flag"
+zh = "旗帜"
+words = "里程碑 目标 milestone goal"
+
+[[pick]]
+name = "target"
+en = "Target"
+zh = "靶心"
+words = "目标 重点 计划 goal focus target"
+
+[[pick]]
+name = "box"
+en = "Box"
+zh = "盒子"
+words = "安装包 打包 依赖 组件 package bundle dependency"
+
+[[pick]]
+name = "bug"
+en = "Bug"
+zh = "虫子"
+words = "缺陷 修复 问题 错误 bug fix issue"
+
+[[pick]]
+name = "code"
+en = "Code"
+zh = "代码"
+words = "编程 重构 前端 开发 code refactor dev"
+icon = "code"
+
+[[pick]]
+name = "terminal"
+en = "Terminal"
+zh = "终端"
+words = "命令行 脚本 shell terminal cli script"
+icon = "terminal"
+
+[[pick]]
+name = "database"
+en = "Database"
+zh = "数据库"
+words = "数据 存储 后端 迁移 database storage data migration"
+
+[[pick]]
+name = "server"
+en = "Server"
+zh = "服务器"
+words = "运维 后端 部署 主机 server ops backend host"
+
+[[pick]]
+name = "chip"
+en = "Chip"
+zh = "芯片"
+words = "硬件 模型 算力 chip hardware cpu model"
+
+[[pick]]
+name = "shield"
+en = "Shield"
+zh = "盾牌"
+words = "安全 权限 漏洞 security auth"
+icon = "shield"
+
+[[pick]]
+name = "lock"
+en = "Lock"
+zh = "锁"
+words = "安全 加密 登录 隐私 lock security privacy login"
+
+[[pick]]
+name = "key"
+en = "Key"
+zh = "钥匙"
+words = "密钥 账号 令牌 key account token api"
+
+[[pick]]
+name = "globe"
+en = "Globe"
+zh = "地球"
+words = "网站 官网 国际化 网络 web site i18n network"
+icon = "web"
+
+[[pick]]
+name = "link"
+en = "Link"
+zh = "链接"
+words = "集成 接口 连接 link integration api"
+
+[[pick]]
+name = "plug"
+en = "Plug"
+zh = "插头"
+words = "插件 集成 扩展 plugin extension integration"
+
+[[pick]]
+name = "phone"
+en = "Phone"
+zh = "手机"
+words = "移动端 mobile ios android app"
+
+[[pick]]
+name = "shapes"
+en = "Shapes"
+zh = "形状"
+words = "设计 组件 界面 design ui component"
+
+[[pick]]
+name = "palette"
+en = "Palette"
+zh = "调色板"
+words = "设计 主题 颜色 视觉 design theme color"
+icon = "appearance"
+
+[[pick]]
+name = "layout"
+en = "Layout"
+zh = "版面"
+words = "界面 网页 布局 layout ui page"
+
+[[pick]]
+name = "hammer"
+en = "Hammer"
+zh = "锤子"
+words = "工具 构建 维护 tool build maintain"
+icon = "tool"
+
+[[pick]]
+name = "flask"
+en = "Flask"
+zh = "烧瓶"
+words = "实验 测试 研究 test experiment research lab"
+
+[[pick]]
+name = "bulb"
+en = "Bulb"
+zh = "灯泡"
+words = "想法 创意 灵感 idea"
+
+[[pick]]
+name = "book"
+en = "Book"
+zh = "书"
+words = "文档 知识库 学习 docs knowledge read"
+
+[[pick]]
+name = "cap"
+en = "Cap"
+zh = "学位帽"
+words = "学习 课程 教程 论文 learn course thesis"
+
+[[pick]]
+name = "note"
+en = "Note"
+zh = "便签"
+words = "笔记 写作 草稿 note writing draft"
+
+[[pick]]
+name = "calendar"
+en = "Calendar"
+zh = "日历"
+words = "日程 会议 周报 calendar meeting weekly"
+
+[[pick]]
+name = "clock"
+en = "Clock"
+zh = "时钟"
+words = "定时 历史 工时 clock time schedule"
+
+[[pick]]
+name = "mail"
+en = "Mail"
+zh = "信封"
+words = "邮件 通知 客服 mail email support"
+
+[[pick]]
+name = "megaphone"
+en = "Megaphone"
+zh = "喇叭"
+words = "宣传 营销 公告 marketing announce"
+
+[[pick]]
+name = "people"
+en = "People"
+zh = "人群"
+words = "团队 用户 社区 team users community"
+
+[[pick]]
+name = "briefcase"
+en = "Briefcase"
+zh = "公文包"
+words = "工作 客户 商务 work business client"
+
+[[pick]]
+name = "bank"
+en = "Bank"
+zh = "银行"
+words = "金融 财务 法律 finance bank legal"
+
+[[pick]]
+name = "card"
+en = "Card"
+zh = "银行卡"
+words = "支付 订阅 账单 payment billing subscription"
+
+[[pick]]
+name = "bag"
+en = "Bag"
+zh = "购物袋"
+words = "电商 商店 订单 shop store order"
+
+[[pick]]
+name = "gift"
+en = "Gift"
+zh = "礼物"
+words = "活动 福利 gift event"
+
+[[pick]]
+name = "camera"
+en = "Camera"
+zh = "相机"
+words = "照片 截图 photo camera"
+
+[[pick]]
+name = "image"
+en = "Picture"
+zh = "图片"
+words = "素材 图像 image asset picture"
+
+[[pick]]
+name = "film"
+en = "Film"
+zh = "影片"
+words = "视频 剪辑 动画 video film animation"
+
+[[pick]]
+name = "mic"
+en = "Microphone"
+zh = "麦克风"
+words = "语音 播客 录音 voice podcast audio"
+
+[[pick]]
+name = "music"
+en = "Music"
+zh = "音符"
+words = "音乐 音频 music audio"
+
+[[pick]]
+name = "headphones"
+en = "Headphones"
+zh = "耳机"
+words = "客服 音频 support audio listen"
+
+[[pick]]
+name = "gamepad"
+en = "Gamepad"
+zh = "手柄"
+words = "游戏 game play"
+
+[[pick]]
+name = "home"
+en = "Home"
+zh = "房子"
+words = "主页 家 装修 home house"
+
+[[pick]]
+name = "place"
+en = "Place"
+zh = "地点"
+words = "地图 旅行 位置 map travel place"
+
+[[pick]]
+name = "compass"
+en = "Compass"
+zh = "指南针"
+words = "调研 方向 探索 explore research direction"
+
+[[pick]]
+name = "send"
+en = "Paper plane"
+zh = "纸飞机"
+words = "消息 机器人 出行 send message bot travel"
+
+[[pick]]
+name = "mountain"
+en = "Mountain"
+zh = "山"
+words = "户外 长期 mountain outdoor"
+
+[[pick]]
+name = "sun"
+en = "Sun"
+zh = "太阳"
+words = "早报 天气 sun morning weather"
+
+[[pick]]
+name = "moon"
+en = "Moon"
+zh = "月亮"
+words = "夜间 睡眠 moon night"
+
+[[pick]]
+name = "flame"
+en = "Flame"
+zh = "火焰"
+words = "热点 紧急 hot urgent"
+
+[[pick]]
+name = "drop"
+en = "Drop"
+zh = "水滴"
+words = "环境 健康 water health"
+
+[[pick]]
+name = "leaf"
+en = "Leaf"
+zh = "叶子"
+words = "环保 自然 健康 nature green health"
+
+[[pick]]
+name = "heart"
+en = "Heart"
+zh = "爱心"
+words = "收藏 健康 公益 heart health love"
+
+[[pick]]
+name = "star"
+en = "Star"
+zh = "星星"
+words = "重点 收藏 star favorite"
+icon = "favorite"
+
+[[pick]]
+name = "trophy"
+en = "Trophy"
+zh = "奖杯"
+words = "竞赛 排行 contest ranking win"
+
+[[pick]]
+name = "cup"
+en = "Cup"
+zh = "咖啡"
+words = "日常 生活 休息 coffee daily life"
+
+[[pick]]
+name = "umbrella"
+en = "Umbrella"
+zh = "雨伞"
+words = "兜底 备份 保险 backup insurance rain"
+
+[[pick]]
+name = "anchor"
+en = "Anchor"
+zh = "船锚"
+words = "容器 稳定 docker container stable"
+
+[[pick]]
+name = "ghost"
+en = "Ghost"
+zh = "幽灵"
+words = "有趣 副业 fun side"

@@ -1,0 +1,474 @@
+[[icon]]
+name = "sidebar"
+meaning = "switch the sidebar"
+family = "window"
+
+[[icon]]
+name = "workbench"
+meaning = "switch the workbench"
+family = "window"
+
+[[icon]]
+name = "sidebar-on"
+meaning = "sidebar is open"
+family = "window"
+
+[[icon]]
+name = "workbench-on"
+meaning = "workbench is open"
+family = "window"
+
+[[icon]]
+name = "details"
+meaning = "switch the details card"
+family = "window"
+
+[[icon]]
+name = "file-tree"
+meaning = "switch the file tree"
+family = "window"
+
+[[icon]]
+name = "maximize"
+meaning = "maximize a panel"
+family = "window"
+
+[[icon]]
+name = "minimize"
+meaning = "leave the maximized view"
+family = "window"
+
+[[icon]]
+name = "rail-expand"
+meaning = "open the tool rail into a full panel"
+family = "window"
+
+[[icon]]
+name = "rail-collapse"
+meaning = "fold the full panel back into the rail"
+family = "window"
+
+[[icon]]
+name = "chevron-down"
+meaning = "expand or drop down"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "chevron-right"
+meaning = "folded row, submenu or go into"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "chevron-left"
+meaning = "go back"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "arrow-left"
+meaning = "return to the previous page"
+family = "navigation"
+
+[[icon]]
+name = "arrow-right"
+meaning = "go to the target"
+family = "navigation"
+
+[[icon]]
+name = "arrow-up"
+meaning = "send"
+family = "navigation"
+
+[[icon]]
+name = "queue"
+meaning = "send later, in the queue"
+family = "action"
+
+[[icon]]
+name = "steer"
+meaning = "steer the running turn"
+family = "action"
+
+[[icon]]
+name = "arrow-down"
+meaning = "scroll to the end"
+family = "navigation"
+
+[[icon]]
+name = "external"
+meaning = "open somewhere else"
+family = "navigation"
+
+[[icon]]
+name = "reply"
+meaning = "bring back to the main chat or put back"
+family = "navigation"
+
+[[icon]]
+name = "new-chat"
+meaning = "new chat"
+family = "action"
+
+[[icon]]
+name = "plus"
+meaning = "add"
+family = "action"
+micro = true
+
+[[icon]]
+name = "close"
+meaning = "close"
+family = "action"
+micro = true
+
+[[icon]]
+name = "check"
+meaning = "chosen or finished"
+family = "action"
+micro = true
+
+[[icon]]
+name = "copy"
+meaning = "copy"
+family = "action"
+
+[[icon]]
+name = "rename"
+meaning = "rename"
+family = "action"
+
+[[icon]]
+name = "trash"
+meaning = "delete"
+family = "action"
+
+[[icon]]
+name = "pin"
+meaning = "pin to the top"
+family = "action"
+
+[[icon]]
+name = "unpin"
+meaning = "unpin"
+family = "action"
+
+[[icon]]
+name = "favorite"
+meaning = "add to favorites"
+family = "action"
+
+[[icon]]
+name = "favorited"
+meaning = "is a favorite"
+family = "status"
+
+[[icon]]
+name = "refresh"
+meaning = "refresh"
+family = "action"
+micro = true
+
+[[icon]]
+name = "search"
+meaning = "search"
+family = "action"
+
+[[icon]]
+name = "filter"
+meaning = "filter"
+family = "action"
+
+[[icon]]
+name = "collapse-all"
+meaning = "collapse all"
+family = "action"
+
+[[icon]]
+name = "stop"
+meaning = "stop generating"
+family = "action"
+
+[[icon]]
+name = "more"
+meaning = "more actions"
+family = "action"
+
+[[icon]]
+name = "workspace-add"
+meaning = "add workspace"
+family = "action"
+
+[[icon]]
+name = "chat"
+meaning = "chat"
+family = "object"
+
+[[icon]]
+name = "folder"
+meaning = "folder or workspace"
+family = "object"
+
+[[icon]]
+name = "folder-open"
+meaning = "open folder or workspace"
+family = "object"
+
+[[icon]]
+name = "file"
+meaning = "file"
+family = "object"
+
+[[icon]]
+name = "terminal"
+meaning = "terminal"
+family = "object"
+
+[[icon]]
+name = "diff"
+meaning = "changes"
+family = "object"
+
+[[icon]]
+name = "code"
+meaning = "code or editor"
+family = "object"
+
+[[icon]]
+name = "branch"
+meaning = "Git branch"
+family = "object"
+
+[[icon]]
+name = "tag"
+meaning = "tag or label"
+family = "object"
+
+[[icon]]
+name = "worktree"
+meaning = "Git worktree"
+family = "object"
+
+[[icon]]
+name = "history"
+meaning = "history or last used"
+family = "object"
+
+[[icon]]
+name = "commit"
+meaning = "Git commit"
+family = "action"
+
+[[icon]]
+name = "push"
+meaning = "push to the remote"
+family = "action"
+
+[[icon]]
+name = "pull"
+meaning = "pull from the remote"
+family = "action"
+
+[[icon]]
+name = "pull-request"
+meaning = "pull request"
+family = "object"
+
+[[icon]]
+name = "merged"
+meaning = "pull request is merged"
+family = "status"
+
+[[icon]]
+name = "plan"
+meaning = "plan"
+family = "object"
+
+[[icon]]
+name = "subagents"
+meaning = "subagents"
+family = "ai"
+
+[[icon]]
+name = "person"
+meaning = "person, such as an assignee or reviewer"
+family = "object"
+
+[[icon]]
+name = "tool"
+meaning = "tool call"
+family = "object"
+
+[[icon]]
+name = "settings"
+meaning = "settings"
+family = "object"
+
+[[icon]]
+name = "preferences"
+meaning = "general preferences"
+family = "object"
+
+[[icon]]
+name = "appearance"
+meaning = "appearance"
+family = "object"
+
+[[icon]]
+name = "keyboard"
+meaning = "keyboard shortcut"
+family = "object"
+
+[[icon]]
+name = "return-key"
+meaning = "confirm with Return"
+family = "object"
+
+[[icon]]
+name = "laptop"
+meaning = "this computer"
+family = "object"
+
+[[icon]]
+name = "cloud"
+meaning = "network or remote"
+family = "object"
+
+[[icon]]
+name = "bell"
+meaning = "notification"
+family = "object"
+
+[[icon]]
+name = "shield"
+meaning = "permission"
+family = "object"
+
+[[icon]]
+name = "ask-first"
+meaning = "ask before each action"
+family = "object"
+
+[[icon]]
+name = "auto-edit"
+meaning = "edit without asking"
+family = "object"
+
+[[icon]]
+name = "auto-review"
+meaning = "automatic review"
+family = "object"
+
+[[icon]]
+name = "full-access"
+meaning = "full access"
+family = "object"
+
+[[icon]]
+name = "persistent"
+meaning = "keeps running"
+family = "ai"
+micro = false
+
+[[icon]]
+name = "project"
+meaning = "project, a long-lived chat"
+family = "object"
+
+[[icon]]
+name = "zap"
+meaning = "fast mode"
+family = "object"
+
+[[icon]]
+name = "info"
+meaning = "about or explanation"
+family = "object"
+
+[[icon]]
+name = "agent"
+meaning = "agent"
+family = "ai"
+
+[[icon]]
+name = "model"
+meaning = "model"
+family = "ai"
+
+[[icon]]
+name = "check-circle"
+meaning = "completed"
+family = "status"
+
+[[icon]]
+name = "alert-circle"
+meaning = "system notice"
+family = "status"
+
+[[icon]]
+name = "pending"
+meaning = "not started"
+family = "status"
+
+[[icon]]
+name = "loader"
+meaning = "in progress"
+family = "status"
+
+[[icon]]
+name = "background-waiting"
+meaning = "waiting for background work"
+family = "status"
+
+[[icon]]
+name = "web"
+meaning = "web search"
+family = "action"
+micro = false
+
+[[icon]]
+name = "usage"
+meaning = "usage statistics"
+family = "navigation"
+micro = false
+
+[[icon]]
+name = "download"
+meaning = "download a file"
+family = "action"
+micro = true
+
+[[icon]]
+name = "play"
+meaning = "play media"
+family = "action"
+
+[[icon]]
+name = "pause"
+meaning = "pause playback"
+family = "action"
+
+[[icon]]
+name = "thumb-up"
+meaning = "this post is useful"
+family = "action"
+micro = false
+
+[[icon]]
+name = "thumb-up-on"
+meaning = "marked as useful"
+family = "status"
+micro = false
+
+[[icon]]
+name = "thumb-down"
+meaning = "this post is not useful"
+family = "action"
+micro = false
+
+[[icon]]
+name = "thumb-down-on"
+meaning = "marked as not useful"
+family = "status"
+micro = false

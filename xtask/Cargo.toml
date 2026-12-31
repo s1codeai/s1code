@@ -1,0 +1,41 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+base64.workspace = true
+clap.workspace = true
+fancy-regex = "0.20"
+flate2.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+ignore = "0.4.35"
+oxc_allocator = "0.160.0"
+oxc_ast = "0.160.0"
+oxc_ast_visit = "0.160.0"
+oxc_parser = "0.160.0"
+oxc_span = "0.160.0"
+pulldown-cmark = { version = "0.13", default-features = false }
+ra-ap-rustc_lexer = "0.186.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+resvg = { version = "0.48.1", default-features = false, features = ["text", "system-fonts"] }
+rmcp.workspace = true
+roxmltree = "0.21.2"
+s1-daemon = { path = "../crates/s1-daemon" }
+s1-protocol.workspace = true
+s1-provider.workspace = true
+saphyr = "0.4.1"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

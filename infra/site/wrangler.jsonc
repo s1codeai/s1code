@@ -1,0 +1,13 @@
+{
+  "name": "s1code-site",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "node build.ts" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "drop-trailing-slash"
+  },
+  "routes": [{ "pattern": "s1code.dev", "custom_domain": true }],
+  "workers_dev": false
+}

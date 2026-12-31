@@ -1,0 +1,107 @@
+.w {
+  width: min(1480px, 86vw, 100% - 48px);
+  margin: 0 auto;
+}
+header .w {
+  display: flex;
+  align-items: center;
+  height: 80px;
+}
+header nav {
+  margin-left: auto;
+  display: flex;
+  gap: 30px;
+  font-size: 15px;
+  color: var(--f2);
+}
+header nav a:hover {
+  color: var(--f1);
+}
+.doc {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(50px, 9vw, 120px) 24px 120px;
+}
+.doc h1 {
+  font-size: clamp(48px, 7vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+.doc h2 {
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  margin-top: 64px;
+}
+.doc p,
+.doc ul {
+  margin-top: 18px;
+  color: var(--f2);
+}
+.doc .muted {
+  color: var(--f3);
+}
+.doc li {
+  position: relative;
+  padding-left: 24px;
+}
+.doc li + li {
+  margin-top: 12px;
+}
+.doc li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 12px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--f4);
+}
+.doc strong {
+  color: var(--f1);
+  font-weight: 600;
+}
+.doc a {
+  color: var(--f1);
+  text-decoration: underline;
+  text-decoration-color: var(--f4);
+  text-underline-offset: 3px;
+}
+.doc code {
+  font-size: 0.88em;
+}
+.lost {
+  min-height: calc(100svh - 80px);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 24px;
+}
+.lost .track {
+  width: min(70vw, 46vh, 420px);
+}
+.lost h1 {
+  font-size: clamp(44px, 7vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.055em;
+  margin: 44px 0 32px;
+}
+footer {
+  border-top: 1px solid var(--l1);
+  padding: 26px 0 40px;
+  font-size: 14px;
+  color: var(--f3);
+}
+footer .w {
+  display: flex;
+  gap: 26px;
+  flex-wrap: wrap;
+}
+footer .w > :first-child {
+  margin-right: auto;
+}
+footer a:hover {
+  color: var(--f1);
+}

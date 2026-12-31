@@ -1,0 +1,220 @@
+Inspect report layout and escaped source
+Repair narrow report cards
+Review fixture output across widths
+@@ message
+I’m checking the diagnostics report at narrow widths with an unbroken cultivar identifier, and in dark mode with the same fixture. I’ll preserve the original source in the markup so copying a field still produces exactly the inventory line.
+@@ message
+The received case contains one long identifier with few legal break opportunities. It behaves differently from a paragraph of short words. A paragraph can appear to fit even when the browser calculates a much wider intrinsic width for a single inventory identifier. I’ll compare a long rejection with the escaped-markup fixture so the visual fix preserves the source that the user wants to copy.
+@@ list docs
+
+@@ scan overflow|pre|article|diagnostics
+src/report.rs tests/report.rs docs/report.html
+@@ scan print|--html|usage
+Cargo.toml src/lib.rs src/main.rs README.md
+@@ scan name|missing|cultivar
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ message
+### Rendering conditions
+
+The report is a standalone document with one embedded stylesheet. There are no application classes or JavaScript services available after it is saved, so the fix needs to work in a plain browser tab. Its article contains a heading and a preformatted excerpt. The heading establishes the record location. The excerpt must preserve whitespace, even when the display wraps onto multiple lines.
+
+I’ll also compare the source representation in the file viewer. That surface shows what was written to disk, including the escaped characters and CSS. Opening the standalone document in a browser exercises a different path and lets us read the actual layout dimensions.
+@@ web overflow-wrap anywhere min-content sizing pre-wrap
+CSS Text Level 3 · Overflow Wrapping
+https://www.w3.org/TR/css-text-3/#overflow-wrap-property
+The anywhere value introduces opportunities that count toward min-content sizes.
+@@ web https://www.w3.org/TR/css-text-3/#white-space-property
+CSS Text Level 3 · White Space Processing
+The pre-wrap value preserves white space and allows wrapping.
+@@ command 0 840 cargo run --quiet -- fixture/long.env --html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grove import diagnostics</title>
+<style>
+body { margin: 2rem auto; max-width: 50rem; font: 16px system-ui; }
+article { padding: 1rem; border: 1px solid #808080; margin-block: 1rem; }
+pre { overflow-x: auto; }
+</style>
+<main>
+  <h1>Import diagnostics</h1>
+  <article><h2>line 2: expected a record</h2><pre>unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-</pre></article>
+</main>
+</html>
+@@ command 1 1570 node tools/report-layout.mjs --width 320
+viewport=320  document.scrollWidth=320
+pre.clientWidth=286  pre.scrollWidth=2420
+FAIL excerpt needs horizontal scrolling to reach the final characters
+@@ message
+The 320 px result shows the document fits but the excerpt does not. The body also has no horizontal padding once it fills the viewport. The report can preserve spaces and newlines while allowing a break when the browser needs space. That leaves the excerpt copyable and makes the last characters reachable without scrolling sideways.
+@@ scan html|escape|source
+src/import.rs src/diagnostic.rs tests/import.rs docs/import.md
+@@ scan pre|style|wrap
+docs/report.html src/report.rs tests/report.rs
+@@ message
+The outer document and the excerpt need independent adjustments. The body can retain its readable maximum measure while adding horizontal padding at narrow widths. The article can use a border that follows the browser’s text colors. The excerpt needs the preserved spaces of preformatted text with emergency wrapping for a token long enough to exceed its card.
+
+That choice leaves copying alone. CSS controls where the browser paints a break, so the sequence of characters in the DOM remains the escaped source rendered back to a text node. There is no need to insert a soft hyphen, zero-width break, or extra separator that could turn a copied identifier into a different value.
+@@ plan 1
+
+@@ edit docs/report.html
+body { margin: 2rem auto; max-width: 50rem; font: 16px system-ui; }
+article { padding: 1rem; border: 1px solid #808080; margin-block: 1rem; }
+pre { overflow-x: auto; }
+---
+:root { color-scheme: light dark; }
+body { margin: 2rem auto; max-width: 50rem; padding-inline: 1rem; font: 16px system-ui; }
+article { padding: 1rem; border: 1px solid GrayText; border-radius: .5rem; margin-block: 1rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 25rem) {
+  body { margin-block: 1rem; }
+  article { padding: .75rem; }
+}
+@@ edit src/report.rs
+<article><h2>{}</h2><pre>{}</pre></article>
+---
+<article><h2>{}</h2><pre aria-label=\"Source excerpt\">{}</pre></article>
+@@ message
+I’m adding a self-contained preview to let the reviewer compare the two cases side by side. One rejected line has hundreds of characters without a normal opportunity to wrap. The other has characters that would form a tag if the display path skipped escaping. Both examples should have readable headings, consistent padding and selectable plain text.
+
+The document can declare that it supports both light and dark colors. In a browser configured for dark mode, default page and text colors can then follow the user preference. The diagnostic border still needs to be visible, which is why I’m using the system gray text color rather than a palette intended exclusively for a white background.
+@@ create docs/report-preview.html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grove import diagnostics</title>
+<style>
+body { color-scheme: light dark; padding-inline: 1rem; margin: 2rem auto; max-width: 50rem; font: 16px system-ui; }
+article { padding: 1rem; border: 1px solid #808080; margin-block: 1rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<main>
+  <h1>Import diagnostics</h1>
+  <article>
+    <h2>Line 2 · Expected a record</h2>
+    <pre aria-label="Source excerpt">unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-unbroken-cultivar-id-</pre>
+  </article>
+  <article>
+    <h2>Line 3 · Expected a record</h2>
+    <pre aria-label="Source excerpt">&lt;missing&gt;&amp;</pre>
+  </article>
+</main>
+</html>
+@@ message
+The preview now includes two rejected input lines. One makes overflow obvious at a glance. The other contains literal angle brackets and an ampersand, so it exposes a regression where the browser interprets the excerpt as markup. Both examples keep the diagnostic heading on a separate line.
+@@ scan viewport|color-scheme|white-space|excerpt
+docs/report.html docs/report-preview.html src/report.rs tests/report.rs
+@@ delegate grove-review-report Review report source and fixture
+Inspect the HTML template, escaped source output, and long-value fixture.
+@@ message
+### Check the line box and page width
+
+There are two ratios to inspect at each viewport. The document width should equal the viewport width. Within the article, the excerpt scroll width should equal its client width. These numbers separate a page-wide sizing issue from a single clipped excerpt. When an individual article has the same width in both color schemes, the theme changes only its presentation.
+
+The smallest width is most informative for the padding rules. The middle width has enough space for the heading but still exercises wrapping on the long token. The desktop width checks that the content remains centered and that the viewport does not stretch the card beyond its measure. The escaped-markup case remains rendered as literal source text at each width.
+@@ command 0 3200 node tools/report-layout.mjs --width 320,480,1200
+320/light    document=320   card=288   excerpt=262/262
+320/dark     document=320   card=288   excerpt=262/262
+480/light    document=480   card=448   excerpt=414/414
+480/dark     document=480   card=448   excerpt=414/414
+1200/light   document=1200  card=800   excerpt=766/766
+1200/dark    document=1200  card=800   excerpt=766/766
+PASS no overflow and excerpt is selectable at each width
+@@ plan 2
+
+@@ scan =|<|&|cultivar
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ scan html|render|report
+Cargo.toml src/lib.rs src/main.rs README.md docs/import.md
+@@ message
+The final fixture pass includes plain Markdown examples, the template, and rejected input containing punctuation. An escaped character within a token can change line breaking opportunities. The browser still receives a single text node for the source, so the expected length matches the inventory input even if the visual line breaks move.
+
+I also checked that the report heading can precede multiple diagnostic cards. Neighboring articles need a little vertical spacing in both themes, especially when the long excerpt turns into several lines at 320 pixels. That spacing comes from the article margin and does not depend on whether an individual row overflowed.
+@@ matrix 0 3250 cargo test --workspace
+report::basic
+report::empty
+report::unicode
+report::crlf
+report::long
+report::escaped
+report::markup
+report::padded
+report::missing_separator
+browser_fixture::basic
+browser_fixture::empty
+browser_fixture::unicode
+browser_fixture::crlf
+browser_fixture::long
+browser_fixture::escaped
+browser_fixture::markup
+browser_fixture::padded
+browser_fixture::missing_separator
+parser::basic
+parser::empty
+parser::unicode
+parser::crlf
+parser::long
+parser::escaped
+parser::markup
+parser::padded
+parser::missing_separator
+importer::basic
+importer::empty
+importer::unicode
+importer::crlf
+importer::long
+importer::escaped
+importer::markup
+importer::padded
+importer::missing_separator
+@@ message
+### Review the generated document
+
+The standalone preview links back to the style changes through a directly inspectable document. Its HTML lays out the explanatory heading and two little sections without requiring a shell command after the file has been generated. The markup also exposes the exact characters that have to be represented as entity references. Keeping an example that a browser can open means a reviewer can inspect both text selection and narrow layout independently.
+
+The search for a solution covered both the browser’s sizing behavior and its whitespace model. Those are related but distinct. A rule that preserves newlines can still let an unbroken identifier determine a very large intrinsic width. A rule that allows arbitrary wrapping may collapse spaces if it is applied without the appropriate white-space setting. The two declarations in the excerpt work together because the source is a plain text node inside the preformatted region.
+
+The body includes a viewport declaration, so a narrow screen uses the device width instead of a wide virtual layout viewport. Padding then becomes observable at the smallest width. Inside the card the line break belongs to the painted text, so copying the full diagnostic should recover all characters in the same order. Neither issue requires hard-coding line lengths or assuming that the reader is using a particular font.
+
+In dark mode the full page gets its text and background from browser scheme support. The border color has a useful default contrast with both. I’m also keeping the status and source hierarchy in the document structure. A title remains a heading and the source keeps a label that identifies its role. That structure stays meaningful when a reader uses larger text or pastes the saved report into another workflow.
+
+The wider screenshot checks that the page still has a readable maximum width. The narrow layout check confirms the page and each excerpt fit their available space. A report with one rejection, many rejections, or no rejections travels through the same template, so there is no special width depending on the number of cards. The saved sample represents the two test cases together because reading the files side by side makes the escaping and wrapping decisions easy to distinguish.
+@@ diff docs/report.html
+
+@@ diff src/report.rs
+
+@@ list docs
+
+@@ message
+The report can be regenerated from any fixture with the same CLI command and reviewed without relying on the saved sample. That makes a subsequent patch easy to verify. First run the command with the long source and check the wrapping at a narrow width. Then run it with the markup sample and inspect the visible characters. Finally open the report in a wide window to see if the article still has a sensible measure. The sample in the diff keeps the two edge conditions together for the workbench review, while the generated output exercises the full Rust rendering path. The workbench opens the file as source, with the browser check providing separate layout evidence.
+@@ plan 3
+
+@@ message
+## Diagnostics fit the report card
+
+[Open the standalone report source](docs/report-preview.html) for the two examples used in this pass. The checked-in template is [docs/report.html](docs/report.html), and the renderer inserts the escaped source from each rejected record in [src/report.rs](src/report.rs).
+
+~~~html
+<article>
+  <h2>Line 3 · Expected a record</h2>
+  <pre aria-label="Source excerpt">&lt;missing&gt;&amp;</pre>
+</article>
+~~~
+
+| Viewport | Light | Dark | Excerpt |
+| --- | --- | --- | --- |
+| 320 px | Fits | Fits | Long identifier wraps |
+| 480 px | Fits | Fits | Preserves source spaces |
+| 1200 px | Fits | Fits | Card remains readable at its maximum width |
+
+### Why the clip went away
+
+The [CSS Text specification](https://www.w3.org/TR/css-text-3/#overflow-wrap-property) distinguishes emergency wrapping from truncation. The browser can wrap a single token visually while preserving its text in the DOM. This avoids adding a separate clipped string whose copy behavior would differ from the visible source. The report has no dependence on a hosted font or stylesheet, and the color scheme follows the browser.
+
+The workbench can open the HTML source alongside the prose and diff. The standalone file is useful for opening the fixture in a browser, where CSS layout and preferred color scheme actually apply. The fenced example illustrates the escaped markup shown to a reader.
+
+### Verification
+
+The failing narrow-width layout was checked before editing the template. The follow-up matrix covers three widths and both color schemes. The report test preserves the literal less-than, greater-than and ampersand characters visibly after HTML escaping.

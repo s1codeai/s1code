@@ -1,0 +1,24 @@
+name: Set up NSH
+description: Install the NSH version pinned in the workflow env, from cache when possible
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.nsh
+          ~/.cache/nsh/typescript-*
+        key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        for attempt in 1 2 3 4; do
+          if curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh; then
+            exit 0
+          fi
+          sleep $((attempt * 15))
+        done
+        exit 1
+    - shell: bash
+      run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"

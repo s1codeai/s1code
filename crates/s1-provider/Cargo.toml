@@ -1,0 +1,40 @@
+[package]
+name = "s1-provider"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+fake-agent = []
+testing = []
+
+[dependencies]
+base64.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client"] }
+hyper-util.workspace = true
+s1-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+process-wrap.workspace = true
+win32job.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+command-fds.workspace = true
+nix = { workspace = true, features = ["poll"] }
+process-wrap = { workspace = true, features = ["std", "process-session"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

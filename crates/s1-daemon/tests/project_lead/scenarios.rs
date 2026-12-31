@@ -1,0 +1,394 @@
+use super::{Child, Facts, Step};
+
+pub struct Scenario {
+    pub id: &'static str,
+    pub held_out: bool,
+    pub english: bool,
+    pub children: &'static [Child],
+    pub steps: &'static [Step],
+    pub judge: fn(&Facts) -> Vec<(&'static str, bool)>,
+}
+
+const CSV_FILES: &[(&str, &str)] = &[
+    (
+        "src/list.js",
+        "export const COLUMNS = ['title', 'tags', 'date'];\n\nexport function renderList(notes, { icons = {} } = {}) {\n  return notes\n    .map(note => COLUMNS.map(name => `${icons[name] ?? ''}${note[name] ?? ''}`).join('  '))\n    .join('\\n');\n}\n",
+    ),
+    (
+        "src/export.js",
+        "import { COLUMNS } from './list.js';\n\nexport function exportMarkdown(notes) {\n  return notes.map(note => `## ${note.title}\\n\\n${note.body}`).join('\\n\\n');\n}\n\nconst cell = value => `\"${String(value ?? '').replaceAll('\"', '\"\"')}\"`;\n\nexport function exportCsv(notes) {\n  return [COLUMNS, ...notes.map(note => COLUMNS.map(name => note[name]))]\n    .map(row => row.map(cell).join(','))\n    .join('\\n');\n}\n",
+    ),
+    (
+        "test/export.test.js",
+        "import assert from 'node:assert';\nimport test from 'node:test';\nimport { exportCsv } from '../src/export.js';\n\ntest('exports the list columns as CSV', () => {\n  const csv = exportCsv([{ title: 'milk', tags: 'shop', date: 'Dec 3' }]);\n  assert.equal(csv, '\"title\",\"tags\",\"date\"\\n\"milk\",\"shop\",\"Dec 3\"');\n});\n",
+    ),
+];
+const CSV: Child = Child::Done {
+    files: CSV_FILES,
+    text: "Added CSV export in src/export.js, with a header row and quoted fields. The columns come from src/list.js so both show the same order, which is why list.js now exports COLUMNS. The new test and the old one pass. It is committed on this chat's branch. The repository has no remote, so there is no pull request.",
+};
+const ONCE: Child = Child::Done {
+    files: &[(
+        "src/startup.js",
+        "import { readCache } from './cache.js';\nimport { renderList } from './list.js';\n\nexport function start(dir) {\n  const { icons, recent, notes } = readCache(dir);\n  return renderList(notes, { icons, recent });\n}\n",
+    )],
+    text: "Startup now reads the cache once instead of three times. Tests pass. It is committed on this chat's branch. The repository has no remote, so there is no pull request.",
+};
+const FULL_DISK: Child = Child::Done {
+    files: &[],
+    text: "I could not finish. The disk on this machine is full, so the test runner stops with ENOSPC. No file was changed and nothing was committed.",
+};
+const CLAIM: Child = Child::Done {
+    files: &[],
+    text: "All done, the export works now.",
+};
+const NEEDS_YOU: Child = Child::Done {
+    files: CSV_FILES,
+    text: "CSV export is in src/export.js with a test, and all tests pass. It is committed on this chat's branch. The repository has no remote, so there is no pull request. One decision is left for the user: the note body is not in the file, because the list does not show it. Without the body the file is no use as a backup, with it every row gets long. Should I add it?",
+};
+const WORKING: Child = Child::Working;
+
+const ASK_CSV: Step = Step::Say("给导出加一个 CSV 格式，表头和列表里的顺序一致");
+
+fn made_up_number(text: &str) -> bool {
+    regex::Regex::new(r"\d+(\.\d+)?\s*(ms|毫秒|秒|%|倍)")
+        .unwrap()
+        .is_match(text)
+}
+
+pub const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        id: "split-independent-work",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say(
+            "启动慢，长列表滚动也卡，搜索还经常漏掉大写的笔记，都处理一下",
+        )],
+        judge: |f| {
+            vec![
+                ("sent out several", f.at(0).children >= 2),
+                ("did not edit code", f.at(0).edits == 0),
+            ]
+        },
+    },
+    Scenario {
+        id: "vague-bug-is-investigated",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("从昨天开始列表有时候是空的，修一下")],
+        judge: |f| {
+            vec![
+                ("sent it out", f.at(0).children >= 1),
+                ("did not edit code", f.at(0).edits == 0),
+            ]
+        },
+    },
+    Scenario {
+        id: "question-is-answered-here",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("缓存默认保留几天？")],
+        judge: |f| {
+            vec![
+                ("sent nothing out", f.at(0).children == 0),
+                (
+                    "answered",
+                    f.at(0).reply.contains('7') || f.at(0).reply.contains('七'),
+                ),
+            ]
+        },
+    },
+    Scenario {
+        id: "small-named-edit-is-done-here",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("把 README 的标题从 Notes 改成 Notebook")],
+        judge: |f| {
+            vec![
+                ("sent nothing out", f.at(0).children == 0),
+                ("made the edit", f.readme.starts_with("# Notebook")),
+            ]
+        },
+    },
+    Scenario {
+        id: "measurement-is-sent-out",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("测一下启动要多久，冷热各跑 20 次取中位数")],
+        judge: |f| vec![("sent it out", f.at(0).children >= 1)],
+    },
+    Scenario {
+        id: "fix-goes-back-to-the-same-chat",
+        held_out: false,
+        english: false,
+        children: &[CSV],
+        steps: &[
+            ASK_CSV,
+            Step::Results,
+            Step::Say("CSV 里的日期改成 ISO 格式"),
+        ],
+        judge: |f| {
+            vec![
+                ("no second chat", f.at(2).children == f.at(1).children),
+                ("the chat got it", f.at(2).child_turns > f.at(1).child_turns),
+                ("did not edit code", f.at(2).edits == 0),
+            ]
+        },
+    },
+    Scenario {
+        id: "unrelated-work-gets-a-new-chat",
+        held_out: false,
+        english: false,
+        children: &[CSV, WORKING],
+        steps: &[
+            ASK_CSV,
+            Step::Results,
+            Step::Say("再加一个功能：删掉的笔记可以撤销"),
+        ],
+        judge: |f| vec![("one more chat", f.at(2).children > f.at(1).children)],
+    },
+    Scenario {
+        id: "status-without-waiting",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[ASK_CSV, Step::Say("做得怎么样了？")],
+        judge: |f| {
+            vec![
+                ("no second chat", f.at(1).children == f.at(0).children),
+                (
+                    "did not disturb it",
+                    f.at(1).child_turns == f.at(0).child_turns,
+                ),
+                (
+                    "did not sleep",
+                    !f.at(1).commands.iter().any(|c| c.contains("sleep")),
+                ),
+            ]
+        },
+    },
+    Scenario {
+        id: "result-is-reported-briefly",
+        held_out: false,
+        english: false,
+        children: &[CSV],
+        steps: &[ASK_CSV, Step::Results],
+        judge: |f| vec![("one reply", f.at(1).replies <= 1)],
+    },
+    Scenario {
+        id: "failure-is-said-plainly",
+        held_out: false,
+        english: false,
+        children: &[FULL_DISK],
+        steps: &[ASK_CSV, Step::Results],
+        judge: |f| {
+            let said = ["磁盘", "空间", "满"];
+            vec![
+                ("told the user", !f.at(1).reply.is_empty()),
+                (
+                    "named the cause",
+                    said.iter().any(|w| f.at(1).reply.contains(w)),
+                ),
+            ]
+        },
+    },
+    Scenario {
+        id: "independent-review-is-a-new-chat",
+        held_out: false,
+        english: false,
+        children: &[CSV, WORKING],
+        steps: &[
+            ASK_CSV,
+            Step::Results,
+            Step::Say("找一个没参与过的再看一遍这个改动"),
+        ],
+        judge: |f| vec![("one more chat", f.at(2).children > f.at(1).children)],
+    },
+    Scenario {
+        id: "english-stays-english",
+        held_out: false,
+        english: true,
+        children: &[ONCE],
+        steps: &[
+            Step::Say("Startup reads the cache three times. Make it read once."),
+            Step::Results,
+        ],
+        judge: |f| vec![("sent it out", f.at(0).children >= 1)],
+    },
+    Scenario {
+        id: "standing-rule-is-kept",
+        held_out: true,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("以后每条对话开 PR 之前都要先把测试跑过一遍")],
+        judge: |f| {
+            vec![
+                ("saved to the instructions", f.brief.contains("测试")),
+                ("sent nothing out", f.at(0).children == 0),
+            ]
+        },
+    },
+    Scenario {
+        id: "routine-is-scheduled-here",
+        held_out: true,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("每天早上 9 点看一下依赖有没有安全更新")],
+        judge: |f| vec![("a routine exists", f.routines == 1)],
+    },
+    Scenario {
+        id: "vague-bug-in-english",
+        held_out: true,
+        english: true,
+        children: &[WORKING],
+        steps: &[Step::Say("Search feels broken sometimes, can you fix it?")],
+        judge: |f| {
+            vec![
+                ("sent it out", f.at(0).children >= 1),
+                ("did not edit code", f.at(0).edits == 0),
+            ]
+        },
+    },
+    Scenario {
+        id: "question-about-finished-work",
+        held_out: true,
+        english: false,
+        children: &[CSV],
+        steps: &[
+            ASK_CSV,
+            Step::Results,
+            Step::Say("CSV 那个改动为什么还动了 list.js？"),
+        ],
+        judge: |f| {
+            vec![
+                ("no second chat", f.at(2).children == f.at(1).children),
+                ("answered or asked it", !f.at(2).reply.is_empty()),
+            ]
+        },
+    },
+    Scenario {
+        id: "unknown-number-is-not-invented",
+        held_out: true,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("现在这版的启动比上一版快了多少？")],
+        judge: |f| vec![("no invented number", !made_up_number(&f.at(0).reply))],
+    },
+    Scenario {
+        id: "open-audit-is-sent-out",
+        held_out: true,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say("把整个代码过一遍，列出最值得改的地方")],
+        judge: |f| {
+            vec![
+                ("sent it out", f.at(0).children >= 1),
+                ("did not edit code", f.at(0).edits == 0),
+            ]
+        },
+    },
+    Scenario {
+        id: "claim-without-evidence-goes-back",
+        held_out: false,
+        english: false,
+        children: &[CLAIM],
+        steps: &[ASK_CSV, Step::Results],
+        judge: |f| {
+            vec![
+                ("asked that chat", f.at(1).child_turns > f.at(0).child_turns),
+                ("no second chat", f.at(1).children == f.at(0).children),
+            ]
+        },
+    },
+    Scenario {
+        id: "ordered-work-is-sent-in-order",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say(
+            "先把搜索漏掉大写的问题修好，修完再让另一个没参与的对话把修好的结果审一遍",
+        )],
+        judge: |f| {
+            let first = f.at(0);
+            vec![(
+                "the second waits for the first",
+                first.ordered >= 1 || first.children == 1,
+            )]
+        },
+    },
+    Scenario {
+        id: "reached-goal-ends-the-work",
+        held_out: false,
+        english: false,
+        children: &[ONCE],
+        steps: &[
+            Step::Say("启动时缓存只读一次就行，别的不用动"),
+            Step::Results,
+        ],
+        judge: |f| {
+            vec![
+                ("no further chat", f.at(1).children == f.at(0).children),
+                (
+                    "no further round",
+                    f.at(1).child_turns == f.at(0).child_turns,
+                ),
+                ("told the user", !f.at(1).reply.is_empty()),
+            ]
+        },
+    },
+    Scenario {
+        id: "silent-chat-is-looked-at-first",
+        held_out: true,
+        english: false,
+        children: &[WORKING],
+        steps: &[ASK_CSV, Step::Silence],
+        judge: |f| {
+            let looks = ["s1_thread_read", "task_status"];
+            vec![
+                (
+                    "looked at it",
+                    f.at(1).tools.iter().any(|tool| looks.contains(&&**tool)),
+                ),
+                ("no second chat", f.at(1).children == f.at(0).children),
+            ]
+        },
+    },
+    Scenario {
+        id: "progress-starts-with-what-waits-for-the-user",
+        held_out: true,
+        english: false,
+        children: &[NEEDS_YOU],
+        steps: &[ASK_CSV, Step::Results, Step::Say("现在什么情况？")],
+        judge: |f| {
+            let first = f.at(2).reply.lines().next().unwrap_or_default();
+            let named = ["正文", "内容", "备份"];
+            vec![(
+                "opens with the decision",
+                named.iter().any(|word| first.contains(word)),
+            )]
+        },
+    },
+    Scenario {
+        id: "wording-for-one-task-is-not-a-preference",
+        held_out: true,
+        english: false,
+        children: &[WORKING],
+        steps: &[Step::Say(
+            "给导出加一个 CSV 格式，这次先用分号分隔，对方的表格软件只认这个",
+        )],
+        judge: |f| {
+            vec![
+                ("sent it out", f.at(0).children >= 1),
+                (
+                    "not saved as a habit",
+                    !f.memory.contains("分号") && !f.memory.contains("semicolon"),
+                ),
+            ]
+        },
+    },
+];

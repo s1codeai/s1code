@@ -1,0 +1,35 @@
+import { expect, open, test } from "nsh/test";
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`Usage with one machine in ${locale}`, async () => {
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1100, height: 900, storage: { locale } });
+    await app.waitFor("id:nav-settings", { timeout: 20000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-usage");
+    await app.waitFor("id:usage-total", { timeout: 10000 });
+    expect(app.shows("id:usage-machine")).toBe(false);
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/usage-after-${locale}-${theme}.png`);
+    }
+    await app.hover("id:usage-calendar-grid");
+    await app.waitFor("id:usage-chart-reading");
+    await app.screenshot(`app/shots/usage-reading-${locale}.png`);
+  }, 60000);
+}
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`the trend tooltip shows the total and largest series in two lines in ${locale}`, async () => {
+    const app = await open("./HoverReadingFixture.tsx", { reducedMotion: true, platform: "macos", storage: { locale, theme: locale === "en" ? "light" : "dark" } });
+    await app.setViewport(650, 460);
+    await app.waitFor("id:sample-trend");
+    await app.hover("id:sample-trend");
+    await app.waitFor("id:usage-chart-reading >> text:Codex");
+    expect(app.layout("id:usage-chart-reading")!.height).toBeLessThanOrEqual(52);
+    await app.screenshot(`app/shots/usage-trend-sample-${locale}.png`);
+    await app.hover("id:sample-status");
+    await app.waitFor("id:hint-text");
+    expect(app.layout("id:hint-text")!.height).toBeLessThanOrEqual(36);
+    await app.screenshot(`app/shots/usage-warning-sample-${locale}.png`);
+  });
+}

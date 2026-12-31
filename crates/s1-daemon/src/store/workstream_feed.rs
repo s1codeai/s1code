@@ -1,0 +1,417 @@
+use std::collections::HashMap;
+
+use s1_protocol::ids::PostId;
+use s1_protocol::workstream::feed::{
+    Lesson, PostContext, PostKind, PostOption, Vote, WorkstreamFeed, WorkstreamPost,
+};
+
+use super::workstream_lessons::LessonState;
+use super::workstreams::{advance, revision};
+use super::*;
+
+pub(crate) struct NewPost<'a> {
+    pub thread: &'a ThreadId,
+    pub kind: PostKind,
+    pub title: &'a str,
+    pub body: Option<&'a str>,
+    pub files: &'a [String],
+    pub pull_request: Option<&'a str>,
+    pub options: &'a [PostOption],
+    pub context: &'a PostContext,
+    pub day: &'a str,
+}
+
+#[derive(Default)]
+pub(crate) struct PostChange<'a> {
+    pub title: Option<&'a str>,
+    pub body: Option<&'a str>,
+    pub files: Option<&'a [String]>,
+    pub pull_request: Option<&'a str>,
+}
+
+pub(crate) struct StoredPost {
+    pub post: WorkstreamPost,
+    pub files: Vec<String>,
+    pub said: Vec<String>,
+}
+
+const POST: &str = "SELECT post_id, thread_id, kind, title, body, files, pull_request, options,
+    answered, created_at, at, context, stepped, step_thread_id, vote, lesson, told, lesson_state,
+    (SELECT count(*) FROM workstream_posts l
+     WHERE l.workstream_id = p.workstream_id AND l.lesson = p.lesson) FROM workstream_posts p";
+
+fn read_post(r: &Row<'_>) -> rusqlite::Result<StoredPost> {
+    Ok(StoredPost {
+        files: r.json(5)?,
+        said: Vec::new(),
+        post: WorkstreamPost {
+            post_id: r.id(0)?,
+            thread_id: r.id(1)?,
+            kind: r.parsed(2, PostKind::parse)?,
+            title: r.get(3)?,
+            body: r.get(4)?,
+            files: Vec::new(),
+            pull_request: r.get(6)?,
+            options: r.json(7)?,
+            answered: r.get(8)?,
+            created_at: r.get(9)?,
+            at: r.get(10)?,
+            context: r.json(11)?,
+            stepped: r.get(12)?,
+            step_thread: r.id_opt(13)?,
+            vote: r.parsed_opt(14, Vote::parse)?,
+            lesson: read_lesson(r)?,
+            learning: r.parsed_opt(17, LessonState::parse)? == Some(LessonState::Pending),
+        },
+    })
+}
+
+fn read_lesson(r: &Row<'_>) -> rusqlite::Result<Option<Lesson>> {
+    let text: Option<String> = r.get(15)?;
+    Ok(match text {
+        Some(text) => Some(Lesson {
+            text,
+            told: r.get(16)?,
+            posts: r.get(18)?,
+        }),
+        None => None,
+    })
+}
+
+fn with_words(conn: &Connection, mut posts: Vec<StoredPost>) -> StoreResult<Vec<StoredPost>> {
+    let wanted: Vec<&str> = posts.iter().map(|p| p.post.post_id.as_str()).collect();
+    let rows: Vec<(PostId, String)> = row::list(
+        conn,
+        "SELECT post_id, text FROM workstream_replies
+         WHERE post_id IN (SELECT value FROM json_each(?1)) ORDER BY reply_id",
+        [serde_json::to_string(&wanted)?],
+        |r| Ok((r.id(0)?, r.get(1)?)),
+    )?;
+    let mut said: HashMap<PostId, Vec<String>> = HashMap::new();
+    for (post, text) in rows {
+        said.entry(post).or_default().push(text);
+    }
+    for stored in &mut posts {
+        stored.said = said.remove(&stored.post.post_id).unwrap_or_default();
+    }
+    Ok(posts)
+}
+
+impl Store {
+    pub(crate) fn open_asks(&self, project: &ThreadId) -> StoreResult<Vec<StoredPost>> {
+        row::list(
+            &self.conn.locked(),
+            &format!(
+                "{POST} WHERE workstream_id = ?1 AND kind = 'ask' AND NOT answered ORDER BY at"
+            ),
+            [project.as_str()],
+            read_post,
+        )
+    }
+
+    pub(crate) fn add_post(
+        &self,
+        project: &ThreadId,
+        new: &NewPost<'_>,
+        at: Timestamp,
+    ) -> StoreResult<PostId> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let id = PostId::new();
+        tx.execute(
+            "INSERT INTO workstream_posts(post_id, workstream_id, thread_id, kind, title, body,
+                files, pull_request, options, context, day, created_at, at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+            params![
+                id.as_str(),
+                project.as_str(),
+                new.thread.as_str(),
+                new.kind.as_str(),
+                new.title,
+                new.body,
+                serde_json::to_string(new.files)?,
+                new.pull_request,
+                serde_json::to_string(new.options)?,
+                serde_json::to_string(new.context)?,
+                new.day,
+                at,
+            ],
+        )?;
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub(crate) fn change_post(
+        &self,
+        project: &ThreadId,
+        post: &PostId,
+        change: &PostChange<'_>,
+        moved: Option<(&str, Timestamp)>,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE workstream_posts SET title = COALESCE(?3, title),
+                body = CASE WHEN ?4 IS NULL THEN body ELSE NULLIF(?4, '') END,
+                files = COALESCE(?5, files), pull_request = COALESCE(?6, pull_request),
+                day = COALESCE(?7, day), at = COALESCE(?8, at)
+             WHERE workstream_id = ?1 AND post_id = ?2",
+            params![
+                project.as_str(),
+                post.as_str(),
+                change.title,
+                change.body,
+                change.files.map(serde_json::to_string).transpose()?,
+                change.pull_request,
+                moved.map(|(day, _)| day),
+                moved.map(|(_, at)| at),
+            ],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("post"));
+        }
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn remove_post(&self, project: &ThreadId, post: &PostId) -> StoreResult<()> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM workstream_posts WHERE workstream_id = ?1 AND post_id = ?2",
+            params![project.as_str(), post.as_str()],
+        )?;
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn post(&self, project: &ThreadId, post: &PostId) -> StoreResult<StoredPost> {
+        let conn = self.conn.locked();
+        let found = row::list(
+            &conn,
+            &format!("{POST} WHERE workstream_id = ?1 AND post_id = ?2"),
+            params![project.as_str(), post.as_str()],
+            read_post,
+        )?;
+        with_words(&conn, found)?
+            .pop()
+            .ok_or(StoreError::NotFound("post"))
+    }
+
+    pub(crate) fn latest_post_of(&self, thread: &ThreadId) -> StoreResult<Option<StoredPost>> {
+        let conn = self.conn.locked();
+        let found = row::list(
+            &conn,
+            &format!("{POST} WHERE thread_id = ?1 ORDER BY at DESC, rowid DESC LIMIT 1"),
+            [thread.as_str()],
+            read_post,
+        )?;
+        Ok(with_words(&conn, found)?.pop())
+    }
+
+    pub(crate) fn newest_posts(
+        &self,
+        project: &ThreadId,
+        limit: u32,
+    ) -> StoreResult<Vec<StoredPost>> {
+        let conn = self.conn.locked();
+        let posts = row::list(
+            &conn,
+            &format!(
+                "{POST} WHERE workstream_id = ?1 AND kind <> 'ask'
+                 ORDER BY at DESC, rowid DESC LIMIT ?2"
+            ),
+            params![project.as_str(), limit],
+            read_post,
+        )?;
+        with_words(&conn, posts)
+    }
+
+    pub(crate) fn feed_head(&self, project: &ThreadId) -> StoreResult<WorkstreamFeed> {
+        let conn = self.conn.locked();
+        let (seen_at, started_at) = conn.query_row(
+            "SELECT seen_at, created_at FROM workstreams JOIN threads USING(thread_id)
+             WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(WorkstreamFeed {
+            revision: revision(&conn, project)?,
+            seen_at,
+            started_at,
+            ..Default::default()
+        })
+    }
+
+    pub(crate) fn titles_on(&self, project: &ThreadId, day: &str) -> StoreResult<Vec<String>> {
+        row::list(
+            &self.conn.locked(),
+            "SELECT title FROM workstream_posts
+             WHERE workstream_id = ?1 AND day = ?2 AND kind <> 'ask' ORDER BY at, rowid",
+            params![project.as_str(), day],
+            |r| r.get(0),
+        )
+    }
+
+    pub(crate) fn take_step(
+        &self,
+        project: &ThreadId,
+        post: &PostId,
+        chat: Option<&ThreadId>,
+    ) -> StoreResult<()> {
+        let conn = self.conn.locked();
+        conn.execute(
+            "UPDATE workstream_posts SET stepped = 1, step_thread_id = ?3
+             WHERE workstream_id = ?1 AND post_id = ?2",
+            params![project.as_str(), post.as_str(), chat.map(ThreadId::as_str)],
+        )?;
+        advance(&conn, project)?;
+        Ok(())
+    }
+
+    pub(crate) fn see_feed(&self, project: &ThreadId, at: Timestamp) -> StoreResult<bool> {
+        Ok(self.conn.locked().execute(
+            "UPDATE workstreams SET seen_at = ?2 WHERE thread_id = ?1 AND seen_at < ?2",
+            params![project.as_str(), at],
+        )? > 0)
+    }
+
+    pub(crate) fn add_reply(
+        &self,
+        project: &ThreadId,
+        post: &PostId,
+        text: &str,
+        day: &str,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO workstream_replies(post_id, text, at) VALUES(?1, ?2, ?3)",
+            params![post.as_str(), text, at],
+        )?;
+        tx.execute(
+            "UPDATE workstream_posts SET answered = 1,
+                day = iif(kind = 'ask', ?2, day), at = iif(kind = 'ask', ?3, at)
+             WHERE post_id = ?1 AND kind IN ('ask', 'idea') AND NOT answered",
+            params![post.as_str(), day, at],
+        )?;
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn threads_awaiting_an_end(&self) -> StoreResult<Vec<ThreadId>> {
+        row::ids(
+            &self.conn.locked(),
+            "SELECT DISTINCT thread_id FROM workstream_runs JOIN workstream_routines USING(routine_id)
+             WHERE status = 'running' AND thread_id IS NOT NULL",
+            [],
+        )
+    }
+
+    pub(crate) fn summed_on(&self, project: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT summed_on FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn mark_summed(&self, project: &ThreadId, day: &str) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE workstreams SET summed_on = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), day],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn tidied_on(&self, project: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT tidied_on FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn mark_tidied(&self, project: &ThreadId, day: &str) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE workstreams SET tidied_on = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), day],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use s1_protocol::workstream::{Workstream, WorkstreamLook};
+
+    use super::*;
+    use crate::store::fixtures::new_thread;
+
+    pub(in crate::store) fn project(store: &Store) -> ThreadId {
+        let repo = store.create_project("/tmp/repo", "repo", None, 0).unwrap();
+        let thread = store
+            .create_thread(new_thread(repo.project_id), 0)
+            .unwrap()
+            .thread_id;
+        let stream = Workstream::new(WorkstreamLook::default(), PermissionMode::Auto);
+        super::super::workstreams::write(&store.conn.locked(), &thread, &stream).unwrap();
+        thread
+    }
+
+    pub(in crate::store) fn post(
+        store: &Store,
+        project: &ThreadId,
+        kind: PostKind,
+        at: Timestamp,
+    ) -> PostId {
+        let new = NewPost {
+            thread: project,
+            kind,
+            title: "A result",
+            body: None,
+            files: &[],
+            pull_request: None,
+            options: &[],
+            context: &PostContext::default(),
+            day: "2026-12-30",
+        };
+        store.add_post(project, &new, at).unwrap()
+    }
+
+    #[test]
+    fn questions_stay_out_of_the_stream_and_the_unread_count() {
+        let store = Store::open_in_memory().unwrap();
+        let project = project(&store);
+        let old = post(&store, &project, PostKind::Update, 1);
+        let asked = post(&store, &project, PostKind::Ask, 2);
+        let new = post(&store, &project, PostKind::Idea, 3);
+        let ids = |posts: Vec<StoredPost>| -> Vec<PostId> {
+            posts.into_iter().map(|p| p.post.post_id).collect()
+        };
+        assert_eq!(
+            ids(store.newest_posts(&project, 1).unwrap()),
+            std::slice::from_ref(&new)
+        );
+        assert_eq!(ids(store.newest_posts(&project, 9).unwrap()), [new, old]);
+        assert_eq!(
+            ids(store.open_asks(&project).unwrap()),
+            std::slice::from_ref(&asked)
+        );
+        let unread = || store.thread(&project).unwrap().workstream.unwrap().unread;
+        assert_eq!(unread(), 2);
+        assert_eq!(store.titles_on(&project, "2026-12-30").unwrap().len(), 2);
+
+        store
+            .add_reply(&project, &asked, "Yes", "2026-12-30", 4)
+            .unwrap();
+        assert!(store.open_asks(&project).unwrap().is_empty());
+        assert_eq!(unread(), 2);
+        assert_eq!(store.post(&project, &asked).unwrap().said, ["Yes"]);
+    }
+}

@@ -1,0 +1,12 @@
+ObjC.import("AppKit");
+ObjC.import("CoreGraphics");
+function run() {
+  const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)));
+  const ids = [];
+  for (const win of windows) {
+    if (win.kCGWindowLayer !== 0) continue;
+    const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(win.kCGWindowOwnerPID);
+    if (app && !app.isNil()) ids.push(ObjC.unwrap(app.bundleIdentifier));
+  }
+  return ids.join("\n");
+}

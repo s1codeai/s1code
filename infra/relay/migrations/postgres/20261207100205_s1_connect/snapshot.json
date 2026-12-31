@@ -1,0 +1,1189 @@
+{
+  "type": "base",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "08c4039a-1ccc-431b-8625-d0bf41588486",
+  "prevIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_account_deletions"
+      ],
+      "writes": [
+        "s|tbl|public.relay_account_deletions",
+        "n|tbl|public.relay_account_deletions",
+        "e|tbl|public.relay_account_deletions",
+        "n|rel|public.relay_account_deletions",
+        "n|type|public.relay_account_deletions",
+        "n|rel|public.relay_account_deletions_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_dpop_proofs"
+      ],
+      "writes": [
+        "s|tbl|public.relay_dpop_proofs",
+        "n|tbl|public.relay_dpop_proofs",
+        "e|tbl|public.relay_dpop_proofs",
+        "n|rel|public.relay_dpop_proofs",
+        "n|type|public.relay_dpop_proofs",
+        "n|rel|public.relay_dpop_proofs_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_environment_credentials"
+      ],
+      "writes": [
+        "s|tbl|public.relay_environment_credentials",
+        "n|tbl|public.relay_environment_credentials",
+        "e|tbl|public.relay_environment_credentials",
+        "n|rel|public.relay_environment_credentials",
+        "n|type|public.relay_environment_credentials",
+        "n|rel|public.relay_environment_credentials_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_environment_links"
+      ],
+      "writes": [
+        "s|tbl|public.relay_environment_links",
+        "n|tbl|public.relay_environment_links",
+        "e|tbl|public.relay_environment_links",
+        "n|rel|public.relay_environment_links",
+        "n|type|public.relay_environment_links",
+        "n|rel|public.relay_environment_links_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_managed_endpoint_allocations"
+      ],
+      "writes": [
+        "s|tbl|public.relay_managed_endpoint_allocations",
+        "n|tbl|public.relay_managed_endpoint_allocations",
+        "e|tbl|public.relay_managed_endpoint_allocations",
+        "n|rel|public.relay_managed_endpoint_allocations",
+        "n|type|public.relay_managed_endpoint_allocations",
+        "n|rel|public.relay_managed_endpoint_allocations_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_managed_tunnel_limits"
+      ],
+      "writes": [
+        "s|tbl|public.relay_managed_tunnel_limits",
+        "n|tbl|public.relay_managed_tunnel_limits",
+        "e|tbl|public.relay_managed_tunnel_limits",
+        "n|rel|public.relay_managed_tunnel_limits",
+        "n|type|public.relay_managed_tunnel_limits",
+        "n|rel|public.relay_managed_tunnel_limits_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "relay_upstream_api_pauses"
+      ],
+      "writes": [
+        "s|tbl|public.relay_upstream_api_pauses",
+        "n|tbl|public.relay_upstream_api_pauses",
+        "e|tbl|public.relay_upstream_api_pauses",
+        "n|rel|public.relay_upstream_api_pauses",
+        "n|type|public.relay_upstream_api_pauses",
+        "n|rel|public.relay_upstream_api_pauses_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_account_deletions",
+        "idx_relay_account_deletions_pending"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_account_deletions_pending",
+        "n|idx|public.idx_relay_account_deletions_pending",
+        "e|idx|public.idx_relay_account_deletions_pending",
+        "n|rel|public.idx_relay_account_deletions_pending"
+      ],
+      "reads": [
+        "n|tbl|public.relay_account_deletions",
+        "n|sch|public",
+        "n|col|public.relay_account_deletions.attempts",
+        "n|col|public.relay_account_deletions.requested_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_environment_credentials",
+        "idx_relay_environment_credentials_hash"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_environment_credentials_hash",
+        "n|idx|public.idx_relay_environment_credentials_hash",
+        "e|idx|public.idx_relay_environment_credentials_hash",
+        "n|rel|public.idx_relay_environment_credentials_hash"
+      ],
+      "reads": [
+        "n|tbl|public.relay_environment_credentials",
+        "n|sch|public",
+        "n|col|public.relay_environment_credentials.credential_hash"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_environment_credentials",
+        "idx_relay_environment_credentials_environment_key"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_environment_credentials_environment_key",
+        "n|idx|public.idx_relay_environment_credentials_environment_key",
+        "e|idx|public.idx_relay_environment_credentials_environment_key",
+        "n|rel|public.idx_relay_environment_credentials_environment_key"
+      ],
+      "reads": [
+        "n|tbl|public.relay_environment_credentials",
+        "n|sch|public",
+        "n|col|public.relay_environment_credentials.environment_id",
+        "n|col|public.relay_environment_credentials.environment_public_key",
+        "n|col|public.relay_environment_credentials.revoked_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_environment_links",
+        "idx_relay_environment_links_environment"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_environment_links_environment",
+        "n|idx|public.idx_relay_environment_links_environment",
+        "e|idx|public.idx_relay_environment_links_environment",
+        "n|rel|public.idx_relay_environment_links_environment"
+      ],
+      "reads": [
+        "n|tbl|public.relay_environment_links",
+        "n|sch|public",
+        "n|col|public.relay_environment_links.environment_id",
+        "n|col|public.relay_environment_links.revoked_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_managed_endpoint_allocations",
+        "idx_relay_managed_endpoint_allocations_hostname"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_managed_endpoint_allocations_hostname",
+        "n|idx|public.idx_relay_managed_endpoint_allocations_hostname",
+        "e|idx|public.idx_relay_managed_endpoint_allocations_hostname",
+        "n|rel|public.idx_relay_managed_endpoint_allocations_hostname"
+      ],
+      "reads": [
+        "n|tbl|public.relay_managed_endpoint_allocations",
+        "n|sch|public",
+        "n|col|public.relay_managed_endpoint_allocations.hostname"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_managed_endpoint_allocations",
+        "idx_relay_managed_endpoint_allocations_tunnel_name"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_managed_endpoint_allocations_tunnel_name",
+        "n|idx|public.idx_relay_managed_endpoint_allocations_tunnel_name",
+        "e|idx|public.idx_relay_managed_endpoint_allocations_tunnel_name",
+        "n|rel|public.idx_relay_managed_endpoint_allocations_tunnel_name"
+      ],
+      "reads": [
+        "n|tbl|public.relay_managed_endpoint_allocations",
+        "n|sch|public",
+        "n|col|public.relay_managed_endpoint_allocations.tunnel_name"
+      ]
+    }
+  ],
+  "ddl": [
+    {
+      "schema": "public",
+      "name": "relay_account_deletions",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "relay_dpop_proofs",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "relay_environment_credentials",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "relay_environment_links",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "relay_managed_endpoint_allocations",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "relay_managed_tunnel_limits",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "relay_upstream_api_pauses",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "user_id",
+      "type": "varchar(255)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "requested_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "attempts",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "completed_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "notify_email",
+      "type": "varchar(320)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "notify_failed_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_dpop_proofs",
+      "name": "thumbprint",
+      "type": "varchar(128)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_dpop_proofs",
+      "name": "jti",
+      "type": "varchar(255)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_dpop_proofs",
+      "name": "iat",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_dpop_proofs",
+      "name": "expires_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_dpop_proofs",
+      "name": "created_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "credential_id",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "environment_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "environment_public_key",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "credential_hash",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "revoked_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "created_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "updated_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "user_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "environment_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "environment_label",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'S1 Environment'",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "environment_public_key",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "endpoint_http_base_url",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "endpoint_ws_base_url",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "endpoint_provider_kind",
+      "type": "varchar(32)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "managed_tunnels_enabled",
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "created_by_device_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "revoked_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "created_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "updated_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "user_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "environment_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "hostname",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "tunnel_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "tunnel_name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "dns_record_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "ready_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "recovery_enabled_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "recovery_environment_public_key",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "tunnel_released_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "origin",
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "generation",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "created_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "updated_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_tunnel_limits",
+      "name": "user_id",
+      "type": "varchar(191)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_tunnel_limits",
+      "name": "max_tunnels",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_tunnel_limits",
+      "name": "created_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_tunnel_limits",
+      "name": "updated_at",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_upstream_api_pauses",
+      "name": "api",
+      "type": "varchar(64)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_upstream_api_pauses",
+      "name": "paused_until_ms",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "idx_relay_account_deletions_pending",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "attempts",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "requested_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"completed_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "idx_relay_environment_credentials_hash",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "credential_hash",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "idx_relay_environment_credentials_environment_key",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "environment_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "environment_public_key",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "revoked_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "idx_relay_environment_links_environment",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "environment_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "revoked_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "idx_relay_managed_endpoint_allocations_hostname",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "hostname",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "idx_relay_managed_endpoint_allocations_tunnel_name",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "tunnel_name",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "relay_dpop_proofs",
+      "name": "relay_dpop_proofs_pkey",
+      "columns": [
+        "thumbprint",
+        "jti"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_links",
+      "name": "relay_environment_links_pkey",
+      "columns": [
+        "user_id",
+        "environment_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_endpoint_allocations",
+      "name": "relay_managed_endpoint_allocations_pkey",
+      "columns": [
+        "user_id",
+        "environment_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "relay_account_deletions",
+      "name": "relay_account_deletions_pkey",
+      "columns": [
+        "user_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "relay_environment_credentials",
+      "name": "relay_environment_credentials_pkey",
+      "columns": [
+        "credential_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "relay_managed_tunnel_limits",
+      "name": "relay_managed_tunnel_limits_pkey",
+      "columns": [
+        "user_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "relay_upstream_api_pauses",
+      "name": "relay_upstream_api_pauses_pkey",
+      "columns": [
+        "api"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    }
+  ]
+}

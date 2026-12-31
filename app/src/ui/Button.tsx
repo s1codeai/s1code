@@ -1,0 +1,147 @@
+import { View, type JSX, type ViewRef } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
+import { Kbd } from "./Kbd";
+import { turn, Spinner, Swap } from "./motion";
+import { isNarrow } from "./layout";
+import { failureSlot, pressing } from "./failure";
+import { besideIcon, control, corner, rowSlot, type ControlSize } from "./control";
+import { classes, focusRing, pressScale, type Tone } from "./styles";
+import { Tip } from "./Tip";
+import { Txt } from "./Txt";
+
+export type ButtonVariant = "solid" | "ghost" | "outline" | "dangerOutline" | "danger" | "update";
+
+export type ButtonProps = {
+  label: string;
+  labels?: readonly string[];
+  variant?: ButtonVariant;
+  size?: ControlSize;
+  icon?: IconName;
+  trailing?: JSX.Element;
+  keys?: string;
+  wrap?: boolean;
+  fill?: boolean;
+  steady?: boolean;
+  disabled?: boolean;
+  selected?: boolean;
+  busy?: boolean;
+  failed?: string;
+  round?: boolean;
+  quiet?: "3" | "4";
+  turned?: boolean;
+  opensPopup?: boolean;
+  buttonRef?: (button: ViewRef) => void;
+  testID?: string;
+  accessibilityLabel?: string;
+  tooltip?: JSX.Element;
+  onPress?: () => void;
+};
+
+const looks: Record<ButtonVariant, string> = {
+  solid: "bg-ink hover:opacity-90",
+  update: "bg-update-fill hover:opacity-90",
+  dangerOutline: "border border-destructive/25 bg-raised hover:bg-destructive/10",
+  danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95",
+  ghost: "hover:bg-surface-2 selected:bg-surface-3",
+  outline: "border border-line-2 bg-raised hover:bg-surface-2 selected:bg-surface-3",
+};
+
+const failedLook = "bg-destructive/10 hover:bg-destructive/15";
+
+export function Button(props: ButtonProps) {
+  const variant = () => props.variant ?? "ghost";
+  const filled = () => variant() === "solid" || variant() === "danger" || variant() === "update";
+  const row = rowSlot();
+  const height = () => row.height(props.size);
+  const small = () => height() === 24;
+  const slot = failureSlot();
+  const reason = () => props.failed ?? slot.text();
+  const overlaid = () => props.busy === true && !icon();
+  const failed = () => reason() !== undefined && props.busy !== true;
+  const locked = () => props.labels !== undefined;
+  const icon = () => failed() && (props.icon !== undefined || !locked()) ? "alert-circle" : props.icon;
+  const tone = (): Tone => {
+    if (failed() || variant() === "dangerOutline") return "destructive";
+    if (variant() === "update") return "on-material";
+    return filled() ? "on-ink" : props.quiet ?? "2";
+  };
+  const pad = () => {
+    const spec = control[height()];
+    if (icon()) return spec.iconPad;
+    return props.trailing ? spec.trailPad : spec.pad;
+  };
+  const colored = () => filled() || failed() || variant() === "dangerOutline";
+  const iconTone = (): Tone => colored() ? tone() : props.quiet ?? "3";
+  const face = () => (
+    <>
+      <If when={icon()}>
+        {(name) => (
+          <Swap value={props.busy ? "busy" : name()}>
+            <If when={!props.busy} else={<Spinner size={besideIcon[height()]} tone={iconTone()} />}>
+              <View class={turn} classList={{ "rotate-90": props.turned === true }}>
+                <Icon name={name()} size={besideIcon[height()]} tone={iconTone()} hoverTone={colored() ? undefined : "1"} />
+              </View>
+            </If>
+          </Swap>
+        )}
+      </If>
+      <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
+        <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
+          <Txt shrink={props.wrap} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
+            tone={tone()} hoverTone={colored() ? undefined : "1"}>
+            {props.label}
+          </Txt>
+        </View>
+        <If when={overlaid()}>
+          <View class="absolute inset-0 items-center justify-center">
+            <Spinner tone={iconTone()} />
+          </View>
+        </If>
+      </View>
+    </>
+  );
+  return (
+    <BaseButton
+      testID={props.testID}
+      disabled={props.disabled}
+      selected={props.selected}
+      busy={props.busy}
+      expanded={props.turned}
+      ref={props.buttonRef}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityDescription={reason()}
+      tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
+      hitSlop={isNarrow() ? 8 : 0}
+      onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
+      class={classes("group flex-row items-center justify-center gap-1.5", !props.steady && "disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], pad(), props.round ? corner.round : control[height()].corner)}
+      classList={{
+        [`${control[28].height} shrink-0`]: !props.wrap && !small(),
+        [`${control[24].height} shrink-0`]: !props.wrap && small(),
+        "min-w-0 flex-1": props.fill === true,
+        [`${control[28].min} min-w-0 max-w-full shrink py-1 text-center`]: props.wrap === true,
+      }}
+    >
+      <If when={props.labels} else={face()}>
+        {(labels) => (
+          <View class="items-center">
+            <View class="flex-row items-center justify-center gap-1.5">{face()}</View>
+            <Each of={labels()}>
+              {(label) => (
+                <View class="h-0 flex-row gap-1.5 overflow-hidden opacity-0" importantForAccessibility="no-hide-descendants">
+                  <If when={icon()}><View style={{ width: besideIcon[height()] }} /></If>
+                  <Txt size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
+                </View>
+              )}
+            </Each>
+          </View>
+        )}
+      </If>
+      {props.trailing}
+      <If when={isNarrow() ? undefined : props.keys}>
+        {(keys) => <View class="pl-0.5" classList={{ "-mr-2": !small(), "-mr-1.5": small() }}><Kbd keys={keys()} tone={filled() ? "on-ink" : "default"} /></View>}
+      </If>
+    </BaseButton>
+  );
+}

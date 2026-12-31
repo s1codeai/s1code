@@ -1,0 +1,464 @@
+use s1_protocol::context::{ContextRecord, named_references, truncate_utf16};
+use s1_protocol::ids::{ClientMsgId, PostId, ThreadId};
+use s1_protocol::item::{ItemBody, SystemCode};
+use s1_protocol::model::{PendingRequestKind, ThreadStatus, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::ops::MessageSendParams;
+use s1_protocol::workstream::feed::{
+    BODY_CHARS, DETAIL_CHARS, FEED_MOST, FeedNeed, FeedParams, NeedKind, OPTION_CHARS, POST_FILES,
+    POST_OPTIONS, PostContext, PostEdit, PostEditParams, PostFile, PostKind, PostOption, PostStep,
+    REPLY_CHARS, WorkstreamFeed, WorkstreamPost, bounded, headline,
+};
+use s1_protocol::workstream::folder::MEMORY_INDEX;
+use s1_protocol::workstream::{WorkstreamChatParams, WorkstreamRefusal};
+use s1_protocol::{ErrorCode, RpcError};
+
+use super::folder::{Folder, publish, refused};
+use super::{clock, learn, memory, outside};
+use crate::engine::Engine;
+use crate::store::{NewPost, PostChange, QueuedMessage, StoreResult, StoredPost};
+
+const SAME_WINDOW_MS: i64 = 3 * 60 * 60 * 1_000;
+
+pub(crate) struct Draft {
+    pub kind: PostKind,
+    pub title: String,
+    pub body: Option<String>,
+    pub files: Vec<String>,
+    pub pull_request: Option<String>,
+    pub options: Vec<PostOption>,
+    pub context: PostContext,
+}
+
+fn body(text: Option<&str>) -> Result<Option<String>, RpcError> {
+    match text.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(text) => bounded(text, BODY_CHARS)
+            .map(Some)
+            .ok_or_else(|| refused(WorkstreamRefusal::PostBody)),
+    }
+}
+
+fn checked_options(options: &[PostOption]) -> Result<Vec<PostOption>, RpcError> {
+    if options.len() > POST_OPTIONS {
+        return Err(refused(WorkstreamRefusal::PostOptions));
+    }
+    options
+        .iter()
+        .map(|option| {
+            let label = bounded(&option.label, OPTION_CHARS)?;
+            let detail = option.detail.as_deref().map(str::trim).unwrap_or_default();
+            if detail.is_empty() {
+                return Some(PostOption {
+                    label,
+                    detail: None,
+                });
+            }
+            bounded(detail, DETAIL_CHARS).map(|detail| PostOption {
+                label,
+                detail: Some(detail),
+            })
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(|| refused(WorkstreamRefusal::PostOptions))
+}
+
+pub(crate) fn add(
+    engine: &Engine,
+    project: &ThreadId,
+    author: &ThreadId,
+    draft: &Draft,
+) -> Result<PostId, RpcError> {
+    let title = headline(&draft.title).ok_or_else(|| refused(WorkstreamRefusal::PostTitle))?;
+    let body = body(draft.body.as_deref())?;
+    let options = checked_options(&draft.options)?;
+    if draft.files.len() > POST_FILES {
+        return Err(refused(WorkstreamRefusal::PostFiles));
+    }
+    let at = now_ms();
+    let day = clock::day_of(at);
+    if draft.kind == PostKind::Update
+        && author != project
+        && let Some(last) = engine.store().latest_post_of(author)?
+        && last.post.kind == PostKind::Update
+        && last.said.is_empty()
+        && at - last.post.at < SAME_WINDOW_MS
+    {
+        engine.store().change_post(
+            project,
+            &last.post.post_id,
+            &PostChange {
+                title: Some(&title),
+                body: Some(body.as_deref().unwrap_or_default()),
+                files: (!draft.files.is_empty()).then_some(&draft.files),
+                pull_request: draft.pull_request.as_deref(),
+            },
+            Some((&day, at)),
+        )?;
+        publish(engine, project)?;
+        return Ok(last.post.post_id);
+    }
+    let post = engine.store().add_post(
+        project,
+        &NewPost {
+            thread: author,
+            kind: draft.kind,
+            title: &title,
+            body: body.as_deref(),
+            files: &draft.files,
+            pull_request: draft.pull_request.as_deref(),
+            options: &options,
+            context: &draft.context,
+            day: &day,
+        },
+        at,
+    )?;
+    publish(engine, project)?;
+    Ok(post)
+}
+
+pub(crate) struct Revision {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub files: Option<Vec<String>>,
+    pub pull_request: Option<String>,
+}
+
+pub(crate) fn revise(
+    engine: &Engine,
+    project: &ThreadId,
+    author: &ThreadId,
+    post: &PostId,
+    change: &Revision,
+) -> Result<(), RpcError> {
+    own(engine, project, author, post)?;
+    let title = match &change.title {
+        Some(title) => Some(headline(title).ok_or_else(|| refused(WorkstreamRefusal::PostTitle))?),
+        None => None,
+    };
+    let text = body(change.body.as_deref())?;
+    if change
+        .files
+        .as_ref()
+        .is_some_and(|files| files.len() > POST_FILES)
+    {
+        return Err(refused(WorkstreamRefusal::PostFiles));
+    }
+    engine.store().change_post(
+        project,
+        post,
+        &PostChange {
+            title: title.as_deref(),
+            body: change
+                .body
+                .as_ref()
+                .map(|_| text.as_deref().unwrap_or_default()),
+            files: change.files.as_deref(),
+            pull_request: change.pull_request.as_deref(),
+        },
+        None,
+    )?;
+    Ok(publish(engine, project)?)
+}
+
+pub(crate) fn own(
+    engine: &Engine,
+    project: &ThreadId,
+    author: &ThreadId,
+    post: &PostId,
+) -> Result<(), RpcError> {
+    let found = engine.store().post(project, post)?;
+    if found.post.thread_id == *author || author == project {
+        Ok(())
+    } else {
+        Err(refused(WorkstreamRefusal::PostOwner))
+    }
+}
+
+fn shown(folder: &Folder, learned: &[String], stored: StoredPost) -> WorkstreamPost {
+    let files = folder.files();
+    let mut post = stored.post;
+    post.lesson
+        .take_if(|lesson| !learned.contains(&lesson.text));
+    post.files = stored
+        .files
+        .into_iter()
+        .map(|path| {
+            let file = files.join(&path);
+            PostFile {
+                mime_type: s1_protocol::asset::workspace_preview(&path).1,
+                missing: !file.is_file(),
+                file: file.to_string_lossy().into_owned(),
+                path,
+            }
+        })
+        .collect();
+    post
+}
+
+fn stopped(engine: &Engine, thread: &ThreadSummary) -> StoreResult<Option<FeedNeed>> {
+    let Some(run) = engine.store().latest_run(&thread.thread_id, true)? else {
+        return Ok(None);
+    };
+    let last = engine
+        .store()
+        .latest_system_item(&thread.thread_id, &run.turn_id)?;
+    let (at, code, text) = match last {
+        Some(item) => match item.body {
+            ItemBody::System { code, params } => (
+                item.created_at,
+                code,
+                params
+                    .get("detail")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            ),
+            _ => (item.created_at, SystemCode::AgentError, None),
+        },
+        None => (thread.updated_at, SystemCode::AgentError, None),
+    };
+    Ok(Some(FeedNeed {
+        thread_id: thread.thread_id.clone(),
+        at,
+        need: NeedKind::Stopped { code, text },
+    }))
+}
+
+fn need_of(engine: &Engine, thread: &ThreadSummary) -> StoreResult<Option<FeedNeed>> {
+    let Some(request) = &thread.pending_request else {
+        return if thread.status == ThreadStatus::Failed {
+            stopped(engine, thread)
+        } else {
+            Ok(None)
+        };
+    };
+    let need = match request.kind {
+        PendingRequestKind::Approval => None,
+        PendingRequestKind::Question => engine
+            .store()
+            .question_item(&thread.thread_id, &request.request_id)?
+            .map(|item| NeedKind::Question {
+                item: Box::new(item),
+            }),
+    };
+    Ok(need.map(|need| FeedNeed {
+        thread_id: thread.thread_id.clone(),
+        at: request.created_at,
+        need,
+    }))
+}
+
+fn needs(engine: &Engine, project: &ThreadId) -> StoreResult<Vec<FeedNeed>> {
+    let mut needs = Vec::new();
+    for id in engine.store().project_chats(project)? {
+        let thread = engine.store().thread(&id)?;
+        if !thread.archived
+            && let Some(need) = need_of(engine, &thread)?
+        {
+            needs.push(need);
+        }
+    }
+    needs.sort_by_key(|need| need.at);
+    Ok(needs)
+}
+
+fn quoted(post: &WorkstreamPost) -> String {
+    let mut lines = vec![format!("> {}", post.title)];
+    if let Some(body) = &post.body {
+        lines.extend(body.lines().map(|line| format!("> {line}")));
+    }
+    lines.extend(
+        post.context
+            .link
+            .as_ref()
+            .map(|link| format!(">\n> {}", link.url)),
+    );
+    lines.join("\n")
+}
+
+impl Engine {
+    pub(crate) fn workstream_feed(&self, params: &FeedParams) -> Result<WorkstreamFeed, RpcError> {
+        let project = &params.thread_id;
+        let folder = Folder::of(&self.home(), project);
+        let learned = memory::learned(&folder.memory_text(MEMORY_INDEX).unwrap_or_default());
+        let show = |posts: Vec<StoredPost>| -> Vec<WorkstreamPost> {
+            posts
+                .into_iter()
+                .map(|stored| shown(&folder, &learned, stored))
+                .collect()
+        };
+        let limit = params.limit.clamp(1, FEED_MOST);
+        let mut feed = self.store().feed_head(project)?;
+        let mut posts = self.store().newest_posts(project, limit + 1)?;
+        feed.more = posts.len() > limit as usize;
+        posts.truncate(limit as usize);
+        feed.posts = show(posts);
+        feed.asks = show(self.store().open_asks(project)?);
+        feed.needs = needs(self, project)?;
+        Ok(feed)
+    }
+
+    pub(crate) fn see_workstream_feed(
+        &self,
+        project: &ThreadId,
+        at: Timestamp,
+    ) -> Result<(), RpcError> {
+        if self.store().see_feed(project, at.min(now_ms()))? {
+            publish(self, project)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn edit_workstream_post(
+        self: &std::sync::Arc<Self>,
+        params: PostEditParams,
+    ) -> Result<WorkstreamFeed, RpcError> {
+        let (project, id) = (&params.thread_id, &params.post_id);
+        match params.edit {
+            PostEdit::Remove => {
+                self.store().remove_post(project, id)?;
+                publish(self, project)?;
+            }
+            PostEdit::Vote { vote } => learn::vote(self, project, id, vote)?,
+            PostEdit::Step { text } => {
+                let post = self.store().post(project, id)?.post;
+                self.take_step(project, &post, &text).await?;
+            }
+            PostEdit::Pick { option } => {
+                let post = self.store().post(project, id)?.post;
+                if !post.answered {
+                    let choice = usize::try_from(option)
+                        .ok()
+                        .and_then(|option| post.options.get(option))
+                        .ok_or_else(|| {
+                            RpcError::new(ErrorCode::InvalidParams).with("reason", "option")
+                        })?;
+                    let text = choice.label.clone();
+                    self.reply_to_post(project, &post, &text).await?;
+                }
+            }
+            PostEdit::Reply { text } => {
+                let text = bounded(&text, REPLY_CHARS).ok_or_else(|| {
+                    RpcError::new(ErrorCode::InvalidParams).with("reason", "text")
+                })?;
+                let post = self.store().post(project, id)?.post;
+                self.reply_to_post(project, &post, &text).await?;
+                learn::reconsider(self, project, id)?;
+            }
+        }
+        self.workstream_feed(&FeedParams {
+            thread_id: params.thread_id,
+            limit: params.limit,
+        })
+    }
+
+    async fn take_step(
+        self: &std::sync::Arc<Self>,
+        project: &ThreadId,
+        post: &WorkstreamPost,
+        text: &str,
+    ) -> Result<(), RpcError> {
+        if post.stepped {
+            return Ok(());
+        }
+        let step = post
+            .context
+            .step
+            .as_ref()
+            .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams).with("reason", "step"))?;
+        let text = format!("{}\n\n{}", quoted(post), text.trim());
+        let chat = match step {
+            PostStep::Follow => {
+                outside::follow_all(self, project)?;
+                None
+            }
+            PostStep::Open => {
+                let chat = self
+                    .open_workstream_chat(WorkstreamChatParams {
+                        command_id: ClientMsgId::new(),
+                        thread_id: project.clone(),
+                        text,
+                    })
+                    .await?;
+                Some(chat.thread_id)
+            }
+            PostStep::Tell { thread_id } => {
+                self.accept_message(MessageSendParams {
+                    follow_up: None,
+                    thread_id: thread_id.clone(),
+                    client_msg_id: ClientMsgId::new(),
+                    text,
+                    title_seed: None,
+                    fresh_context: false,
+                    context: None,
+                    attachments: Vec::new(),
+                })
+                .await?;
+                Some(thread_id.clone())
+            }
+        };
+        self.store()
+            .take_step(project, &post.post_id, chat.as_ref())?;
+        Ok(publish(self, project)?)
+    }
+
+    async fn reply_to_post(
+        self: &std::sync::Arc<Self>,
+        project: &ThreadId,
+        post: &WorkstreamPost,
+        text: &str,
+    ) -> Result<(), RpcError> {
+        let message = MessageSendParams {
+            follow_up: None,
+            thread_id: post.thread_id.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: format!("> {}\n\n{text}", post.title),
+            title_seed: None,
+            fresh_context: false,
+            context: None,
+            attachments: Vec::new(),
+        };
+        self.accept_message(message).await?;
+        let at = now_ms();
+        self.store()
+            .add_reply(project, &post.post_id, text, &clock::day_of(at), at)?;
+        Ok(publish(self, project)?)
+    }
+}
+
+pub(crate) fn note_said(
+    engine: &std::sync::Arc<Engine>,
+    thread: &ThreadSummary,
+    message: &QueuedMessage,
+) {
+    if thread.workstream.is_some()
+        && let Err(error) = heard(engine, &thread.thread_id, message)
+    {
+        tracing::warn!(thread = %thread.thread_id, ?error, "what was said about a post was not kept");
+    }
+}
+
+fn heard(
+    engine: &std::sync::Arc<Engine>,
+    project: &ThreadId,
+    message: &QueuedMessage,
+) -> Result<(), RpcError> {
+    let records = message.context.iter().flat_map(|context| &context.records);
+    let posts: Vec<PostId> = records
+        .filter_map(ContextRecord::post)
+        .map(PostId::from_raw)
+        .collect();
+    let text = named_references(&message.text, |reference| reference.kind == "thread");
+    let text = truncate_utf16(text.trim(), REPLY_CHARS);
+    if posts.is_empty() || text.is_empty() {
+        return Ok(());
+    }
+    let at = now_ms();
+    for post in &posts {
+        engine.store().post(project, post)?;
+        engine
+            .store()
+            .add_reply(project, post, text, &clock::day_of(at), at)?;
+        learn::reconsider(engine, project, post)?;
+    }
+    Ok(publish(engine, project)?)
+}

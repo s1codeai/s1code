@@ -1,0 +1,251 @@
+Reproduce invalid imported records
+Add the parser guard and importer regression
+Verify diagnostics and lint
+@@ message
+I’ll reproduce the empty-key report with the same inputs the CLI uses. The important cases are an absent separator, a key that becomes empty after trimming, and a present key with an empty value. They currently travel through the same parser function but have different meanings to inventory importers.
+@@ message
+The inventory processor has a single separator, but the cases around it are easy to conflate. A zero-length key has no inventory field to update. A zero-length value can intentionally clear a field. A zero-length line is a separator between inventory sections and produces neither a record nor a warning. I’ll use one fixture that contains the first two cases side by side and keep the existing blank-line sample in view while reviewing the importer.
+@@ list fixture
+
+@@ scan name|owner|=|separator
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ scan parse|trim|key
+src/parser.rs tests/parser.rs docs/formats.md
+@@ scan Some|None|line|Diagnostic
+src/import.rs src/diagnostic.rs tests/import.rs docs/import.md
+@@ command 0 910 cargo run --quiet -- fixture/empty.env
+owner=
+=unassigned
+stock=0
+@@ thought
+The second line is accepted. Reject the normalized key at the public parser entry and preserve the empty value. Whitespace-only lines are already filtered by the reader.
+@@ scan is_record|value|line
+src/parser.rs src/import.rs tests/parser.rs tests/import.rs src/main.rs
+@@ message
+### Reproduction contract
+
+The validator needs to check the result of trimming the key. Checking its raw length would reject a leading equals sign but let a key made of spaces through. The public parser is the simplest place to pin both cases. It can also assert that an empty suffix after the separator remains meaningful.
+
+The high-level check should show the location and exact original input. If the importer built a new string from normalized fields before reporting the rejection, the user would lose the evidence that the field was blank in the first place. The diagnostic already owns source text, so we can assert that existing path rather than add another error representation.
+@@ plan 1
+
+@@ edit tests/parser.rs
+    assert_eq!(parse("species=").unwrap().value, "");
+}
+---
+    assert_eq!(parse("species=").unwrap().value, "");
+}
+
+#[test]
+fn empty_key_is_rejected_after_trimming() {
+    assert!(parse("=unassigned").is_none());
+    assert!(parse("  =unassigned").is_none());
+    assert!(parse("  =").is_none());
+}
+@@ command 101 2900 cargo test --test parser
+   Compiling grove v0.1.0
+     Running tests/parser.rs (target/debug/deps/parser-6dcf)
+
+running 3 tests
+test empty_value_is_present ... ok
+test padded_fields_are_trimmed ... ok
+test empty_key_is_rejected_after_trimming ... FAILED
+
+---- empty_key_is_rejected_after_trimming stdout ----
+
+thread 'empty_key_is_rejected_after_trimming' panicked at tests/parser.rs:16:5:
+assertion failed: parse("=unassigned").is_none()
+
+failures:
+    empty_key_is_rejected_after_trimming
+test result: FAILED. 2 passed; 1 failed; 0 ignored
+error: test failed, to rerun pass --test parser
+@@ scan expected|rejected|empty|source
+docs/formats.md docs/import.md src/report.rs src/diagnostic.rs tests/report.rs
+@@ message
+The new test fails on the first assertion. The parser returns an entry with the empty string as its key. That explains the literal **=unassigned** in the CLI output and the missing warning in the report. Both paths use the same parsed result, so the fix belongs in the parser.
+@@ message
+This change fits just before construction of the entry. The parser obtains two slices by splitting at the first equals sign, then trims the key and tests it once. A value containing another equals sign stays intact. The method that asks whether text is a record already calls the parser, so it will inherit the same result without duplicating the check.
+
+The imported location is derived from the original iteration index, independent of trimming. I’m leaving that sequence in place. It means the rejected line can be reported with the same position in the terminal, in generated HTML and in a direct call to the public importer.
+@@ edit src/parser.rs
+    Some(Entry {
+        key: key.trim(),
+---
+    let key = key.trim();
+    if key.is_empty() {
+        return None;
+    }
+    Some(Entry {
+        key,
+@@ edit docs/formats.md
+trimmed. An empty value represents a record whose value has been cleared.
+---
+trimmed. A key must remain nonempty after trimming. An empty value
+represents a record whose value has been cleared.
+@@ edit tests/import.rs
+    assert_eq!(result.diagnostics[0].line, 3);
+}
+---
+    assert_eq!(result.diagnostics[0].line, 3);
+}
+
+#[test]
+fn missing_key_is_diagnosed_between_valid_records() {
+    let result = read(&include_bytes!("../fixture/empty.env")[..]).unwrap();
+    assert_eq!(result.records.len(), 2);
+    assert_eq!(result.records[0], ("owner".into(), String::new()));
+    assert_eq!(result.diagnostics[0].line, 2);
+    assert_eq!(result.diagnostics[0].source, "=unassigned");
+}
+@@ message
+The importer fixture sandwiches the malformed row between a deliberately cleared value and an explicit number. If the guard affected the value by mistake, the count of accepted entries would fall. If it dropped the malformed row silently, the diagnostic assertion would fail. If it continued after losing track of the physical line, the stored location would differ. The fixture does three jobs while remaining small enough to read in the diff.
+
+Clippy comes after the focused reproduction. Its pass checks type usage and warning hygiene across the adjacent modules, while the assertions still carry the behavior contract. The first failing run tells us the regression test actually exercised the old acceptance path.
+@@ approval cargo clippy --all-targets -- -D warnings
+    Checking grove v0.1.0
+    Finished dev profile [unoptimized + debuginfo]
+@@ plan 2
+
+@@ scan key|trim|unassigned
+src/parser.rs tests/parser.rs tests/import.rs fixture/empty.env docs/formats.md
+@@ command 0 780 cargo run --quiet -- fixture/empty.env
+owner=
+stock=0
+line 2: expected a record
+@@ delegate grove-review-import Check parser and importer guardrails
+Compare the empty-value fixture and rejected-line assertions in the parser and importer.
+@@ scan line|read|html
+Cargo.toml src/lib.rs src/main.rs README.md
+@@ scan name|═|=|missing
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ message
+### Review of edge inputs
+
+A file that begins with a padded key followed by a value will continue to parse, including tabs the trim operation has always accepted. A line with no equals sign continues through the missing-separator diagnostic. Multiple equals signs are useful to check because the guard should apply only to the prefix before the first one.
+
+The renderer does not know why a line failed. It receives the same diagnostic type for a missing key and a missing separator, preserving its current wording and markup. The test that checks source text contains the entire original malformed record. Any additional location detail could be implemented independently of the emptiness check.
+@@ matrix 0 3250 cargo test --workspace
+parser::basic
+parser::padded
+parser::empty_key
+parser::empty_value
+parser::blank
+parser::missing_separator
+parser::unicode
+parser::crlf
+parser::long
+parser::embedded_separator
+importer::basic
+importer::padded
+importer::empty_key
+importer::empty_value
+importer::blank
+importer::missing_separator
+importer::unicode
+importer::crlf
+importer::long
+importer::embedded_separator
+cli::basic
+cli::padded
+cli::empty_key
+cli::empty_value
+cli::blank
+cli::missing_separator
+cli::unicode
+cli::crlf
+cli::long
+cli::embedded_separator
+report::basic
+report::padded
+report::empty_key
+report::empty_value
+report::blank
+report::missing_separator
+report::unicode
+report::crlf
+report::long
+report::embedded_separator
+diagnostics::basic
+diagnostics::padded
+diagnostics::empty_key
+diagnostics::empty_value
+diagnostics::blank
+diagnostics::missing_separator
+diagnostics::unicode
+diagnostics::crlf
+diagnostics::long
+diagnostics::embedded_separator
+fixtures::basic
+fixtures::padded
+fixtures::empty_key
+fixtures::empty_value
+fixtures::blank
+fixtures::missing_separator
+fixtures::unicode
+fixtures::crlf
+fixtures::long
+fixtures::embedded_separator
+@@ message
+### Review the transition table
+
+The useful distinction is presence at each stage. A physical line may be present but blank. An equals separator may be present but have no key before it. A normalized key may be present with an empty suffix. Values following the first separator can include other separators. Keeping these inputs separate in the parser tests makes later grammar changes visible in the same terms a user thinks about their file.
+
+~~~text
+owner=
+=unassigned
+stock=0
+~~~
+
+The first and third rows should be written to standard output. The middle row should produce the warning at physical line two. Because the renderer uses the same importer, the HTML path can show the middle row without rebuilding a different inventory model. Its source string should retain the leading equals sign and the value after it. That gives the reader enough information to recognize the malformed line in their original file.
+
+I compared the terminal’s output with the two assertion groups rather than treating a successful command as proof of every surface. The parser test proves the key gate after normalization. The integration test proves the relationship between that gate and the diagnostic position. The report test independently proves escaping at its own boundary. These checks fail in different places and make it easier to tell what changed if a future edit regresses one path.
+
+The nearby helpers are small enough to read in one pass. The same parse call backs the record predicate and importer. Updating it once makes the predicate and actual import agree. The profile definitions carry the separator for documentation, while this parser remains explicit about the grammar it accepts. The result type still gives callers an ordinary optional entry. The diff stays centered on validation and the smallest observable tests for the change.
+
+An explicit zero belongs in the fixture because it can look like a missing value when reviewing output quickly. The right result keeps zero as the string supplied by the input. There is no type inference in the parser. A typed consumer can interpret the field separately, just as it could before this check.
+@@ diff src/parser.rs
+
+@@ diff tests/parser.rs
+
+@@ diff tests/import.rs
+
+@@ diff docs/formats.md
+
+@@ message
+The final source review covers the CLI entry point, the parser predicate and the import path. Its evidence is small: one guard, one focused parser assertion group and one importer assertion group. The format guide describes the grammar where users look for examples. The report consumes the diagnostic from the same import path, so the appearance follows the existing behavior automatically.
+@@ command 0 620 cargo fmt -- --check
+
+@@ command 0 620 git status --short
+ M docs/formats.md
+ M src/parser.rs
+ M tests/import.rs
+ M tests/parser.rs
+@@ message
+### Command review
+
+I ran the focused parser test before reviewing the CLI. That order keeps the actual key validation separate from the exact report wording. The initial terminal run already showed the accepted malformed record, but matching the terminal string alone could have been fooled by a special case in the CLI. The smallest test exercises the public parser, and the importer test makes the change visible at the normal entry point.
+
+The final review checks the four edited paths along with their callers. The change begins with an explicit guard after trimming the key. Tests cover a literal empty key and one made of spaces and preserve an empty value. The importer verifies that the source is still available after rejection. The format guide describes what the corrected code accepts. Each surface has a concrete responsibility, and the two fixture checks catch independent mistakes in future edits.
+@@ plan 3
+
+@@ message
+## Empty keys now use the existing rejected-record path
+
+The [parser](src/parser.rs) trims the key and checks that it still contains a character before constructing the entry. It continues trimming the value as before. The [import test](tests/import.rs) also checks that the rejected entry retains the exact source and that the valid entries on either side remain in order.
+
+| Input | Parser result | Import consequence |
+| --- | --- | --- |
+| owner= | Accepted with empty value | Preserve the cleared value |
+| =unassigned | Rejected | Report physical line 2 and quote the original input |
+| Spaces before the separator | Rejected if the trimmed key is empty | Same diagnostic route |
+| stock=0 | Accepted with value 0 | Preserve an explicit zero |
+| Missing separator | Rejected | Same behavior as before |
+
+### Evidence and scope
+
+Bare separators and padded empty keys were indistinguishable from valid entries before the guard. The initial failing assertion preserved the exact input shape from the CLI rather than constructing an Entry directly. That separation matters. A lower-level test could prove a validation function works while leaving the public parser free to skip it.
+
+The fixture run also distinguishes missing input from a value intentionally cleared by the source system. Treating both as missing could silently delete records during a subsequent export. The CLI should simply report the malformed line and preserve the other records. That is the contract asserted in the integration test.
+
+The [format guide](docs/formats.md) now defines the check after trimming, so examples with indented input remain valid. The renderer needs no corresponding special case. It already receives a diagnostic from the importer and escapes the stored source before inserting the excerpt. The fixture matrix exercised text and HTML output along with the parser and import boundaries. Clippy, formatting, and the focused diff review followed the regression run.

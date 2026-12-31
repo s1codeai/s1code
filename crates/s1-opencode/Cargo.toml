@@ -1,0 +1,36 @@
+[package]
+name = "s1-opencode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+getrandom.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+s1-protocol.workspace = true
+s1-provider.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+s1-provider = { workspace = true, features = ["testing"] }
+hyper-util.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+hyper = { workspace = true, features = ["server", "client", "http1"] }
+
+[lints]
+workspace = true

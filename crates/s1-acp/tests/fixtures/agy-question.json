@@ -1,0 +1,268 @@
+{
+  "updates": [
+    {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_11197770700097723741",
+      "name": "ask_question",
+      "args": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      },
+      "status": "in_progress",
+      "kind": "other",
+      "title": "Run ask_question",
+      "rawInput": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      }
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_11197770700097723741",
+      "name": "ask_question",
+      "args": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      },
+      "status": "pending",
+      "kind": "other",
+      "title": "Run ask_question",
+      "rawInput": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      }
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_11197770700097723741",
+      "name": "ask_question",
+      "args": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      },
+      "status": "in_progress",
+      "kind": "other",
+      "title": "Run ask_question",
+      "rawInput": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      }
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_11197770700097723741",
+      "name": "ask_question",
+      "args": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      },
+      "status": "completed",
+      "kind": "other",
+      "title": "Run ask_question",
+      "rawInput": {
+        "questions": [
+          {
+            "is_multi_select": false,
+            "options": [
+              "Red",
+              "Blue"
+            ],
+            "question": "Which color do you want?"
+          },
+          {
+            "is_multi_select": true,
+            "options": [
+              "Small",
+              "Medium",
+              "Large"
+            ],
+            "question": "Which sizes do you want?"
+          }
+        ]
+      }
+    }
+  ],
+  "elicitation": {
+    "sessionId": "d53c4ba4-9d05-498d-9f36-0d50d88e1c59",
+    "toolCallId": "call_11197770700097723741",
+    "mode": "form",
+    "message": "The agent has 2 questions.",
+    "requestedSchema": {
+      "type": "object",
+      "properties": {
+        "q1": {
+          "type": "string",
+          "title": "Which color do you want?",
+          "oneOf": [
+            {
+              "const": "1",
+              "title": "Red"
+            },
+            {
+              "const": "2",
+              "title": "Blue"
+            }
+          ]
+        },
+        "q1_other": {
+          "type": "string",
+          "title": "Other",
+          "description": "Optional free-form answer to: Which color do you want?"
+        },
+        "q2": {
+          "type": "array",
+          "title": "Which sizes do you want?",
+          "items": {
+            "anyOf": [
+              {
+                "const": "1",
+                "title": "Small"
+              },
+              {
+                "const": "2",
+                "title": "Medium"
+              },
+              {
+                "const": "3",
+                "title": "Large"
+              }
+            ]
+          }
+        },
+        "q2_other": {
+          "type": "string",
+          "title": "Other",
+          "description": "Optional free-form answer to: Which sizes do you want?"
+        }
+      }
+    }
+  },
+  "recordedReply": {
+    "action": "accept",
+    "content": {
+      "q1": "2",
+      "q2": [
+        "1"
+      ]
+    }
+  }
+}

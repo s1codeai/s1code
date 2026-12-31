@@ -1,0 +1,487 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_NET_RETRY: 10
+  NSH_VERSION: 0.11.1
+  WINDOWS_PACKAGES: -p s1-wire -p s1-protocol -p s1-transport -p s1-provider -p s1-client-core -p s1-claude -p s1-codex -p s1-opencode -p s1-acp -p s1-pi -p s1-daemon
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+      app: ${{ steps.detect.outputs.app }}
+      browser: ${{ steps.detect.outputs.browser }}
+      scripts: ${{ steps.detect.outputs.scripts }}
+      windows: ${{ steps.detect.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          CI_PATHS: ^\.github/(workflows/ci\.yml|actions/)
+          RUST_PATHS: ^(crates/|xtask/|Cargo\.(toml|lock)$|\.cargo/|scripts/clippy-production\.sh$)
+          CLIENT_PATHS: ^(app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|scripts/(sandbox-repo\.sh|lib/|fixtures/|fake-github\.py)|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
+          APP_PATHS: ^(xtask/src/(main|check_app|live_tests|test_ids|source)\.rs$|scripts/(shots\.sh|clippy-production\.sh)$|crates/(s1-claude|s1-codex)/tests/support/)
+          BROWSER_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh)$)
+          SCRIPTS_PATHS: ^(scripts/|tests/connect/|crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
+          WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/nsh\.json$|app/ext/s1-native/|scripts/.*windows.*\.(ps1|iss)$|xtask/)
+        run: |
+          files=""
+          known=false
+          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD); then
+            known=true
+            printf '%s\n' "$files"
+          fi
+          APP_PATHS="$CLIENT_PATHS|$APP_PATHS"
+          BROWSER_PATHS="$CLIENT_PATHS|$BROWSER_PATHS"
+          for area in rust app browser scripts windows; do
+            pattern_var="$(tr a-z A-Z <<< "$area")_PATHS"
+            hit=true
+            if [ "$known" = true ] && ! grep -Eq -e "${!pattern_var}" -e "$CI_PATHS" <<< "$files"; then
+              hit=false
+            fi
+            echo "$area=$hit" | tee -a "$GITHUB_OUTPUT"
+          done
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - name: Lint
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            S1_LINT_BASE=$(git rev-parse --verify HEAD^1)
+            export S1_LINT_BASE
+          fi
+          cargo xtask lint
+      - name: Daemon links no OpenSSL
+        run: |
+          deps=$(cargo tree --locked --color never --target x86_64-unknown-linux-musl -p s1-daemon -e normal,build --prefix none)
+          if grep -E '^openssl(-sys)? v' <<< "$deps"; then
+            exit 1
+          fi
+
+  rust-clippy:
+    name: Rust clippy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: clippy
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: scripts/clippy-production.sh --workspace --lib --bins
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: clippy
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          save: true
+
+  rust-test:
+    name: Rust test ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            run: cargo test --locked --workspace --lib --bins
+          - shard: 2
+            run: cargo test --locked --workspace --test '*' && cargo test --locked --workspace --doc
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: ${{ matrix.run }}
+
+  dev-scripts:
+    name: Dev scripts
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: cargo test --locked -p s1-daemon --features dev-ws,fake-agent --test session saved_direct_and_connect_routes
+      - run: cargo build --locked -p s1-daemon --features dev-ws,fake-agent
+      - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs scripts/install.test.mjs scripts/build-cache.test.mjs tests/connect/*.test.mjs
+      - run: python3 -m unittest discover -s scripts -p test_fake_github.py
+
+  warm-linux:
+    name: Warm cache Linux
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo build --locked -p xtask
+      - run: cargo test --locked --workspace --no-run
+      - run: cargo build --locked -p s1-daemon --features dev-ws,fake-agent
+      - run: cargo test --locked -p s1-daemon --features dev-ws,fake-agent --test session --no-run
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          save: true
+
+  app-static:
+    name: App static
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: ./.github/actions/setup-nsh
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: app-static
+          path: |
+            app/target
+            app/.nsh/rust
+            !app/.nsh/rust/Cargo.lock
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo build --locked -q -p xtask && target/debug/xtask check-app static
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: app-static
+          path: |
+            app/target
+            app/.nsh/rust
+            !app/.nsh/rust/Cargo.lock
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          save: true
+
+  app-test:
+    name: App test ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-nsh
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: app-test
+          path: |
+            app/target
+            app/.nsh/rust
+            !app/.nsh/rust/Cargo.lock
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo build --locked -q -p xtask && target/debug/xtask check-app tests ${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: app-test
+          path: |
+            app/target
+            app/.nsh/rust
+            !app/.nsh/rust/Cargo.lock
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          save: true
+
+  browser:
+    name: Browser test ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: llvm-tools
+      - uses: ./.github/actions/setup-nsh
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: browser
+          path: |
+            app/target
+            app/.nsh/rust
+            !app/.nsh/rust/Cargo.lock
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - name: Build the daemon in the background
+        run: nohup cargo build -q --locked -p s1-daemon --features dev-ws,fake-agent > "$RUNNER_TEMP/daemon-build.log" 2>&1 &
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: tests/web/package-lock.json
+      - run: npm ci --prefix tests/web
+      - id: playwright
+        run: echo "version=$(node -p "require('./tests/web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx playwright install --only-shell chromium
+        working-directory: tests/web
+      - name: Verify system Chrome for browser previews
+        shell: bash
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable)"
+          "$chrome" --version
+          timeout 30s "$chrome" --headless=new --no-first-run --disable-background-networking \
+            --user-data-dir="$RUNNER_TEMP/preview-check" --dump-dom 'data:text/html,<p>preview-ready</p>' \
+            | grep -F '<p>preview-ready</p>'
+          echo "S1_BROWSER_EXECUTABLE=$chrome" >> "$GITHUB_ENV"
+      - run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        working-directory: tests/web
+        env:
+          NSH_VERBOSE: "1"
+      - if: failure()
+        run: cat "$RUNNER_TEMP/daemon-build.log"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results-${{ matrix.shard }}
+          path: tests/web/test-results
+          retention-days: 7
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: browser
+          path: |
+            app/target
+            app/.nsh/rust
+            !app/.nsh/rust/Cargo.lock
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          save: true
+
+  windows-clippy:
+    name: Windows clippy
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check browser discovery in Windows PowerShell
+        shell: powershell
+        run: '& ./app/ext/s1-native/src/connect/browser.ps1'
+      - name: Exercise the Windows installer with a fixture bundle
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP "fixture\s1code"
+          New-Item -ItemType Directory -Path "$bundle\nsh\assets" -Force | Out-Null
+          foreach ($file in "s1code.exe", "s1-daemon.exe", "LICENSE.txt", "THIRD_PARTY_NOTICES.txt", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
+            Set-Content "$bundle\$file" -Value $file
+          }
+          Set-Content "$bundle\nsh\app.json" -Value '{"name":"s1code","id":"dev.s1code.app","version":"1.2.3","schemes":["s1code"],"singleInstance":true}'
+          & scripts/windows-setup.ps1 -Bundle $bundle -Version "1.2.3"
+          & scripts/test-windows-setup.ps1 -Setup "$env:RUNNER_TEMP\fixture\s1code-windows-x64-setup.exe" -Archive "$env:RUNNER_TEMP\fixture\s1code-1.2.3-windows-x86_64.zip"
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: windows
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path app/ext/s1-native/Cargo.toml --target-dir target --all-targets -- -D warnings
+
+  windows-test:
+    name: Windows test ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            targets: --lib --bins
+          - shard: 2
+            targets: --test 'f*'
+          - shard: 3
+            targets: --test '[!f]*'
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: windows
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo test --locked $WINDOWS_PACKAGES ${{ matrix.targets }}
+
+  warm-windows:
+    name: Warm cache Windows
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: windows
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path app/ext/s1-native/Cargo.toml --target-dir target --all-targets -- -D warnings
+      - run: cargo test --locked $WINDOWS_PACKAGES --lib --bins --tests --no-run
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: windows
+          path: target
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          save: true
+
+  check:
+    name: Check
+    if: always()
+    needs: [changes, lint, rust-clippy, rust-test, dev-scripts, warm-linux, app-static, app-test, browser, windows-clippy, windows-test, warm-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '
+            .changes.result == "success"
+            and .lint.result == "success"
+            and (del(.changes, .lint) | all(.result == "success" or .result == "skipped"))
+          ' > /dev/null

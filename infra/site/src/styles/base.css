@@ -1,0 +1,252 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --f1: #0b0b0d;
+  --f2: #4a4a50;
+  --f3: #6e6e76;
+  --f4: #a3a3ab;
+  --l1: rgb(11 11 13/0.09);
+  --l2: rgb(11 11 13/0.16);
+  --s1: rgb(11 11 13/0.045);
+  --s2: rgb(11 11 13/0.08);
+  --on: #fff;
+  --lane: #ededf0;
+  --codex: #17171a;
+  --focus: #2f6fe4;
+  --bad: #b3372b;
+  --codex-ink: #fff;
+  --iso-window: #fff;
+  --iso-window-side: #c9c9cf;
+  --iso-side: #efeff1;
+  --iso-line: #b9b9c0;
+  --iso-strong: #17171a;
+  --iso-edge: rgb(0 0 0/0.18);
+  --iso-core-side: #000;
+  --iso-daemon: #dcdce1;
+  --iso-daemon-side: #a9a9b2;
+  --iso-more: #d5d5da;
+  --ui:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui,
+    sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #09090b;
+    --f1: #fafafa;
+    --f2: #b9b9c0;
+    --f3: #8e8e97;
+    --f4: #5f5f68;
+    --l1: rgb(255 255 255/0.1);
+    --l2: rgb(255 255 255/0.18);
+    --s1: rgb(255 255 255/0.05);
+    --s2: rgb(255 255 255/0.1);
+    --on: #09090b;
+    --lane: #1b1b20;
+    --codex: #fff;
+    --focus: #7aa7f7;
+    --bad: #ff8b7e;
+    --codex-ink: #0b0b0d;
+    --iso-window: #1d1d21;
+    --iso-window-side: #0c0c0e;
+    --iso-side: #141417;
+    --iso-line: #5b5b64;
+    --iso-strong: #f2f2f4;
+    --iso-edge: rgb(255 255 255/0.2);
+    --iso-core-side: #9b9ba4;
+    --iso-daemon: #3a3a42;
+    --iso-daemon-side: #222227;
+    --iso-more: #2b2b31;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--f1);
+  font: 17px/1.55 var(--ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+pre,
+figure {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--ui);
+  font-weight: 650;
+  text-wrap: balance;
+}
+ul,
+ol {
+  list-style: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+}
+button {
+  cursor: default;
+  text-align: inherit;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+svg {
+  display: block;
+}
+code,
+pre,
+kbd {
+  font-family: var(--mono);
+}
+:focus {
+  outline: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+input:focus-visible {
+  outline: 0;
+}
+[hidden] {
+  display: none !important;
+}
+:lang(zh-CN) :is(h1, h2, h3) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.i {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.wm {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  font: 600 18px/22px var(--ui);
+  letter-spacing: -0.01em;
+}
+.wm svg {
+  height: 16px;
+  width: 16px;
+  margin-bottom: 3px;
+  fill: currentColor;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 26px;
+  border-radius: 26px;
+  background: var(--f1);
+  color: var(--on);
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.35s var(--soft);
+}
+.btn:hover {
+  transform: translateY(-1px);
+}
+.btn:active {
+  transform: scale(0.97);
+  transition-duration: 0.08s;
+}
+.btn svg {
+  width: 18px;
+  height: 18px;
+}
+.btn.ghost {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--l2);
+  color: var(--f1);
+}
+.btn.ghost:hover {
+  box-shadow: inset 0 0 0 1px var(--f3);
+}
+.u {
+  text-decoration: underline;
+  text-decoration-color: var(--f4);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.u:hover {
+  text-decoration-color: currentColor;
+}
+.track {
+  display: block;
+  aspect-ratio: 1;
+  overflow: visible;
+}
+.lanes path,
+[data-car] > path {
+  fill: none;
+  stroke: var(--lane);
+  stroke-width: 14.85;
+  stroke-linecap: round;
+}
+[data-car] > path {
+  stroke: var(--c);
+}
+[data-car] text {
+  font: 650 8.32px var(--ui);
+  letter-spacing: -0.01em;
+  fill: var(--k);
+  transform: none;
+}
+[data-car] textPath {
+  dominant-baseline: central;
+}
+[data-car] > g {
+  color: var(--k);
+  fill: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

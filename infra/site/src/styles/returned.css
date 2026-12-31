@@ -1,0 +1,88 @@
+.wm {
+  position: absolute;
+  top: 29px;
+  left: max(24px, 7vw);
+}
+main {
+  min-height: 100svh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 80px 24px 40px;
+}
+.track {
+  width: min(46vh, 86%, 480px);
+  margin-bottom: 44px;
+}
+h1 {
+  font-size: clamp(48px, 7vw, 98px);
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+:lang(zh-CN) h1 {
+  letter-spacing: -0.02em;
+  line-height: 1.14;
+}
+p {
+  margin-top: 18px;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--f2);
+  max-width: 30em;
+  text-wrap: balance;
+}
+p b {
+  color: var(--f1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.btn {
+  margin-top: 32px;
+}
+.btn[href=""],
+section,
+:root[lang="zh-CN"] span[lang="en"],
+:root:not([lang="zh-CN"]) span[lang="zh-CN"] {
+  display: none;
+}
+[data-state="app"] .app,
+[data-state="terminal"] .terminal,
+[data-state="cancelled"] .cancelled,
+[data-state="failed"] .failed,
+[data-state="expired"] .expired {
+  display: block;
+}
+.lit path {
+  fill: none;
+  stroke-width: 14.85;
+  stroke-linecap: round;
+  stroke-dasharray: 12 200;
+}
+.lit .then {
+  display: none;
+}
+:is([data-state="app"], [data-state="terminal"]) .lit path {
+  display: inline;
+  stroke-dasharray: 100 200;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is([data-state="app"], [data-state="terminal"]) .lit path {
+    animation: run 0.9s cubic-bezier(0.5, 0, 0.7, 1) both;
+  }
+  :is([data-state="app"], [data-state="terminal"]) .lit .then {
+    animation:
+      run 0.6s 0.8s cubic-bezier(0.2, 0.6, 0.2, 1) both,
+      appear 0.01s 0.8s both;
+  }
+  @keyframes run {
+    from {
+      stroke-dasharray: 0 200;
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+}

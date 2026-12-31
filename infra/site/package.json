@@ -1,0 +1,21 @@
+{
+  "name": "s1code-site",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.ts",
+    "return-page": "node build.ts --return-page",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@clerk/shared": "4.55.0",
+    "@types/node": "24.12.4",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "typescript": "6.0.3",
+    "wrangler": "4.177.0"
+  }
+}

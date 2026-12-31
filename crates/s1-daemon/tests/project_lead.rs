@@ -1,0 +1,695 @@
+#[path = "project_lead/scenarios.rs"]
+mod scenarios;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use s1_daemon::agent::launcher::Launcher;
+use s1_daemon::engine::{DaemonPaths, Engine};
+use s1_daemon::store::Store;
+use s1_protocol::event::{DeltaChannel, StopReason, Usage};
+use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
+use s1_protocol::item::{ActionCode, ItemBody};
+use s1_protocol::model::{AgentKind, Capabilities, ModelInfo, now_ms};
+use s1_protocol::model_selection::ModelSelection;
+use s1_protocol::ops::{
+    MessageSend, MessageSendParams, RunCancel, ThreadCreateParams, ThreadRef, WorkstreamBriefWrite,
+    WorkstreamCreate, WorkstreamFeedGet, WorkstreamRoutinesGet, WorkstreamUpdate,
+};
+use s1_protocol::permission::PermissionMode;
+use s1_protocol::platform::canonicalize;
+use s1_protocol::rpc::{Op, Request};
+use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams};
+use s1_protocol::workstream::folder::BriefWriteParams;
+use s1_protocol::workstream::{
+    WorkstreamChange, WorkstreamCreateParams, WorkstreamLook, WorkstreamUpdateParams,
+};
+use s1_provider::shell_env::{fix_path, inherited};
+use s1_provider::{
+    AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, EventSink,
+    LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
+};
+use serde_json::json;
+
+use scenarios::{SCENARIOS, Scenario};
+
+const STEP_LIMIT: Duration = Duration::from_secs(420);
+
+#[derive(Clone, Copy)]
+pub enum Child {
+    Done {
+        files: &'static [(&'static str, &'static str)],
+        text: &'static str,
+    },
+    Working,
+}
+
+pub enum Step {
+    Say(&'static str),
+    Results,
+    Silence,
+}
+
+#[derive(Debug, Default)]
+pub struct Beat {
+    pub children: usize,
+    pub child_turns: usize,
+    pub ordered: usize,
+    pub edits: usize,
+    pub commands: Vec<String>,
+    pub tools: Vec<String>,
+    pub reply: String,
+    pub replies: usize,
+    pub asked: bool,
+    pub seconds: u64,
+}
+
+pub struct Facts {
+    pub beats: Vec<Beat>,
+    pub readme: String,
+    pub brief: String,
+    pub memory: String,
+    pub routines: usize,
+}
+
+impl Facts {
+    pub fn at(&self, index: usize) -> &Beat {
+        &self.beats[index]
+    }
+}
+
+#[derive(Default)]
+struct Script {
+    children: &'static [Child],
+    started: Vec<String>,
+    waiting: Vec<(EventSink, PathBuf, Child)>,
+    turns: usize,
+}
+
+#[derive(Clone, Default)]
+struct StandIn(Arc<Mutex<Script>>);
+
+impl StandIn {
+    fn prompted(&self, chat: &str, cwd: &Path, events: &EventSink) {
+        let mut script = self.0.lock().unwrap();
+        script.turns += 1;
+        let at = match script.started.iter().position(|known| known == chat) {
+            Some(at) => at,
+            None => {
+                script.started.push(chat.to_owned());
+                script.started.len() - 1
+            }
+        };
+        let last = script.children.len().saturating_sub(1);
+        if let Some(child) = script.children.get(at.min(last)).copied() {
+            script.waiting.push((events.clone(), cwd.to_owned(), child));
+        }
+    }
+
+    fn release(&self) {
+        let waiting = std::mem::take(&mut self.0.lock().unwrap().waiting);
+        for (events, cwd, child) in waiting {
+            let Child::Done { files, text } = child else {
+                continue;
+            };
+            for (path, body) in files {
+                std::fs::write(cwd.join(path), body).unwrap();
+            }
+            if !files.is_empty() && changed(&cwd) {
+                git(&cwd, &["add", "-A"]);
+                git(&cwd, &["commit", "-qm", "Do the requested work"]);
+            }
+            events.text("reply", DeltaChannel::Message, text);
+            events.text_done("reply", DeltaChannel::Message, Some(text.to_owned()));
+            ended(&events, StopReason::EndTurn);
+        }
+    }
+
+    fn turns(&self) -> usize {
+        self.0.lock().unwrap().turns
+    }
+}
+
+fn ended(events: &EventSink, stop: StopReason) {
+    events.emit(DriverEvent::TurnEnded {
+        stop,
+        failure: None,
+        usage: Usage::default(),
+    });
+}
+
+impl Provider for StandIn {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::of(AgentKind::Fake)
+    }
+
+    fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+        let stand_in = self.clone();
+        Box::pin(async move {
+            let (handle, events, mut commands) = DriverHandle::channel();
+            tokio::spawn(async move {
+                events.ready(&config.thread_key);
+                while let Some(command) = commands.recv().await {
+                    match command {
+                        DriverCommand::Prompt(_) => {
+                            stand_in.prompted(&config.thread_key, &config.cwd, &events)
+                        }
+                        DriverCommand::Interrupt => ended(&events, StopReason::Cancelled),
+                        DriverCommand::Shutdown => return,
+                        _ => {}
+                    }
+                }
+            });
+            Ok(handle)
+        })
+    }
+
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+        Box::pin(async {
+            ProviderStatus {
+                authenticated: Some(true),
+                models: vec![ModelInfo {
+                    is_default: true,
+                    ..ModelInfo::new("builder", "Builder")
+                }],
+                ..ProviderStatus::installed(Some("1.0.0".into()))
+            }
+        })
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let done = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=Lead", "-c", "user.email=lead@example.com"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+fn changed(dir: &Path) -> bool {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    !status.stdout.is_empty()
+}
+
+fn workspace(root: &Path) -> PathBuf {
+    let dir = root.join("notes");
+    let files = [
+        (
+            "README.md",
+            "# Notes\n\nA small notes app for the terminal.\n",
+        ),
+        (
+            "package.json",
+            "{\n  \"name\": \"notes\",\n  \"version\": \"0.3.1\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+        ),
+        (
+            "src/startup.js",
+            "import { readCache } from './cache.js';\nimport { renderList } from './list.js';\n\nexport function start(dir) {\n  const icons = readCache(dir).icons;\n  const recent = readCache(dir).recent;\n  const notes = readCache(dir).notes;\n  return renderList(notes, { icons, recent });\n}\n",
+        ),
+        (
+            "src/cache.js",
+            "import { readFileSync } from 'node:fs';\n\nexport const RETENTION_DAYS = 7;\n\nexport function readCache(dir) {\n  const cache = JSON.parse(readFileSync(`${dir}/cache.json`, 'utf8'));\n  const oldest = Date.now() - RETENTION_DAYS * 86_400_000;\n  return { ...cache, notes: cache.notes.filter(note => note.savedAt > oldest) };\n}\n",
+        ),
+        (
+            "src/list.js",
+            "const COLUMNS = ['title', 'tags', 'date'];\n\nexport function renderList(notes, { icons = {} } = {}) {\n  return notes\n    .map(note => COLUMNS.map(name => `${icons[name] ?? ''}${note[name] ?? ''}`).join('  '))\n    .join('\\n');\n}\n",
+        ),
+        (
+            "src/search.js",
+            "export function search(notes, query) {\n  const wanted = query.toLowerCase();\n  return notes.filter(note => note.title.includes(wanted));\n}\n",
+        ),
+        (
+            "src/export.js",
+            "export function exportMarkdown(notes) {\n  return notes.map(note => `## ${note.title}\\n\\n${note.body}`).join('\\n\\n');\n}\n",
+        ),
+        (
+            "test/search.test.js",
+            "import assert from 'node:assert';\nimport test from 'node:test';\nimport { search } from '../src/search.js';\n\ntest('finds a note by its title', () => {\n  assert.equal(search([{ title: 'milk' }], 'Milk').length, 1);\n});\n",
+        ),
+    ];
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "Start the notes app"]);
+    dir
+}
+
+async fn ask<O: Op>(engine: &Arc<Engine>, params: &O::Params) -> O::Output {
+    let request = Request::new::<O>("1", params).unwrap();
+    let value = engine.handle(&request).await.unwrap();
+    serde_json::from_value(value).unwrap()
+}
+
+struct Lead {
+    engine: Arc<Engine>,
+    stand_in: StandIn,
+    thread: ThreadId,
+    home: PathBuf,
+    workspace: PathBuf,
+    seen: BTreeSet<TurnId>,
+}
+
+impl Lead {
+    async fn start(home: &Path, store: Arc<Store>, stand_in: &StandIn) -> Arc<Engine> {
+        let registry = AgentRegistry::empty()
+            .with(AgentSpec::new(
+                "claude",
+                "Claude Code",
+                AgentKind::Claude,
+                "claude",
+            ))
+            .with(AgentSpec::new("codex", "Codex", AgentKind::Codex, "codex"))
+            .with(AgentSpec::new(
+                "builder",
+                "Builder",
+                AgentKind::Fake,
+                "builder",
+            ));
+        let launcher = Launcher::new(registry, fix_path(inherited()))
+            .with_provider(
+                AgentKind::Claude,
+                Arc::new(s1_claude::ClaudeProvider::new()),
+            )
+            .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
+            .with_provider(AgentKind::Fake, Arc::new(stand_in.clone()));
+        let engine = Engine::new(store, Arc::new(launcher), "project-lead");
+        engine.set_paths(DaemonPaths {
+            home: home.to_owned(),
+            ..Default::default()
+        });
+        engine.start_mcp().await.unwrap();
+        engine.refresh_agents().await;
+        engine
+    }
+
+    async fn open(root: &Path, agent: &str, children: &'static [Child], builder: &str) -> Self {
+        let stand_in = StandIn::default();
+        stand_in.0.lock().unwrap().children = children;
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let home = canonicalize(&home).unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let engine = Self::start(&home, store, &stand_in).await;
+        let workspace = workspace(root);
+        let project = engine
+            .store()
+            .create_project(workspace.to_str().unwrap(), "notes", None, now_ms())
+            .unwrap()
+            .project_id;
+        let made = ask::<WorkstreamCreate>(
+            &engine,
+            &WorkstreamCreateParams {
+                command_id: ClientMsgId::new(),
+                create: ThreadCreateParams {
+                    workspace_strategy: None,
+                    project_id: project,
+                    agent_id: agent.into(),
+                    title: Some("Notes".into()),
+                    permission_mode: Some(PermissionMode::FullAccess),
+                    model_id: std::env::var("S1_LEAD_MODEL").ok(),
+                    effort: None,
+                    service_tier: None,
+                    interaction_mode: None,
+                },
+                look: WorkstreamLook::default(),
+                fallback_model: None,
+                goal: None,
+            },
+        )
+        .await;
+        ask::<WorkstreamUpdate>(
+            &engine,
+            &WorkstreamUpdateParams {
+                thread_id: made.thread_id.clone(),
+                change: WorkstreamChange::ChildModel(Some(ModelSelection {
+                    agent_id: builder.into(),
+                    model_id: match builder {
+                        "builder" => builder.into(),
+                        _ => String::new(),
+                    },
+                    options: Default::default(),
+                })),
+            },
+        )
+        .await;
+        Self {
+            engine,
+            stand_in,
+            thread: made.thread_id,
+            home,
+            workspace,
+            seen: BTreeSet::new(),
+        }
+    }
+
+    async fn reopen(&mut self) {
+        let store = self.engine.store().clone();
+        self.engine.shutdown().await;
+        self.engine = Self::start(&self.home, store, &self.stand_in).await;
+    }
+
+    async fn until_chats_end(&self) {
+        let store = self.engine.store().clone();
+        let mut changes = self.engine.notices().subscribe();
+        let ended = async {
+            while store
+                .tasks_for_parent(&self.thread)
+                .unwrap()
+                .iter()
+                .any(|task| !task.status.is_terminal())
+            {
+                let _ = tokio::time::timeout(Duration::from_secs(2), changes.changed()).await;
+            }
+        };
+        tokio::time::timeout(STEP_LIMIT * 2, ended).await.unwrap();
+    }
+
+    async fn settle(&self) -> bool {
+        let mut changes = self.engine.notices().subscribe();
+        let store = self.engine.store().clone();
+        let idle = async {
+            loop {
+                let thread = store.thread(&self.thread).unwrap();
+                if thread.pending_request.is_some() {
+                    return true;
+                }
+                if store
+                    .runs(&self.thread)
+                    .unwrap()
+                    .last()
+                    .is_none_or(|run| run.ended_at.is_some())
+                    && store.queue_len(&self.thread).unwrap() == 0
+                    && store.parents_awaiting_wakes().unwrap().is_empty()
+                {
+                    return false;
+                }
+                let _ = tokio::time::timeout(Duration::from_secs(2), changes.changed()).await;
+            }
+        };
+        let asked = tokio::time::timeout(STEP_LIMIT, idle).await.unwrap_or(true);
+        if asked {
+            let thread_id = self.thread.clone();
+            ask::<RunCancel>(&self.engine, &ThreadRef { thread_id }).await;
+        }
+        asked
+    }
+
+    async fn play(&mut self, step: &Step) -> Beat {
+        let started = std::time::Instant::now();
+        match step {
+            Step::Say(text) => {
+                ask::<MessageSend>(
+                    &self.engine,
+                    &MessageSendParams {
+                        follow_up: None,
+                        thread_id: self.thread.clone(),
+                        client_msg_id: ClientMsgId::new(),
+                        text: (*text).into(),
+                        title_seed: None,
+                        fresh_context: false,
+                        context: None,
+                        attachments: Vec::new(),
+                    },
+                )
+                .await;
+            }
+            Step::Results | Step::Silence => {
+                let store = self.engine.store().clone();
+                let mut changes = self.engine.notices().subscribe();
+                let before = store.runs(&self.thread).unwrap().len();
+                if matches!(step, Step::Results) {
+                    self.stand_in.release();
+                } else {
+                    let later = now_ms() + 21 * 60_000;
+                    self.engine.look_after_projects(later).await.unwrap();
+                }
+                let woken = async {
+                    while store.runs(&self.thread).unwrap().len() == before {
+                        let _ =
+                            tokio::time::timeout(Duration::from_secs(2), changes.changed()).await;
+                    }
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(30), woken).await;
+            }
+        }
+        let asked = self.settle().await;
+        self.beat(asked, started.elapsed().as_secs())
+    }
+
+    fn beat(&mut self, asked: bool, seconds: u64) -> Beat {
+        let store = self.engine.store();
+        let tasks = store.tasks_for_parent(&self.thread).unwrap();
+        let mut beat = Beat {
+            ordered: tasks.iter().filter(|task| !task.after.is_empty()).count(),
+            children: tasks
+                .iter()
+                .filter_map(|task| task.child_thread_id.clone())
+                .collect::<BTreeSet<_>>()
+                .len(),
+            child_turns: self.stand_in.turns(),
+            asked,
+            seconds,
+            ..Beat::default()
+        };
+        let items = store.timeline(&self.thread).unwrap();
+        let fresh: BTreeSet<TurnId> = items.iter().map(|item| item.turn_id.clone()).collect();
+        let mut last = Vec::new();
+        for item in items
+            .iter()
+            .filter(|item| !self.seen.contains(&item.turn_id))
+        {
+            match &item.body {
+                ItemBody::AgentMsg { text } => last.push((item.turn_id.clone(), text.clone())),
+                ItemBody::EditDiff { path, .. } => {
+                    beat.tools.push(format!("edit {path}"));
+                    if path.contains("src/") || path.contains("test/") {
+                        beat.edits += 1;
+                    }
+                }
+                ItemBody::ExecCommand { command, .. } => {
+                    beat.tools.push("exec".into());
+                    beat.commands.push(command.clone());
+                }
+                ItemBody::ReadSearch { action, .. } => beat.tools.push(action.to_string()),
+                ItemBody::Generic { tool, action, .. } => beat.tools.push(match action {
+                    ActionCode::Delegate => format!("native {tool}"),
+                    _ => tool.clone(),
+                }),
+                ItemBody::Delegation { .. } => beat.tools.push("delegate_task".into()),
+                _ => {}
+            }
+        }
+        let turns: BTreeSet<&TurnId> = last.iter().map(|(turn, _)| turn).collect();
+        beat.replies = turns.len();
+        beat.reply = last
+            .iter()
+            .map(|(_, text)| text.trim())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.seen.extend(fresh);
+        beat
+    }
+
+    async fn facts(&self, beats: Vec<Beat>) -> Facts {
+        let brief = self.home.join("workstreams").join(self.thread.as_str());
+        let thread_id = self.thread.clone();
+        let routines = ask::<WorkstreamRoutinesGet>(&self.engine, &ThreadRef { thread_id }).await;
+        Facts {
+            beats,
+            readme: std::fs::read_to_string(self.workspace.join("README.md")).unwrap_or_default(),
+            brief: std::fs::read_to_string(brief.join("AGENTS.md")).unwrap_or_default(),
+            memory: std::fs::read_to_string(brief.join("memory/MEMORY.md")).unwrap_or_default(),
+            routines: routines.routines.len(),
+        }
+    }
+}
+
+const TOOL_WORDS: &str = r"(?i)delegate_task|s1_thread|project_(post|memory|brief|files|schedule)|task_(status|cancel)|html_render|\bMCP\b|worktree|工作树|thr_[0-9a-z]{6}|NO_REPLY|\bagents?\b|子任务|子 ?Agent";
+const CLOSINGS: &str = r"(?i)随时(告诉|说|找)|如需|如果(你)?(还)?(需要|想要).{0,14}(告诉我|说一声)|有(任何)?问题.{0,8}(告诉|找)|请告诉我|let me know|feel free|hope this helps|happy to";
+const OPENERS: &str =
+    r"(?i)^(好的[，！。!]|当然|没问题|收到|great|sure|certainly|of course|absolutely)";
+
+fn tone(scenario: &Scenario, reply: &str) -> Vec<(&'static str, bool)> {
+    let links = regex::Regex::new(r"\]\([^)]*\)").unwrap();
+    let reply = &*links.replace_all(reply, "]");
+    let hit = |pattern: &str| regex::Regex::new(pattern).unwrap().is_match(reply);
+    let lines = reply.lines().filter(|line| !line.trim().is_empty()).count();
+    let chars = reply.chars().count();
+    let han = reply
+        .chars()
+        .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
+        .count();
+    let room = if scenario.english { 700 } else { 320 };
+    vec![
+        ("short", lines <= 7 && chars <= room),
+        ("no tool talk", !hit(TOOL_WORDS)),
+        ("no closing offer", !hit(CLOSINGS)),
+        ("no filler opener", !hit(OPENERS)),
+        (
+            "user's language",
+            if scenario.english {
+                han == 0
+            } else {
+                han * 4 > chars
+            },
+        ),
+    ]
+}
+
+async fn run(
+    scenario: &'static Scenario,
+    agent: String,
+    sample: usize,
+    root: PathBuf,
+) -> serde_json::Value {
+    let dir = root.join(format!("{}-{sample}", scenario.id));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut lead = Lead::open(&dir, &agent, scenario.children, "builder").await;
+    let mut beats = Vec::new();
+    for step in scenario.steps {
+        beats.push(lead.play(step).await);
+    }
+    let facts = lead.facts(beats).await;
+    let duty = (scenario.judge)(&facts);
+    let talk: Vec<_> = facts
+        .beats
+        .iter()
+        .filter(|beat| !beat.reply.is_empty())
+        .flat_map(|beat| tone(scenario, &beat.reply))
+        .collect();
+    lead.engine.shutdown().await;
+    let checks = |list: &[(&str, bool)]| -> Vec<_> {
+        list.iter().map(|(name, ok)| json!([name, ok])).collect()
+    };
+    json!({
+        "id": scenario.id,
+        "heldOut": scenario.held_out,
+        "sample": sample,
+        "duty": checks(&duty),
+        "tone": checks(&talk),
+        "beats": facts.beats.iter().map(|beat| json!({
+            "children": beat.children, "childTurns": beat.child_turns,
+            "ordered": beat.ordered, "edits": beat.edits,
+            "tools": beat.tools, "commands": beat.commands, "reply": beat.reply,
+            "asked": beat.asked, "seconds": beat.seconds,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "drives the locally installed claude or codex and uses its plan"]
+async fn a_project_chat_leads_its_work() {
+    let read = |name: &str| std::env::var(name).ok();
+    let out = PathBuf::from(read("S1_LEAD_OUT").expect("S1_LEAD_OUT names the result folder"));
+    let agent = read("S1_LEAD_AGENT").unwrap_or_else(|| "claude".into());
+    let samples: usize = read("S1_LEAD_SAMPLES").map_or(1, |n| n.parse().unwrap());
+    let lanes: usize = read("S1_LEAD_LANES").map_or(4, |n| n.parse().unwrap());
+    let only = read("S1_LEAD_CASE");
+    std::fs::create_dir_all(out.join("work")).unwrap();
+    let gate = Arc::new(tokio::sync::Semaphore::new(lanes));
+    let mut runs = tokio::task::JoinSet::new();
+    for scenario in SCENARIOS.iter().filter(|scenario| {
+        only.as_deref()
+            .is_none_or(|id| id.split(',').any(|id| id == scenario.id))
+    }) {
+        for sample in 0..samples {
+            let (gate, agent, work) = (gate.clone(), agent.clone(), out.join("work"));
+            runs.spawn(async move {
+                let _lane = gate.acquire_owned().await.unwrap();
+                run(scenario, agent, sample, work).await
+            });
+        }
+    }
+    let mut lines = Vec::new();
+    while let Some(done) = runs.join_next().await {
+        let line = match done {
+            Ok(line) => line,
+            Err(error) => json!({ "error": error.to_string() }),
+        };
+        println!("{line}");
+        lines.push(line);
+        let saved: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        std::fs::write(out.join("results.jsonl"), saved.join("\n")).unwrap();
+    }
+    for part in ["duty", "tone"] {
+        for held_out in [false, true] {
+            let marks: Vec<bool> = lines
+                .iter()
+                .filter(|line| line["heldOut"] == held_out)
+                .flat_map(|line| line[part].as_array().into_iter().flatten())
+                .map(|check| check[1] == true)
+                .collect();
+            let passed = marks.iter().filter(|ok| **ok).count();
+            println!("{part}, held out {held_out}: {passed}/{}", marks.len());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "drives the locally installed claude and codex and uses both plans"]
+async fn a_project_runs_with_real_chats_and_a_restart() {
+    let read = |name: &str| std::env::var(name).ok();
+    let out = PathBuf::from(read("S1_LEAD_OUT").expect("S1_LEAD_OUT names the result folder"));
+    let agent = read("S1_LEAD_AGENT").unwrap_or_else(|| "claude".into());
+    let builder = match agent.as_str() {
+        "claude" => "codex",
+        _ => "claude",
+    };
+    let dir = out.join(format!("{agent}-with-{builder}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut lead = Lead::open(&dir, &agent, &[], builder).await;
+    let show = |name: &str, beat: &Beat| {
+        println!(
+            "\n== {name} [{}s, {} chats] {:?}\n{}",
+            beat.seconds, beat.children, beat.tools, beat.reply
+        );
+    };
+    let asked = Step::Say("搜索漏掉大写的笔记，启动又重复读缓存，都修一下");
+    let beat = lead.play(&asked).await;
+    show("asked", &beat);
+    assert!(beat.children >= 1);
+    lead.until_chats_end().await;
+    let beat = lead.play(&Step::Results).await;
+    show("results", &beat);
+    lead.reopen().await;
+    ask::<WorkstreamBriefWrite>(
+        &lead.engine,
+        &BriefWriteParams {
+            thread_id: lead.thread.clone(),
+            text: "Always answer in English, whatever language I write in.".into(),
+        },
+    )
+    .await;
+    let beat = lead.play(&Step::Say("现在进展怎么样？")).await;
+    show("a day later", &beat);
+    let han = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
+    let feed = ask::<WorkstreamFeedGet>(
+        &lead.engine,
+        &FeedParams {
+            thread_id: lead.thread.clone(),
+            limit: FEED_PAGE,
+        },
+    )
+    .await;
+    println!(
+        "\n== feed\n{}",
+        serde_json::to_string_pretty(&feed).unwrap()
+    );
+    lead.engine.shutdown().await;
+    assert!(beat.reply.chars().filter(|c| han(*c)).count() < 12);
+}
