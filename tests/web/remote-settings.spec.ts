@@ -330,9 +330,10 @@ test("usage opens on the machine picked elsewhere and keeps its totals until a d
     const hint = await id("usage-note").innerText();
 
     const checks = usage.limitChecks();
-    await peer.stop();
     await id("usage-machine").click();
     const away = page.getByTestId(/^usage-machine-(?!local$|all$)/);
+    await expect(away).toHaveText(name);
+    await peer.stop();
     await expect(away.getByRole("img")).toHaveAccessibleDescription(/Reconnecting/);
     await expect(away).toHaveText(name);
     await page.keyboard.press("Escape");

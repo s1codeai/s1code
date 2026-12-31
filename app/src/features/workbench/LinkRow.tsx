@@ -4,7 +4,6 @@ import type { PullRequestChecksState, PullRequestReviewDecision, PullRequestStat
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { ListItem } from "../../ui/ListItem";
-import { Menu, MenuIconTrigger } from "../../ui/Menu";
 import type { Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -19,7 +18,7 @@ export type LinkRowProps = {
   title: string;
   detail?: string;
   rest?: JSX.Element;
-  menu?: { label: string; testID?: string; items: () => JSX.Element };
+  menu?: (onOpenChange: (open: boolean) => void) => JSX.Element;
   rail?: boolean;
   current?: boolean;
   edge?: "content";
@@ -56,12 +55,7 @@ export function LinkRow(props: LinkRowProps) {
           </View>
         )}
         trailingLabel={props.rest}
-        actions={props.menu ? (
-          <Menu label={props.menu.label} align="end" onOpenChange={(open) => held.set(open)}
-            trigger={<MenuIconTrigger icon="more" testID={props.menu.testID} />}>
-            {props.menu.items()}
-          </Menu>
-        ) : undefined}
+        actions={props.menu?.((open) => held.set(open))}
         onPress={props.onPress}
       />
     </View>

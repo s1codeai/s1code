@@ -55,7 +55,7 @@ import { environmentStatus } from "../environments/presentation";
 import { addProjectIn, openAddProject } from "../newthread/actions";
 import { listedDrafts } from "../newthread/drafts";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
-import { isRenaming, startRename } from "../../shared/rename";
+import { endRename, isRenaming, startRename } from "../../shared/rename";
 import { openMachine, openProjectSettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { DraftRow } from "./DraftRow";
@@ -295,6 +295,7 @@ function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent
   const projects = keepOrderWhileRenaming(() => sorted().projects, () => props.all);
   const roots = keepOrderWhileRenaming(() => sorted().chats, () => props.all);
   const preview = computed(() => previewOf(props.id, props.above, roots()));
+  const extended = computed(() => preview().step === "more");
   const go = (step: PreviewStep) => previewSteps.update(({ [props.id]: _, ...rest }) => (step === "preview" ? rest : { ...rest, [props.id]: step }));
   return (
     <Rows roots={[...projects(), ...props.above, ...preview().shown]} all={props.all} bulkToggle={preview().step === "all" && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
@@ -307,7 +308,7 @@ function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent
             indent
             dense
             tone="3"
-            trailing={preview().step === "more" ? (
+            trailing={extended() ? (
               <ControlRow height={24} place="end">
                 <Button label={t("sidebar.less")} testID={`workspace-less-${props.id}`} onPress={() => go("preview")} />
               </ControlRow>
@@ -377,7 +378,9 @@ function Workspace(props: { group: ProjectGroupView }) {
   const remote = () => props.group.targets.some((project) => project.envId !== LOCAL);
   const location = () => props.group.targets.length > 1 ? groupMachines(props.group) : [groupMachines(props.group), shortPath(representative().workspaceRoot)].join(" · ");
   const mixed = () => remote() && props.group.targets.some((project) => project.envId === LOCAL);
-  const mark = () => (remote() && !mixed() ? <RemoteMark envIds={props.group.targets.map((project) => project.envId)} testID={`workspace-env-${id()}`} /> : undefined);
+  const away = computed(() => remote() && !mixed());
+  const marked = computed(() => away() && !isNarrow());
+  const mark = () => (away() ? <RemoteMark envIds={props.group.targets.map((project) => project.envId)} testID={`workspace-env-${id()}`} /> : undefined);
   const clone = () => props.group.members.map((member) => member.cloneStatus?.phase).find((phase) => phase && cloneMarks[phase]);
   const rowIcon = () => {
     if (clone()) return undefined;
@@ -388,18 +391,8 @@ function Workspace(props: { group: ProjectGroupView }) {
   const cardKey = () => `workspace:${id()}`;
   const cardOpen = () => rowCardOpen(cardKey());
   watch(cardKey, (key) => () => forgetRowCard(key));
-  const editor = () => {
-    const project = props.group.members.find((member) => isRenaming(projectKey(member), "row"));
-    if (!project) return undefined;
-    return (
-      <InlineInput
-        testID={`workspace-rename-${id()}`}
-        value={project.name}
-        label={t("settings.workspace.rename")}
-        onDone={(value) => finishWorkspaceRename(project, value)}
-      />
-    );
-  };
+  const renamed = () => props.group.members.find((member) => isRenaming(projectKey(member), "row"));
+  const renaming = computed(() => renamed() !== undefined);
   const row = () => (
     <ListItem
       testID={`workspace-${id()}`}
@@ -410,9 +403,16 @@ function Workspace(props: { group: ProjectGroupView }) {
       leading={clone() ? cloneMarks[clone() ?? "done"]?.(id(), props.group.name) : undefined}
       hoverChevronOpen={open()}
       accessory={isNarrow() ? mark() : undefined}
-      trailing={!isNarrow() && remote() && !mixed() ? <EdgeSlot>{mark()}</EdgeSlot> : undefined}
+      trailing={marked() ? <EdgeSlot>{mark()}</EdgeSlot> : undefined}
       actionsPinned={menuOpen()}
-      editor={editor()}
+      editor={renaming() ? (
+        <InlineInput testID={`workspace-rename-${id()}`} value={renamed()?.name ?? ""} label={t("settings.workspace.rename")}
+          onDone={(value) => {
+            const project = renamed();
+            if (project) finishWorkspaceRename(project, value);
+            else endRename();
+          }} />
+      ) : undefined}
       actions={
         <>
           <Menu
@@ -466,6 +466,7 @@ export function ChatsSection() {
   const scratch = () => scratchProjectIn(defaultEnvId());
   const all = computed(() => listed(scratchProjects().flatMap(allThreadsOf)));
   const above = computed(() => unsentAt(NO_WORKSPACE));
+  const besideWorkspaces = computed(() => workspaces().length > 0);
   return (
     <If when={all().length + above().length > 0}>
       <View testID="chats-section" onLayout={rowsMayMove}>
@@ -475,7 +476,7 @@ export function ChatsSection() {
           count={chatCount(above(), all())}
           testID="chats-toggle"
           onToggle={() => chatsOpen.set(!chatsOpen())}
-          trailing={workspaces().length > 0 ? (
+          trailing={besideWorkspaces() ? (
             <IconButton
               icon="plus"
               label={t("nav.newChat")}
@@ -509,11 +510,12 @@ const projectsOpen = signal(true);
 export function ProjectSection() {
   const all = computed(() => listed(allThreads()));
   const roots = keepOrderWhileRenaming(() => sortRoots(all().filter((thread) => !thread.parentThreadId)).projects, all);
+  const filled = computed(() => roots().length > 0);
   const create = () => { setDrawerOpen(false); openNewWorkstream(); };
   return (
     <View testID="projects-section" onLayout={rowsMayMove}>
       <SectionHeader label={t("workstream.title")} open={projectsOpen()} count={roots().length} testID="projects-toggle" onToggle={() => projectsOpen.set(!projectsOpen())}
-        trailing={roots().length > 0 ? (
+        trailing={filled() ? (
           <IconButton icon="plus" label={t("workstream.new")} tooltip={<Tip label={t("workstream.new")} placement="top" />} disabled={!isLive()} testID="projects-new" onPress={create} />
         ) : undefined} />
       <SectionBody open={projectsOpen()} count={all().length}>

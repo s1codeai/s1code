@@ -840,6 +840,39 @@ test("a late done receipt leaves another selected chat alone", async ({ page }) 
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
 });
 
+test("a half-typed workspace name and an open chat menu outlast changes from elsewhere", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  const { threadId: thread_id, project } = await activeThread(page, baseURL!);
+  const project_id = project!.project_id;
+  const update = async (op: "thread.update" | "project.update", params: object) => expect((await call(baseURL!, op, params)).ok).toBe(true);
+  const rename = async (title: string) => {
+    await update("thread.update", { thread_id, title });
+    await expect(id(`thread-${thread_id}`)).toContainText(title);
+  };
+  try {
+    await id("sidebar").getByTestId(`workspace-${project_id}`).click({ button: "right" });
+    await id("workspace-menu-rename").click();
+    const input = id(`workspace-rename-${project_id}`).getByRole("textbox");
+    await input.fill("Half typed");
+    await update("project.update", { project_id, worktree_sparse_patterns_path: "patterns.txt" });
+    await rename("Renamed nearby");
+    await expect(input).toHaveValue("Half typed");
+    await expect(input).toBeFocused();
+    await input.press("Escape");
+
+    await page.setViewportSize({ width: 420, height: 800 });
+    await id("open-drawer").click();
+    await id(`thread-more-${thread_id}`).click();
+    await expect(id("thread-menu-rename")).toBeVisible();
+    await rename("Renamed below");
+    await expect(id("thread-menu-rename")).toBeVisible();
+  } finally {
+    await update("project.update", { project_id, name: "repo", worktree_sparse_patterns_path: null });
+    await update("thread.update", { thread_id, title: seededThread });
+  }
+});
+
 test("a workspace rename is visible everywhere before its receipt and a refusal restores the old name", async ({ page, baseURL }) => {
   const { result } = await call<{ projects: { project_id: string; name: string }[] }>(baseURL!, "env.subscribe");
   const project = result!.projects.find(({ name }) => name === "repo")!;

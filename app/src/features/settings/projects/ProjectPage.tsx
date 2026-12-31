@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { persist, reveal } from "../../../shared/feedback";
@@ -128,6 +128,7 @@ function MoreSettings(props: { project: ProjectView }) {
 function ExtraFolders(props: { project: ProjectView }) {
   const choosing = signal(false);
   const allowed = () => hasPermission(props.project.envId, "operate");
+  const listed = computed(() => props.project.trackedFolders.length > 0);
   const save = (next: TrackedFolderView[]) => persist(setProjectTrackedFolders(props.project, next));
   const choice = (): FolderChoice | null => choosing() ? {
     envId: props.project.envId,
@@ -144,7 +145,7 @@ function ExtraFolders(props: { project: ProjectView }) {
   return (
     <>
       <Row entry={forProject(props.project, folders.extra)} title={folders.extra.label()} description={t("addProject.extraTip")} testID={`workspace-${props.project.projectId}-extra`}
-        body={props.project.trackedFolders.length ? (
+        body={listed() ? (
           <View class="gap-1.5">
             <Each of={props.project.trackedFolders} key={(folder) => folder.path}>
               {(folder, index) => (
@@ -164,6 +165,7 @@ function ExtraFolders(props: { project: ProjectView }) {
 
 export function ProjectPage(props: { project: ProjectView }) {
   const project = () => props.project;
+  const renaming = computed(() => isRenaming(projectKey(project()), "settings"));
   const operable = () => hasPermission(project().envId, "operate");
   const own = () => optionalOverrides.filter((key) => projectOverrides[key].value(project()) !== null);
   const where = () => environments().length > 1
@@ -177,7 +179,7 @@ export function ProjectPage(props: { project: ProjectView }) {
           title={project().name}
           description={where()}
           lead={<Icon name="folder" size={16} tone="3" />}
-          editor={isRenaming(projectKey(project()), "settings") ? (
+          editor={renaming() ? (
             <InlineInput testID="project-rename-field" value={project().name} label={t("settings.workspace.rename")}
               onDone={(value) => finishWorkspaceRename(project(), value)} />
           ) : undefined}

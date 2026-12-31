@@ -514,6 +514,27 @@ test("commit writing is reachable from the palette and preserves custom instruct
   await expect(instructions).toBeHidden();
 });
 
+test("half-typed commit instructions outlast a change from another client", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const update = async (params: object) => expect((await call(baseURL!, "settings.update", params)).ok).toBe(true);
+  const reset = (mode: string) => update({ source_control_writing_style: { mode, custom_instructions: "" }, review_guides_enabled: false });
+  await reset("custom");
+  try {
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-git").click();
+    const instructions = id("setting-commit-custom-instructions").getByRole("textbox");
+    await instructions.fill("Half typed");
+    await update({ review_guides_enabled: true });
+    await expect(id("setting-review-guides")).toBeChecked();
+    await expect(instructions).toHaveValue("Half typed");
+    await expect(instructions).toBeFocused();
+  } finally {
+    await page.goto("about:blank");
+    await reset("repo_conventions");
+  }
+});
+
 test("follow-up settings travel across clients and agent search focuses the matching rows", async ({ page }) => {
   const other = await page.context().newPage();
   let socket: WebSocketRoute | undefined;

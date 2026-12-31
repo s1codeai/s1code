@@ -1,4 +1,4 @@
-import { resource, View } from "nsh";
+import { computed, resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
 import { persist } from "../../../shared/feedback";
@@ -53,6 +53,7 @@ const styleHints: Record<SourceControlWritingStyleMode, () => string> = {
 
 function Commits() {
   const mode = () => scopedSettings().sourceControlWritingMode;
+  const custom = computed(() => mode() === "custom");
   const style = (change: { mode?: string; custom_instructions?: string }) => updateSettingsIn(settingsTarget(), { source_control_writing_style: change });
   return (
     <SettingGroup label={t("settings.git.commits")}>
@@ -68,7 +69,7 @@ function Commits() {
           { value: "custom", label: t("settings.commit.custom") },
         ]}
         save={(value) => style({ mode: wireModes[value] })}
-        body={mode() === "custom" ? (
+        body={custom() ? (
           <TextField
             testID="setting-commit-custom-instructions"
             width="full"

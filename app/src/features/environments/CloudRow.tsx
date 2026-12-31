@@ -43,12 +43,14 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
   const problem = () => errorStatus(error() ?? relay().reason);
   return (
     <Row entry={cloudEntry(props.env)} title={props.env.label} testID={`connect-env-${props.env.envId}`} status={problem()}
-      detail={problem() ? undefined : (
-        <View class="h-4.5 min-w-0 flex-row items-center gap-1">
-          <Glyph kind={waiting() === null ? relay().glyph : "spin"} />
-          <Txt size="small" tone={waiting() === null ? "3" : "warning"} lines={1} shrink testID={`connect-env-status-${props.env.envId}`}>{status()}</Txt>
-        </View>
-      )}>
+      detail={
+        <If when={!problem()}>
+          <View class="h-4.5 min-w-0 flex-row items-center gap-1">
+            <Glyph kind={waiting() === null ? relay().glyph : "spin"} />
+            <Txt size="small" tone={waiting() === null ? "3" : "warning"} lines={1} shrink testID={`connect-env-status-${props.env.envId}`}>{status()}</Txt>
+          </View>
+        </If>
+      }>
       <Button
         variant="outline"
         label={waiting() === null ? t("connect.add") : t("connect.checkAgain")}

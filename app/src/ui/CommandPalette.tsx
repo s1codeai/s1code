@@ -1,4 +1,4 @@
-import { Scroll, signal, View, type JSX } from "nsh";
+import { computed, Scroll, signal, View, type JSX } from "nsh";
 import { Button as BaseButton, Command, Dialog as BaseDialog, type CommandEntry, type CommandGroup, type CommandItem } from "nsh/base";
 import { sustained } from "../lib/reactive";
 import { control, corner } from "./control";
@@ -78,6 +78,7 @@ export function PaletteSection(props: { title: string; testID: string; rows: num
 export function CommandPalette(props: CommandPaletteProps) {
   const onAction = signal(false);
   const refreshing = sustained(() => props.loading === true && props.items.length > 0, REFRESH_SHOWN_AFTER);
+  const skeleton = computed(() => props.skeleton === true);
   const roomForList = () => {
     const usual = props.anchored ? anchoredListHeight : 362;
     const room = Math.max(0, (props.maxHeight ?? Infinity) - (props.footer || props.action ? 84 : 40));
@@ -102,7 +103,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         itemClass={`px-2.5 disabled:opacity-40 ${corner.box} ${onAction() ? "" : "focus:bg-surface-2"}`}
         groupClass="px-2.5 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={props.searchPrefix ?? <Icon name="search" tone="3" />}
-        searchSuffix={props.skeleton ? (
+        searchSuffix={skeleton() ? (
           <If when={refreshing()}><Spinner testID="palette-loading" /></If>
         ) : undefined}
         empty={<View class="items-center py-7">{props.empty}</View>}

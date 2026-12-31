@@ -1,4 +1,4 @@
-import { batch, signal, View } from "nsh";
+import { batch, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
@@ -183,7 +183,7 @@ function BranchMenu(props: {
     if (request.mode === "worktree") return entry.name === request.baseRef?.name && entry.remote === request.baseRef?.remote;
     return request.mode === "existingWorktree" && !entry.remote && entry.name === request.branch;
   };
-  const offersOrigin = () => base() !== undefined && props.options.hasRemote;
+  const offersOrigin = computed(() => base() !== undefined && props.options.hasRemote);
   const room = popoverRoom(open);
   const fit = () => room.fit("top");
   return (
