@@ -233,7 +233,7 @@ test("a picture whose file changed is replaced after the chat is back", async ({
   const back = await framesOf(page, async () => {
     await row(page, 0).click();
     await expect.poll(() => files.reads.length).toBe(reads + 1);
-    expect(await settled(page)).toEqual(left);
+    await expect.poll(() => shown(page)).toEqual(left);
     held.resolve();
     await expect.poll(async () => (await shown(page)).pictures.join()).not.toBe(left.pictures.join());
   });
