@@ -1,5 +1,5 @@
-import { View } from "nsh";
-import { corner } from "./control";
+import { View, type JSX } from "nsh";
+import { control, corner } from "./control";
 import { keyParts } from "./keys";
 import { Txt } from "./Txt";
 
@@ -16,6 +16,14 @@ export function Kbd(props: { keys: string; tone?: "default" | "on-ink"; testID?:
           </View>
         )}
       </Each>
+    </View>
+  );
+}
+
+export function KeyCap(props: { lit: boolean; children: JSX.Element }) {
+  return (
+    <View class={`shrink-0 items-center justify-center ${control[24].square} ${control[24].corner}`} classList={{ "bg-kbd": props.lit }}>
+      {props.children}
     </View>
   );
 }

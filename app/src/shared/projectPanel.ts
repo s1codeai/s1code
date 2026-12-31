@@ -57,6 +57,12 @@ export function showProjectPost(project: ThreadRef, postId: string) {
   aim.set({ owner: threadKey(project), postId });
 }
 
+export type Summons = { from?: string; itemId?: string; at: number };
+const summons = signal<(Summons & { owner: string }) | null>(null);
+export const summonedAsk = (project: ThreadRef): Summons | null => (summons()?.owner === threadKey(project) ? summons() : null);
+export const reachedAsk = () => summons.set(null);
+export const showAsk = (project: ThreadRef, which?: Pick<Summons, "from" | "itemId">) => summons.set({ owner: threadKey(project), at: Date.now(), ...which });
+
 const tops = signal<Readonly<Record<string, number>>>({});
 export const projectTops = (project: ThreadRef): number => tops()[threadKey(project)] ?? 0;
 

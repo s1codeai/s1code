@@ -29,6 +29,8 @@ type Reading = { key: string; index: number; offset: number; event?: ScrollEvent
 const positions = new Map<string, Reading>();
 
 const prefetchScreens = 1.25;
+const SEEK_ROOM = 0.2;
+const SEEK_FLOOR = 40;
 
 type ScrollSample = { event: ScrollEvent; at: number; nearStart: boolean };
 
@@ -55,6 +57,7 @@ function RowView(props: {
   views: RowViews;
   next?: ShellRow;
   fresh: (key: string) => boolean;
+  arrived: (key: string) => boolean;
   navigation: ReturnType<typeof resultNavigation>;
   bound: boolean;
   visible: boolean;
@@ -69,7 +72,7 @@ function RowView(props: {
   });
   const source = () => props.row()?.itemId ?? "";
   const kind = computed<string>((previous: string | undefined) => props.row()?.kind ?? previous ?? "");
-  const place: RowPlace = { scope: props.scope, fresh: (key) => props.fresh(key), bound: () => props.bound };
+  const place: RowPlace = { scope: props.scope, fresh: (key) => props.fresh(key), arrived: (key) => props.arrived(key), bound: () => props.bound };
   const locator = computed((): ResultPosition | undefined => {
     const target = props.navigation.current();
     if (!target || target.itemId !== source() || !props.visible) return undefined;
@@ -122,14 +125,18 @@ export function Conversation(props: { display: Display; inset?: number; topInset
   });
   const byUser = (row: ShellRow) => display().speaker(row) === "user";
   const anchors = computed<Anchor[]>((previous: Anchor[] | undefined) => anchorsOf(timeline(), (row) => display().speaker(row), previous));
-  const bubbleKeys = () => untracked(rows).filter(byUser).map((row) => row.key);
-  let sent = { thread: untracked(scope.selection), loaded: untracked(rows).length > 0, keys: new Set(bubbleKeys()) };
-  watch(() => [scope.selection(), rows()] as const, ([thread, list]) => {
-    if (thread !== sent.thread || !sent.loaded) sent = { thread, loaded: list.length > 0, keys: new Set(bubbleKeys()) };
+  const opened = () => ({ thread: untracked(scope.selection), loaded: untracked(rows).length > 0, keys: new Set(untracked(rows).map((row) => row.key)) });
+  let drawn = opened();
+  watch(() => [scope.selection(), rows()] as const, ([thread]) => {
+    if (thread !== drawn.thread || !drawn.loaded) drawn = opened();
   });
+  const arrived = (key: string) => {
+    if (untracked(scope.selection) !== drawn.thread || !drawn.loaded || drawn.keys.has(key)) return false;
+    drawn.keys.add(key);
+    return true;
+  };
   const fresh = (key: string) => {
-    if (untracked(scope.selection) !== sent.thread || !sent.loaded || sent.keys.has(key)) return false;
-    sent.keys.add(key);
+    if (!arrived(key)) return false;
     const last = untracked(rows).findLast(byUser);
     return last?.key === key && last.itemId === untracked(scope.itemIds).at(-1);
   };
@@ -291,6 +298,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
     }
     restore = undefined;
     if (settling || (!saved && !follow())) return;
+    if (!changed && follow()) scope.shifts.update((count) => count + 1);
     const fresh = move();
     void Promise.resolve().then(() => {
       if (!fresh()) return;
@@ -326,7 +334,20 @@ export function Conversation(props: { display: Display; inset?: number; topInset
     pin(false);
   };
   const unfold = (itemId: string, open: (key: string) => void) => display().unfold(rows, itemId, open, scope.layout(itemId));
-  const navigation = resultNavigation(scope, rows, unfold, () => list, beginJump);
+  const navigation = resultNavigation(scope, rows, unfold, () => list, beginJump, () => (props.topInset ?? 0) + Math.max(24, pane().height * SEEK_ROOM));
+  watch(() => scope.seek() !== undefined && rows().length > 0 ? scope.seek() : undefined, (itemId) => {
+    if (itemId === undefined) return;
+    scope.seek.set(undefined);
+    const reached = () => glance(itemId);
+    const key = untracked(rows).find((row) => row.itemId === itemId)?.key;
+    void Promise.all([list?.measure(), key === undefined ? undefined : views.get(key)?.()?.measure()]).then(([area, row]) => {
+      const top = area && row ? row.pagePosition.y - area.pagePosition.y : -1;
+      const whole = !!area && !!row && top >= (props.topInset ?? 0) && top + row.bounds.size.height <= area.bounds.size.height - SEEK_FLOOR;
+      if (whole) reached();
+      else navigation.go({ itemId, reached });
+    });
+  });
+  const moved = () => scope.moves.update((count) => count + 1);
   const jump = (anchor: Anchor) => {
     if (!list) return;
     navigation.cancel();
@@ -386,7 +407,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
           scrollbar={menuSheetShown() ? false : scrollbarTheme}
           smoothWheel
           initialScrollAtEnd
-          onLayout={({ bounds }) => { pane.set(bounds.size); fillWindow(); }}
+          onLayout={({ bounds }) => { pane.set(bounds.size); fillWindow(); moved(); }}
           maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
           estimatedItemSize={rowSize()}
           header={
@@ -425,6 +446,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
             }
             const previous = untracked(visible);
             if (first !== previous.first || last !== previous.last) visible.set({ first, last });
+            moved();
             const event = lastScroll?.event;
             if (first > 0) above.set(true);
             else if (!event || event.offset.y <= endSlack) above.set(false);
@@ -445,6 +467,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
             }
             above.set(event.offset.y > 1);
             below.set(remaining > 1);
+            moved();
             track(true);
           }}
           onScrollEnd={() => track()}
@@ -452,7 +475,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
           class="flex-1"
         >
           {(row, index) => (
-            <RowView display={display()} scope={scope} views={views} row={row} next={rows()[index() + 1]} fresh={fresh}
+            <RowView display={display()} scope={scope} views={views} row={row} next={rows()[index() + 1]} fresh={fresh} arrived={arrived}
               navigation={navigation} bound={index() < rows().length} visible={index() >= visible().first && index() <= visible().last} />
           )}
         </List>

@@ -213,6 +213,7 @@ pub enum Command {
     AnswerQuestion {
         request_id: RequestId,
         answers: BTreeMap<String, Vec<String>>,
+        by: Actor,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
     DismissQuestion {
@@ -303,10 +304,12 @@ impl RuntimeHandle {
         &self,
         request_id: RequestId,
         answers: BTreeMap<String, Vec<String>>,
+        by: Actor,
     ) -> Result<(), RpcError> {
         self.ask(|reply| Command::AnswerQuestion {
             request_id,
             answers,
+            by,
             reply,
         })
         .await
@@ -733,9 +736,10 @@ impl Runtime {
             Command::AnswerQuestion {
                 request_id,
                 answers,
+                by,
                 reply,
             } => {
-                let _ = reply.send(self.answer_question(&request_id, answers));
+                let _ = reply.send(self.answer_question(&request_id, answers, by));
             }
             Command::DismissQuestion { request_id, reply } => {
                 let _ = reply.send(self.dismiss_question(&request_id));

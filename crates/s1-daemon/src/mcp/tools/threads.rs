@@ -5,6 +5,7 @@ use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{Actor, CreationSource, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{BackgroundKind, BackgroundWork, CompletionDelivery, InteractionMode};
+use s1_protocol::workstream::ask::AskAbout;
 use serde::{Deserialize, Serialize};
 
 use super::messaging::{is_provider_subagent, live_question_ids};
@@ -383,7 +384,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Thought { .. } => "reasoning",
         ItemBody::Plan { .. } => "todo_list",
         ItemBody::ProposedPlan { .. } => "proposed_plan",
-        ItemBody::Question { .. } => "user_input_request",
+        ItemBody::Question { .. } | ItemBody::Ask { .. } => "user_input_request",
         ItemBody::ReadSearch { .. } => "file_search",
         ItemBody::EditDiff { .. } => "file_change",
         ItemBody::ExecCommand { .. } => "command_execution",
@@ -446,6 +447,18 @@ fn item_text(body: &ItemBody) -> Option<String> {
             ..
         } => Some(format!("{label} ({secret_status})")),
         ItemBody::HtmlRender { title, .. } => Some(title.clone()),
+        ItemBody::Ask { ask } => match &ask.about {
+            AskAbout::Input { item } => item_text(&item.body),
+            AskAbout::Approval { permission, .. } => permission
+                .command
+                .clone()
+                .or_else(|| permission.path.clone())
+                .or_else(|| permission.title.clone()),
+            AskAbout::Decision { title, answer, .. } => Some(match answer {
+                Some(answer) => format!("{title}\n{answer}"),
+                None => title.clone(),
+            }),
+        },
         ItemBody::System { .. } => body.notice(),
         ItemBody::ContextReset { .. } => None,
     }
@@ -498,7 +511,8 @@ fn timeline_item(
         | ItemBody::LinkRequest { .. }
         | ItemBody::SecretRequest { .. }
         | ItemBody::HtmlRender { .. }
-        | ItemBody::SentMessage { .. } => (None, None),
+        | ItemBody::SentMessage { .. }
+        | ItemBody::Ask { .. } => (None, None),
     };
     TimelineItem {
         position,

@@ -17,6 +17,7 @@ import { WorkingDots } from "../../../ui/WorkingDots";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
 import { membersOf } from "../../workbench/AgentCrew";
 import type { CrewMember } from "../../workbench/crew";
+import { asksInChat } from "../asks";
 import { chatLine, outcomeLine, type ChatLine } from "../chatLine";
 import { openPullRequestOf } from "../groups";
 import type { MessageTools, SentChat } from "./rows";
@@ -45,7 +46,8 @@ function SentHint(props: { chat: ThreadView; line: ChatLine; since?: number }) {
 
 function SentRow(props: { project: ThreadView; sent: SentChat; member?: CrewMember; chat: ThreadView }) {
   const hint = signal(false);
-  const line = (): ChatLine => (props.sent.latest && props.member ? chatLine(props.member) : outcomeLine(props.sent.outcome));
+  let pointed = false;
+  const line = (): ChatLine => (props.sent.latest && props.member ? chatLine(props.member, asksInChat(props.project)) : outcomeLine(props.sent.outcome));
   const waiting = () => line().tone === "warning";
   const pr = () => (props.sent.latest ? openPullRequestOf(props.chat) ?? props.chat.pullRequests[0] : undefined);
   const text = () => (isNarrow() && !line().pressing ? "" : line().text);
@@ -53,6 +55,7 @@ function SentRow(props: { project: ThreadView; sent: SentChat; member?: CrewMemb
   const row = () => (
     <View role="button" focusable testID={`sent-${props.chat.threadId}`} accessibilityLabel={joinParts([threadTitle(props.chat), line().text].filter(Boolean))}
       class={`group min-w-0 max-w-full flex-row items-center gap-2 self-start pl-1.5 pr-2.5 ${corner.row} ${rowHover} ${focusRing}`} style={{ height: ROW }}
+      onMouseMove={() => { pointed = true; }} onMouseLeave={() => { pointed = false; }}
       onPress={() => openChat(props.project, props.chat.threadId, props.chat.envId)}>
       <Icon name="chat" size={14} tone={waiting() ? "warning" : "3"} />
       <View class="min-w-0" classList={{ "shrink-0": !!text(), shrink: !text() }} style={{ maxWidth: text() ? titleRoom() : undefined }}><Txt size="step" tone="1" lines={1}>{threadTitle(props.chat)}</Txt></View>
@@ -63,7 +66,7 @@ function SentRow(props: { project: ThreadView; sent: SentChat; member?: CrewMemb
   );
   return (
     <If when={!isNarrow()} else={row()}>
-      <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open)} trigger={row()}
+      <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open && pointed)} trigger={row()}
         content={() => <SentHint chat={props.chat} line={line()} since={line().live ? props.member?.thread.latestUserMessageAt ?? props.chat.createdAt : undefined} />} />
     </If>
   );

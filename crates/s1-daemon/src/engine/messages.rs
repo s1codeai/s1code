@@ -1,5 +1,5 @@
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
-use s1_protocol::model::now_ms;
+use s1_protocol::model::{Actor, now_ms};
 use s1_protocol::ops::{
     HtmlRenderContent, HtmlRenderParams, MessageAccepted, MessageSendParams, QuestionAnswerParams,
     QuestionDismissParams, SecretAnswerParams, ThreadUpdateParams,
@@ -431,7 +431,10 @@ impl Engine {
         params: &s1_protocol::ops::ThreadTurnParams,
     ) -> Result<s1_protocol::ops::HistoryPage, RpcError> {
         Ok(self.store().read_timeline(|reader| {
-            let items = reader.turn_items(&params.thread_id, &params.turn_id)?;
+            let items = crate::rpc::server::timeline::readable(
+                reader.turn_items(&params.thread_id, &params.turn_id)?,
+                params.project_asks,
+            );
             let turns = reader.turns_for(&params.thread_id, &items)?;
             Ok(s1_protocol::ops::HistoryPage {
                 items,
@@ -468,8 +471,13 @@ impl Engine {
         params: QuestionAnswerParams,
     ) -> Result<(), RpcError> {
         self.store().thread(&params.thread_id)?;
-        self.answer_question(&params.thread_id, params.request_id, params.answers)
-            .await
+        self.answer_question(
+            &params.thread_id,
+            params.request_id,
+            params.answers,
+            Actor::User,
+        )
+        .await
     }
 
     pub(crate) async fn dismiss_client_question(

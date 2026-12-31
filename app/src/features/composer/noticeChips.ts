@@ -126,7 +126,7 @@ export function branchChip(thread: () => ThreadView | undefined, identity: () =>
   };
 }
 
-export function waitingChip(thread: () => ThreadView | undefined, docked: () => boolean): { chip: Accessor<NoticeChip | undefined>; threadId: Accessor<string | undefined> } {
+export function waitingChip(thread: () => ThreadView | undefined, docked: () => boolean, inChat: () => boolean): { chip: Accessor<NoticeChip | undefined>; threadId: Accessor<string | undefined> } {
   const idle = sustained(() => thread()?.busy === false, ROUTINE_DELAY_MS, () => thread()?.updatedAt ?? Date.now());
   const uncovered = released(docked, ROUTINE_DELAY_MS);
   const child = computed(() => {
@@ -136,6 +136,7 @@ export function waitingChip(thread: () => ThreadView | undefined, docked: () => 
     const docked = approvalsFor(parent.threadId, parent.envId)[0]?.threadId;
     return descendantsOf(parent, allThreads()).find((entry) => {
       if (entry.archived || entry.threadId === open || entry.threadId === docked) return false;
+      if (inChat()) return entry.waitingOnUser || (entry.pendingRequest === "question" && isSideChat(entry));
       if (hasApproval(entry) || entry.waitingOnUser) return true;
       return entry.pendingRequest === "question" && (isSideChat(entry) || idle());
     });

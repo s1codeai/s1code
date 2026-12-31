@@ -51,21 +51,6 @@ fn can_depart(tx: &Transaction<'_>, thread: &ThreadSummary, stage: &State) -> St
     Ok(())
 }
 
-fn update_card(
-    tx: &Transaction<'_>,
-    thread: &ThreadId,
-    item: &mut Item,
-    at: Timestamp,
-) -> StoreResult<(u64, ThreadEvent)> {
-    item.updated_at = at;
-    let mut event = ThreadEvent::for_item(item.clone());
-    let (seq, ordinal) = append_positioned(tx, thread, &event, event.item(), at)?;
-    if let Some(item) = event.item_mut() {
-        item.ordinal = ordinal;
-    }
-    Ok((seq, event))
-}
-
 fn answer_cards(
     tx: &Transaction<'_>,
     id: &ThreadId,
@@ -98,7 +83,8 @@ fn answer_cards(
         };
         if item.status != status {
             item.status = status;
-            events.push(update_card(tx, id, item, at)?);
+            item.updated_at = at;
+            events.push(append_item(tx, id, item.clone(), at)?);
         }
     }
     if accepting && chosen.is_some() && !seen {

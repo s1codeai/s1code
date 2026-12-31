@@ -80,12 +80,13 @@ function answerText(question: QuestionView, values: string[]): string {
   return question.multiSelect && values.length === 0 ? t("question.noneSelected") : values.join(", ");
 }
 
-export function answerSummary(item: ItemView): string {
-  return item.answers
-    .map((answer) => {
-      const question = item.questions.find((candidate) => candidate.id === answer.questionId);
-      const text = question ? answerText(question, answer.values) : answer.values.join(", ");
-      return `${question?.question ?? answer.questionId}\n→ ${text}`;
-    })
-    .join("\n\n");
+type Answered = Pick<ItemView, "questions" | "answers">;
+
+export function answersOf(item: Answered): { question: string; text: string }[] {
+  return item.answers.map((answer) => {
+    const question = item.questions.find((candidate) => candidate.id === answer.questionId);
+    return { question: question?.question ?? answer.questionId, text: question ? answerText(question, answer.values) : answer.values.join(", ") };
+  });
 }
+
+export const answerSummary = (item: Answered): string => answersOf(item).map(({ question, text }) => `${question}\n→ ${text}`).join("\n\n");

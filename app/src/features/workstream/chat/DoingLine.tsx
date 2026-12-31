@@ -11,6 +11,7 @@ import { breath, Txt } from "../../../ui/Txt";
 import { toggleExpanded } from "../../thread/expanded";
 import { type Gap, turnKey } from "../../thread/rows";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
+import { asksInChat } from "../asks";
 import { createPace, type Doing, type Work } from "./doing";
 import type { Steps } from "./rows";
 
@@ -47,7 +48,8 @@ export function DoingLine(props: { turnId: string; doing: Doing; lead: Gap; hold
   const scope = ThreadScopeContext();
   const work = pacedWork(() => props.turnId, () => props.doing);
   const rested = sustained(() => props.hold, HOLD_MS);
-  const shown = () => (!props.hold || rested()) && approvalsFor(scope.threadId(), scope.envId()).length === 0;
+  const docked = () => !asksInChat(scope.thread()) && approvalsFor(scope.threadId(), scope.envId()).length > 0;
+  const shown = () => (!props.hold || rested()) && !docked();
   const word = () => words[work()]();
   const toggle = () => {
     if (props.steps) toggleExpanded(scope.threadId(), turnKey(props.steps.turnId));

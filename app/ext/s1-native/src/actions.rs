@@ -1,3 +1,4 @@
+use s1_client_core::ask::{Reply, Settlement};
 use s1_client_core::draft::Draft;
 use s1_client_core::{ClientStore, EnvChange, FrameChange, ThreadChange};
 use s1_protocol::attachment::AttachmentRejection;
@@ -5,11 +6,12 @@ use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
 use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty, EnvEdit, MessageAccepted,
-    MessageSend, MessageSendParams, ProjectAddCheckout, ProjectAddCheckoutParams, ProjectCreate,
-    ProjectCreateParams, ProjectUpdate, ProjectUpdateParams, QueueAction, QueueUpdate,
-    QueueUpdateParams, SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFork,
-    ThreadProvision, ThreadProvisionParams, ThreadUpdate, ThreadUpdateParams, WorkspaceStrategy,
-    WorkstreamCreate,
+    MessageSend, MessageSendParams, PermissionResolve, ProjectAddCheckout,
+    ProjectAddCheckoutParams, ProjectCreate, ProjectCreateParams, ProjectUpdate,
+    ProjectUpdateParams, QuestionAnswer, QuestionDismiss, QueueAction, QueueUpdate,
+    QueueUpdateParams, SecretAnswer, SettingsUpdate, ThreadCreate, ThreadCreateParams,
+    ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams, ThreadUpdate,
+    ThreadUpdateParams, WorkspaceStrategy, WorkstreamCreate,
 };
 use s1_protocol::ops::{MessageDispatch, MessageDispatchParams, ThreadLaunch, ThreadLaunchParams};
 use s1_protocol::settings::SettingsUpdateParams;
@@ -92,6 +94,46 @@ pub async fn update_queued(env_id: &str, update: QueueUpdateParams) -> ActionRes
         && live::with_live(env_id, |live| live.store.return_queued(id, withdrawn)) == Some(true)
     {
         post_queue(env_id, id);
+    }
+    result
+}
+
+pub async fn settle_ask(
+    env_id: &str,
+    thread_id: String,
+    item_id: String,
+    reply: Reply,
+) -> ActionResult {
+    let (id, item) = (ThreadId::from_raw(thread_id), ItemId::from_raw(item_id));
+    if let Err(failure) = rpc::session(env_id) {
+        return failed(failure);
+    }
+    let now = nsh_core::time::unix_ms() as i64;
+    let settled = live::with_live(env_id, |live| {
+        let (settlement, change) = live.store.settle_ask(&id, &item, reply, now)?;
+        Some((live.generation, settlement, change))
+    });
+    let Some((generation, settlement, change)) = settled.flatten() else {
+        return ActionResult::failed(FailureCode::AlreadyResolved);
+    };
+    topics::publish(env_id, &change);
+    let result = match settlement {
+        Settlement::Answer(params) => perform::<QuestionAnswer>(env_id, &params).await,
+        Settlement::Dismiss(params) => perform::<QuestionDismiss>(env_id, &params).await,
+        Settlement::Resolve(params) => perform::<PermissionResolve>(env_id, &params).await,
+        Settlement::Secret(params) => perform::<SecretAnswer>(env_id, &params).await,
+        Settlement::Post(post, edit) => {
+            let project = id.to_string();
+            done(crate::workstream::edit_post(env_id, project, post.into_string(), edit).await)
+        }
+    };
+    if !result.ok {
+        let taken_back = live::with_live(env_id, |live| {
+            (live.generation == generation).then(|| live.store.take_back_ask(&id, &item))
+        });
+        if let Some(change) = taken_back.flatten().flatten() {
+            topics::publish(env_id, &change);
+        }
     }
     result
 }

@@ -2,9 +2,9 @@ import { computed, signal, type Accessor } from "nsh";
 import { Client } from "s1-native";
 import { watch } from "../lib/reactive";
 import { newThreadPermission } from "./selection";
-import { NO_WORKSPACE, threadKey } from "./session";
+import { isOnline, NO_WORKSPACE, threadKey } from "./session";
 import { ensureScratchProject, type Chosen } from "./threads";
-import type { ActionResult, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, ThreadRef, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
+import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, ThreadRef, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
 
 export type WorkstreamHome = { envId: string; projectId: string };
 
@@ -73,6 +73,24 @@ export async function addFiles({ envId, threadId }: ThreadRef, folder: string | 
     ...(read.length ? Client.addWorkstreamFiles(envId, threadId, folder ?? null, read) : []),
   ];
 }
+
+export type AskRef = ThreadRef & { itemId: string };
+
+const withoutCards = new Set<string>();
+
+export function showsAsksInChat(envId: string): boolean {
+  if (isOnline(envId)) {
+    if (Client.supportsProjectAsks(envId)) withoutCards.delete(envId);
+    else withoutCards.add(envId);
+  }
+  return !withoutCards.has(envId);
+}
+
+export const askCard = (source: string) => Client.askCard(source);
+export const answerAsk = ({ envId, threadId, itemId }: AskRef, answers: AnswerView[]) => Client.answerAsk(envId, threadId, itemId, answers);
+export const decideAsk = ({ envId, threadId, itemId }: AskRef, decision: Decision) => Client.decideAsk(envId, threadId, itemId, decision);
+export const saveAskSecret = ({ envId, threadId, itemId }: AskRef, values: SecretValueView[]) => Client.saveAskSecret(envId, threadId, itemId, values);
+export const skipAsk = ({ envId, threadId, itemId }: AskRef) => Client.skipAsk(envId, threadId, itemId);
 
 export const replyToPost = ({ envId, threadId }: ThreadRef, postId: string, text: string) => Client.replyToPost(envId, threadId, postId, text);
 export const pickPostOption = ({ envId, threadId }: ThreadRef, postId: string, option: number) => Client.pickPostOption(envId, threadId, postId, option);

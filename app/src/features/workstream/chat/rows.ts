@@ -22,9 +22,14 @@ export type LeadRow = (
   | { kind: "loading"; key: string; gap: Gap; turnId: string }
   | { kind: "ended"; key: string; gap: Gap; stoppedAfterMs?: number; steps?: Steps }
   | { kind: "sent"; key: string; gap: Gap; chats: SentChat[] }
+  | { kind: "ask"; key: string; gap: Gap; itemId: string }
 ) & { inset?: true; tools?: MessageTools };
 
 const PAUSE_MS = 15 * 60 * 1000;
+
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+const apart = (at: number, before: number) => at - before > PAUSE_MS || !sameDay(at, before);
 
 const gapAbove: Record<LeadRow["kind"], Gap> = {
   time: 24,
@@ -44,6 +49,7 @@ const gapAbove: Record<LeadRow["kind"], Gap> = {
   handoff: 16,
   link: 16,
   render: 16,
+  ask: 16,
   status: 12,
   ended: 12,
   loading: 12,
@@ -57,6 +63,7 @@ function gapBetween(previous: LeadRow | undefined, kind: LeadRow["kind"], inset:
   if (inset && previous.inset) return 4;
   if (inset) return previous.kind === "said" ? 24 : 8;
   if (previous.kind === "time") return 16;
+  if (previous.kind === "ask" && !opensExchange.has(kind)) return kind === "ask" ? 8 : 16;
   if (opensTurn) return 24;
   if (opensExchange.has(previous.kind)) return 16;
   return previous.inset && kind === "sent" ? 12 : gapAbove[kind];
@@ -97,7 +104,7 @@ class Page implements RowSink {
 type News = { heard: ChatOutcomeView } | { sent: SentChat };
 type Shown = { item: ItemLayout; from: string[] };
 type Part = { mark?: ItemLayout; shown: Shown[]; chats?: Map<string, SentChat>; firstSent?: string };
-type Split = { parts: [Part, ...Part[]]; steps: ItemLayout[]; news: News[]; omits: boolean };
+type Split = { parts: [Part, ...Part[]]; late: ItemLayout[]; steps: ItemLayout[]; news: News[]; omits: boolean };
 
 function sentChat(item: ItemLayout): SentChat | undefined {
   if (!item.childThreadId) return undefined;
@@ -106,15 +113,18 @@ function sentChat(item: ItemLayout): SentChat | undefined {
   return { itemId: item.itemId, threadId: item.childThreadId, envId: item.childEnvironmentId ?? undefined, latest: true };
 }
 
-const isCard = (item: ItemLayout) => item.kind === "question" || item.kind === "secretRequest" || staysOpen(item) || isProviderFailure(item);
+const isAsk = (item: ItemLayout) => item.kind === "ask" || item.kind === "question" || item.kind === "secretRequest";
+
+const isCard = (item: ItemLayout) => staysOpen(item) || isProviderFailure(item);
 
 const speaks = (item: ItemLayout) => item.kind === "agentMsg" || item.kind === "sentMessage";
 
-function split(items: ItemLayout[], places: Map<string, Place>): Split {
+function split(items: ItemLayout[], places: Map<string, Place>, endedAt: number | undefined): Split {
   let part: Part = { shown: [] };
   let from: string[] = [];
   let omits = false;
   const parts: Split["parts"] = [part];
+  const late: ItemLayout[] = [];
   const steps: ItemLayout[] = [];
   const news: News[] = [];
   const say = (item: ItemLayout) => {
@@ -142,6 +152,16 @@ function split(items: ItemLayout[], places: Map<string, Place>): Split {
       part = { mark: item, shown: [] };
       parts.push(part);
       from = [];
+    } else if (isAsk(item)) {
+      if (endedAt !== undefined && item.createdAt > endedAt) {
+        late.push(item);
+        continue;
+      }
+      if (part.chats) {
+        part = { shown: [] };
+        parts.push(part);
+      }
+      part.shown.push({ item, from: [] });
     } else if (item.kind === "userMsg") {
       for (const outcome of item.wokenBy) {
         news.push({ heard: outcome });
@@ -150,15 +170,21 @@ function split(items: ItemLayout[], places: Map<string, Place>): Split {
     } else if (isCard(item)) part.shown.push({ item, from: [] });
     else if (item.systemCode !== "sideChatContext") steps.push(item);
   }
-  return { parts, steps, news, omits };
+  return { parts, late, steps, news, omits };
 }
 
-const waitsForUser = (item: ItemLayout) => isLive(item) && (item.kind === "question" || item.kind === "secretRequest");
+function lastWords(parts: Part[]): ItemLayout | undefined {
+  for (const part of parts.toReversed()) {
+    const words = part.shown.findLast(({ item }) => speaks(item))?.item;
+    if (words || part.mark) return words;
+  }
+  return undefined;
+}
 
 function statusOf(items: ItemLayout[], places: Map<string, Place>): { doing: Doing; hold: boolean } | undefined {
-  if (items.some(waitsForUser)) return undefined;
+  if (items.some((item) => item.blocks)) return undefined;
   const last = items.at(-1);
-  const hold = !!last && places.get(last.itemId) === "message";
+  const hold = !!last && (places.get(last.itemId) === "message" || last.blocks === false);
   if (hold && (isLive(last) || last.phase === "answer")) return undefined;
   return { doing: doingIn(items, places), hold };
 }
@@ -169,6 +195,17 @@ function addSent(page: Page, part: Part) {
   page.hangTools(page.rows.length - 1, gapAbove.sent);
 }
 
+const addAsk = (page: Page, { itemId }: ItemLayout) => page.add({ kind: "ask", key: `ask:${itemId}`, itemId });
+
+function addLate(page: Page, late: ItemLayout[], endedAt: number) {
+  let shownAt = endedAt;
+  for (const item of late) {
+    if (apart(item.createdAt, shownAt)) page.add({ kind: "time", key: `time:${item.itemId}`, at: item.createdAt });
+    addAsk(page, item);
+    shownAt = item.createdAt;
+  }
+}
+
 function addCompactTurn(page: Page, command: ItemLayout, steps: ItemLayout[]) {
   const receipt = steps.find(compaction);
   if (receipt && !isLive(receipt)) addCompaction(page, receipt, bubbleKey(command));
@@ -177,18 +214,20 @@ function addCompactTurn(page: Page, command: ItemLayout, steps: ItemLayout[]) {
 
 function addTurn(page: Page, turnId: string, items: ItemLayout[], turn: TurnView | undefined, isToggled: RowInput["isToggled"]): News[] {
   const places = placeMessages(items, turn);
-  const { parts, steps: work, news, omits } = split(items, places);
+  const endedAt = turn?.endedAt ?? undefined;
+  const { parts, late, steps: work, news, omits } = split(items, places, endedAt);
   const command = parts.find(({ mark }) => mark && asks(mark) && asksToCompact(mark))?.mark;
   if (command) {
     addCompactTurn(page, command, work);
+    for (const item of items) if (isAsk(item)) addAsk(page, item);
     return [];
   }
-  const running = !!turn && turn.endedAt == null;
-  const stoppedAfterMs = turn?.endedAt != null && turn.stopReason === "cancelled" ? Math.max(0, turn.endedAt - turn.startedAt) : undefined;
+  const running = !!turn && endedAt === undefined;
+  const stoppedAfterMs = turn && endedAt !== undefined && turn.stopReason === "cancelled" ? Math.max(0, endedAt - turn.startedAt) : undefined;
   const open = isToggled(turnKey(turnId));
   const steps = omits || work.length ? { turnId, open } : undefined;
   const last = parts.at(-1);
-  const carrier = running || stoppedAfterMs !== undefined ? undefined : last?.shown.findLast(({ item }) => speaks(item))?.item;
+  const carrier = running || stoppedAfterMs !== undefined ? undefined : lastWords(parts);
   const status = running ? statusOf(items, places) : undefined;
   const wanted = open || parts.some((part) => part.mark?.kind === "userMsg");
   const addSteps = (part: Part) => {
@@ -201,9 +240,10 @@ function addTurn(page: Page, turnId: string, items: ItemLayout[], turn: TurnView
     if (part.chats && part.shown.at(-1)?.item === carrier) page.hangTools(first, 8);
   };
   for (const part of parts) {
-    if (part.mark) addLandmark(page, part.mark);
+    if (part.mark && !part.mark.answersAsk) addLandmark(page, part.mark);
     for (const { item, from } of part.shown) {
-      if (isProviderFailure(item)) page.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
+      if (isAsk(item)) addAsk(page, item);
+      else if (isProviderFailure(item)) page.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
       else if (speaks(item)) page.add({ kind: "said", key: `said:${item.itemId}`, itemId: item.itemId, from, steps: item === carrier ? steps : undefined });
       else processRows(page, [item], isToggled, "grouped");
       if (item === carrier) addSteps(part);
@@ -215,10 +255,9 @@ function addTurn(page: Page, turnId: string, items: ItemLayout[], turn: TurnView
     }
     addSent(page, part);
   }
+  if (endedAt !== undefined) addLate(page, late, endedAt);
   return news;
 }
-
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -279,8 +318,7 @@ export function createLeadProjector() {
       if (!first) continue;
       const turn = turns.get(turnId);
       const at = turn?.startedAt ?? first.createdAt;
-      const apart = shownAt === undefined || at - shownAt > PAUSE_MS || !sameDay(at, shownAt);
-      const frame: Frame = { root: input.root, turn, at, apart };
+      const frame: Frame = { root: input.root, turn, at, apart: shownAt === undefined || apart(at, shownAt) };
       const above = rows.at(-1);
       const before = known.get(first.itemId);
       let page = before;
@@ -309,7 +347,8 @@ export function createLeadProjector() {
         if (row.kind === "sent") hangsAt.push(rows.length);
         rows.push(row);
       }
-      shownAt = turn?.endedAt ?? at;
+      const last = items.at(-1);
+      shownAt = Math.max(turn?.endedAt ?? at, last && isAsk(last) ? last.createdAt : at);
     }
     const hangs = new Map<string, SentRow>();
     for (const index of hangsAt) {

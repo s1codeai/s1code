@@ -32,6 +32,9 @@ export type ThreadScope = {
   history: ThreadFeed["history"];
   toLatest: Signal<(() => void) | undefined>;
   viewport: Signal<ViewRef | undefined>;
+  seek: Signal<string | undefined>;
+  moves: Signal<number>;
+  shifts: Signal<number>;
 };
 
 const missing = (): Promise<ActionResult> => Promise.resolve({ ok: false, code: "unknownThread" });
@@ -86,6 +89,9 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     history: feed.history,
     toLatest: signal<(() => void) | undefined>(undefined),
     viewport: signal<ViewRef | undefined>(undefined),
+    seek: signal<string | undefined>(undefined),
+    moves: signal(0),
+    shifts: signal(0),
   };
 }
 

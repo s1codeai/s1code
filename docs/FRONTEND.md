@@ -49,17 +49,19 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 
 ### Project chat
 
-The main chat of a project is messages plus one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
+The main chat of a project is messages, cards and one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
 
 - One rule (`messages.ts`) says what is a message, while a turn runs and after it. When in doubt, show it.
 - Believe the phase an agent reports. Until the kind is known, the status line says a reply is being written.
 - The status line names the kind of step, never a command, file, count or time. The answer takes its place.
 - Only what is visible takes space. Controls float in the gap under a message.
-- A new row goes into `LeadRow`, `gapAbove` and `leadDisplay`.
+- What it or its chats ask is a card where it came up. The answer folds it into a line.
+- Only words sent under the quote answer a card.
+- Number keys reach the newest card on screen, a chip those out of sight.
 
 ### Composer
 
-- Above it: requests that need an answer now, then one row of small chips. No full-width banners.
+- Above it: requests that need an answer now (cards in a project's chat), then one row of small chips. No full-width banners.
 - Under it: workspace with machine, branch and worktree, model.
 - Uploads, sends and retries never lock the text field. A message shows at once and says what it still waits for.
 - A model choice is a preview until the next message is sent.
@@ -68,7 +70,7 @@ The main chat of a project is messages plus one status line, drawn by `app/src/f
 
 ### Approvals
 
-- The dock names who asks, shows the full command or path and keeps the buttons in view. Deny is on the left, "allow once" is the one filled button.
+- Dock and card name who asks, show the full command or path and keep the buttons in view. Deny is on the left, "allow once" is the one filled button.
 - Requests of subagents appear in the parent chat. There is no inbox across chats.
 - A subagent's question goes to its parent agent first and to the user only if the parent does not answer.
 - Deletions never offer "allow for this session".
@@ -99,10 +101,10 @@ A short reconnect has a grace period. Afterwards check that data is fresh and co
 
 - Success shows where it happened. A failure shows on the control that was pressed (`app/src/ui/failure.tsx`) and the value goes back.
 - The top notice is for something the user just did that left no trace: a copy from a menu, an undo, a failure whose control is gone. One at a time.
-- What can be undone runs at once and offers undo. What cannot asks first. Never both.
-- Status text replaces the row's description. It never adds a row.
+- What can be undone runs at once and offers undo. What cannot asks first.
+- Status text replaces the row's description.
 - A button whose label changes takes the width of its longest label (`labels`).
-- Loading shows a skeleton of the same height, once. After that keep the last content.
+- Loading shows a skeleton of the same height, once.
 
 ### Closing
 
@@ -172,7 +174,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 - Motion explains where something went. First load, reconnect, switching chats and reduced motion go straight to the end state.
 - Use the helpers in `app/src/ui/motion.tsx`. Popovers and menus only fade.
 - A row that leaves and the rows that close the gap move in one layout pass.
-- After something moved by itself, a press is ignored for a moment, so nobody hits the wrong button.
+- After something moved by itself, a press is ignored for a moment.
 
 ## Copy
 
@@ -185,7 +187,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 Component names follow the pinned NSH version. The website documents unreleased `main`, so read the installed crate.
 
 - On macOS the first style a view gets is not animated. Browsers do animate it, so the preview hides this. Keep a zero-length transition at rest.
-- `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size.
+- `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size. A list that follows its end jumps: use `FoldInto`.
 - A menu, popover or tooltip is its own window on desktop. A size change is visible at once, and `margin` counts from the screen edge.
 - `List` recycles rows. Read row data without a dependency (`heldRow`), or streaming rebuilds the row and restarts its animations.
 - An effect runs again when a dependency changes, even if the derived value did not. Wrap the source in `computed`.

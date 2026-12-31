@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use s1_protocol::ids::{RequestId, ThreadId, TurnId};
-use s1_protocol::model::{Timestamp, now_ms};
+use s1_protocol::model::{Actor, Timestamp, now_ms};
 use s1_protocol::ops::{DaemonInfo, EnvSnapshot, HelloParams, HelloResult};
 use s1_protocol::rpc::Request;
 use s1_protocol::settings::Settings;
@@ -373,9 +373,10 @@ impl Engine {
         thread: &ThreadId,
         request_id: RequestId,
         answers: std::collections::BTreeMap<String, Vec<String>>,
+        by: Actor,
     ) -> Result<(), RpcError> {
         self.runtime(thread)
-            .answer_question(request_id, answers)
+            .answer_question(request_id, answers, by)
             .await
     }
 

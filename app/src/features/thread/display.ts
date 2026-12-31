@@ -5,7 +5,7 @@ import type { ThreadScope } from "./scope";
 
 export type ShellRow = { kind: string; key: string; gap: Gap; inset?: true; itemId?: string };
 
-export type RowPlace = { scope: ThreadScope; fresh: (key: string) => boolean; bound: () => boolean };
+export type RowPlace = { scope: ThreadScope; fresh: (key: string) => boolean; arrived: (key: string) => boolean; bound: () => boolean };
 
 export interface Display<R extends ShellRow = ShellRow> {
   projector(): (input: RowInput) => R[];

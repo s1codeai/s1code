@@ -1,22 +1,8 @@
 import { expect, type Page } from "@playwright/test";
+import { refuse } from "./outage";
 import { scenarioTest as test } from "./scenarios";
 
 const option = (page: Page) => page.getByTestId("question-option").first();
-
-async function refuse(page: Page, refused: string) {
-  const answers = { refuse: true, sent: 0 };
-  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
-    const server = route.connectToServer();
-    route.onMessage((data) => {
-      const { id, op } = JSON.parse(String(data));
-      if (op !== refused) return server.send(data);
-      answers.sent += 1;
-      if (!answers.refuse) return server.send(data);
-      route.send(JSON.stringify({ id, ok: false, error: { code: "server_busy" } }));
-    });
-  });
-  return answers;
-}
 
 test("a folded question becomes a chip, leaves the input for chat and opens again", async ({ page, startChat }) => {
   await startChat("question", "Fold the question");

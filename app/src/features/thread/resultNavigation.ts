@@ -7,24 +7,27 @@ import type { ShellRow } from "./display";
 import type { ThreadScope } from "./scope";
 
 export type Destination = { itemId: string; format: ResultFormat; excerpt: string; fallback: () => void };
+type RowDestination = { itemId: string; reached: () => void };
 
 export const ResultJump = context<Signal<Destination | null> | null>(null);
 
 type Unfold = (itemId: string, open: (key: string) => void) => void;
 
-export function resultNavigation(scope: ThreadScope, rows: () => ShellRow[], unfold: Unfold, list: () => ListRef | null, begin: () => void) {
+export function resultNavigation(scope: ThreadScope, rows: () => ShellRow[], unfold: Unfold, list: () => ListRef | null, begin: () => void, room: () => number) {
   const request = ResultJump();
   const current = signal<Destination | null>(null);
+  let wanted: Destination | RowDestination | null = null;
   const frame = pending();
   const rowOf = (itemId: string) => rows().findIndex(row => row.itemId === itemId);
   const cancel = () => {
+    wanted = null;
     frame.cancel();
     current.set(null);
     request?.set(null);
   };
-  const start = async (target: Destination) => {
+  const start = async (target: Destination | RowDestination) => {
     const selection = scope.selection();
-    const valid = () => request?.() === target && scope.selection() === selection;
+    const valid = () => wanted === target && scope.selection() === selection;
     const history = scope.history();
     while (!scope.item(target.itemId) && history?.available() && !history.load.busy()) {
       const first = scope.itemIds()[0];
@@ -37,22 +40,29 @@ export function resultNavigation(scope: ThreadScope, rows: () => ShellRow[], unf
     const index = rowOf(target.itemId);
     if (index < 0 || !list()) {
       cancel();
-      target.fallback();
+      if ("fallback" in target) target.fallback();
       return;
     }
     frame.frame(() => {
       if (!valid()) return;
-      list()?.scrollToIndex({ index, viewOffset: 24, animated: false });
-      current.set(target);
+      if ("format" in target) {
+        list()?.scrollToIndex({ index, viewOffset: 24, animated: false });
+        current.set(target);
+        return;
+      }
+      cancel();
+      list()?.scrollToIndex({ index, viewOffset: room(), animated: false });
+      target.reached();
     });
   };
-  watch(scope.selection, cancel);
-  watch(() => request?.(), target => {
-    if (!target) return;
+  const go = (target: Destination | RowDestination) => {
     begin();
+    wanted = target;
     current.set(null);
     void start(target);
-  });
+  };
+  watch(scope.selection, cancel);
+  watch(() => request?.(), target => { if (target) go(target); });
   const align = async (target: Destination, row: ViewRef, block: ViewRef) => {
     const viewport = list();
     if (!viewport || current() !== target) return false;
@@ -67,5 +77,5 @@ export function resultNavigation(scope: ThreadScope, rows: () => ShellRow[], unf
     cancel();
     return true;
   };
-  return { current, align, cancel };
+  return { current, align, cancel, go };
 }

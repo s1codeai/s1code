@@ -27,6 +27,11 @@ test("presentation updates leave the timeline intact while structural changes in
   expect(changesLayout(reply, { ...reply, turnId: "new" })).toBe(true);
   expect(changesLayout(reply, { ...reply, status: "failed" })).toBe(true);
   expect(changesLayout(reply, { ...reply, kind: "userMsg" })).toBe(true);
+  const card = row("card", "ask");
+  expect(changesLayout(card, { ...card })).toBe(false);
+  expect(changesLayout(card, { ...card, status: "pending" })).toBe(true);
+  const sent = row("sent", "userMsg");
+  expect(changesLayout(sent, { ...sent, answersAsk: "card" })).toBe(true);
 });
 
 test("a new command does not rescan history or invalidate pending requests, plans and edits", () => {

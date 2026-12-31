@@ -99,6 +99,7 @@ impl DevSession {
                 compact_commands: true,
                 coalesce_events: true,
                 lead_outline: true,
+                project_asks: true,
             },
             Pending::Thread(thread),
         );

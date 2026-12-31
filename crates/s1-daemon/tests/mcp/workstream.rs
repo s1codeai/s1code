@@ -14,6 +14,8 @@ use s1_protocol::workstream::{
 
 use super::*;
 
+#[path = "workstream/asks.rs"]
+mod asks;
 #[path = "workstream/feed.rs"]
 mod feed;
 #[path = "workstream/lead.rs"]

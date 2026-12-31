@@ -1,11 +1,12 @@
 use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
+use s1_protocol::item::ActionCode;
 use s1_protocol::message::MessagePhase;
 use s1_protocol::model::{AgentKind, Capabilities};
 use s1_protocol::ops::{QueueAction, QueueUpdateParams};
 use s1_provider::{
-    AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Env,
-    LaunchCommand, Provider, ProviderStatus, SessionConfig,
+    AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
+    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig,
 };
 use tokio::sync::mpsc;
 
@@ -58,7 +59,7 @@ impl Provider for Capture {
 }
 
 impl Session {
-    async fn prompted(&mut self) -> String {
+    pub(super) async fn prompted(&mut self) -> String {
         tokio::time::timeout(EVENT_WAIT, async {
             loop {
                 if let DriverCommand::Prompt(prompt) = self.commands.recv().await.unwrap() {
@@ -80,7 +81,7 @@ impl Session {
         self.events.send(done).unwrap();
     }
 
-    fn asks(&self, question: &str) {
+    pub(super) fn asks(&self, question: &str) {
         let asked = DriverEvent::Question {
             request_key: "ask".into(),
             tool_key: None,
@@ -95,6 +96,28 @@ impl Session {
         self.events.send(asked).unwrap();
     }
 
+    pub(super) fn can_go_back(&self) {
+        for event in [
+            DriverEvent::Ready {
+                native_id: "session".into(),
+            },
+            DriverEvent::TurnCursor {
+                native_id: "turn".into(),
+            },
+        ] {
+            self.events.send(event).unwrap();
+        }
+    }
+
+    pub(super) fn wants_to_run(&self, command: &str) {
+        let request = ApprovalRequest {
+            command: Some(command.into()),
+            offers_session: true,
+            ..ApprovalRequest::new(command, ActionCode::Execute)
+        };
+        self.events.send(DriverEvent::Approval(request)).unwrap();
+    }
+
     fn streams(&self, key: &str, text: &str) {
         let delta = DriverEvent::Text {
             key: key.into(),
@@ -104,7 +127,7 @@ impl Session {
         self.events.send(delta).unwrap();
     }
 
-    fn says(&self, key: &str, text: &str) {
+    pub(super) fn says(&self, key: &str, text: &str) {
         self.streams(key, text);
         let done = DriverEvent::TextDone {
             key: key.into(),
@@ -119,7 +142,7 @@ impl Session {
         self.events.send(DriverEvent::Phase { key, phase }).unwrap();
     }
 
-    fn end(&self, stop: StopReason, reply: Option<&str>) {
+    pub(super) fn end(&self, stop: StopReason, reply: Option<&str>) {
         self.end_with(stop, reply, Usage::default());
     }
 
@@ -189,16 +212,16 @@ pub(super) async fn captured() -> (Harness, mpsc::UnboundedReceiver<Session>) {
     (h, started)
 }
 
-struct Led {
-    h: Harness,
-    token: String,
-    lead: Session,
+pub(super) struct Led {
+    pub(super) h: Harness,
+    pub(super) token: String,
+    pub(super) lead: Session,
     started: mpsc::UnboundedReceiver<Session>,
     _home: tempfile::TempDir,
 }
 
 impl Led {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let (mut h, mut started) = captured().await;
         let home = with_project_home(&h);
         h.thread = create(&h, PermissionMode::Auto, "one").await.unwrap();
@@ -223,14 +246,14 @@ impl Led {
         sent["taskId"].as_str().unwrap().to_owned()
     }
 
-    async fn send_out(&mut self, title: &str) -> Session {
+    pub(super) async fn send_out(&mut self, title: &str) -> Session {
         self.delegate(title, &[]).await;
         let mut chat = self.started.recv().await.unwrap();
         chat.prompted().await;
         chat
     }
 
-    async fn until(&self, reached: impl Fn(&Store) -> bool) {
+    pub(super) async fn until(&self, reached: impl Fn(&Store) -> bool) {
         let mut changes = self.h.engine.notices().subscribe();
         let store = self.h.engine.store().clone();
         until_noticed(&mut changes, || reached(&store)).await;
@@ -249,6 +272,16 @@ impl Led {
         said_in(self.h.engine.store(), &self.h.thread.thread_id)
     }
 
+    pub(super) async fn until_said(&self, text: &str) {
+        let thread = &self.h.thread.thread_id;
+        let mut frames = self.h.engine.hub().subscribe_thread(thread);
+        let store = self.h.engine.store().clone();
+        until_published(&mut frames, || {
+            said_in(&store, thread).iter().any(|(said, _)| said == text)
+        })
+        .await;
+    }
+
     fn replies(&self) -> Vec<String> {
         self.said().into_iter().map(|(text, _)| text).collect()
     }
@@ -265,7 +298,7 @@ fn said_in(store: &Store, thread: &ThreadId) -> Vec<(String, Option<MessagePhase
         .collect()
 }
 
-async fn say(h: &Harness, text: &str) {
+pub(super) async fn say(h: &Harness, text: &str) {
     ask::<MessageSend>(&h.engine, &message(&h.thread.thread_id, text))
         .await
         .unwrap();

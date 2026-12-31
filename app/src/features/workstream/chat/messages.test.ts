@@ -98,6 +98,7 @@ test("a page that leaves steps out gives the same places as the whole turn", () 
     [a.asks("Why?"), a.runs(), a.says("one"), a.runs(), a.says("answer"), a.runs()],
     [a.wakes(["cache", "Faster"]), a.says("look"), a.runs()],
     [a.asks("Why?"), a.says("opening"), a.says("more"), a.runs(), a.asks("And?"), a.runs(), a.says("note"), a.runs(), a.says("answer")],
+    [a.asks("Why?"), a.says("opening"), a.runs(), a.says("one"), a.runs(), a.says("two"), a.reads(), a.runs(), a.wants(), a.runs(), a.says("answer")],
   ];
   for (const items of turns) {
     const page = items.flatMap((item, index) => {
@@ -125,4 +126,25 @@ test("what is shown while a turn runs never disappears when it ends", () => {
     const places = placeMessages(items, turn);
     for (const id of shown) expect(places.get(id)).toBe("message");
   }
+});
+
+test("the last words before a request of the project stay above it", () => {
+  const opening = [a.asks("Clean up"), a.says("opening"), a.runs()];
+  const posted = [...opening, a.says("which one"), a.posts(), a.wants()];
+  expect(placed(posted.slice(0, 5), running)).toEqual({ opening: "message", "which one": "process" });
+  expect(placed(posted, running)).toEqual({ opening: "message", "which one": "message" });
+  const permission = [...opening, a.says("now the baseline"), a.runs("pending"), a.wants({ blocks: true })];
+  expect(placed(permission, running)).toEqual({ opening: "message", "now the baseline": "message" });
+  const settled = [...posted.slice(0, 5), a.wants({ status: "completed" }), a.runs(), a.says("answer")];
+  expect(placed(settled)).toEqual({ opening: "message", "which one": "message", answer: "message" });
+  const noted = a.says("now the baseline", { phase: "commentary" });
+  expect(placed([...opening, noted, a.runs("pending"), a.wants()], running)).toEqual({ opening: "message", "now the baseline": "message" });
+  expect(placed([...opening, noted, a.item("question", { status: "pending" })], running)).toEqual({ opening: "message", "now the baseline": "message" });
+  expect(placed([...opening, a.says("a login"), a.item("secretRequest", { status: "pending" })], running)).toEqual({ opening: "message", "a login": "message" });
+});
+
+test("a request leaves every other note where it was", () => {
+  const notes = [a.asks("Clean up"), a.says("opening"), a.runs(), a.says("one"), a.runs(), a.says("two"), a.runs(), a.reads()];
+  expect(placed([...notes, a.wants()], running)).toEqual({ opening: "message", one: "process", two: "message" });
+  expect(placed([...notes, a.wants({ childThreadId: "cache" })], running)).toEqual({ opening: "message", one: "process", two: "process" });
 });

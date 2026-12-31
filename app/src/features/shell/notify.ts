@@ -14,6 +14,7 @@ import { guideKey } from "../forge/guide/writer";
 import { requestedReview } from "../forge/targets";
 import { selectSection } from "../workbench/pullRequestStatus";
 import { markUndelivered } from "../sidebar/view";
+import { toApproval } from "../workstream/talk";
 import { openForgePage } from "./navigation";
 import { windowFocused } from "../../lib/windowFocus";
 
@@ -60,7 +61,7 @@ export function watchApprovals(reveal: () => void) {
       if (!press.id.startsWith(prefix)) return;
       reveal();
       const approval = approvals().find((candidate) => `${prefix}${candidate.requestId}` === press.id);
-      if (approval) openThread(approval.threadId, approval.envId);
+      if (approval) toApproval(approval);
     });
   } catch {
     return;

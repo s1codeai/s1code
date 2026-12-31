@@ -21,6 +21,7 @@ use super::Engine;
 use crate::runtime::Command;
 use crate::store::NewThread;
 use crate::sync::LockExt;
+use crate::workstream::asks;
 use crate::worktree::ThreadStart;
 
 pub(crate) struct Caller {
@@ -116,6 +117,9 @@ impl Engine {
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
         });
+        if let Some(parent) = &thread.parent_thread_id {
+            asks::read_again(self.store(), self.hub(), parent)?;
+        }
         for child in children
             .into_iter()
             .filter(|child| !leaving.contains(child))
@@ -371,6 +375,7 @@ impl Engine {
         self.hub().thread_upserted(&thread);
         if let Some(archived) = params.archived {
             self.cascade_archive(&params.thread_id, archived)?;
+            asks::read_again(self.store(), self.hub(), &params.thread_id)?;
             self.pr_watches.refresh();
         }
         Ok(thread)
