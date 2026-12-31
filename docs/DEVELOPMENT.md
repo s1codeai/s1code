@@ -100,7 +100,7 @@ Production code has a second clippy pass, `scripts/clippy-production.sh -p <crat
 | A control ignores the press after a reconnect | Old text is still on screen. Wait until the control is enabled |
 | Works on macOS, fails on Linux | `Escape` does not reach a modal dialog under GTK. Use `id:dialog-close` |
 | Works here, fails on Windows | Unix-only code without `#[cfg(unix)]`, or `/` against `\` |
-| `AddrInUse`, `WouldBlock`, `ExecutableFileBusy` | A child process holds the port, lock or script. Give the test a file of its own, or use `install_script` |
+| `AddrInUse`, `WouldBlock`, `ExecutableFileBusy` | A child process holds the port, lock or script, or another test took the port of a daemon that restarts. Give the test a file of its own, or use `install_script` or `keepOwnPorts` |
 
 ## Tests
 
