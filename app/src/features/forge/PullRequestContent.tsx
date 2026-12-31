@@ -1,4 +1,4 @@
-import { openUrl, View } from "nsh";
+import { computed, openUrl, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration } from "../../i18n/format";
 import type { PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
@@ -89,17 +89,18 @@ export function CheckRow(props: { check: Check; onFix?: (check: Check) => void; 
   const state = () => props.check.placeholder ? t("pr.placeholderCheck") : checkLabel[props.check.status]();
   const detail = () => [state(), props.check.description, requirementLabel(props.check.required)].filter(Boolean).join(", ");
   const fix = () => failingCheck(props.check) && props.onFix;
+  const actionable = computed(() => Boolean(fix() || props.check.url));
   const rest = () => {
     if (props.duration !== undefined) return formatDuration(props.duration);
     return props.check.status === "failure" || props.check.status === "success" ? "" : state();
   };
-  return <ListItem label={props.check.name} focusable={!!fix() || !!props.check.url}
+  return <ListItem label={props.check.name} focusable={actionable()}
     leading={<CheckMark status={props.check.status} size={16} />}
     tooltip={<Tip label={props.check.name} detail={detail()} />} actionsOverlay
     trailingLabel={<View class="items-end" classList={{ "min-w-16": !!fix() }}>
       <Txt size="small" tone="3" tabular>{rest()}</Txt>
     </View>}
-    actions={fix() || props.check.url ? <>
+    actions={actionable() ? <>
       <If when={fix()}>
         <Button variant="outline" testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
       </If>

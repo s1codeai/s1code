@@ -112,6 +112,7 @@ function PageCard(props: Shelved) {
 
 function FileRow(props: Shelved & { found: boolean; count: number }) {
   const failure = failureSlot();
+  const renaming = computed(() => props.renaming);
   const author = () => props.file.byUser ? t("files.project.byYou") : props.file.threadTitle ?? "";
   const detail = () => {
     const place = props.found && parentOf(props.file.path);
@@ -121,7 +122,7 @@ function FileRow(props: Shelved & { found: boolean; count: number }) {
   return (
     <ContextMenu failure={failure} trigger={
       <ListItem testID={`project-file-${props.file.path}`} label={baseName(props.file.path)} tone="1"
-        editor={props.renaming ? <NameEditor {...props} /> : undefined}
+        editor={renaming() ? <NameEditor {...props} /> : undefined}
         leading={props.file.folder ? <Icon name="folder" size={16} tone="3" /> : <FileIcon path={props.file.path} size={16} />}
         description={<Txt size="small" tone="3" lines={1}>{detail()}</Txt>}
         trailing={props.file.pinned ? <Icon name="pin" size={14} tone="3" /> : undefined}

@@ -6,7 +6,7 @@ import { latest, task, watch } from "../../../lib/reactive";
 import { pending } from "../../../lib/timers";
 import { report, reportAsync } from "../../../shared/feedback";
 import { targetRow } from "../navigation";
-import { SettingsScope, settingsMachineChoice } from "../SettingsScope";
+import { SettingsScope } from "../SettingsScope";
 import { usageSettingsRequest } from "../../../shared/dialogs";
 import { hasPermission, isInterrupted, settingsIn } from "../../../store/session";
 import type { UsageView } from "../../../store/types";
@@ -155,13 +155,13 @@ export function UsagePage() {
         lastTab.set(next);
         tab.set(next);
       }}
-      scope={settingsMachineChoice() ? (
+      scope={
         <SettingsScope
           machineTestID="usage-machine"
           everyMachine={{ note: reading().view?.duplicateSources.length ? t("usage.machine.duplicates") : undefined }}
           machineNote={(envId) => usageMachineNote(reading().view, envId)}
         />
-      ) : undefined}
+      }
       machines={machines()}
       reachable={reachable()}
       reading={reading()}

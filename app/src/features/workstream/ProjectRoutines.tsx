@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
@@ -66,10 +66,11 @@ function RoutineDetail(props: { project: ThreadView; routine: RoutineView; onBac
   const online = () => isOnline(props.project.envId);
   const save = (change: RoutineChange) => reportAsync(saveRoutine(props.project, props.routine.routineId, change));
   const key = () => `routine:${props.routine.routineId}`;
+  const renaming = computed(() => isRenaming(key(), "panel"));
   const chat = () => props.routine.threadId ? threadOf(props.routine.threadId, props.project.envId) : undefined;
   return (
     <PaneScroll project={props.project} testID="routine-detail" class="px-4 pb-8 pt-4" head={
-      <PageBar project={props.project} title={props.routine.name} editor={isRenaming(key(), "panel") ? (
+      <PageBar project={props.project} title={props.routine.name} editor={renaming() ? (
         <InlineInput testID="routine-name-input" value={props.routine.name} label={t("more.rename")} onDone={(value) => {
           endRename();
           const name = value?.trim();

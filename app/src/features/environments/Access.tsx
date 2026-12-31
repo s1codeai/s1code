@@ -1,4 +1,4 @@
-import { resource, signal, View } from "nsh";
+import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatClock, formatWholeSeconds, joinDots, tn } from "../../i18n/format";
 import { bridged, task } from "../../lib/reactive";
@@ -121,6 +121,7 @@ function DeviceRow(props: { envId: string; manage: boolean; device: AccessDevice
   const customizing = signal(false);
   const live = () => props.device.current || props.device.connected;
   const adjustable = () => props.manage && props.device.adjustable && !props.device.current;
+  const explained = computed(() => !adjustable() && details.open());
   const remove = () => confirmAndRun({
     title: t("sharing.removeTitle", { name: deviceName(props.device) }),
     target: { icon: "laptop", name: deviceName(props.device) },
@@ -146,7 +147,7 @@ function DeviceRow(props: { envId: string; manage: boolean; device: AccessDevice
       ])}
       leading={<Glyph kind={live() ? "success" : "idle"} />}
       testID={`sharing-client-${props.device.id}`}
-      body={!adjustable() && details.open() ? (
+      body={explained() ? (
         <View class="gap-2">
           <Txt size="small" tone="3" tabular>{addedOn(props.device)}</Txt>
           <GrantedScopes scopes={props.device.scopes} testID={`sharing-client-scopes-${props.device.id}`} />

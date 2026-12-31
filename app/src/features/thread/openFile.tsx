@@ -111,11 +111,10 @@ function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boo
   });
   const name = () => fileName(props.subject);
   const place = () => JSON.stringify(props.subject);
-  const code = (content: string) => (
-    <CodeView path={name()} testID="file-text" line={props.subject.kind === "workspace" ? props.subject.line : undefined} place={place()} text={content} wrap={false} />
-  );
   const plain = () => (
-    <If when={!props.source && isMarkdown(name()) && markdownRendered()} else={code(text() ?? "")}>
+    <If when={!props.source && isMarkdown(name()) && markdownRendered()} else={
+      <CodeView path={name()} testID="file-text" line={props.subject.kind === "workspace" ? props.subject.line : undefined} place={place()} text={text() ?? ""} wrap={false} />
+    }>
       <FileMarkdown text={text() ?? ""} place={place()} envId={props.subject.envId} threadId={props.subject.threadId} path={filePath(props.subject)} />
     </If>
   );

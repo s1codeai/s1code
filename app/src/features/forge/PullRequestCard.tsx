@@ -26,6 +26,14 @@ function FixLink(props: { label: string; review: PullRequestReview; testID: stri
 
 const shownChecks = 5;
 
+function CheckList(props: { checks: PullRequestPanelView["checks"]; onFix?: (check: PullRequestPanelView["checks"][number]) => void; durations: ReadonlyMap<string, number> }) {
+  return (
+    <Each of={props.checks} key={checkKey}>
+      {(check) => <CheckRow check={check()} onFix={props.onFix} duration={props.durations.get(check().runId ?? "") ?? props.durations.get(check().name)} />}
+    </Each>
+  );
+}
+
 function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestReview; durations: ReadonlyMap<string, number>; open: boolean; toggle: () => void; first?: boolean; bare: boolean; notes: boolean; rowRef?: (view: ViewRef) => void }) {
   const all = signal(false);
   const checks = computed(() => sortedChecks(props.panel.checks));
@@ -34,9 +42,6 @@ function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestRevi
   const fix = () => props.review.canRepair() ? (check: PullRequestPanelView["checks"][number]) => props.review.fix({ check }) : undefined;
   const label = () => props.panel.checksComplete !== true && !props.panel.checks.length ? t("pr.checksIncomplete") : checksHeadline(props.panel.checks);
   const note = () => skippedChecks(props.panel.checks) && props.notes ? t("pr.skippedChecks", { count: skippedChecks(props.panel.checks) }) : undefined;
-  const list = (rows: PullRequestPanelView["checks"]) => <Each of={rows} key={checkKey}>
-    {(check) => <CheckRow check={check()} onFix={fix()} duration={props.durations.get(check().runId ?? "") ?? props.durations.get(check().name)} />}
-  </Each>;
   const rest = () => checks().length - shownChecks;
   return (
     <CardRow testID="pr-checks" first={props.first} bare={props.bare} label={label()} note={note()} rowRef={props.rowRef}
@@ -45,9 +50,9 @@ function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestRevi
       tail={<If when={failing()}><FixLink label={t("forge.fixCheck")} review={props.review} testID="pr-fix-checks" onPress={() => props.review.fix("checks")} /></If>}>
       <View class="-ml-2">
         <If when={props.panel.checksComplete !== true}><View class="px-2 pb-1"><Txt tone="warning" size="small">{t("pr.checksIncomplete")}</Txt></View></If>
-        {list(checks().slice(0, shownChecks))}
+        <CheckList checks={checks().slice(0, shownChecks)} onFix={fix()} durations={props.durations} />
         <If when={rest() > 0}>
-          <Reveal open={all()} animate content={<View>{list(checks().slice(shownChecks))}</View>} />
+          <Reveal open={all()} animate content={<View><CheckList checks={checks().slice(shownChecks)} onFix={fix()} durations={props.durations} /></View>} />
           <View class="items-start pt-0.5">
             <Button size="small" testID="pr-checks-more" label={all() ? t("pr.showLess") : t("pr.showMore", { count: rest() })} onPress={() => all.update((value) => !value)} />
           </View>
@@ -107,7 +112,7 @@ function ReviewersRow(props: { panel: PullRequestPanelView; review: PullRequestR
       </>}>
       <Each of={people()} key={(person) => person.login}>
         {(person) => {
-          const removable = () => review.canRequest() && review.reviewers().includes(person().login);
+          const removable = computed(() => review.canRequest() && review.reviewers().includes(person().login));
           return <View class="-ml-2"><ListItem label={person().login} focusable={removable()} actionsOverlay
             leading={<Avatar size={16} name={person().login} src={review.avatarOf(person().login)} />}
             trailingLabel={<Txt size="small" tone="3">{person().state ? reviewStatus(person().state ?? "") : t("pr.awaiting")}</Txt>}

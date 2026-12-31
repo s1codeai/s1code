@@ -84,12 +84,13 @@ export function InlineAttachment(props: { item: DraftItem }) {
   const upload = () => uploads()[props.item.id];
   const uploading = sustained(() => isUploading(upload()), UPLOAD_DELAY_MS);
   const percent = () => uploading() ? uploadPercent([upload()]) : null;
+  const waiting = computed(() => uploading() && !percent());
   const uploadID = () => `inline-upload-${props.item.id}`;
   return (
     <Mention
       kind="file" label={props.item.name} thumbnail={props.item.thumbnail()} place="composer"
       testID={`inline-attachment-${props.item.id}`}
-      leading={uploading() && !percent() ? (
+      leading={waiting() ? (
         <View testID={`${uploadID()}-waiting`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="size-4 items-center justify-center">
           <Spinner size={14} tone="2" />
         </View>

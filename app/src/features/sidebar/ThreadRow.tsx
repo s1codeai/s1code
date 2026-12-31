@@ -74,15 +74,19 @@ const urgentStates: Record<RowState, boolean> = {
   done: false,
 };
 
-function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
+function RowActions(props: { thread: ThreadView; foldable: boolean; gate: PressGate }) {
   return (
-    <Menu
-      label={t("thread.more")}
-      failure={threadFailure(props.thread)}
-      trigger={<MenuIconTrigger icon="more" variant="row" testID={`thread-more-${props.thread.threadId}`} />}
-    >
-      <ThreadMenu thread={props.thread} renameIn="row" foldable={props.foldable} />
-    </Menu>
+    <If when={isNarrow()} else={
+      <RowAction thread={props.thread} action={doneAction(props.thread)} gate={props.gate} testID={`thread-archive-${props.thread.threadId}`} />
+    }>
+      <Menu
+        label={t("thread.more")}
+        failure={threadFailure(props.thread)}
+        trigger={<MenuIconTrigger icon="more" variant="row" testID={`thread-more-${props.thread.threadId}`} />}
+      >
+        <ThreadMenu thread={props.thread} renameIn="row" foldable={props.foldable} />
+      </Menu>
+    </If>
   );
 }
 
@@ -161,16 +165,14 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   watch(cardKey, (key) => () => forgetRowCard(key));
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && ownState() !== "attention";
   const project = () => props.thread.workstream;
-  const linked = () => !child() && (pullRequestMark(props.thread) !== null || props.thread.issues.length > 0);
-  const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child() && !linked();
+  const linked = computed(() => !child() && (pullRequestMark(props.thread) !== null || props.thread.issues.length > 0));
+  const remote = computed(() => !props.grouped && props.thread.envId !== LOCAL && !child() && !linked());
+  const pinned = computed(() => props.thread.pinned);
+  const marked = computed(() => pinned() || remote());
   const shownPlan = () => plan() && state() === ownState();
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const leaving = () => isLeaving(props.thread) && isDone(props.thread);
-  const actions = () => {
-    if (leaving()) return undefined;
-    if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
-    return isLive() ? <RowAction thread={props.thread} action={doneAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
-  };
+  const actionable = computed(() => !leaving() && (isNarrow() || isLive()));
   const row = () => (
     <ListItem
       testID={`thread-${props.thread.threadId}`}
@@ -210,12 +212,12 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
             }
           : undefined
       }
-      actions={actions()}
+      actions={actionable() ? <RowActions thread={props.thread} foldable={foldable()} gate={gate} /> : undefined}
       actionsOverlay
       holdHover={leaving()}
-      mark={props.thread.pinned || remote() ? {
+      mark={marked() ? {
         rest: remote() ? <RemoteMark envIds={[props.thread.envId]} testID={`thread-env-${props.thread.threadId}`} /> : undefined,
-        action: props.thread.pinned ? <RowAction thread={props.thread} action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
+        action: pinned() ? <RowAction thread={props.thread} action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
       } : undefined}
       trailing={linked() ? <ThreadLinks thread={props.thread} /> : undefined}
       trailingLabel={<View classList={{ "opacity-0": leaving() }}>

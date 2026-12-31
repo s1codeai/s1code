@@ -1,4 +1,4 @@
-import { linkedSignal, View } from "nsh";
+import { computed, linkedSignal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { persist } from "../../../shared/feedback";
 import { diffPrefs, setDiffPrefs } from "../../../shared/diffPrefs";
@@ -98,6 +98,7 @@ const knownFonts = ["Menlo", "JetBrains Mono", "Fira Code", "Cascadia Code", "IB
 function CodeFont() {
   const mode = linkedSignal<"preset" | "custom" | "editing">(() =>
     codeFont() === systemFont || knownFonts.includes(codeFont()) ? "preset" : "custom");
+  const named = computed(() => mode() !== "preset");
   const options = (): SelectOption[] => [
     { value: systemFont, label: t("settings.codeFont.system") },
     ...knownFonts.map((name) => ({ value: name, label: name })),
@@ -114,7 +115,7 @@ function CodeFont() {
         mode.set(next === otherFont ? "editing" : "preset");
         if (next !== otherFont) await codeFont.set(next);
       }}
-      body={mode() !== "preset" ? (
+      body={named() ? (
         <TextField testID="setting-code-font-name" width="full" label={t("settings.codeFont.name")} placeholder={t("settings.codeFont.name")}
           value={codeFont()} autoFocus={mode() === "editing"} onCommit={(name) => persist(codeFont.set(name.trim()))} />
       ) : undefined}

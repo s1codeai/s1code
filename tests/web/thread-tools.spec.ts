@@ -447,6 +447,26 @@ test("the pull request card keeps its rows and its button while it loads and aft
   expect(settled.top).toBeLessThanOrEqual(top ?? 0);
 });
 
+test("the menu of a linked pull request outlasts changes to the chat", async ({ page, baseURL }) => {
+  await linkedPullRequest(page, baseURL ?? "", "mergeable");
+  const row = await openSeededThread(page);
+  const { threadId: thread_id } = await activeThread(page, baseURL ?? "");
+  const id = (name: string | RegExp) => page.getByTestId(name);
+  await row.click({ button: "right" });
+  await id("thread-menu-linked").click();
+  await id("linked-pr-12").hover();
+  await id(/^linked-options-pr-/).click();
+  await expect(id("linked-unlink")).toBeVisible();
+  const pin = async (pinned: boolean) => expect((await call(baseURL ?? "", "thread.update", { thread_id, pinned })).ok).toBe(true);
+  try {
+    await pin(true);
+    await expect(id("pinned-toggle")).toBeVisible();
+    await expect(id("linked-unlink")).toBeVisible();
+  } finally {
+    await pin(false);
+  }
+});
+
 test("every card opened from the rail has one width and one gap to the rail", async ({ page, baseURL }) => {
   await linkedPullRequest(page, baseURL ?? "", "mergeable");
   await openSeededThread(page);

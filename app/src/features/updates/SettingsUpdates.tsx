@@ -108,6 +108,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
 }
 
 export function AgentUpdates(props: { only?: { envId: string; agentId: string } }) {
+  const everywhere = computed(() => !props.only);
   const rows = computed(() => localFirst(updates().machines)
     .filter((machine) => !props.only || machine.envId === props.only.envId)
     .flatMap((machine) => machine.agents
@@ -115,9 +116,9 @@ export function AgentUpdates(props: { only?: { envId: string; agentId: string } 
       .map((agent) => ({ machine, agent }))));
   return (
     <If when={rows().length > 0}>
-      <SettingGroup label={t("updates.group")} testID="settings-agent-updates-group" trailing={props.only ? undefined : <ProviderUpdateButton />}>
+      <SettingGroup label={t("updates.group")} testID="settings-agent-updates-group" trailing={everywhere() ? <ProviderUpdateButton /> : undefined}>
         <Each of={rows()} key={({ machine, agent }) => `${machine.envId}/${agent.agentId}`}>
-          {(row) => <AgentUpdateRow machine={row().machine} agent={row().agent} everywhere={!props.only} />}
+          {(row) => <AgentUpdateRow machine={row().machine} agent={row().agent} everywhere={everywhere()} />}
         </Each>
       </SettingGroup>
     </If>

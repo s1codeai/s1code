@@ -1,4 +1,4 @@
-import { inputModality, View, type JSX } from "nsh";
+import { computed, inputModality, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { translate } from "../../i18n/locale";
@@ -57,6 +57,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
   const target = litTarget(() => props.entry.id);
   const id = () => `settings-row-${props.entry.id}`;
   const resetLabel = () => t("settings.resetNamed", { setting: props.entry.label() });
+  const filled = computed(() => Boolean(props.children || props.reset?.visible));
   return (
     <SettingRow
       {...props}
@@ -67,7 +68,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
       onBlur={target.onBlur}
       description={props.description}
     >
-      {props.children || props.reset?.visible ? (
+      {filled() ? (
         <>
           {props.children}
           <If when={props.reset?.visible ? props.reset : undefined}>

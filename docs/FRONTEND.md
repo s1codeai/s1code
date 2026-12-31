@@ -178,7 +178,7 @@ Component names follow the pinned NSH version. The website documents unreleased 
 - `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size.
 - A menu, popover or tooltip is its own window on desktop. A size change is visible at once, and `margin` counts from the screen edge.
 - `List` recycles rows. Read row data without a dependency (`rowBody`), or streaming rebuilds the row and restarts its animations.
-- A helper function that returns JSX with a reactive argument rebuilds its subtree. Write a component.
+- A helper function that returns JSX runs again and rebuilds its subtree whenever something it reads changes. Write a component.
 - An effect runs again when a dependency changes, even if the derived value did not. Wrap the source in `computed`.
 - Fade the ends of a `Scroll` with `fadingEdgeLength`, not `maskImage`. A mask also fades the scroll bar.
 - Set `bounces` only when the content is longer than the view. macOS bounces it otherwise.

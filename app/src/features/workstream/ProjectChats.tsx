@@ -57,7 +57,7 @@ function ChatMark(props: { member: CrewMember; group: ChatGroup }) {
 
 function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGroup; stopped?: FeedStoppedView; selected: boolean; onModel: () => void }) {
   const thread = () => props.member.thread;
-  const editing = () => isRenaming(threadKey(thread()), "panel");
+  const editing = computed(() => isRenaming(threadKey(thread()), "panel"));
   const menuOpen = signal(false);
   const online = () => isOnline(thread().envId);
   const menu = () => <ChatMenu project={props.project} thread={thread()} onModel={props.onModel} />;
@@ -67,8 +67,8 @@ function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGr
         editor={editing() ? <InlineInput testID="project-chat-name" value={thread().title} label={t("more.rename")} onDone={(value) => finishThreadRename(thread(), value)} /> : undefined}
         leading={<View class="size-4 shrink-0 items-center justify-center"><ChatMark member={props.member} group={props.group} /></View>}
         description={<Txt size="small" tone={props.group === "waiting" ? "warning" : "3"} lines={1}>{props.stopped ? systemText(props.stopped.code) : memberLine(props.member)}</Txt>}
-        accessory={props.stopped ? <ControlRow height={24}><Button variant="outline" label={t("feed.continue")} disabled={!online()} testID={`project-chat-continue-${thread().threadId}`}
-          onPress={() => report(stageMessage(thread(), t("feed.continueMessage")))} /></ControlRow> : undefined}
+        accessory={<If when={props.stopped}><ControlRow height={24}><Button variant="outline" label={t("feed.continue")} disabled={!online()} testID={`project-chat-continue-${thread().threadId}`}
+          onPress={() => report(stageMessage(thread(), t("feed.continueMessage")))} /></ControlRow></If>}
         trailing={<Txt size="small" tone="4" lines={1} tabular>{rowAge(thread().updatedAt)}</Txt>}
         actionsPinned={menuOpen()}
         actions={

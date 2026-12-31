@@ -164,18 +164,45 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   await expect(page.getByTestId("workstream-pill")).toHaveCount(0);
 });
 
-test("an open menu outlasts changes to the project", async ({ page, baseURL }) => {
+test("an open menu and a half-typed name outlast changes to the project", async ({ page, baseURL }) => {
   const project = await createProject(page, baseURL!, "Steady", "Open in under a second");
-  const pill = page.getByTestId("workstream-pill");
+  const id = (key: string) => page.getByTestId(key);
+  const update = async (thread_id: string, change: object) => expect((await call(baseURL!, "thread.update", { thread_id, ...change })).ok).toBe(true);
   const rename = async (title: string) => {
-    expect((await call(baseURL!, "thread.update", { thread_id: project, title })).ok).toBe(true);
-    await expect(pill).toHaveAccessibleName(title);
+    await update(project, { title });
+    await expect(id("workstream-pill")).toHaveAccessibleName(title);
+  };
+  const keepsTyping = async (field: string, change: () => Promise<void>) => {
+    const input = id(field).locator("input");
+    await input.fill("Half typed");
+    await change();
+    await expect(input).toHaveValue("Half typed");
+    await expect(input).toBeFocused();
+    await input.press("Enter");
+    await expect(input).toHaveCount(0);
   };
   await tab(page, "chats");
-  await page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click({ button: "right" });
-  await expect(page.getByTestId("project-chat-delete")).toBeVisible();
-  await rename("Steadiest");
-  await expect(page.getByTestId("project-chat-delete")).toBeVisible();
+  const chat = id("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" });
+  const thread_id = ((await chat.getAttribute("data-testid")) ?? "").replace("project-chat-", "");
+  await chat.click({ button: "right" });
+  await expect(id("project-chat-delete")).toBeVisible();
+  await rename("Steadier");
+  await expect(id("project-chat-delete")).toBeVisible();
+  await id("project-chat-rename").click();
+  await keepsTyping("project-chat-name", async () => {
+    await update(thread_id, { pinned: true });
+    await rename("Steadiest");
+  });
+  await expect(id(`project-chat-${thread_id}`)).toContainText("Half typed");
+
+  await tab(page, "files");
+  await id("project-files-add").click();
+  await id("project-files-folder").click();
+  await id("project-folder-name").locator("input").press("Enter");
+  await id("project-file-New folder").click({ button: "right" });
+  await id("project-file-rename").click();
+  await keepsTyping("project-file-name", () => rename("Steady again"));
+  await expect(id("project-file-Half typed")).toBeVisible();
 });
 
 test("what the panel shows is talked about in the project chat", async ({ page, baseURL }) => {

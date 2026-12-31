@@ -12,7 +12,7 @@ import type { IssueLoad, PullRequestPanelLoad, PullRequestPanelView, PullRequest
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { RefreshButton } from "../../ui/RefreshButton";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { Tip } from "../../ui/Tip";
@@ -61,36 +61,35 @@ function baseFirst(prs: readonly PullRequestView[]) {
 
 const sourceOf = (link: Link) => link.source ? sources[link.source]() : undefined;
 
-function linkMenu(props: { thread: ThreadView; link: Link; closed?: boolean }) {
-  const issue = "key" in props.link ? props.link : null;
-  const pr = "number" in props.link ? props.link : null;
+function linkID(link: Link): string {
+  return "key" in link ? `issue-${link.key.scope}-${link.key.key}` : `pr-${link.repository}-${link.number}`;
+}
+
+function LinkMenu(props: { thread: ThreadView; link: Link; closed?: boolean; onOpenChange: (open: boolean) => void }) {
+  const issue = () => "key" in props.link;
   const unlink = task(async () => {
     if (!canManageLinks(props.thread)) return;
-    if (issue) await unlinkIssueWithUndo(props.thread, issue);
-    else if (pr) await unlinkPullWithUndo(props.thread, pr);
+    const link = props.link;
+    await ("key" in link ? unlinkIssueWithUndo(props.thread, link) : unlinkPullWithUndo(props.thread, link));
   });
   const unlinkLabel = () => {
-    if (issue) return t("issue.unlink");
-    return pr?.source === "stack" ? t("review.dismissStack") : t("pr.unlink");
+    if (issue()) return t("issue.unlink");
+    return props.link.source === "stack" ? t("review.dismissStack") : t("pr.unlink");
   };
-  const id = issue ? `issue-${issue.key.scope}-${issue.key.key}` : `pr-${pr?.repository}-${pr?.number}`;
-  return {
-    label: issue ? t("issue.options") : t("pr.options"),
-    testID: `linked-options-${id}`,
-    items: () => (
-      <>
-        <If when={sourceOf(props.link)}>{(source) => <MenuNote text={source()} />}</If>
-        <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
-        <MenuItem label={issue ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url, "link")} />
-        <If when={pr}>
-          {(link) => <PullRequestWatchItem thread={props.thread} pr={link()} closed={props.closed === true} />}
-        </If>
-        <MenuSeparator />
-        <MenuItem label={unlinkLabel()} icon="trash" testID="linked-unlink" destructive
-          disabled={!canManageLinks(props.thread) || unlink.busy()} onSelect={() => void unlink()} />
-      </>
-    ),
-  };
+  return (
+    <Menu label={issue() ? t("issue.options") : t("pr.options")} align="end" onOpenChange={props.onOpenChange}
+      trigger={<MenuIconTrigger icon="more" testID={`linked-options-${linkID(props.link)}`} />}>
+      <If when={sourceOf(props.link)}>{(source) => <MenuNote text={source()} />}</If>
+      <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
+      <MenuItem label={issue() ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url, "link")} />
+      <If when={"number" in props.link ? props.link : undefined}>
+        {(link) => <PullRequestWatchItem thread={props.thread} pr={link()} closed={props.closed === true} />}
+      </If>
+      <MenuSeparator />
+      <MenuItem label={unlinkLabel()} icon="trash" testID="linked-unlink" destructive
+        disabled={!canManageLinks(props.thread) || unlink.busy()} onSelect={() => void unlink()} />
+    </Menu>
+  );
 }
 
 function PullRow(props: { thread: ThreadView; pr: PullRequestView; rail: boolean; repository: boolean; read?: PullRead }) {
@@ -118,7 +117,9 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; rail: boolean
           )}
         </If>
       )}
-      menu={linkMenu({ thread: props.thread, link: props.pr, closed: current().state === "closed" || current().state === "merged" })}
+      menu={(onOpenChange) => (
+        <LinkMenu thread={props.thread} link={props.pr} closed={current().state === "closed" || current().state === "merged"} onOpenChange={onOpenChange} />
+      )}
       onPress={() => openPullRequest(props.thread, props.pr)}
     />
   );
@@ -164,7 +165,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
           )}
         </If>
       )}
-      menu={linkMenu({ thread: props.thread, link: props.issue })}
+      menu={(onOpenChange) => <LinkMenu thread={props.thread} link={props.issue} onOpenChange={onOpenChange} />}
       onPress={() => openIssue(props.thread, props.issue)}
     />
   );
