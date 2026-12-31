@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export type Lang = "en" | "zh";
@@ -59,13 +60,18 @@ export type Page = {
   body: string;
 };
 
+const fresh = (name: string) => {
+  const content = readFileSync(new URL(`../static/${name}`, import.meta.url));
+  return `/${name}?${createHash("sha256").update(content).digest("hex").slice(0, 8)}`;
+};
+
 const share = ({ title, description }: Page) => `<meta name="description" content="${description}">
 <meta property="og:type" content="website"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${SITE}/"><meta property="og:image" content="${SITE}/og.jpg"><meta name="twitter:card" content="summary_large_image">`;
 
 export const document = (page: Page) => `<!doctype html>
 <html lang="${page.lang === "zh" ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${page.title}</title>
 ${page.description ? share(page) : '<meta name="robots" content="noindex">'}
-<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="${fresh("favicon.ico")}" sizes="32x32"><link rel="icon" href="${fresh("favicon.svg")}" type="image/svg+xml"><link rel="apple-touch-icon" href="${fresh("apple-touch-icon.png")}">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#09090b" media="(prefers-color-scheme:dark)">
 ${page.head ?? ""}<style>${page.styles}</style></head><body>${page.body}${page.script ? `<script>${page.script}</script>` : ""}</body></html>
 `;

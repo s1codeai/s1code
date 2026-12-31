@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { brotliCompressSync, constants } from "node:zlib";
 import { RETURN_PAGE, returnPage } from "../build.ts";
 import { CLERK } from "../src/clerk.ts";
+import { MARK } from "../src/ui.ts";
 import { preferred } from "../worker.ts";
 import { ORIGIN, answer, pages } from "./serve.ts";
 
@@ -36,6 +37,16 @@ test("pages draw themselves without loading anything but icons and, when signing
     const expected = /sign-in|consent/.test(path) ? [CLERK.script] : [];
     assert.deepEqual(loaded, expected, path);
     assert.doesNotMatch(html, /@import|url\(["']?http|@font-face/, path);
+  }
+});
+
+test("the favicon is the logo, and a new one replaces the old one at once", () => {
+  const favicon = readFileSync(new URL("../static/favicon.svg", import.meta.url), "utf8");
+  assert.ok(favicon.includes(MARK.match(/ d="([^"]+)"/)![1]!));
+  for (const [path, html] of pages) {
+    const icons = [...html.matchAll(/<link rel="[^"]*icon"[^>]*href="([^"]+)"/g)].map(([, href]) => href!);
+    assert.equal(icons.length, 3, path);
+    for (const href of icons) assert.match(href, /^\/[a-z-]+\.(?:ico|svg|png)\?[0-9a-f]{8}$/, path);
   }
 });
 
