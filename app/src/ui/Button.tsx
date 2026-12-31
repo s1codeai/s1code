@@ -1,4 +1,4 @@
-import { View, type JSX, type ViewRef } from "nsh";
+import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -8,8 +8,9 @@ import { isNarrow } from "./layout";
 import { failureSlot, pressing } from "./failure";
 import { besideIcon, control, corner, rowSlot, type ControlSize } from "./control";
 import { classes, focusRing, pressScale, type Tone } from "./styles";
-import { Tip } from "./Tip";
+import { ClipText, Tip } from "./Tip";
 import { Txt } from "./Txt";
+import { Widest } from "./Widest";
 
 export type ButtonVariant = "solid" | "ghost" | "outline" | "dangerOutline" | "danger" | "update";
 
@@ -22,6 +23,7 @@ export type ButtonProps = {
   trailing?: JSX.Element;
   keys?: string;
   wrap?: boolean;
+  cut?: boolean;
   fill?: boolean;
   steady?: boolean;
   disabled?: boolean;
@@ -57,6 +59,8 @@ export function Button(props: ButtonProps) {
   const height = () => row.height(props.size);
   const small = () => height() === 24;
   const slot = failureSlot();
+  const asked = signal(false);
+  const clipped = signal(false);
   const reason = () => props.failed ?? slot.text();
   const overlaid = () => props.busy === true && !icon();
   const failed = () => reason() !== undefined && props.busy !== true;
@@ -74,6 +78,18 @@ export function Button(props: ButtonProps) {
   };
   const colored = () => filled() || failed() || variant() === "dangerOutline";
   const iconTone = (): Tone => colored() ? tone() : props.quiet ?? "3";
+  const text = () => {
+    const look = { size: small() ? "small" : "ui", weight: filled() ? "medium" : "normal", tone: tone(), hoverTone: colored() ? undefined : "1" } as const;
+    return (
+      <If when={props.cut} else={<Txt shrink={props.wrap} {...look}>{props.label}</Txt>}>
+        <ClipText text={props.label} middle probe={asked()} onClip={clipped.set} {...look} />
+      </If>
+    );
+  };
+  const tip = () => {
+    if (failed()) return <Tip label={reason() ?? ""} placement="top" />;
+    return props.tooltip ?? (props.cut ? <Tip label={props.label} placement="top" shown={[props.label]} clipped={clipped()} onOpenChange={asked.set} /> : undefined);
+  };
   const face = () => (
     <>
       <If when={icon()}>
@@ -87,12 +103,9 @@ export function Button(props: ButtonProps) {
           </Swap>
         )}
       </If>
-      <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
-        <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
-          <Txt shrink={props.wrap} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
-            tone={tone()} hoverTone={colored() ? undefined : "1"}>
-            {props.label}
-          </Txt>
+      <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true || props.cut === true }}>
+        <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true || props.cut === true }}>
+          {text()}
         </View>
         <If when={overlaid()}>
           <View class="absolute inset-0 items-center justify-center">
@@ -112,30 +125,24 @@ export function Button(props: ButtonProps) {
       ref={props.buttonRef}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityDescription={reason()}
-      tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
+      tooltip={tip()}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
       class={classes("group flex-row items-center justify-center gap-1.5", !props.steady && "disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], pad(), props.round ? corner.round : control[height()].corner)}
       classList={{
-        [`${control[28].height} shrink-0`]: !props.wrap && !small(),
-        [`${control[24].height} shrink-0`]: !props.wrap && small(),
+        [control[28].height]: !props.wrap && !small(),
+        [control[24].height]: !props.wrap && small(),
+        "shrink-0": !props.wrap && !props.cut,
+        "min-w-0 max-w-55 shrink": props.cut === true,
         "min-w-0 flex-1": props.fill === true,
         [`${control[28].min} min-w-0 max-w-full shrink py-1 text-center`]: props.wrap === true,
       }}
     >
       <If when={props.labels} else={face()}>
         {(labels) => (
-          <View class="items-center">
+          <Widest texts={labels()} align="center" lead={icon() ? besideIcon[height()] : undefined} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>
             <View class="flex-row items-center justify-center gap-1.5">{face()}</View>
-            <Each of={labels()}>
-              {(label) => (
-                <View class="h-0 flex-row gap-1.5 overflow-hidden opacity-0" importantForAccessibility="no-hide-descendants">
-                  <If when={icon()}><View style={{ width: besideIcon[height()] }} /></If>
-                  <Txt size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
-                </View>
-              )}
-            </Each>
-          </View>
+          </Widest>
         )}
       </If>
       {props.trailing}

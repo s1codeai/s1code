@@ -87,14 +87,14 @@ export function MapSearch(props: {
   );
 }
 
-export function MapBatch(props: { selected: number; clear: () => void; sources: EnvironmentView[]; batch: (source: EnvironmentView) => void }) {
+export function MapBatch(props: { selected: number; most: number; clear: () => void; sources: EnvironmentView[]; batch: (source: EnvironmentView) => void }) {
   const single = () => props.sources.length === 1 ? props.sources[0] : undefined;
   const label = () => t("map.batch");
   const tip = () => <Tip label={label()} detail={t("map.multipleHint")} />;
   return (
     <>
       <If when={props.selected > 0}>
-        <Button size="small" label={t("map.clearSelected", { count: props.selected })} onPress={props.clear} testID="env-map-deselect" />
+        <Button size="small" label={t("map.clearSelected", { count: props.selected })} labels={[t("map.clearSelected", { count: props.most < 10 ? 8 : 88 })]} onPress={props.clear} testID="env-map-deselect" />
       </If>
       <If when={props.sources.length > 0}>
         <If when={single()} else={

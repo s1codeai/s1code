@@ -9,6 +9,133 @@ const box = (app: App, selector: string) => {
   return found;
 };
 
+const lit = (app: App, ...ids: string[]) => ids.filter((id) => app.count(`id:${id}-lit`) > 0);
+const filled = (app: App, id: string) => Boolean(app.viewStyle(`id:${id}`)?.backgroundColor);
+
+const timed = () => open("./MenuHarness.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 720, storage: {}, clock: {} });
+
+test("one row is lit, whichever of the pointer and the keys moved last", async () => {
+  const app = await harness();
+  await app.press("id:plain-menu");
+  await app.waitFor("id:plain-first");
+  const shown = () => lit(app, "plain-first", "plain-second").join();
+  await app.hover("id:plain-first");
+  await app.waitUntil(() => shown() === "plain-first");
+  await app.keyboard.press("down");
+  await app.waitUntil(() => shown() === "plain-second");
+  await app.keyboard.press("up");
+  await app.waitUntil(() => shown() === "plain-first");
+  await app.hover("id:plain-second");
+  await app.waitUntil(() => shown() === "plain-second");
+  await app.hover("id:sheet-state");
+  await app.waitUntil(() => shown() === "");
+});
+
+test("rows are 2 apart and the last row stays lit between them, on a separator and nowhere else", async () => {
+  const app = await harness();
+  await app.press("id:steady-menu");
+  await app.waitFor("id:steady-read");
+  const [done, read, off] = [box(app, "id:steady-done"), box(app, "id:steady-read"), box(app, "id:steady-off")];
+  expect(off.y - (read.y + read.height)).toBe(2);
+  expect(read.y - (done.y + done.height)).toBe(9);
+  const shown = () => lit(app, "steady-grouping", "steady-done", "steady-read", "steady-off").join();
+  await app.hover("id:steady-read");
+  await app.waitUntil(() => shown() === "steady-read");
+  await app.hover("id:steady-rule");
+  expect(shown()).toBe("steady-read");
+  await app.hover("id:steady-off");
+  await app.waitUntil(() => shown() === "");
+});
+
+test("the first submenu waits, the next one opens at once and a plain row closes it at once", async () => {
+  const app = await timed();
+  await app.press("id:steady-menu");
+  await app.waitFor("id:steady-read");
+  const shown = () => lit(app, "steady-grouping", "steady-done", "steady-read").join();
+  await app.hover("id:steady-grouping");
+  await app.clock!.runFor(100);
+  expect(app.count("id:steady-fake")).toBe(0);
+  await app.clock!.runFor(40);
+  await app.waitFor("id:steady-fake");
+  await app.hover("id:steady-done");
+  await app.waitFor("id:steady-longer");
+  expect(app.count("id:steady-fake")).toBe(0);
+  expect(shown()).toBe("steady-done");
+  await app.hover("id:steady-longer");
+  await app.waitUntil(() => lit(app, "steady-longer").length === 1);
+  expect(shown()).toBe("steady-done");
+  await app.hover("id:steady-read");
+  await app.waitFor("id:steady-longer", { state: "gone" });
+  expect(shown()).toBe("steady-read");
+});
+
+test("the keys open and leave a submenu with one lit row on each level", async () => {
+  const app = await harness();
+  await app.press("id:steady-menu");
+  await app.waitFor("id:steady-read");
+  await app.keyboard.press("down");
+  await app.waitUntil(() => lit(app, "steady-grouping").length === 1);
+  await app.keyboard.press("right");
+  await app.waitUntil(() => lit(app, "steady-fake").length === 1);
+  expect(lit(app, "steady-grouping", "steady-done", "steady-read")).toEqual(["steady-grouping"]);
+  await app.keyboard.press("left");
+  await app.waitFor("id:steady-fake", { state: "gone" });
+  expect(lit(app, "steady-grouping", "steady-done", "steady-read")).toEqual(["steady-grouping"]);
+});
+
+test("an open menu keeps its width and place when a value gets longer", async () => {
+  const app = await harness();
+  await app.press("id:steady-menu");
+  await app.waitFor("id:steady-done");
+  const before = box(app, "id:steady-done");
+  await app.press("id:steady-done");
+  await app.waitFor("id:steady-longer");
+  const child = box(app, "id:steady-longer");
+  await app.press("id:steady-longer");
+  await app.waitFor("id:steady-done >> text:Default · Squash and merge");
+  expect(box(app, "id:steady-done").width).toBe(before.width);
+  expect(box(app, "id:steady-longer").x).toBe(child.x);
+});
+
+test("a submenu value keeps room for its longest text", async () => {
+  const app = await harness();
+  const longest = box(app, "id:select-inherited >> text:Default · Squash and merge").width;
+  await app.press("id:reserved-menu");
+  await app.waitFor("id:reserved-grouping");
+  const [label, value] = [box(app, "id:reserved-grouping >> text:Grouping"), box(app, "id:reserved-grouping >> text:Fake")];
+  expect(value.x + value.width - (label.x + label.width)).toBeGreaterThanOrEqual(longest + 16);
+});
+
+test("a select box takes the width of its longest option", async () => {
+  const app = await harness();
+  const before = box(app, "id:select-inherited").width;
+  await app.press("id:select-inherited");
+  await app.press("id:select-inherited-squash");
+  await app.waitFor("id:select-inherited-squash", { state: "gone" });
+  expect(box(app, "id:select-inherited").width).toBe(before);
+});
+
+test("a row stays lit while its menu is open", async () => {
+  const app = await harness();
+  for (const [row, item] of [["held-row", "held-item"], ["held-press", "held-press-item"]] as const) {
+    await app.rightClick(`id:${row}`);
+    await app.waitFor(`id:${item}`);
+    await app.hover(`id:${item}`);
+    await app.waitUntil(() => lit(app, item).length === 1);
+    expect(filled(app, row)).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitFor(`id:${item}`, { state: "gone" });
+    await app.hover("id:sheet-state");
+    await app.waitUntil(() => !filled(app, row));
+  }
+  await app.hover("id:held-row");
+  await app.press("id:held-more");
+  await app.waitFor("id:held-more-item");
+  await app.hover("id:held-more-item");
+  await app.waitUntil(() => lit(app, "held-more-item").length === 1);
+  expect(filled(app, "held-row")).toBe(true);
+});
+
 test("separators without an item on both sides collapse", async () => {
   const app = await harness();
   await app.press("id:rules-menu");

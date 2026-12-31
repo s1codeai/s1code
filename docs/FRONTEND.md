@@ -1,6 +1,6 @@
 # Interface
 
-What the interface should do and why. Values live in code and `cargo xtask lint` guards the mechanical rules. The bridge to Rust is in [ARCHITECTURE.md](./ARCHITECTURE.md#client).
+What the interface should do and why. Values are in code and mechanical rules in `cargo xtask lint`. The bridge to Rust is in [ARCHITECTURE.md](./ARCHITECTURE.md#client).
 
 ## Principles
 
@@ -9,7 +9,7 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 3. **One ink.** Text levels, fills and lines are one color at different strengths. Hue has a meaning: amber needs you, green is added, red is removed or failed, blue is a link. A vendor's color only identifies the vendor. Brand color never marks a status.
 4. **Few containers.** Content to read sits in a `well`. Something to act on is a `panel`. Menus and popovers are `floating`.
 5. **Say it once.** If an icon or a color already shows a state, do not add a word or a row for it. The reason goes into the tooltip and the accessibility label.
-6. **Nothing jumps.** Reserve the space, change values in place and keep old content while refreshing.
+6. **Nothing jumps.** Reserve the space, change values in place, and keep old content and working buttons while refreshing.
 7. **Open first, load later.** A press responds in the same frame. A late reply never reopens, overwrites or takes focus.
 8. **English first.** It is the longer language. Check `zh-CN` after it.
 
@@ -32,7 +32,7 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 - Status order: needs you, working, failed, waiting, unread, draft, idle. Link mark order: pull request, issue, cloud.
 - Hovering shows one card, which follows the pointer from row to row. It reads local state only.
 - The same repository on several machines is one group. The user picks a machine in the draft, not in the sidebar.
-- "Workspace" means a folder. "Project" means a chat that leads others. Never mix the two words.
+- "Workspace" means a folder. "Project" means a chat that leads others. Never mix them.
 - A chat takes its final place when the user submits it, and nothing else moves when the machine confirms.
 - "Done" is the only word for finished chats.
 
@@ -44,7 +44,7 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 - One send and everything that follows is one turn with one `Worked for` line. Steering messages stay visible after it folds. `/compact` typed by the user is its own turn.
 - The running step's title shimmers. Nothing else moves.
 - A failed command says so only when opened. Judge failure by structured status, never by words in the output.
-- Subagents and task lists are the only rows with an icon, because they matter more than a tool call.
+- Only subagents and task lists have an icon.
 - Only the user's own scrolling stops following the end. Growing content does not.
 - Loading older messages keeps the line being read in place.
 
@@ -79,11 +79,10 @@ The main chat of a project is messages, cards and one status line, drawn by `app
 
 ### Workbench and tools
 
-- The tool rail opens summaries. The workbench holds the detail. One switch controls the rail and nothing else closes it.
+- The tool rail opens summaries. The workbench holds the detail.
 - The panel shows one next action, under the row it belongs to: answer an approval, fix a conflict or check, git, merge, clean up.
 - `s1-client-core` decides what can be merged and what comes next. TSX does not.
 - Confirming replaces the button in place, at the same height. Destructive work never runs on a double press.
-- Refreshing is silent. It does not disable buttons, clear content or insert a row.
 - What the user opened stays open (`keptOpen`). Text folds only past a page. A check has its own time.
 
 ## Status
@@ -103,7 +102,7 @@ A short reconnect has a grace period. Afterwards check that data is fresh and co
 - The top notice is for something the user just did that left no trace: a copy from a menu, an undo, a failure whose control is gone. One at a time.
 - What can be undone runs at once and offers undo. What cannot asks first.
 - Status text replaces the row's description.
-- A button whose label changes takes the width of its longest label (`labels`).
+- A control whose text changes is as wide as its longest text (`labels`).
 - Loading shows a skeleton of the same height, once.
 
 ### Closing
@@ -120,7 +119,6 @@ Tokens are in `app/theme.json`, each with a light and a dark value. Features cho
 
 - `fg-1` main, `fg-2` secondary, `fg-3` step verbs and group titles, `fg-4` metadata. `prose` is only for the agent's answer.
 - `warning` waits for you, `success` is done or added, `destructive` is failed or removed, `focus` is running, `fresh` is unread.
-- `material-*` belongs to the model picker, `usage-*` to usage charts, `ansi-*` to terminals.
 
 ### Controls
 
@@ -143,7 +141,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Text
 
 - Render text with `Txt`: every size has one baseline in every language.
-- Long labels truncate and show in full on hover. Paths and branches truncate in the middle.
+- Long labels truncate and show in full on hover. Paths, branches and names in controls truncate in the middle (`cut`).
 
 ### Press and pointer
 
@@ -153,12 +151,15 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 - `focusRing` is drawn inside the control. A focused text field gets a darker border. The chat composer shows no ring.
 - Move focus to a button only when the keyboard opened the surface, and give it back on close.
-- `Tab` order is the order of the view tree, so what comes first on screen comes first in code.
+- `Tab` follows the view tree, so what comes first on screen comes first in code.
 
 ### Popups
 
 - Menus fit their content between 160 and 320 px. Other popups take `small`, `medium` or `large` from `panelWidths`.
-- In one menu either every row has an icon or none does.
+- An open menu keeps its place, width and row count. Pass `wide` if rows arrive later, `values` or `labels` if a text changes.
+- Each menu level lights one row, for pointer and keys alike. Gaps, separators and labels keep it lit.
+- A row stays lit while its menu is open. A context menu around a whole panel takes `area`.
+- In one menu every row has an icon or none does.
 - A tooltip has two lines at most. A trigger with a hover card gets no tooltip.
 - A trigger with a context menu uses the read-only `HoverCard` from `Tip`, because an interactive one swallows the right click.
 
@@ -182,7 +183,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 ## NSH traps
 
-Component names follow the pinned NSH version. The website documents unreleased `main`, so read the installed crate.
+The NSH website documents unreleased `main`. Read the installed crate.
 
 - On macOS the first style a view gets is not animated. Browsers do animate it, so the preview hides this. Keep a zero-length transition at rest.
 - `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size. A list that follows its end jumps: use `FoldInto`.
@@ -190,7 +191,6 @@ Component names follow the pinned NSH version. The website documents unreleased 
 - `List` recycles rows. Read row data without a dependency (`heldRow`), or streaming rebuilds the row and restarts its animations.
 - An effect runs again when a dependency changes, even if the derived value did not. Wrap the source in `computed`.
 - Set `bounces` only when the content is longer than the view. macOS bounces it otherwise.
-- A right click outside an open popover only closes it.
 
 ## Checking a change
 

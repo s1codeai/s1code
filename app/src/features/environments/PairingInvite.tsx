@@ -38,7 +38,7 @@ export function EndpointShare(props: { endpoint: PairingEndpointView; code: stri
           {(code) => <CopyButton label={t("sharing.copyCode")} text={code} testID="sharing-copy-code" />}
         </If>
         <If when={props.endpoint.qrSvg}>
-          <Button label={showQr() ? t("sharing.hideQr") : t("sharing.showQr")} onPress={() => showQr.set(!showQr())} testID="sharing-show-qr" />
+          <Button label={showQr() ? t("sharing.hideQr") : t("sharing.showQr")} labels={[t("sharing.hideQr"), t("sharing.showQr")]} onPress={() => showQr.set(!showQr())} testID="sharing-show-qr" />
         </If>
       </View>
       <If when={showQr() ? props.endpoint.qrSvg : undefined}>
@@ -165,7 +165,7 @@ export function CreateLinkDialog(props: { envId: string; name: string; choices: 
       status={<StatusLine status={errorStatus(error() ?? problem(), { testID: "sharing-create-error" })} />}
       actions={
         <If when={link() === null || retry()}>
-          <Button variant="solid" icon="plus" label={expired() ? t("sharing.createAgain") : t("sharing.create")} busy={create.busy()} disabled={create.busy() || !grant.selected().length}
+          <Button variant="solid" icon="plus" label={expired() ? t("sharing.createAgain") : t("sharing.create")} labels={[t("sharing.createAgain"), t("sharing.create")]} busy={create.busy()} disabled={create.busy() || !grant.selected().length}
             onPress={() => void create()} testID="sharing-create-link" />
         </If>
       }

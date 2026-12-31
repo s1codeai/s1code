@@ -308,7 +308,7 @@ export function ToolsPanel(props: { state: ToolsState; maxHeight: number }) {
   const density = (): Density => (["full", "compact"] as const).find((level) => heightOf(level) <= props.maxHeight) ?? "essential";
   const showsLocation = () => infoRows(density()).includes("location");
   return (
-    <ContextMenu trigger={
+    <ContextMenu area trigger={
       <View testID="tools-panel" class="w-full overflow-hidden" style={{ maxHeight: props.maxHeight }}>
         <Each of={featured()} key={(pr) => pr.url}>{(pr) => <PullLeadSource thread={thread()} pr={pr()} next={next} />}</Each>
         <View class="mb-1 h-7 shrink-0 pr-8"><OpenInBar thread={thread()} /></View>

@@ -1,4 +1,4 @@
-import { signal, View, type JSX } from "nsh";
+import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import type { PullRequestChecksState, PullRequestReviewDecision, PullRequestState } from "../../store/types";
 import { Icon } from "../../ui/Icon";
@@ -18,7 +18,7 @@ export type LinkRowProps = {
   title: string;
   detail?: string;
   rest?: JSX.Element;
-  menu?: (onOpenChange: (open: boolean) => void) => JSX.Element;
+  menu?: JSX.Element;
   rail?: boolean;
   current?: boolean;
   edge?: "content";
@@ -28,7 +28,6 @@ export type LinkRowProps = {
 };
 
 export function LinkRow(props: LinkRowProps) {
-  const held = signal(false);
   return (
     <View class={props.edge === "content" ? "px-1" : "px-2"}>
       <ListItem
@@ -36,9 +35,7 @@ export function LinkRow(props: LinkRowProps) {
         label={props.title}
         accessibilityLabel={[props.reference, props.title, props.detail].filter(Boolean).join(", ")}
         testID={props.testID}
-        selected={props.current === true || held()}
-        holdHover={held()}
-        actionsPinned={held()}
+        selected={props.current === true}
         actionsOverlay
         tooltip={<Tip label={props.title} detail={props.detail} />}
         leading={(
@@ -55,7 +52,7 @@ export function LinkRow(props: LinkRowProps) {
           </View>
         )}
         trailingLabel={props.rest}
-        actions={props.menu?.((open) => held.set(open))}
+        actions={props.menu}
         onPress={props.onPress}
       />
     </View>

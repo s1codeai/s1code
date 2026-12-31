@@ -9,7 +9,7 @@ import { isNarrow } from "../../ui/layout";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
-import { updateAction } from "./actions";
+import { updateAction, updateLabels } from "./actions";
 import { dismissUpdateNotice, updateNoticeShown } from "./notice";
 import { panelStatus, runClock, updateRows, visibleUpdateRun, type UpdateRow } from "./progress";
 import { whatsNew } from "./results";
@@ -38,7 +38,7 @@ export function UpdateButton(props: UpdateButtonProps) {
   };
   return (
     <Button testID={props.testID} buttonRef={(button) => props.first?.(button)} variant={action().main && !action().busy ? "update" : "outline"}
-      icon={action().icon} label={action().label} steady busy={action().busy} disabled={!action().press} onPress={press} />
+      icon={action().icon} label={action().label} labels={updateLabels()} steady busy={action().busy} disabled={!action().press} onPress={press} />
   );
 }
 

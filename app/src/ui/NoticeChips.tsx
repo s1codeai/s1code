@@ -41,7 +41,7 @@ export type NoticeChip = {
 type ChipLook = { frame: string; press?: string; wash?: boolean; text: Tone; icon: Tone };
 
 const looks: Record<ChipState, ChipLook> = {
-  reply: { frame: "border-transparent bg-ink", press: "hover:opacity-85", text: "on-ink", icon: "on-ink" },
+  reply: { frame: "border-transparent bg-ink", press: "hover:opacity-90", text: "on-ink", icon: "on-ink" },
   action: { frame: "border-line-2 bg-background", wash: true, text: "2", icon: "3" },
   warning: { frame: "border-warning/35 bg-background", wash: true, text: "warning", icon: "warning" },
   busy: { frame: "border-line-2 bg-background", wash: true, text: "3", icon: "3" },

@@ -10,7 +10,6 @@ import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
 import { labelCandidate, LabelDot, type Candidate } from "./ReviewFields";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
-import type { IconName } from "../../ui/icons";
 import { pending } from "../../lib/timers";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
@@ -43,21 +42,14 @@ const sortLabels: Record<ForgeListSort, () => string> = {
 
 type Update = (changes: Partial<ReviewFilter>) => void;
 
-const stateIcons: Record<ForgeListOptions["state"], IconName> = {
-  all: "filter", open: "pull-request", closed: "stop", merged: "merged",
-};
-const involvementIcons: Record<ForgeListOptions["involvement"], IconName> = {
-  all: "filter", authored: "rename", reviewing: "chat", assigned: "person", mentioned: "chat",
-};
-
 function FilterSelect<T extends string>(props: {
-  label: string; icon: IconName; testID: string; value: T; options: T[];
-  name: (value: T) => string; optionIcon?: (value: T) => IconName;
+  label: string; testID: string; value: T; options: T[];
+  name: (value: T) => string;
   onSelect: (value: T) => void;
 }) {
-  return <SubMenu label={props.label} icon={props.icon} value={props.name(props.value)} testID={props.testID}>
+  return <SubMenu label={props.label} value={props.name(props.value)} values={props.options.map(props.name)} testID={props.testID}>
     <Each of={props.options} key={(option) => option}>
-      {(option) => <MenuItem compact label={props.name(option())} icon={props.optionIcon?.(option())}
+      {(option) => <MenuItem compact label={props.name(option())}
         checkable checked={props.value === option()} onSelect={() => props.onSelect(option())} />}
     </Each>
   </SubMenu>;
@@ -225,57 +217,58 @@ export function FilterMenu(props: {
   return <>
     <Menu label={t("forge.filters")} align="end"
       trigger={<MenuIconTrigger icon="filter" label={t("review.filterAndSort")} active={isFiltered(props.filter)} testID="forge-filters" />}>
-      <FilterSelect label={t("forge.state")} icon="pending" testID="forge-state" value={props.filter.state}
-        options={states[props.scope]} name={(state) => stateLabels[state]()} optionIcon={(state) => stateIcons[state]} onSelect={(state) => props.onChange({ state })} />
-      <FilterSelect label={t("forge.involvement")} icon="person" testID="forge-involvement" value={props.filter.involvement}
-        options={involvements[props.scope]} name={(value) => involvementLabels[value]()} optionIcon={(value) => involvementIcons[value]}
+      <FilterSelect label={t("forge.state")} testID="forge-state" value={props.filter.state}
+        options={states[props.scope]} name={(state) => stateLabels[state]()} onSelect={(state) => props.onChange({ state })} />
+      <FilterSelect label={t("forge.involvement")} testID="forge-involvement" value={props.filter.involvement}
+        options={involvements[props.scope]} name={(value) => involvementLabels[value]()}
         onSelect={(involvement) => props.onChange({ involvement })} />
-      <FilterSelect label={t("forge.sort")} icon="arrow-down" testID="forge-sort" value={props.filter.sort}
+      <FilterSelect label={t("forge.sort")} testID="forge-sort" value={props.filter.sort}
         options={sorts[props.scope]} name={(value) => sortLabels[value]()} onSelect={(sort) => props.onChange({ sort })} />
       <MenuSeparator />
-      <SubMenu label={t("forge.author")} icon="rename" value={props.filter.author ?? t("forge.everyone")} testID="forge-author">
+      <SubMenu wide label={t("forge.author")} value={props.filter.author ?? t("forge.everyone")} values={[t("forge.everyone")]} testID="forge-author">
         <SearchFilter label={t("forge.author")} picked={props.filter.author ? [props.filter.author] : []}
           single freeInput anyLabel={t("forge.everyone")} candidates={authors()} loaded={props.rows.length}
           loadingLabel={t("forge.loadingPeople")} load={(query) => filterCandidates(groups(), "authors", query)}
           choose={([author]) => props.onChange({ author })} />
       </SubMenu>
-      <SubMenu label={t("issue.assignees")} icon="person" value={props.filter.assignee ?? t("forge.any")} testID="forge-assignee">
+      <SubMenu wide label={t("issue.assignees")} value={props.filter.assignee ?? t("forge.any")} values={[t("forge.any")]} testID="forge-assignee">
         <SearchFilter label={t("issue.assignees")} picked={props.filter.assignee ? [props.filter.assignee] : []}
           single candidates={[]} load={(query) => filterCandidates(groups(), "assignees", query)}
           loadingLabel={t("forge.loadingPeople")} choose={([assignee]) => props.onChange({ assignee })} />
       </SubMenu>
-      <SubMenu label={t("issue.labels")} icon="tag" value={props.filter.labels.join(", ") || t("forge.any")} testID="forge-label">
+      <SubMenu wide label={t("issue.labels")} value={props.filter.labels.join(", ") || t("forge.any")} values={[t("forge.any")]} testID="forge-label">
         <SearchFilter label={t("issue.labels")} picked={props.filter.labels} limit={labelLimit}
           candidates={labels()} freeInput loaded={props.rows.length}
           loadingLabel={t("review.loadingLabels")} load={(query) => filterCandidates(groups(), "labels", query)}
           choose={(labels) => props.onChange({ labels })} />
       </SubMenu>
       <If when={props.scope !== "issues"}>
-        <FilterSelect label={t("forge.drafts")} icon="file" testID="forge-draft" value={draftChoice(props.filter.draft)} options={Object.keys(draftLabels) as DraftChoice[]}
+        <FilterSelect label={t("forge.drafts")} testID="forge-draft" value={draftChoice(props.filter.draft)} options={Object.keys(draftLabels) as DraftChoice[]}
           name={(value) => draftLabels[value]()} onSelect={(value) => props.onChange({ draft: value ? value === "only" : undefined })} />
-        <FilterSelect label={t("pr.reviews")} icon="chat" testID="forge-review" value={props.filter.review ?? ""}
+        <FilterSelect label={t("pr.reviews")} testID="forge-review" value={props.filter.review ?? ""}
           options={Object.keys(reviewLabels)} name={(value) => reviewLabels[value]?.() ?? t("forge.any")}
           onSelect={(review) => props.onChange({ review: review || undefined })} />
-        <FilterSelect label={t("pr.checks")} icon="check-circle" testID="forge-checks" value={props.filter.checks ?? ""}
+        <FilterSelect label={t("pr.checks")} testID="forge-checks" value={props.filter.checks ?? ""}
           options={Object.keys(checkLabels)} name={(value) => checkLabels[value]?.() ?? t("forge.any")}
           onSelect={(checks) => props.onChange({ checks: checks || undefined })} />
       </If>
       <MenuSeparator />
-      <SubMenu label={t("forge.projects")} icon="folder" value={projectsLabel(props.filter, props.repositories)} testID="forge-project">
+      <SubMenu wide label={t("forge.projects")} value={projectsLabel(props.filter, props.repositories)}
+        values={[t("forge.allProjects"), t("forge.projectCount", { count: props.repositories.length })]} testID="forge-project">
         <ProjectFilter filter={props.filter} repositories={props.repositories} onChange={props.onChange} />
       </SubMenu>
       <If when={hosts().length > 1}>
-        <SubMenu label={t("forge.host")} icon="branch" value={props.filter.host ?? t("forge.all")} testID="forge-host">
+        <SubMenu label={t("forge.host")} value={props.filter.host ?? t("forge.all")} values={[t("forge.all"), ...hosts()]} testID="forge-host">
           <MenuItem label={t("forge.all")} checkable checked={!props.filter.host} onSelect={() => props.onChange({ host: undefined })} />
           <Each of={hosts()} key={(host) => host}>
             {(host) => <MenuItem label={host()} checkable checked={host() === props.filter.host} onSelect={() => props.onChange({ host: host() })} />}
           </Each>
         </SubMenu>
       </If>
-      <SubMenu label={t("forge.views")} icon="pin" value={views.current()} testID="forge-views">{views.items()}</SubMenu>
+      <SubMenu label={t("forge.views")} value={views.current()} testID="forge-views">{views.items()}</SubMenu>
       <If when={isFiltered(props.filter)}>
         <MenuSeparator />
-        <MenuItem compact label={t("forge.clearFilters")} icon="close" testID="forge-clear-filters"
+        <MenuItem compact label={t("forge.clearFilters")} testID="forge-clear-filters"
           onSelect={() => props.onChange({ ...clearedFilter, query: props.filter.query, sort: props.filter.sort })} />
       </If>
     </Menu>
@@ -304,10 +297,10 @@ function ProjectFilter(props: { filter: ReviewFilter; repositories: ForgeReposit
   return <>
     <View class="px-1.5 py-1"><Input value={query()} onChange={query.set}
       placeholder={t("review.findCandidates", { label: t("forge.projects") })} /></View>
-    <MenuItem compact icon="folder" label={t("forge.allProjects")} checkable checked={!props.filter.projectId && !props.filter.excludedProjects.length}
+    <MenuItem compact label={t("forge.allProjects")} checkable checked={!props.filter.projectId && !props.filter.excludedProjects.length}
       onSelect={() => props.onChange({ projectId: undefined, excludedProjects: [] })} />
     <Each of={matches()} key={repositoryKey}>
-      {(repo) => <MenuItem compact icon="folder" label={repositoryLabel(repo())} checkable="multiple" closeOnSelect={false}
+      {(repo) => <MenuItem compact label={repositoryLabel(repo())} checkable="multiple" closeOnSelect={false}
         checked={included(repositoryKey(repo()))} onSelect={() => toggle(repositoryKey(repo()))} />}
     </Each>
   </>;
@@ -346,7 +339,7 @@ function useViews(props: { scope: ReviewScope; filter: ReviewFilter; onApply: (v
     items: () => <>
       <If when={!reviewViews().length}><MenuNote text={t("forge.noViews")} /></If>
       <Each of={reviewViews()} key={(view) => view.id}>
-        {(view) => <MenuItem icon="pin" label={view().name} testID="forge-saved-view" checkable checked={view().id === selected()?.id && !modified()}
+        {(view) => <MenuItem label={view().name} testID="forge-saved-view" checkable checked={view().id === selected()?.id && !modified()}
           onSelect={() => { applied.set(view().id); props.onApply(view()); }} />}
       </Each>
       <MenuSeparator />

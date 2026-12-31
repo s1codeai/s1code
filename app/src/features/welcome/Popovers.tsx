@@ -71,7 +71,7 @@ export function AgentsPop(props: {
               trailing={
                 <If when={isWorking(agent()) ? null : fixAction(agent())} else={<Spinner />}>
                   {(action) => (
-                    <Button size="small" variant="outline" label={shortFix[action()]()} testID={`welcome-fix-${agent().id}`}
+                    <Button size="small" variant="outline" label={shortFix[action()]()} labels={Object.values(shortFix).map((text) => text())} testID={`welcome-fix-${agent().id}`}
                       onPress={() => props.onFix(agent(), action())} />
                   )}
                 </If>
@@ -195,7 +195,7 @@ export function ProjectsPop(props: {
         }>
           <View class="h-9 flex-row items-center gap-2 pl-2.5 pr-0.5">
             <View class="min-w-0 flex-1"><Txt size="small" tone="3" lines={1} testID="welcome-projects-count">{countLine(chosen().length, chats())}</Txt></View>
-            <Button size="small" quiet="3" label={partial() ? t("welcome.pop.all") : t("welcome.pop.none")} testID="welcome-projects-all"
+            <Button size="small" quiet="3" label={partial() ? t("welcome.pop.all") : t("welcome.pop.none")} labels={[t("welcome.pop.all"), t("welcome.pop.none")]} testID="welcome-projects-all"
               onPress={() => props.onAll(shown().map((candidate) => candidate.path), partial())} />
           </View>
           <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-80">

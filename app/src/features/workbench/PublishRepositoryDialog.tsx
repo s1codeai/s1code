@@ -178,7 +178,7 @@ export function PublishRepositoryDialog(props: {
             <Button testID="publish-provider-setup" variant="solid" label={t("repository.openSetup")} keys="enter" onPress={openSetup} />
           </If>
           <If when={!result() && !setup()}>
-            <Button testID="publish-repository-submit" label={busy() ? t("repository.publishingShort") : t("repository.publishSubmit")}
+            <Button testID="publish-repository-submit" label={busy() ? t("repository.publishingShort") : t("repository.publishSubmit")} labels={[t("repository.publishingShort"), t("repository.publishSubmit")]}
               variant="solid" keys={busy() ? undefined : "enter"} busy={busy()}
               disabled={busy() || !ready() || !repositoryValid() || !props.canPublish()} onPress={() => void submit()} />
           </If>

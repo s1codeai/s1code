@@ -62,7 +62,7 @@ function SecretField(props: { input: SecretInputView; labelled: boolean; value: 
         <If when={props.input.masked}>
           <Button
             size="small"
-            label={revealed() ? t("secret.hide") : t("secret.show")}
+            label={revealed() ? t("secret.hide") : t("secret.show")} labels={[t("secret.hide"), t("secret.show")]}
             accessibilityLabel={revealed() ? t("secret.hideLabel", { label: label() }) : t("secret.showLabel", { label: label() })}
             selected={revealed()}
             onPress={() => revealed.set(!revealed())}

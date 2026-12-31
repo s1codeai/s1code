@@ -399,7 +399,6 @@ function Workspace(props: { group: ProjectGroupView }) {
       hoverChevronOpen={open()}
       accessory={isNarrow() ? mark() : undefined}
       trailing={marked() ? <EdgeSlot>{mark()}</EdgeSlot> : undefined}
-      actionsPinned={menuOpen()}
       editor={renaming() ? (
         <InlineInput testID={`workspace-rename-${id()}`} value={renamed()?.name ?? ""} label={t("settings.workspace.rename")}
           onDone={(value) => {

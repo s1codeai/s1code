@@ -481,7 +481,7 @@ export function ComposerBar(props: {
         onFileDrop={dropFiles}
       >
         <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) dismiss(); }}>
-          <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
+          <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} highlighted={highlighted()} onHighlight={highlighted.set} onChoose={choose} />
         </Popover>
         <Frame kind={frame()} testID={props.barID}>
           <If when={reply()}>

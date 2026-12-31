@@ -11,6 +11,8 @@ import { FileIcon } from "../../ui/FileIcon";
 import { Mention, type MentionKind } from "../../ui/Mention";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
+import { suggestList } from "../../ui/styles";
+import { rowGap } from "../../ui/menuLevel";
 import { Txt } from "../../ui/Txt";
 import { composerDrafts } from "../../store/threads";
 import type { ProjectItemKind } from "../../store/types";
@@ -55,31 +57,39 @@ function modelKind(entry: Suggestion) {
   return entry.kind === "model" ? entry.agentKind : undefined;
 }
 
-export function MentionList(props: { width: number; tall?: boolean; suggestions: Suggestion[]; highlighted: number; onChoose: (suggestion: Suggestion) => void }) {
+export function MentionList(props: { width: number; tall?: boolean; suggestions: Suggestion[]; highlighted: number; onHighlight: (index: number) => void; onChoose: (suggestion: Suggestion) => void }) {
   let list: ListRef | undefined;
+  let pointed: number | undefined;
   const groups = computed(() => {
     const first = new Map<Group, string>();
     for (const entry of props.suggestions) if (!first.has(groupOf(entry))) first.set(groupOf(entry), entry.key);
     return first;
   });
-  const rowHeight = () => isNarrow() ? 44 : 28;
+  const rowHeight = () => (isNarrow() ? 44 : 28) + rowGap;
   effect(() => {
     const index = props.highlighted;
+    if (index === pointed) return;
+    pointed = undefined;
     if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
   });
+  const point = (key: string) => {
+    const index = props.suggestions.findIndex((entry) => entry.key === key);
+    if (index < 0 || index === props.highlighted) return;
+    pointed = index;
+    props.onHighlight(index);
+  };
   return (
-    <View testID="mention-list" class="p-1" style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * (props.tall ? 0.42 : 0.32), props.suggestions.length * rowHeight() + groups().size * 24 + 8) }}>
+    <View testID="mention-list" class={suggestList} style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * (props.tall ? 0.42 : 0.32), props.suggestions.length * rowHeight() + groups().size * 24 + 6) }}>
       <List scrollbar={scrollbarTheme} smoothWheel each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1">
         {(entry) => (
-          <View>
+          <View class="py-px" onMouseMove={() => point(entry().key)}>
             <If when={groups().get(groupOf(entry())) === entry().key}>
               <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{looks[groupOf(entry())].heading()}</Txt></View>
             </If>
             <ListItem
-              reference
               testID={`mention-${entry().key}`}
               label={entry().label}
-              selected={props.suggestions[props.highlighted]?.key === entry().key}
+              lit={props.suggestions[props.highlighted]?.key === entry().key}
               focusable={false}
               icon={iconOf(entry())}
               leading={<If when={modelKind(entry())} else={<If when={filePathOf(entry())}>{(path) => <FileIcon path={path()} />}</If>}>{(kind) => <AgentLogo kind={kind()} />}</If>}

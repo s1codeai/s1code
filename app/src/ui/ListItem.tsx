@@ -8,6 +8,7 @@ import { Chevron, FoldCount, HoverFade, motionEnabled } from "./motion";
 import { scrollEdges } from "./scrollEdges";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
+import { rowHold, RowHold } from "./RowHold";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
@@ -50,7 +51,7 @@ export type ListItemProps = {
   disclosure?: Disclosure;
   indent?: boolean;
   dense?: boolean;
-  reference?: boolean;
+  lit?: boolean;
   card?: boolean;
   edge?: RowEdge;
   selected?: boolean;
@@ -173,10 +174,11 @@ function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const focused = signal(false);
   const pressed = signal(false);
+  const hold = rowHold();
   const nav = NavRows();
   const sidebarRow = () => nav && (props.selected !== undefined || props.hoverChevronOpen !== undefined);
   const labelSize = nav ? "nav" : "ui";
-  const showActions = computed(() => (hovered() || focused() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
+  const showActions = computed(() => (hovered() || focused() || isNarrow() || hold.pinned() || props.actionsPinned === true) && props.actions !== undefined);
   const overlaid = () => props.actionsOverlay === true && !isNarrow();
   const hasTrailing = () => props.mark !== undefined || props.trailing !== undefined || props.trailingLabel !== undefined;
   return (
@@ -185,7 +187,7 @@ function ListButton(props: ListItemProps) {
       ref={props.buttonRef}
       testID={props.testID}
       disabled={props.disabled}
-      accessibilityState={{ selected: props.selected, expanded: props.hoverChevronOpen }}
+      accessibilityState={{ selected: props.selected ?? props.lit, expanded: props.hoverChevronOpen }}
       focusable={props.focusable}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       tooltip={props.tooltip}
@@ -199,73 +201,75 @@ function ListButton(props: ListItemProps) {
       class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${rowPads(props)}`}
       classList={{
         ...buttonLook(props, nav),
-        "selected:bg-surface-3": !props.reference,
-        "hover:bg-surface-2": !props.reference && !sidebarRow() && !props.disabled,
-        "bg-surface-2": !props.reference && sidebarRow() && !props.selected && !props.disabled && (hovered() || pressed()),
-        "selected:bg-reference-hover hover:bg-reference-hover": props.reference && !props.disabled,
+        "selected:bg-surface-3": props.lit === undefined,
+        "hover:bg-surface-2": props.lit === undefined && !sidebarRow() && !props.disabled,
+        "bg-surface-2": props.lit ?? (!props.selected && !props.disabled && (hold.held() || (sidebarRow() && (hovered() || pressed())))),
       }}
     >
-      <If when={props.icon}>
-        {(name) => (
-          <If when={props.hoverChevronOpen !== undefined} else={<Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}>
-            <View class="relative shrink-0">
-              <HoverFade shown={!hovered()}>
-                <Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />
-              </HoverFade>
-              <HoverFade shown={hovered()} class="absolute inset-0">
-                <Chevron open={props.hoverChevronOpen === true} size={rowIconSize(nav)} tone="3" hoverTone="1" />
-              </HoverFade>
-            </View>
-          </If>
-        )}
-      </If>
-      <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
-      <If when={props.description} else={
-        <If when={props.scrollLabel && hovered() && motionEnabled()} else={
-          <If when={props.foldedCount !== undefined} else={<Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>}>
-            <View class="min-w-0 flex-1 flex-row items-center">
-              <Txt size={labelSize} shrink lines={1} tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
-              <FoldCount open={props.hoverChevronOpen === true} class="pl-2">
-                <Txt testID="row-note" size={labelSize} tone="4" lines={1} tabular>{String(props.foldedCount)}</Txt>
-              </FoldCount>
-            </View>
+      <If when={!props.card}><View class="absolute inset-x-0 -inset-y-px" /></If>
+      <RowHold hold={hold}>
+        <If when={props.icon}>
+          {(name) => (
+            <If when={props.hoverChevronOpen !== undefined} else={<Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}>
+              <View class="relative shrink-0">
+                <HoverFade shown={!hovered()}>
+                  <Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />
+                </HoverFade>
+                <HoverFade shown={hovered()} class="absolute inset-0">
+                  <Chevron open={props.hoverChevronOpen === true} size={rowIconSize(nav)} tone="3" hoverTone="1" />
+                </HoverFade>
+              </View>
+            </If>
+          )}
+        </If>
+        <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
+        <If when={props.description} else={
+          <If when={props.scrollLabel && hovered() && motionEnabled()} else={
+            <If when={props.foldedCount !== undefined} else={<Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>}>
+              <View class="min-w-0 flex-1 flex-row items-center">
+                <Txt size={labelSize} shrink lines={1} tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+                <FoldCount open={props.hoverChevronOpen === true} class="pl-2">
+                  <Txt testID="row-note" size={labelSize} tone="4" lines={1} tabular>{String(props.foldedCount)}</Txt>
+                </FoldCount>
+              </View>
+            </If>
+          }>
+            <ScrollingLabel label={props.label} size={labelSize} tone={props.tone} />
           </If>
         }>
-          <ScrollingLabel label={props.label} size={labelSize} tone={props.tone} />
-        </If>
-      }>
-        <View class="min-w-0 flex-1">
-          <View class="min-w-0 flex-row items-baseline gap-1.5">
-            <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+          <View class="min-w-0 flex-1">
+            <View class="min-w-0 flex-row items-baseline gap-1.5">
+              <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+            </View>
+            {props.description}
           </View>
-          {props.description}
-        </View>
-      </If>
-      {props.accessory}
-      <If when={showActions() && !overlaid()}>
-        <ControlRow height={24} place="end">{props.actions}</ControlRow>
-      </If>
-      <If when={hasTrailing() && (!showActions() || overlaid())}>
-        <View class="shrink-0 flex-row items-center gap-1">
-          <If when={props.mark}>
-            {(mark) => (
-              <View testID="row-mark" class="size-4 shrink-0 items-center justify-center" classList={{ "mr-2": props.trailing !== undefined }}>
-                <If when={showActions() && mark().action} else={mark().rest}>{(action) => <ControlRow height={24}>{action()}</ControlRow>}</If>
-              </View>
-            )}
-          </If>
-          {props.trailing}
-          <If when={props.trailingLabel}>
-            <View classList={{ "opacity-0": showActions() }}>{props.trailingLabel}</View>
-          </If>
-        </View>
-      </If>
-      <If when={showActions() && overlaid()}>
-        <ControlRow height={24} place={rowEdges[props.edge ?? "pane"].overlay}>{props.actions}</ControlRow>
-      </If>
-      <If when={hovered() && !isNarrow() && props.hint}>
-        <View class="shrink-0 flex-row items-center">{props.hint}</View>
-      </If>
+        </If>
+        {props.accessory}
+        <If when={showActions() && !overlaid()}>
+          <ControlRow height={24} place="end">{props.actions}</ControlRow>
+        </If>
+        <If when={hasTrailing() && (!showActions() || overlaid())}>
+          <View class="shrink-0 flex-row items-center gap-1">
+            <If when={props.mark}>
+              {(mark) => (
+                <View testID="row-mark" class="size-4 shrink-0 items-center justify-center" classList={{ "mr-2": props.trailing !== undefined }}>
+                  <If when={showActions() && mark().action} else={mark().rest}>{(action) => <ControlRow height={24}>{action()}</ControlRow>}</If>
+                </View>
+              )}
+            </If>
+            {props.trailing}
+            <If when={props.trailingLabel}>
+              <View classList={{ "opacity-0": showActions() }}>{props.trailingLabel}</View>
+            </If>
+          </View>
+        </If>
+        <If when={showActions() && overlaid()}>
+          <ControlRow height={24} place={rowEdges[props.edge ?? "pane"].overlay}>{props.actions}</ControlRow>
+        </If>
+        <If when={hovered() && !isNarrow() && props.hint}>
+          <View class="shrink-0 flex-row items-center">{props.hint}</View>
+        </If>
+      </RowHold>
     </View>
   );
 }

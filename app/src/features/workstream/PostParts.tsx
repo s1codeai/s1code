@@ -102,6 +102,7 @@ export function PostFile(props: { project: ThreadView; post: PostView; file: Pos
 const offered: Record<PullAction, boolean> = {
   merge: true, wait: false, fix: true, address: true, resolve: true, update: true, ready: true, review: false,
 };
+const offers = (["merge", "fix", "address", "resolve", "update", "ready"] as const satisfies readonly PullAction[]);
 
 type Pull = { project: ThreadView; chat: ThreadView; pr: PullRequestView };
 
@@ -117,7 +118,7 @@ function PullStep(props: Pull) {
       <ControlRow height={24} spacing="mixed">
         <If when={step.armed()} else={
           <If when={action()}>
-            {(kind) => <Button variant="outline" label={step.label(kind())} busy={busy()} disabled={step.kind() === null || step.disabled(kind()) || busy()}
+            {(kind) => <Button variant="outline" label={step.label(kind())} labels={offers.map(step.label)} busy={busy()} disabled={step.kind() === null || step.disabled(kind()) || busy()}
               testID={`feed-pr-${kind()}`} onPress={() => step.press(kind())} />}
           </If>
         }>

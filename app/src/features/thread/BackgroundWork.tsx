@@ -168,7 +168,7 @@ export function createBackgroundWork(askedFor: () => string | undefined, listsCh
   const stopButton = (testID: string) => (
     <Button
       size="small"
-      label={work().length > 1 ? t("background.stopAll") : t("background.stop")}
+      label={work().length > 1 ? t("background.stopAll") : t("background.stop")} labels={[t("background.stopAll"), t("background.stop")]}
       failed={refused() ? t("background.stopFailed") : undefined}
       busy={stopping()}
       disabled={stopping() || !live()}

@@ -20,7 +20,7 @@ const checksLabel: Record<PullRequestChecksState, () => string> = {
 export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState; text: string; tone: Tone; onPress: () => void }) {
   const label = () => checksLabel[props.status]();
   return <InteractiveHoverCard label={label()} size="large" testID="forge-row-checks" cardID="forge-checks-popover"
-    placement="bottom" align="start" offset={2} delay={180} maxHeight={190} hoverCorridor onPointerPress={props.onPress} triggerClass={`min-w-0 max-w-full shrink self-start p-0.5 ${markHover}`} trigger={
+    placement="bottom" align="start" offset={2} maxHeight={190} onPointerPress={props.onPress} triggerClass={`min-w-0 max-w-full shrink self-start p-0.5 ${markHover}`} trigger={
       <Txt size="small" tone={props.tone} lines={1} shrink>{props.text}</Txt>
     }>
     {(_, first) => <RowChecks row={props.row} label={label()} first={first} />}

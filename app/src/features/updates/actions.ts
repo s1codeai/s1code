@@ -41,6 +41,10 @@ const install = task(async (id: number) => {
 
 export type UpdateAction = { label: string; icon: IconName; press?: () => void; busy?: boolean; main?: boolean };
 
+export const updateLabels = () => [
+  t("updates.restartAndUpdate"), t("updates.retry"), t("updates.updating"), t("updates.check"), t("updates.updateAll"), t("updates.openDownload"),
+];
+
 export function updateAction(): UpdateAction {
   const run = visibleUpdateRun();
   if (run?.phase === "ready") return { label: t("updates.restartAndUpdate"), icon: "refresh", main: true, press: () => void install(run.id) };

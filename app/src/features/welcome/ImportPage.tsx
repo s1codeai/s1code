@@ -89,7 +89,7 @@ export function ImportPage(props: { visit: ImportVisit }) {
             <If when={history.failed().size > 0}>
               <Button label={t("welcome.later")} disabled={finish.busy()} testID="import-later" onPress={() => void finish(true)} />
             </If>
-            <Button variant="solid" label={label()} busy={finish.busy()} disabled={finish.busy() || history.find.busy()}
+            <Button variant="solid" label={label()} labels={[t("welcome.opening"), t("welcome.importing"), t("common.close"), t("welcome.retryImport"), tn("welcome.importProjects", history.available().length)]} busy={finish.busy()} disabled={finish.busy() || history.find.busy()}
               onPress={() => void finish()} testID="import-start" />
           </View>
         </View>

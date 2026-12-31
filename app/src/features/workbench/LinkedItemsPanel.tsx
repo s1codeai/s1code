@@ -65,7 +65,7 @@ function linkID(link: Link): string {
   return "key" in link ? `issue-${link.key.scope}-${link.key.key}` : `pr-${link.repository}-${link.number}`;
 }
 
-function LinkMenu(props: { thread: ThreadView; link: Link; closed?: boolean; onOpenChange: (open: boolean) => void }) {
+function LinkMenu(props: { thread: ThreadView; link: Link; closed?: boolean }) {
   const issue = () => "key" in props.link;
   const unlink = task(async () => {
     if (!canManageLinks(props.thread)) return;
@@ -77,7 +77,7 @@ function LinkMenu(props: { thread: ThreadView; link: Link; closed?: boolean; onO
     return props.link.source === "stack" ? t("review.dismissStack") : t("pr.unlink");
   };
   return (
-    <Menu label={issue() ? t("issue.options") : t("pr.options")} align="end" onOpenChange={props.onOpenChange}
+    <Menu label={issue() ? t("issue.options") : t("pr.options")} align="end"
       trigger={<MenuIconTrigger icon="more" testID={`linked-options-${linkID(props.link)}`} />}>
       <If when={sourceOf(props.link)}>{(source) => <MenuNote text={source()} />}</If>
       <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
@@ -117,9 +117,7 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; rail: boolean
           )}
         </If>
       )}
-      menu={(onOpenChange) => (
-        <LinkMenu thread={props.thread} link={props.pr} closed={current().state === "closed" || current().state === "merged"} onOpenChange={onOpenChange} />
-      )}
+      menu={<LinkMenu thread={props.thread} link={props.pr} closed={current().state === "closed" || current().state === "merged"} />}
       onPress={() => openPullRequest(props.thread, props.pr)}
     />
   );
@@ -165,7 +163,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
           )}
         </If>
       )}
-      menu={(onOpenChange) => <LinkMenu thread={props.thread} link={props.issue} onOpenChange={onOpenChange} />}
+      menu={<LinkMenu thread={props.thread} link={props.issue} />}
       onPress={() => openIssue(props.thread, props.issue)}
     />
   );

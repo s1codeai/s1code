@@ -92,7 +92,7 @@ function OpenSignInPage() {
         <Button
           variant={signInBrowser() ? "outline" : "solid"}
           icon="external"
-          label={signInBrowser() ? t("connect.openAgain") : t("connect.openSignIn")}
+          label={signInBrowser() ? t("connect.openAgain") : t("connect.openSignIn")} labels={[t("connect.openAgain"), t("connect.openSignIn")]}
           onPress={() => void (signInBrowser() ? openConnectBrowser(url()) : openUrl(url()))}
           testID="connect-open"
         />
@@ -239,7 +239,7 @@ function HostRequestRow(props: { request: ConnectHostRequestView; requests: Host
         </If>
       }
     >
-      <Button label={stopLabel()} variant={pending() ? "ghost" : "outline"}
+      <Button label={stopLabel()} labels={[t("connect.hostRequest.reject"), t("common.close"), t("common.cancel")]} variant={pending() ? "ghost" : "outline"}
         busy={deciding() === `reject:${id()}`} disabled={deciding() !== null} onPress={stop} testID={`connect-host-request-reject-${id()}`} />
       <If when={pending() && props.request.code}>
         <Button variant="solid" label={t("connect.device.approve")}

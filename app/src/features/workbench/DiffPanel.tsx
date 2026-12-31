@@ -22,7 +22,7 @@ import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import {
   baseFor, baseHint, commit, diffError, diffOffline, diffRequest, displayedDiffKey, displayedPlace,
   emptyText, firstLoadFinished, fromHunks, hasCheckpoints, history, largeFiles, load, loadLargeHere,
-  loaded, loadedAt, loading, loadMenus, panelTurns, refs, requestDiffScope, retainDisplayedDiff, scope, scopeLabel, selectDiffBase,
+  loaded, loadedAt, loading, loadMenus, panelTurns, refs, requestDiffScope, retainDisplayedDiff, scope, scopeLabel, scopeLabels, selectDiffBase,
   selectionFallback, totals, turnId, validateDiffSelection,
 } from "./diff";
 import { availableCheckout, summaryOf } from "./git";
@@ -43,7 +43,7 @@ function ScopeMenu(props: { retry: () => void }) {
     return history() ? t("diff.scope.noCommits") : t("diff.loadingHistory");
   };
   return (
-    <Menu label={t("diff.scope.label")} onOpenChange={(open) => { if (open) void loadMenus("commits"); }} trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} testID="diff-scope-trigger" />}>
+    <Menu label={t("diff.scope.label")} onOpenChange={(open) => { if (open) void loadMenus("commits"); }} trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} labels={scopeLabels()} cut testID="diff-scope-trigger" />}>
       <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
       <MenuItem label={t("diff.scope.uncommitted")} checkable checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
       <MenuItem label={t("diff.scope.latestTurn")} checkable checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
@@ -65,7 +65,7 @@ function ScopeMenu(props: { retry: () => void }) {
         </SubMenu>
       </If>
       <If when={commits().length > 0}>
-        <SubMenu label={t("diff.scope.commits")}>
+        <SubMenu wide label={t("diff.scope.commits")}>
           <Each of={commits()} key={(entry) => entry.sha}>
             {(entry) => (
               <MenuItem
@@ -99,7 +99,7 @@ function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
   const choose = (name: string | null) => selectDiffBase(props.thread, name ?? undefined);
   return (
     <View class="min-w-0 shrink flex-row items-center">
-      <Menu label={t("diff.base")} onOpenChange={(open) => { if (open) void loadMenus("refs"); }} trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} testID="diff-base-trigger" />}>
+      <Menu wide label={t("diff.base")} onOpenChange={(open) => { if (open) void loadMenus("refs"); }} trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} cut testID="diff-base-trigger" />}>
         <MenuItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checkable checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
         <If when={refs()?.error}>
           <MenuItem label={t("diff.retryRefs")} onSelect={props.retry} />

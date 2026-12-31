@@ -164,7 +164,7 @@ test("sidebar Done rules persist independently of each other and of the view", a
     await expect(never).toHaveAttribute("aria-checked", "true");
     await change(await connected, "sidebar-auto-days-7", true, 7);
     await expect(week).toHaveAttribute("aria-checked", "true");
-    await expect(menu).toContainText("Merge or 7d");
+    await expect(menu).toContainText("Merge · 7 days");
     await id("sidebar-status").hover();
     await id("sidebar-status-draft").click();
     await expect(id("sidebar-status")).toContainText("6 of 7");
@@ -174,12 +174,12 @@ test("sidebar Done rules persist independently of each other and of the view", a
     await page.reload();
     await id("sidebar-options").click();
     await expect(id("sidebar-status")).toContainText("All");
-    await expect(menu).toContainText("Merge or 7d");
+    await expect(menu).toContainText("Merge · 7 days");
     await menu.hover();
     await expect(merge).toHaveAttribute("aria-checked", "true");
     await expect(week).toHaveAttribute("aria-checked", "true");
     await change(await reconnected, "sidebar-auto-merge", false, 7);
-    await expect(menu).toContainText("After 7 days");
+    await expect(menu).toContainText("7 days");
     await change(await reconnected, "sidebar-auto-never", false);
     await expect(menu).toContainText("Off");
   } finally {

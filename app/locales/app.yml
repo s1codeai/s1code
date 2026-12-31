@@ -2865,13 +2865,25 @@ sidebar.autoDone.days.other:
   en: "After %{count} days"
   zh-CN: "%{count} 天后"
 
-sidebar.autoDone.both:
-  en: "Merge or %{days}d"
-  zh-CN: "合并或 %{days} 天后"
+sidebar.autoDone.both.one:
+  en: "Merge · %{count} day"
+  zh-CN: "合并 · %{count} 天"
+
+sidebar.autoDone.both.other:
+  en: "Merge · %{count} days"
+  zh-CN: "合并 · %{count} 天"
+
+sidebar.autoDone.idle.one:
+  en: "%{count} day"
+  zh-CN: "%{count} 天"
+
+sidebar.autoDone.idle.other:
+  en: "%{count} days"
+  zh-CN: "%{count} 天"
 
 sidebar.autoDone.mergeOnly:
-  en: "On merge"
-  zh-CN: "PR 合并时"
+  en: "Merge"
+  zh-CN: "合并"
 
 sidebar.autoDone.never:
   en: "Never"

@@ -45,7 +45,7 @@ export function ImportList(props: { history: ProjectImports; busy: boolean }) {
           <If when={scan().candidates.length > 0} else={<Txt tone="3" testID="import-projects-none">{t("welcome.projects.none")}</Txt>}>
             <View ref={(view) => { summary = view; }} class="flex-row items-center justify-between gap-2">
               <Txt size="small" tone="3" tabular>{t("welcome.selected", { selected: history.selected().size, total: history.available().length })}</Txt>
-              <Button size="small" label={every() ? t("welcome.clear") : t("welcome.all")} disabled={locked() || !history.available().length}
+              <Button size="small" label={every() ? t("welcome.clear") : t("welcome.all")} labels={[t("welcome.clear"), t("welcome.all")]} disabled={locked() || !history.available().length}
                 onPress={() => void history.choose(new Set(every() ? [] : history.available()))} testID="import-all" />
             </View>
             <SettingCard>

@@ -4,12 +4,15 @@ import { t } from "nsh/i18n";
 import { PickerRow } from "./src/features/composer/PickerParts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restoreTheme } from "./src/ui/appearance";
-import { ContextMenu, Menu, MenuItem, MenuSeparator, MenuTrigger, SubMenu, menuSheetShown } from "./src/ui/Menu";
+import { ListItem } from "./src/ui/ListItem";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger, SubMenu, menuSheetShown } from "./src/ui/Menu";
+import { Pressable } from "./src/ui/Pressable";
 import { Select } from "./src/ui/Select";
 import { Txt } from "./src/ui/Txt";
 
 const choice = signal("inherit");
 const permission = signal("ask");
+const rule = signal("off");
 
 restoreLocale();
 restoreTheme();
@@ -55,6 +58,8 @@ const copy = {
   options: "Options",
   plain: "Plain",
   profile: "Profile",
+  reserved: "Reserved",
+  rules: "Rules",
   second: "Second",
   separators: "Separators",
   sheet: "sheet",
@@ -97,6 +102,22 @@ mount(() => (
             <MenuItem label={copy.fake} />
           </SubMenu>
         </Menu>
+        <Menu label={copy.rules} trigger={<Trigger label={copy.rules} testID="steady-menu" />}>
+          <SubMenu label={copy.grouping} value={copy.fake} testID="steady-grouping">
+            <MenuItem label={copy.fake} testID="steady-fake" />
+          </SubMenu>
+          <SubMenu label={copy.done} value={rule() === "off" ? copy.none : copy.defaultMergeCommit} values={[copy.none]} testID="steady-done">
+            <MenuItem label={copy.useDefault} testID="steady-longer" closeOnSelect={false} onSelect={() => rule.set("on")} />
+          </SubMenu>
+          <MenuSeparator testID="steady-rule" />
+          <MenuItem label={copy.markAllAsRead} testID="steady-read" />
+          <MenuItem label={copy.unlink} disabled testID="steady-off" />
+        </Menu>
+        <Menu label={copy.reserved} trigger={<Trigger label={copy.reserved} testID="reserved-menu" />}>
+          <SubMenu label={copy.grouping} value={copy.fake} values={[copy.fake, copy.defaultMergeCommit]} testID="reserved-grouping">
+            <MenuItem label={copy.fake} />
+          </SubMenu>
+        </Menu>
         <Menu label={copy.long} trigger={<Trigger label={copy.long} testID="long-menu" />}>
           <MenuItem label={copy.longLabel} testID="long-item" />
           <MenuItem label={copy.first} testID="long-short" />
@@ -112,6 +133,22 @@ mount(() => (
         <ContextMenu trigger={<View testID="context-target" class="h-7 px-2"><Txt>{copy.context}</Txt></View>}>
           <MenuItem label={copy.manageLinkedPullRequests} testID="context-manage" />
         </ContextMenu>
+        <View class="w-[200px]">
+          <ContextMenu trigger={
+            <ListItem testID="held-row" label={copy.first} onPress={() => {}} actions={
+              <Menu label={copy.options} trigger={<MenuIconTrigger icon="more" variant="row" testID="held-more" />}>
+                <MenuItem label={copy.second} testID="held-more-item" />
+              </Menu>
+            } />
+          }>
+            <MenuItem label={copy.second} testID="held-item" />
+          </ContextMenu>
+          <ContextMenu trigger={
+            <Pressable shape="row" label={copy.second} testID="held-press" onPress={() => {}}><Txt>{copy.second}</Txt></Pressable>
+          }>
+            <MenuItem label={copy.first} testID="held-press-item" />
+          </ContextMenu>
+        </View>
         <Select
           label={copy.defaultPermissions}
           testID="select-explained"

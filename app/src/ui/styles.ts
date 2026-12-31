@@ -32,7 +32,7 @@ export const thumbPress = "active:scale-x-110 active:delay-100 motion-reduce:sca
 export const raised = "border border-line-1 bg-raised";
 export const floating = "border border-line-2 bg-raised";
 export const hintSurface = `${floating} text-pretty shadow-md`;
-export const roundTrigger = `size-7 items-center justify-center ${corner.round} hover:opacity-85 ${pressScale}`;
+export const roundTrigger = `size-7 items-center justify-center ${corner.round} hover:opacity-90 ${pressScale}`;
 export const stopDot = "size-[3px] rounded-full bg-fg-4";
 export const dockFrame = `w-full ${corner.dock} ${floating} shadow-sm`;
 export const askRoom = "w-full max-w-[500px] p-px";
@@ -45,8 +45,8 @@ export const composerFrame = {
   replying: `w-full relative flex-row flex-wrap items-center overflow-hidden ${corner.composer} ${raised} p-[7px]`,
   stacked: `w-full relative flex-col overflow-hidden ${corner.composer} ${raised} py-[7px]`,
 };
-export const contextFill = "hover:bg-surface-2 aria-expanded:bg-surface-3";
-export const contextGroupFill = "group-hover:bg-surface-2 aria-expanded:bg-surface-3";
+export const contextFill = "hover:bg-surface-2 aria-expanded:bg-surface-2";
+export const contextGroupFill = "group-hover:bg-surface-2 aria-expanded:bg-surface-2";
 export const capsuleHead = `h-7 flex-row items-center gap-1 pl-1.5 pr-2.5 hover:bg-on-material/10 ${corner.roundStart}`;
 export const contextClear = "absolute inset-y-0 left-0.5 justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
 export const pickerHead = "h-10 min-w-0 flex-row items-center gap-0.5 border-b border-line-1 pl-[11px] pr-2.5";
@@ -58,6 +58,7 @@ export const cardInset = {
 };
 export const fieldJoin = { lead: "pl-[9px]", rest: "-ml-[7px]" };
 export const pickerList = "gap-0.5 p-[5px]";
+export const suggestList = "px-1 py-[3px]";
 export const commentFrame = `gap-1.5 border border-line-2 bg-raised p-[5px] ${corner.bubble}`;
 export const plusPlace = "absolute bottom-[7px] left-[7px] shrink-0";
 export const composerEnd = "pr-[7px]";

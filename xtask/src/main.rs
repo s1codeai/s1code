@@ -21,6 +21,7 @@ mod read_keys;
 mod rebuilds;
 mod source;
 mod stale_copy;
+mod steady_labels;
 mod test_ids;
 
 use std::env;

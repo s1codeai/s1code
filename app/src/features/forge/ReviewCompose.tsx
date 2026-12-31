@@ -68,7 +68,7 @@ export function ReviewSubmit(props: { review: PullRequestReview; trigger: "row" 
   const open = signal(false);
   const primary = () => props.trigger === "primary";
   const label = () => primary() ? tn("pr.submitPending", props.review.draft().lines.length) : t("pr.review");
-  const trigger = (press?: () => void) => <Button opensPopup variant={primary() ? "solid" : "ghost"} label={label()}
+  const trigger = (press?: () => void) => <Button opensPopup variant={primary() ? "solid" : "ghost"} label={label()} labels={[t("pr.review")]}
     testID={primary() ? "pr-finish-review" : "pr-review-open"} disabled={props.review.offline()} onPress={press} />;
   const form = () => <If when={open()}><ReviewForm review={props.review} close={() => open.set(false)} /></If>;
   return (

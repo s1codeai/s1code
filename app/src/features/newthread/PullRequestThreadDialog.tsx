@@ -92,7 +92,7 @@ function CheckoutDialog(props: { intent: Intent }) {
             <Button variant="outline" label={t("prThread.local")} testID="pr-thread-local" keys="mod+shift+enter" disabled={!ready()}
               busy={modeInProgress() === "local"} onPress={() => void choose("local")} />
           </If>
-          <Button label={defaultMode() === "local" ? t("prThread.local") : t("prThread.worktree")} variant="solid"
+          <Button label={defaultMode() === "local" ? t("prThread.local") : t("prThread.worktree")} labels={[t("prThread.local"), t("prThread.worktree")]} variant="solid"
             testID={`pr-thread-${defaultMode()}`} keys="enter" disabled={!ready()}
             busy={modeInProgress() === defaultMode()} onPress={() => void choose(defaultMode())} />
         </>

@@ -1,4 +1,4 @@
-import { computed, signal, untracked, View } from "nsh";
+import { computed, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { report, reportAsync } from "../../shared/feedback";
 import { agentKind } from "../../shared/models";
@@ -58,7 +58,6 @@ function ChatMark(props: { member: CrewMember; group: ChatGroup }) {
 function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGroup; stopped?: FeedStoppedView; selected: boolean; onModel: () => void }) {
   const thread = () => props.member.thread;
   const editing = computed(() => isRenaming(threadKey(thread()), "panel"));
-  const menuOpen = signal(false);
   const online = () => isOnline(thread().envId);
   const menu = () => <ChatMenu project={props.project} thread={thread()} onModel={props.onModel} />;
   return (
@@ -70,7 +69,6 @@ function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGr
         accessory={<If when={props.stopped}><ControlRow height={24}><Button variant="outline" label={t("feed.continue")} disabled={!online()} testID={`project-chat-continue-${thread().threadId}`}
           onPress={() => report(stageMessage(thread(), t("feed.continueMessage")))} /></ControlRow></If>}
         trailing={<Txt size="small" tone="4" lines={1} tabular>{rowAge(thread().updatedAt)}</Txt>}
-        actionsPinned={menuOpen()}
         actions={
           <>
             <If when={thread().busy} else={
@@ -78,7 +76,7 @@ function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGr
             }>
               <IconButton icon="stop" label={t("composer.stop")} disabled={!online()} tip testID={`project-chat-stop-${thread().threadId}`} onPress={() => void reportAsync(cancelRun(thread().envId, thread().threadId))} />
             </If>
-            <Menu label={t("thread.more")} align="end" failure={threadFailure(thread())} onOpenChange={(open) => menuOpen.set(open)}
+            <Menu label={t("thread.more")} align="end" failure={threadFailure(thread())}
               trigger={<MenuIconTrigger icon="more" variant="row" testID={`project-chat-menu-${thread().threadId}`} />}>{menu()}</Menu>
           </>
         }

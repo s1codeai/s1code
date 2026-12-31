@@ -100,7 +100,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
           {(command) => <CopyButton variant="outline" label={t("updates.copyCommand")} text={command} />}
         </If>
       }>
-        <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy() || busy()}
+        <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} labels={[t("updates.retry"), t("updates.confirm")]} disabled={updateBusy() || busy()}
           onPress={() => void updateProviders(props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${id()}`} />
       </If>
     </SettingRow>

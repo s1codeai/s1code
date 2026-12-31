@@ -1,6 +1,7 @@
 import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { control, corner } from "./control";
+import { AroundMenu, heldFill, RowHold } from "./RowHold";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
 type PressableShape = "filter" | "media" | "line" | "link" | "branch" | "row" | "block" | "band" | "inline" | "reference" | "fill" | "option" | "choice" | "dockHead" | "cardFill" | "cardText" | "card" | "dock" | "dockCompact" | "reel" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "drawer" | "drawerSide" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow" | "answer";
@@ -72,6 +73,8 @@ const split = new Set<PressableShape>(["buttonPrimary", "buttonArrow", "rowPrima
 export function Pressable(props: PressableProps) {
   const detail = () => props.shape !== undefined && split.has(props.shape);
   const disabledOpacity = () => detail() || props.keepDisabledOpacity ? "" : "disabled:opacity-40";
+  const around = AroundMenu();
+  const look = () => shapes[props.shape ?? "line"];
   const highlight = () => props.highlightSelected !== false && (props.shape === "row" || props.shape === "band" || props.shape === "option");
   return (
     <BaseButton
@@ -88,14 +91,15 @@ export function Pressable(props: PressableProps) {
       onPressDown={props.onPressDown}
       onMouseEnter={props.onHoverChange && (() => props.onHoverChange?.(true))}
       onMouseLeave={props.onHoverChange && (() => props.onHoverChange?.(false))}
-      class={classes("group", disabledOpacity(), focusRing, shapes[props.shape ?? "line"])}
+      class={classes("group", disabledOpacity(), focusRing, look())}
       classList={{
         [linkCursor]: props.opensUrl === true && props.disabled !== true,
         "opacity-65": detail() && props.disabled === true && !props.keepDisabledOpacity,
         "selected:bg-surface-2": highlight(),
+        [heldFill(look())]: around?.() === true && !props.selected,
       }}
     >
-      {props.children}
+      <RowHold>{props.children}</RowHold>
     </BaseButton>
   );
 }

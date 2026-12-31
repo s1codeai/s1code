@@ -176,7 +176,7 @@ export function Toolbar(props: Props) {
               onSelect={() => feed.patch({ appearance: option().value })} />}
           </Each>
         </SubMenu>
-        <SubMenu label={t("browser.zoom")} value={`${level()}%`} testID="browser-zoom">
+        <SubMenu label={t("browser.zoom")} value={`${level()}%`} values={zoomLevels.map((zoomed) => `${zoomed}%`)} testID="browser-zoom">
           <MenuItem label={t("browser.zoomIn")} disabled={editing() || level() === zoomLevels.at(-1)} closeOnSelect={false} onSelect={() => zoom(1)} />
           <MenuItem label={t("browser.zoomOut")} disabled={editing() || level() === zoomLevels[0]} closeOnSelect={false} onSelect={() => zoom(-1)} />
           <MenuItem label={t("browser.resetZoom")} disabled={editing() || level() === 100} onSelect={() => resize(viewport(), 100)} />

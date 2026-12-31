@@ -1,5 +1,6 @@
 import { motionEnabled } from "./motion";
-import { pixelRatio, signal, Text, token, View, type AnimatedNode, type JSX } from "nsh";
+import { OffscreenCanvas, pixelRatio, signal, Text, token, View, type AnimatedNode, type JSX } from "nsh";
+import { rememberRecent } from "../lib/collections";
 import { baselineDrop, baselineLift, type LaidLine, type TextBox } from "./baseline";
 import { classes, textTone, type Tone } from "./styles";
 
@@ -51,6 +52,28 @@ const weights: Record<NonNullable<TxtProps["weight"]>, string> = {
   medium: "font-medium",
   semibold: "font-semibold",
 };
+
+export type RulerSize = "ui" | "nav" | "small";
+
+const strokes: Record<NonNullable<TxtProps["weight"]>, number> = { normal: 400, medium: 500, semibold: 600 };
+const measured = new Map<string, number>();
+let ruler: ReturnType<typeof createRuler> | undefined;
+
+function createRuler() {
+  return new OffscreenCanvas(1, 1).getContext("2d");
+}
+
+export function textWidth(text: string, size: RulerSize = "ui", weight: NonNullable<TxtProps["weight"]> = "normal"): number {
+  const font = `${strokes[weight]} ${sizes[size].font}px system-ui`;
+  const key = `${font} ${text}`;
+  const known = measured.get(key);
+  if (known !== undefined) return known;
+  ruler ??= createRuler();
+  ruler.font = font;
+  const width = Math.ceil(ruler.measureText(text).width);
+  rememberRecent(measured, key, width, 2000);
+  return width;
+}
 
 const hoverTones: Record<"1" | "2", string> = {
   "1": "group-selected:text-fg-1",

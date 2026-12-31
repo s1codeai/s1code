@@ -108,7 +108,7 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
     <If when={linking()} else={
       <Dialog open={!addProjectTarget()} title={t("move.title")} testID="move-dialog" busy={busy()}
         dismissLabel={t("common.cancel")} dismissTestID="move-dialog-close" onOpenChange={open => { if (!open) close(); }}
-        onSubmit={submit} actions={<Button variant="solid" label={title()} testID="move-submit"
+        onSubmit={submit} actions={<Button variant="solid" label={title()} cut testID="move-submit"
           disabled={!canStart() || busy()} busy={move.busy()} onPress={submit} />}>
         <View class="gap-1.5">
           <View class="min-w-0 flex-row items-center gap-2">

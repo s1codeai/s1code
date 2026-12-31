@@ -4,7 +4,8 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use crate::{
-    align, colors, controls, item_pages, live_tests, read_keys, rebuilds, stale_copy, test_ids,
+    align, colors, controls, item_pages, live_tests, read_keys, rebuilds, stale_copy,
+    steady_labels, test_ids,
 };
 
 pub const OXLINT_VERSION: &str = "1.94.0";
@@ -87,8 +88,9 @@ pub fn run(root: &Path) -> Result<bool> {
     for problem in &rebuilt {
         eprintln!("{problem}");
     }
+    let labels = steady_labels::check(root)?;
     let keys = read_keys::check(root)?;
-    for problem in &keys {
+    for problem in labels.iter().chain(&keys) {
         eprintln!("{problem}");
     }
     let passed = status.success()
@@ -100,6 +102,7 @@ pub fn run(root: &Path) -> Result<bool> {
         && ids.is_empty()
         && copy.is_empty()
         && rebuilt.is_empty()
+        && labels.is_empty()
         && keys.is_empty();
     if passed {
         println!("lint-app: ok");

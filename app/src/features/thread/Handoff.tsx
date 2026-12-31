@@ -70,7 +70,7 @@ export function HandoffBanner() {
         </If>
         <If when={canAct()}>
           <If when={move().phase === "waiting" || move().phase === "failed"}>
-            <Button testID="move-cancel" label={move().phase === "waiting" ? t("move.keep") : t("common.close")} disabled={act.busy()} onPress={() => void act("cancel")} />
+            <Button testID="move-cancel" label={move().phase === "waiting" ? t("move.keep") : t("common.close")} labels={[t("move.keep"), t("common.close")]} disabled={act.busy()} onPress={() => void act("cancel")} />
           </If>
           <If when={move().phase === "checking"}>
             <Button testID="move-check" label={t("move.check")} disabled={act.busy()} onPress={() => void act("check")} />

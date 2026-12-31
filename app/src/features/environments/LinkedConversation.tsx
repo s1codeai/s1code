@@ -106,7 +106,7 @@ function LinkedConversation(props: { target: LinkedTarget }) {
       status={connection.problem() ? <StatusLine status={errorStatus(connection.problem())} multiline /> : undefined}
       actions={<If when={!error() && mayAdd() && !links.loading()}>
         <Button variant="solid" testID={manual() ? "linked-thread-connect" : "linked-thread-add"}
-          label={manual() ? t("move.connect") : t("peer.addHere")} busy={connection.connect.busy()}
+          label={manual() ? t("move.connect") : t("peer.addHere")} labels={[t("move.connect"), t("peer.addHere")]} busy={connection.connect.busy()}
           disabled={connection.connect.busy()} onPress={() => void connection.connect(manual())} />
       </If>}>
       <If when={error()} else={
