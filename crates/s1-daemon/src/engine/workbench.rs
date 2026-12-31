@@ -87,7 +87,7 @@ impl Engine {
         let git = self.thread_git(&params.thread_id)?;
         let thread = self.store().thread(&params.thread_id)?;
         let members = self.store().project_threads(&thread.project_id)?;
-        git.history(params, &thread, &members).await
+        crate::git::process::asking_once(git.history(params, &thread, &members)).await
     }
 
     pub(crate) async fn refresh_git_status(

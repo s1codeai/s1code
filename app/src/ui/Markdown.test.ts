@@ -56,10 +56,11 @@ test("footnotes follow long text as their own part and nested controls remain ou
   expect(parts?.flat().flatMap(part => part.blocks)).toEqual(doc.blocks);
 });
 
-test("a code block between two large sections stays mounted without breaking their order", () => {
+test("code and tables between the paragraphs of a long text never keep it mounted", () => {
   const code: TextViewBlock = { type: "codeBlock", code: "const value = 1" };
-  const doc = { blocks: [...longText().blocks, code, ...longText().blocks] };
+  const table: TextViewBlock = { type: "table", head: [], rows: [] };
+  const doc = { blocks: longText().blocks.flatMap((text) => [text, code, table]) };
   const sections = markdownSections(doc);
-  expect(sections?.map(Array.isArray)).toEqual([true, false, true]);
+  expect(sections?.map(Array.isArray)).toEqual([true]);
   expect(sections?.flat().flatMap(section => section.blocks)).toEqual(doc.blocks);
 });

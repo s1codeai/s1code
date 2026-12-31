@@ -725,6 +725,7 @@ test("a long Markdown file mounts nearby sections and still exposes its source",
   await expect(section(319)).toBeInViewport();
   await expect(section(0)).not.toBeInViewport();
   await expect(section(160)).toHaveCount(0);
+  await expect(code).toHaveCount(0);
   const panel = page.getByTestId("workbench-pane");
   const original = await preview.elementHandle();
   const initialReads = reads;
@@ -739,6 +740,9 @@ test("a long Markdown file mounts nearby sections and still exposes its source",
   await expect.poll(() => preview.evaluate((view, before) => view === before, original)).toBe(true);
   await expect(section(0)).not.toBeInViewport();
   expect(reads).toBe(initialReads);
+  await preview.hover();
+  await page.mouse.wheel(0, -1000000);
+  await expect(section(0)).toBeInViewport();
   await code.hover();
   await code.getByTestId("code-block-options").click();
   await expect(numbers).not.toBeChecked();

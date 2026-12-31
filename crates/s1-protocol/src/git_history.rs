@@ -49,6 +49,8 @@ pub struct GitHistoryRef {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct GitHistoryThread {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
     pub title: String,
     pub worktree: bool,
 }
