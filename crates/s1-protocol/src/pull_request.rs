@@ -226,26 +226,58 @@ impl ThreadPullRequestKey {
     }
 }
 
+pub(crate) fn numbered_page<'a>(
+    url: &'a str,
+    kind: &str,
+) -> Option<(&'a str, &'a str, NonZeroU32)> {
+    let (host, path) = url.trim().strip_prefix("https://")?.split_once('/')?;
+    let (repository, rest) = path.rsplit_once(kind)?;
+    let number = rest.trim_end_matches('/').parse().ok()?;
+    (repository.split('/').count() == 2).then_some((host, repository, number))
+}
+
+impl PullRequestIdentity {
+    pub fn read(url: &str) -> Option<Self> {
+        let (host, repository, number) = numbered_page(url, "/pull/")?;
+        Some(Self {
+            key: ThreadPullRequestKey {
+                host: host.to_owned(),
+                repository: repository.to_owned(),
+                number,
+            },
+            url: url.trim().to_owned(),
+        })
+    }
+}
+
+impl ThreadPullRequestLink {
+    pub fn new(
+        identity: PullRequestIdentity,
+        source: ThreadPullRequestLinkSource,
+        linked_at: String,
+    ) -> Self {
+        Self {
+            identity,
+            repository_web_url: None,
+            source,
+            linked_at,
+            snapshot: None,
+            stack: None,
+            watch: None,
+            ended_watch: None,
+            merge_wait: None,
+        }
+    }
+}
+
 impl GitStatusPullRequest {
     pub fn branch_link(&self) -> Option<ThreadPullRequestLink> {
-        let (host, path) = self.url.strip_prefix("https://")?.split_once('/')?;
-        let (repository, number) = path.rsplit_once("/pull/")?;
-        if number.parse::<NonZeroU32>().ok()? != self.number {
-            return None;
-        }
+        let identity =
+            PullRequestIdentity::read(&self.url).filter(|read| read.key.number == self.number)?;
         let at = self.updated_at.clone().unwrap_or_default();
+        let source = ThreadPullRequestLinkSource::Created;
+        let link = ThreadPullRequestLink::new(identity, source, at.clone());
         Some(ThreadPullRequestLink {
-            identity: PullRequestIdentity {
-                key: ThreadPullRequestKey {
-                    host: host.to_owned(),
-                    repository: repository.to_owned(),
-                    number: self.number,
-                },
-                url: self.url.clone(),
-            },
-            repository_web_url: None,
-            source: ThreadPullRequestLinkSource::Created,
-            linked_at: at.clone(),
             snapshot: Some(ThreadPullRequestSnapshot {
                 state: self.state,
                 title: self.title.clone(),
@@ -268,10 +300,7 @@ impl GitStatusPullRequest {
                 mergeability: None,
                 rebase_required: None,
             }),
-            stack: None,
-            watch: None,
-            ended_watch: None,
-            merge_wait: None,
+            ..link
         })
     }
 }
@@ -309,6 +338,46 @@ pub fn visible_pull_requests(thread: &crate::model::ThreadSummary) -> Vec<Thread
     links
 }
 
+pub fn upsert_pull_request(
+    thread: &mut crate::model::ThreadSummary,
+    link: ThreadPullRequestLink,
+) -> &mut ThreadPullRequestLink {
+    let key = link.identity.key.clone();
+    let saved = thread.pull_requests.iter().position(|saved| {
+        saved.source != ThreadPullRequestLinkSource::StackDismissed
+            && saved.identity.key.matches(&key)
+    });
+    let index = saved.unwrap_or_else(|| {
+        thread
+            .pull_requests
+            .retain(|saved| !saved.identity.key.matches(&key));
+        thread.pull_requests.push(link);
+        thread.pull_requests.len() - 1
+    });
+    &mut thread.pull_requests[index]
+}
+
+pub fn dismiss_pull_request(
+    thread: &mut crate::model::ThreadSummary,
+    key: &ThreadPullRequestKey,
+) -> bool {
+    let shown = visible_pull_requests(thread);
+    let Some(mut link) = shown
+        .into_iter()
+        .find(|link| link.identity.key.matches(key))
+    else {
+        return false;
+    };
+    thread
+        .pull_requests
+        .retain(|existing| !existing.identity.key.matches(key));
+    link.source = ThreadPullRequestLinkSource::StackDismissed;
+    link.watch = None;
+    link.merge_wait = None;
+    thread.pull_requests.push(link);
+    true
+}
+
 crate::string_enum! {
     pub enum PullRequestWatchBaseline { All => "all", Checks => "checks" }
 }
@@ -336,7 +405,7 @@ pub struct PullRequestMergeWait {
     pub stopped: Option<PullRequestMergeStop>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadPullRequestWatch {
     pub started_at: String,
     pub head_sha: Option<String>,
@@ -569,4 +638,66 @@ pub struct GitPreparePullRequestThreadResult {
 
 fn on_pull_request_head() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::issue::ThreadIssueKey;
+
+    #[test]
+    fn a_link_is_read_the_same_way_everywhere() {
+        let read = PullRequestIdentity::read(" https://github.com/Org/Repo/pull/42/ ").unwrap();
+        assert_eq!(read.key.host, "github.com");
+        assert_eq!(read.key.repository, "Org/Repo");
+        assert_eq!(read.key.number.get(), 42);
+        assert_eq!(read.url, "https://github.com/Org/Repo/pull/42/");
+        let issue = ThreadIssueKey::read("https://github.com/Org/Repo/issues/7").unwrap();
+        assert_eq!(
+            (issue.scope.as_str(), issue.key.as_str()),
+            ("Org/Repo", "7")
+        );
+        for other in [
+            "http://github.com/Org/Repo/pull/42",
+            "https://github.com/Repo/pull/42",
+            "https://github.com/Org/Repo/pull/0",
+            "https://github.com/Org/Repo/pull/42/files",
+            "https://github.com/Org/Repo/issues/42",
+            "#42",
+        ] {
+            assert!(PullRequestIdentity::read(other).is_none(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_dismissed_link_stays_hidden_until_it_is_linked_again() {
+        let mut thread: crate::model::ThreadSummary = serde_json::from_value(serde_json::json!({
+            "thread_id": "t", "project_id": "p", "title": "Links", "agent_id": "a",
+            "agent_kind": "claude", "permission_mode": "auto-accept-edits", "status": "completed",
+            "last_seq": 1, "created_at": 1, "updated_at": 1
+        }))
+        .unwrap();
+        let identity = PullRequestIdentity::read("https://github.com/Org/Repo/pull/42").unwrap();
+        let key = ThreadPullRequestKey {
+            host: "GitHub.com".into(),
+            repository: "org/repo".into(),
+            number: identity.key.number,
+        };
+        let source = ThreadPullRequestLinkSource::Manual;
+        let link = ThreadPullRequestLink::new(identity, source, "2027-01-01T00:00:00Z".into());
+        upsert_pull_request(&mut thread, link.clone()).watch =
+            Some(ThreadPullRequestWatch::default());
+        upsert_pull_request(&mut thread, link.clone());
+        assert_eq!(visible_pull_requests(&thread).len(), 1);
+        assert!(thread.pull_requests[0].watch.is_some());
+
+        assert!(dismiss_pull_request(&mut thread, &key));
+        assert!(!dismiss_pull_request(&mut thread, &key));
+        assert!(visible_pull_requests(&thread).is_empty());
+        assert!(thread.pull_requests[0].watch.is_none());
+
+        upsert_pull_request(&mut thread, link);
+        assert_eq!(visible_pull_requests(&thread).len(), 1);
+        assert_eq!(thread.pull_requests.len(), 1);
+    }
 }

@@ -1,17 +1,18 @@
-import { colorScheme, computed, resource, signal, View } from "nsh";
+import { colorScheme, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { corner } from "../../ui/control";
 import { DownloadButton, downloadFile, type AttachmentSubject } from "./openFile";
 import { IconButton } from "../../ui/IconButton";
 import { openRenderedPage, type WorkbenchPane } from "../../shared/panes";
 import { rememberRecent } from "../../lib/collections";
-import { watch } from "../../lib/reactive";
+import { snapshotResource } from "../../lib/snapshot";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead, recentHtml } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
 import { MenuItem } from "../../ui/Menu";
 import { dismissResult, framePointer, ResultFrame } from "../../ui/Result";
 import { clampHeight, RENDER_MAX_FIT_HEIGHT, renderDocument } from "../../ui/renderPage";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
@@ -31,27 +32,32 @@ function useHtml(envId: () => string | null, threadId: () => string | null, atta
     return env && thread && id ? JSON.stringify([env, thread, id]) : null;
   });
   const online = computed(() => isOnline(envId() ?? ""));
-  const page = resource(identity, (key) => {
+  const page = snapshotResource(identity, (key) => {
     const saved = recentHtml(key);
-    if (saved != null) return { key, html: saved };
-    if (!online()) return null;
+    return saved == null ? null : { value: saved, fresh: true };
+  }, async (key) => {
     const env = envId();
     const thread = threadId();
     const id = attachmentId();
-    if (!env || !thread || !id) throw new Error("HTML attachment unavailable");
-    return htmlRenderRead(env, thread, id, key).then((html) => {
-      if (html == null) throw new Error("HTML attachment unavailable");
-      return { key, html };
-    });
-  });
-  watch(online, (ready) => {
-    if (ready && identity() && !page.loading() && page()?.key !== identity()) page.refetch();
-  });
+    const html = env && thread && id ? await htmlRenderRead(env, thread, id, key) : null;
+    if (html == null) throw new Error("HTML attachment unavailable");
+    return html;
+  }, { online });
   const document = computed(() => {
-    const current = page();
-    return current && current.key === identity() ? renderDocument(current.html, colorScheme(), { watch: true }) : null;
+    const html = page();
+    return html === undefined ? null : renderDocument(html, colorScheme(), { watch: true });
   });
   return { identity, page, document };
+}
+
+function PageSkeleton() {
+  return (
+    <Skeleton class="gap-3 p-4">
+      <SkeletonBar class="h-3 w-2/5" />
+      <SkeletonBar class="h-2.5 w-4/5" fill="soft" />
+      <SkeletonBar class="h-2.5 w-3/5" fill="soft" />
+    </Skeleton>
+  );
 }
 
 export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "render" }> }) {
@@ -60,7 +66,7 @@ export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "r
   const unavailable = () => <Txt size="small" tone="3">{t("render.pageUnavailable", { title: props.pane.title })}</Txt>;
   return (
     <View testID="render-panel" class="relative min-h-0 min-w-0 flex-1" onLayout={({ bounds }) => height.set(bounds.size.height)}>
-      <If when={height() > 0 ? document() : null} else={<If when={page.error()}>{unavailable()}</If>}>
+      <If when={height() > 0 ? document() : null} else={<If when={page.error()} else={<PageSkeleton />}>{unavailable()}</If>}>
         {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fill scrollable fallback={unavailable()} />}
       </If>
       <View class={`absolute right-2.5 top-2 bg-raised shadow-sm ${corner.compact}`}>
@@ -99,7 +105,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
       download={() => void downloadFile(htmlFile(scope.envId() ?? "", scope.threadId() ?? "", render()?.attachmentId ?? "", title()))}
       quoteText={quote}
       preview={size => (
-        <If when={document()} else={<If when={page.error()}>{unavailable()}</If>}>
+        <If when={document()} else={<If when={page.error()} else={<PageSkeleton />}>{unavailable()}</If>}>
           {(html) => <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
             height={size().height} fill scrollable onEscape={dismissResult} fallback={unavailable()} />}
         </If>
@@ -111,7 +117,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
         when={document()}
         else={
           <If when={page.error() !== undefined && !page.loading()}
-            else={<View testID={scopedTestId(scope, "render-loading")} style={{ height: clampHeight(height(), RENDER_MAX_FIT_HEIGHT) }} />}>
+            else={<View testID={scopedTestId(scope, "render-loading")} class="overflow-hidden" style={{ height: clampHeight(height(), RENDER_MAX_FIT_HEIGHT) }}><PageSkeleton /></View>}>
             {unavailable()}
           </If>
         }

@@ -4,7 +4,7 @@ import { tn } from "../../../i18n/format";
 import { settingsSubpage } from "../../../shared/dialogs";
 import { persist } from "../../../shared/feedback";
 import { shortPath } from "../../../shared/names";
-import { hasPermission, projectKey, workspacesIn } from "../../../store/session";
+import { hasPermission, projectKey, unanswered, workspacesIn } from "../../../store/session";
 import { updateSettingsIn } from "../../../store/settings";
 import type { ProjectView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -14,6 +14,7 @@ import { SettingGroup, SettingRow, SettingsHeader, RowArrow } from "../../../ui/
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
+import { SkeletonRows } from "../../../ui/Skeleton";
 import { scopedSettings, settingsTarget, settingsWritable } from "../../environments/target";
 import { addProjectIn } from "../../newthread/actions";
 import { openSubpage } from "../navigation";
@@ -70,7 +71,11 @@ function ListPage() {
         }
       />
       <SettingGroup>
-        <If when={shown().length > 0} else={<SettingRow title={t("settings.project.none")} description={t("settings.project.noneHint")} />}>
+        <If when={shown().length > 0} else={
+          <If when={unanswered(settingsTarget())} else={<SettingRow title={t("settings.project.none")} description={t("settings.project.noneHint")} />}>
+            <SkeletonRows look="setting" count={3} label={t("settings.page.projects")} testID="workspaces-loading" />
+          </If>
+        }>
           <VirtualRows each={shown()} keyExtractor={projectKey} estimatedItemSize={61}>
             {(project) => <ProjectRow project={project()} />}
           </VirtualRows>

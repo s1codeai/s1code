@@ -12,12 +12,13 @@ import { Clamp } from "../../ui/Clamp";
 import { Markdown } from "../../ui/Markdown";
 import { ChoiceItem, Menu, MenuHeader, MenuIconTrigger, MenuSeparator } from "../../ui/Menu";
 import { RefreshButton } from "../../ui/RefreshButton";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { StatusPill, StatusPillTrigger } from "../../ui/StatusPill";
 import { Txt } from "../../ui/Txt";
 import { issueError } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
 import { CommentField } from "./CommentField";
+import { CardSkeleton } from "./DetailCard";
 import { DetailBar, DetailScroll, foldFor, HideListItem, roomFor } from "./DetailLayout";
 import { pausedUntil } from "./failures";
 import { ForgeReference } from "./ForgeReference";
@@ -28,7 +29,7 @@ import { useIssueWrites, type IssueWrites } from "./IssueWrites";
 import { bindCopyKeys, issueThing, OpenOnHostItem, thingEntries } from "./LinkItems";
 import { ageOf } from "./PullRequestContent";
 import { usePanelPolling } from "./pullRequestReads";
-import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
+import { ReadFailure, ReadSkeleton } from "./ReadStates";
 import { ReviewChat, useReviewChat } from "./ReviewChat";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
 import { ReviewEdit, ReviewReactions } from "./ReviewFields";
@@ -46,12 +47,12 @@ class IssueReadError extends Error {
   }
 }
 
-export function useIssueRead(query: () => string | null, read: (key: string) => Promise<IssueLoad>) {
+export function useIssueRead(query: () => string | null, online: () => boolean, read: (key: string) => Promise<IssueLoad>) {
   const data = snapshotResource(query, recentIssue, async (key) => {
     const result = await read(key);
     if (!result.detail) throw new IssueReadError(result.error ?? "failed", result.retryAt);
     return result;
-  });
+  }, { online });
   const failure = (): IssueFailure | null => {
     const error = data.error();
     if (error instanceof IssueReadError) return error.reason;
@@ -112,7 +113,7 @@ function IssueHeader(props: { title: string; author?: string | null; createdAt?:
           <Txt size="small" weight="medium" lines={1} shrink testID="issue-author">{login()}</Txt>
         </>}
       </If>
-      <If when={ageOf(props.createdAt, "ago")} else={<If when={props.loading}><SkeletonBar class="h-2 w-40" /></If>}>
+      <If when={ageOf(props.createdAt, "ago")} else={<If when={props.loading}><Skeleton><SkeletonBar class="h-2 w-40" /></Skeleton></If>}>
         {(age) => <Txt size="small" tone="3">{t("issue.openedAgo", { age: age() })}</Txt>}
       </If>
     </View>
@@ -143,11 +144,11 @@ export function IssueDetail(props: {
   slots: IssueSlots;
 }) {
   const online = () => isOnline(props.target.envId);
-  const key = computed(() => online() ? props.readKey() : null);
-  const data = useIssueRead(key, props.read);
+  const key = computed(() => props.readKey());
+  const data = useIssueRead(key, online, props.read);
   const scope = () => reviewEntryKey({ kind: "issues", target: props.target, url: props.url });
   const writes = useIssueWrites({
-    target: () => props.target, url: () => props.url, scope, readKey: key, allow: () => props.writable && !data.failure(),
+    target: () => props.target, url: () => props.url, scope, readKey: key, online, allow: () => props.writable && !data.failure(),
     reading: { detail: data.detail, loading: data.loading, failed: () => data.failure() !== null, refetch: data.refetch },
     onChanged: () => props.onChanged?.(),
   });
@@ -181,11 +182,11 @@ export function IssueDetail(props: {
     const reset = data.retryAt();
     return reset ? pausedUntil(reset, props.target.host) : issueError(data.failure() ?? "failed");
   };
-  const showSkeleton = delayedSkeleton(() => online() && data.loading() && !detail());
+  const reading = () => !detail() && online() && !data.failure();
   const number = () => t("pr.number", { number: props.target.number });
   const thing = () => issueThing({ url: props.url, displayKey: number() });
   bindCopyKeys(thing);
-  const card = () => <If when={detail()}>
+  const card = () => <If when={detail()} else={<If when={reading()}><CardSkeleton bare={wide()} /></If>}>
     {(value) => <IssueCard detail={value()} writes={writes} bare={wide()} open={isOpen} toggle={toggle} onPullRequest={props.onPullRequest} />}
   </If>;
   const sections = (value: () => IssueDetailView) => <>
@@ -236,10 +237,10 @@ export function IssueDetail(props: {
       <View class="relative min-h-0 min-w-0 flex-1">
         <DetailScroll testID="issue-scroll" wide={wide()} card={card}
           header={<IssueHeader title={detail()?.title ?? props.title ?? number()} author={detail()?.author ?? props.author} createdAt={detail()?.createdAt ?? props.createdAt}
-            loading={showSkeleton()} scope={scope()} writes={writes} />}>
+            loading={reading()} scope={scope()} writes={writes} />}>
           <If when={detail()} else={
-            <If when={data.failure() || !online()} else={<If when={showSkeleton()}><ReadSkeleton testID="issue-loading" /></If>}>
-              <ReadFailure message={unavailable()} canRetry={online() && !loading()} retry={refresh} testID="issue-unavailable" />
+            <If when={reading()} else={<ReadFailure message={unavailable()} canRetry={online()} busy={loading()} retry={refresh} testID="issue-unavailable" />}>
+              <ReadSkeleton testID="issue-loading" />
             </If>
           }>
             {(value) => sections(value)}

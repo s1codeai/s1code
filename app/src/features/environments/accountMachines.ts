@@ -13,11 +13,16 @@ const revision = signal(0);
 const listed = signal<ConnectListView | null>(null);
 const leaving = signal<ReadonlyMap<string, Promise<void>>>(new Map());
 
+const reading = signal(false);
+
 const load = shareInFlight(() => "", async () => {
+  reading.set(true);
   try {
     listed.set(await listConnectEnvironments());
   } catch (error) {
     logProblem("Could not list the machines in the account", "", error);
+  } finally {
+    reading.set(false);
   }
 });
 
@@ -30,6 +35,8 @@ export const accountMachines = computed(() => {
   const freed = view.environments.filter((env) => env.managedTunnel && leaving().has(env.envId)).length;
   return { ...view, environments: staying, tunnelsInUse: Math.max(0, view.tunnelsInUse - freed) };
 });
+
+export const accountWaiting = () => signedIn() && reading() && !listed();
 
 export const machinesNotAdded = computed(() =>
   (accountMachines()?.environments ?? []).filter((env) => !env.currentHost && !environmentOf(env.envId)));

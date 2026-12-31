@@ -12,10 +12,12 @@ use s1_protocol::asset::{AssetLocation, AssetSubject, AssetUrlParams};
 use s1_protocol::conditional::{Conditional, Params, Reply};
 use s1_protocol::pull_request::panel::PullRequestPanel;
 
+use crate::acp_registry::RegistryCatalogView;
 use crate::clock::elapsed;
 use crate::codes::{FailureCode, ForgeListKind};
 use crate::forge_list::ForgeListView;
 use crate::issues::IssueLoad;
+use crate::peers::handoff::MoveOptions;
 use crate::pr_panel::PullRequestPanelLoad;
 use crate::review::{IssueTimelineLoad, PullRequestActivityLoad};
 use crate::rpc::{self, Failure};
@@ -253,6 +255,9 @@ snapshot!(RecentDirectory, DIRECTORIES, WorkspaceEntriesView, 48, 30);
 snapshot!(RecentActivity, ACTIVITY, PullRequestActivityLoad, 12, 60);
 snapshot!(RecentTimeline, TIMELINES, IssueTimelineLoad, 24, 30);
 snapshot!(RecentOutput, OUTPUTS, CommandOutputView, 64, u64::MAX);
+snapshot!(RecentRegistry, REGISTRIES, RegistryCatalogView, 4, 60);
+snapshot!(RecentCatalog, CATALOGS, WorkspaceCatalogView, 16, 30);
+snapshot!(RecentMove, MOVES, MoveOptions, 8, 0);
 
 thread_local! {
     static DIFFS: RefCell<Reads<GitDiffView>> = RefCell::new(Reads::new(24, 32 * MIB));
@@ -281,6 +286,27 @@ pub async fn load_diff(
                 .is_none()
                 .then(|| view.patch.len() + view.files.len() * 128)
         },
+        true,
+    )
+    .await
+}
+
+pub async fn load_moves(
+    env: String,
+    name: String,
+    thread: String,
+    fetch: impl Future<Output = MoveOptions> + 'static,
+) -> MoveOptions {
+    let key = ReadKey {
+        env: Some(env),
+        name,
+        request: Some(thread),
+    };
+    shared(
+        &MOVES,
+        Some(key),
+        async move { Saved::new(fetch.await) },
+        |options| (options.error.is_none() && options.problem.is_none()).then_some(1),
         true,
     )
     .await
@@ -352,7 +378,6 @@ pub fn lists(kind: ForgeListKind) -> &'static Table<ForgeListView> {
 }
 
 thread_local! {
-    static CATALOGS: RefCell<Reads<WorkspaceCatalogView>> = RefCell::new(Reads::new(16, 16));
     pub static IMAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::until_full(96, 32 * MIB));
     pub static PAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::until_full(200, 16 * MIB));
     pub static FILES: RefCell<Reads<FileTextView>> = RefCell::new(Reads::new(64, 8 * MIB));
@@ -559,29 +584,53 @@ fn clear_forge(kind: ForgeListKind, env: Option<&str>) {
     }
 }
 
-fn expire<T>(table: &'static Table<T>, env: &str, changes: impl Fn(&str) -> bool) {
+fn read_on(env: &str) -> impl Fn(&ReadKey) -> bool + Copy {
+    move |key| key.env.as_deref() == Some(env)
+}
+
+fn expire<T>(table: &'static Table<T>, due: impl Fn(&ReadKey) -> bool) {
     table.with_borrow_mut(|reads| {
-        let here = |key: &ReadKey| key.env.as_deref() == Some(env);
-        reads.flights.retain(|key, _| !here(key));
-        reads.entries.expire(|key| here(key) && changes(&key.name));
+        reads.flights.retain(|key, _| !due(key));
+        reads.entries.expire(due);
     });
+}
+
+pub fn recheck_registry(env: &str) {
+    expire(&REGISTRIES, read_on(env));
+}
+
+pub fn recheck(env: &str) {
+    let here = read_on(env);
+    expire(&ASSETS, here);
+    expire(&IMAGES, |key| {
+        here(key) && key.name.starts_with(WORKSPACE_IMAGE)
+    });
+    expire(&CATALOGS, here);
+    expire(&REGISTRIES, here);
+    expire(&FILES, here);
+    expire(&DIFFS, here);
+    expire(&DIRECTORIES, here);
+    expire(&PANELS, here);
+    expire(&ACTIVITY, here);
+    expire(&ISSUES, here);
+    expire(&TIMELINES, here);
+    expire(&MOVES, here);
+    expire(&PULL_LIST, |_| true);
+    expire(&ISSUE_LIST, |_| true);
+    crate::forge_list::recheck(env);
 }
 
 pub fn reset(env: &str) {
     clear(&ASSETS, Some(env));
     clear(&IMAGES, Some(env));
     clear(&PAGES, Some(env));
-    recheck(env);
-}
-
-pub fn recheck(env: &str) {
-    expire(&ASSETS, env, |_| true);
-    expire(&IMAGES, env, |key| key.starts_with(WORKSPACE_IMAGE));
     forget_catalogs(env);
     clear(&OUTPUTS, Some(env));
     clear(&FILES, Some(env));
     clear(&DIFFS, Some(env));
     clear(&DIRECTORIES, Some(env));
+    clear(&REGISTRIES, Some(env));
+    clear(&MOVES, Some(env));
     crate::forge_list::reset(env);
     clear_forge(ForgeListKind::PullRequests, Some(env));
     clear_forge(ForgeListKind::Issues, Some(env));
@@ -770,7 +819,31 @@ mod tests {
     }
 
     #[test]
-    fn reconnecting_one_machine_keeps_other_machines_cached_and_in_flight() {
+    fn a_read_from_before_a_reconnect_never_replaces_the_one_after_it() {
+        block_on(async {
+            let [held, other] = [
+                "[\"workspace\",\"held.png\"]",
+                "[\"workspace\",\"other.png\"]",
+            ];
+            load_image("two".into(), other.into(), async { Some("picture".into()) }).await;
+            let (release, wait) = oneshot::channel();
+            let lost = load_image("one".into(), held.into(), async { wait.await.unwrap() });
+            pin_mut!(lost);
+            assert!(poll!(&mut lost).is_pending());
+            recheck("one");
+            assert!(image(other.into(), true).unwrap().fresh);
+            let again = load_image("one".into(), held.into(), async { Some("new".into()) });
+            assert_eq!(again.await.as_deref(), Some("new"));
+            release.send(Some("old".into())).unwrap();
+            lost.await;
+            assert_eq!(image(held.into(), true).unwrap().value, "new");
+            reset("one");
+            reset("two");
+        });
+    }
+
+    #[test]
+    fn dropping_one_machine_keeps_other_machines_cached_and_in_flight() {
         block_on(async {
             for host in ["one", "two"] {
                 load_image(host.into(), format!("{host}/set"), async move {

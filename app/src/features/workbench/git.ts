@@ -61,13 +61,13 @@ export const initializeGit = task((target: GitInitTarget) => reportAsync(
   }),
 ));
 
-export function refreshGit(thread: ThreadView | undefined = currentThread()) {
+export async function refreshGit(thread: ThreadView | undefined = currentThread()) {
   const active = currentThread();
   if (!thread || !active || threadKey(active) !== threadKey(thread) || rootOf(thread) !== rootOf(active)) return;
   if (!isOnline(active.envId) || !availableCheckout(active)) return;
   const fresh = summaryTurn();
   const checkout = checkoutKey(active);
-  readSummary(active)
+  await readSummary(active)
     .then((view) => {
       if (!fresh()) return;
       summaries.update((current) => new Map(current).set(threadKey(thread), { checkout, view }));
@@ -76,11 +76,10 @@ export function refreshGit(thread: ThreadView | undefined = currentThread()) {
     .catch((error: unknown) => logProblem("Failed to refresh Git summary", threadKey(thread), error));
 }
 
-export function refreshGitState(thread: ThreadView | undefined = currentThread()) {
+export async function refreshGitState(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;
-  void refreshGitStatus(thread);
   infoRevisions.update((value) => value + 1);
-  refreshGit(thread);
+  await Promise.all([refreshGitStatus(thread), refreshGit(thread)]);
 }
 
 export function trackGit() {

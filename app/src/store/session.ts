@@ -50,6 +50,7 @@ const settingsByEnv = signal<Record<string, SettingsView>>({ [LOCAL]: Client.set
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const catalogReadySignal = signal(false);
 export const catalogReady = () => catalogReadySignal();
+const restoring = signal(true);
 const sourceSignal = signal<"pending" | "live">("pending");
 const seenApprovals = new Set<string>();
 
@@ -73,7 +74,10 @@ export async function connect() {
   const expectsPrimary = native || connectWeb();
   if (native) await Client.connectLocal();
   const restored = await Client.restoreEnvironments(expectsPrimary);
-  catalogReadySignal.set(restored.ok);
+  batch(() => {
+    catalogReadySignal.set(restored.ok);
+    restoring.set(false);
+  });
 }
 
 export const source = () => sourceSignal();
@@ -90,6 +94,13 @@ const environmentsById = computed(() => firstBy(environmentsSignal(), env => env
 export const environmentOf = (envId: string) => environmentsById().get(envId);
 export const isInterrupted = (envId: string) => recovery.interrupted(envId, environmentOf(envId)?.connection);
 export const isResuming = (envId: string) => !isOnline(envId) && !isInterrupted(envId);
+const unmet = (envId: string) => {
+  const env = environmentOf(envId);
+  return recovery.unanswered(envId, env?.connection, Boolean(env?.failure));
+};
+export const unanswered = (envId?: string) => envId === undefined
+  ? (isLive() && restoring()) || environments().some((env) => unmet(env.envId))
+  : unmet(envId);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const hostKey = (envId: string) => localEnvironment()?.machineId === envId ? LOCAL : envId;
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";

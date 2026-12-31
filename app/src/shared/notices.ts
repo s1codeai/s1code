@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { tn } from "../i18n/format";
-import { showNotice } from "../ui/TopNotice";
+import { showNotice, withdrawNotice } from "../ui/TopNotice";
 import type { IconName } from "../ui/icons";
 
 export type CopiedThing =
@@ -62,6 +62,8 @@ export type Undoable = {
   gone?: () => void;
 };
 
-export function offerUndo({ key, icon, text, undo, gone }: Undoable) {
-  showNotice({ kind: "undo", key, icon, text, action: () => t("notice.undo"), parts: [{ act: undo, gone }] });
+export function offerUndo({ key, icon, text, undo, gone }: Undoable): () => void {
+  const part = { act: undo, gone };
+  showNotice({ kind: "undo", key, icon, text, action: () => t("notice.undo"), parts: [part] });
+  return () => withdrawNotice(part);
 }

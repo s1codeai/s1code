@@ -1,5 +1,6 @@
 import { computed, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
+import { slow } from "../../lib/reactive";
 import { report, reportAsync } from "../../shared/feedback";
 import { agentKind } from "../../shared/models";
 import { threadTitle } from "../../shared/names";
@@ -17,13 +18,13 @@ import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
-import { Turned } from "../../ui/motion";
+import { Spinner, Turned } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { StatusGlyph } from "../sidebar/StatusGlyph";
 import { Txt } from "../../ui/Txt";
 import { createPickerPanel, SidePickerPanel } from "../composer/ModelPicker";
 import { doneAction, finishThreadRename } from "../sidebar/actions";
-import { rowAge, threadFailure } from "../sidebar/view";
+import { isBeingRemoved, rowAge, threadFailure } from "../sidebar/view";
 import { systemText } from "../thread/describe";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { membersOf, statusOf } from "../workbench/AgentCrew";
@@ -59,6 +60,7 @@ function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGr
   const thread = () => props.member.thread;
   const editing = computed(() => isRenaming(threadKey(thread()), "panel"));
   const online = () => isOnline(thread().envId);
+  const removing = slow(() => isBeingRemoved(thread()));
   const menu = () => <ChatMenu project={props.project} thread={thread()} onModel={props.onModel} />;
   return (
     <ContextMenu failure={threadFailure(thread())} trigger={
@@ -68,7 +70,11 @@ function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGr
         description={<Txt size="small" tone={props.group === "waiting" ? "warning" : "3"} lines={1}>{props.stopped ? systemText(props.stopped.code) : memberLine(props.member)}</Txt>}
         accessory={<If when={props.stopped}><ControlRow height={24}><Button variant="outline" label={t("feed.continue")} disabled={!online()} testID={`project-chat-continue-${thread().threadId}`}
           onPress={() => report(stageMessage(thread(), t("feed.continueMessage")))} /></ControlRow></If>}
-        trailing={<Txt size="small" tone="4" lines={1} tabular>{rowAge(thread().updatedAt)}</Txt>}
+        trailing={
+          <If when={!removing()} else={<Spinner size={16} label={t("thread.deleting")} />}>
+            <Txt size="small" tone="4" lines={1} tabular>{rowAge(thread().updatedAt)}</Txt>
+          </If>
+        }
         actions={
           <>
             <If when={thread().busy} else={

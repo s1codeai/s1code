@@ -95,6 +95,10 @@ test("the new chat strip switches the checkout branch and the Worktree toggle pi
   const toggle = page.getByTestId("new-worktree-toggle");
   const branch = page.getByTestId("new-branch-menu");
   const picker = page.getByTestId("new-branch-picker");
+  const pick = async (name: string) => {
+    await picker.getByRole("textbox").fill(name);
+    await picker.getByTestId(`branch-picker-ref-${name}`).first().click();
+  };
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(branch).toHaveText("main");
   await branch.click();
@@ -102,20 +106,20 @@ test("the new chat strip switches the checkout branch and the Worktree toggle pi
   const [box, anchor] = await Promise.all([picker.boundingBox(), branch.boundingBox()]);
   expect(Math.round(anchor!.y - box!.y - box!.height)).toBe(9);
   await expect(page.getByTestId("new-worktree-origin")).toHaveCount(0);
-  await picker.getByTestId("branch-picker-ref-alternate").first().click();
+  await pick("alternate");
   await expect(picker).toHaveCount(0, { timeout: checkout });
   await expect(branch).toHaveText("alternate");
   await expect(page.getByTestId("new-git-loading")).toHaveCount(0);
   await expect(toggle).toBeVisible();
   await branch.click();
-  await picker.getByTestId("branch-picker-ref-main").first().click();
+  await pick("main");
   await expect(branch).toHaveText("main", { timeout: checkout });
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(branch).toHaveText(/^(origin\/)?main( \(latest\))?$/);
   await branch.click();
-  await picker.getByTestId("branch-picker-ref-alternate").first().click();
+  await pick("alternate");
   await expect(branch).toHaveText(/^(origin\/)?alternate( \(latest\))?$/);
   await branch.click();
   const origin = page.getByTestId("new-worktree-origin");

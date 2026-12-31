@@ -12,7 +12,7 @@ import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { PanelBar } from "../../../ui/PanelBar";
-import { PickBorder } from "../../../ui/motion";
+import { PickBorder, ProgressLine } from "../../../ui/motion";
 import { Txt } from "../../../ui/Txt";
 import { annotations } from "./picking";
 import { Page } from "./Page";
@@ -127,6 +127,7 @@ function BrowserPanel(props: { pane: BrowserPane; width: number; active: boolean
       <Toolbar feed={feed} focused={props.active && focused()} width={props.width} notes={notes} page={feed.page()} debug={tools()} toggleDebug={() => tools.update((value) => !value)} />
       <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Page feed={feed} notes={notes} />
+        <ProgressLine active={feed.page().loading && !feed.problem()} testID="browser-progress" />
         <If when={props.active && !feed.page().url && !feed.page().file && feed.machine() === props.pane.envId}>
           <View class="absolute inset-0 items-center justify-center bg-background px-6">
             <ServerLinks feed={feed} />

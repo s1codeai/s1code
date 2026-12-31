@@ -18,6 +18,7 @@ import { composerDrafts } from "../../store/threads";
 import type { ProjectItemKind } from "../../store/types";
 import type { ProjectPart, Suggestion } from "./mentions";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { SkeletonRows } from "../../ui/Skeleton";
 
 type Group = Exclude<Suggestion["kind"], "item" | "start"> | ProjectPart | "brief";
 
@@ -57,7 +58,10 @@ function modelKind(entry: Suggestion) {
   return entry.kind === "model" ? entry.agentKind : undefined;
 }
 
-export function MentionList(props: { width: number; tall?: boolean; suggestions: Suggestion[]; highlighted: number; onHighlight: (index: number) => void; onChoose: (suggestion: Suggestion) => void }) {
+const AWAITED_ROWS = 4;
+const HEADING = 24;
+
+export function MentionList(props: { width: number; tall?: boolean; suggestions: Suggestion[]; awaited?: "command" | "file"; highlighted: number; onHighlight: (index: number) => void; onChoose: (suggestion: Suggestion) => void }) {
   let list: ListRef | undefined;
   let pointed: number | undefined;
   const groups = computed(() => {
@@ -66,6 +70,8 @@ export function MentionList(props: { width: number; tall?: boolean; suggestions:
     return first;
   });
   const rowHeight = () => (isNarrow() ? 44 : 28) + rowGap;
+  const awaitedHeight = () => props.awaited ? AWAITED_ROWS * rowHeight() + (groups().has(props.awaited) ? 0 : HEADING) : 0;
+  const height = () => props.suggestions.length * rowHeight() + groups().size * HEADING + awaitedHeight() + 6;
   effect(() => {
     const index = props.highlighted;
     if (index === pointed) return;
@@ -79,8 +85,20 @@ export function MentionList(props: { width: number; tall?: boolean; suggestions:
     props.onHighlight(index);
   };
   return (
-    <View testID="mention-list" class={suggestList} style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * (props.tall ? 0.42 : 0.32), props.suggestions.length * rowHeight() + groups().size * 24 + 6) }}>
-      <List scrollbar={scrollbarTheme} smoothWheel each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1">
+    <View testID="mention-list" class={suggestList} style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * (props.tall ? 0.42 : 0.32), height()) }}>
+      <List scrollbar={scrollbarTheme} smoothWheel each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1"
+        footer={
+          <If when={props.awaited}>
+            {(group) => (
+              <View>
+                <If when={!groups().has(group())}>
+                  <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{looks[group()].heading()}</Txt></View>
+                </If>
+                <SkeletonRows look="menu" count={AWAITED_ROWS} label={looks[group()].heading()} testID="mention-loading" />
+              </View>
+            )}
+          </If>
+        }>
         {(entry) => (
           <View class="py-px" onMouseMove={() => point(entry().key)}>
             <If when={groups().get(groupOf(entry())) === entry().key}>

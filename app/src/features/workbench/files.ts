@@ -18,15 +18,15 @@ const collapsed: ReadonlySet<string> = new Set();
 let loadedFor: string | null = null;
 export const fileCheckout = computed(() => {
   const thread = currentThread();
-  return thread && isOnline(thread.envId)
-    ? JSON.stringify([threadKey(thread), rootOf(thread), thread.gitStatus?.branch, thread.worktreeRemoved])
-    : null;
+  return thread ? JSON.stringify([threadKey(thread), rootOf(thread), thread.gitStatus?.branch, thread.worktreeRemoved]) : null;
 });
+export const filesOnline = computed(() => isOnline(currentThread()?.envId ?? ""));
 
 type Search = {
   query: () => string;
   hits: () => SearchHitView[] | null;
   searching: () => boolean;
+  failed: () => boolean;
   run: (thread: ThreadView, text: string) => void;
 };
 
@@ -34,6 +34,7 @@ function createSearch(): Search {
   const query = signal("");
   const hits = signal<SearchHitView[] | null>(null);
   const searching = signal(false);
+  const failed = signal(false);
   const debounce = pending();
   const request = latest();
   const run = (thread: ThreadView, text: string) => {
@@ -44,22 +45,21 @@ function createSearch(): Search {
     if (!needle) {
       hits.set(null);
       searching.set(false);
+      failed.set(false);
       return;
     }
     searching.set(true);
+    failed.set(false);
     debounce.after(120, () => {
-      workspaceSearch(thread, needle, 200)
-        .then((view) => {
-          if (!fresh()) return;
-          searching.set(false);
-          hits.set(view.error ? [] : view.entries);
-        })
-        .catch(() => {
-          if (fresh()) searching.set(false);
-        });
+      workspaceSearch(thread, needle, 200).then((view) => (view.error ? null : view.entries), () => null).then((found) => {
+        if (!fresh()) return;
+        searching.set(false);
+        failed.set(found === null);
+        if (found) hits.set(found);
+      });
     });
   };
-  return { query: () => query(), hits: () => hits(), searching: () => searching(), run };
+  return { query: () => query(), hits: () => hits(), searching: () => searching(), failed: () => failed(), run };
 }
 
 export const treeSearch = createSearch();
@@ -68,9 +68,11 @@ export function openSet(thread: ThreadView): ReadonlySet<string> {
   return expanded().get(threadKey(thread)) ?? collapsed;
 }
 
-function loadDir(thread: ThreadView, dir: string, force = false) {
+export const filesLoading = () => [...dirs().values()].some((dir) => dir.loading);
+
+export function loadDir(thread: ThreadView, dir: string, force = false) {
   const checkout = fileCheckout();
-  if (!checkout) return;
+  if (!checkout || !filesOnline()) return;
   const key = JSON.stringify([checkout, dir]);
   const previous = dirs().get(dir);
   const saved = !force || !previous ? recentDirectory(key) : null;
@@ -83,7 +85,7 @@ function loadDir(thread: ThreadView, dir: string, force = false) {
       if (dirs().get(dir) !== request) return;
       dirs.update((current) =>
         new Map(current).set(dir, {
-          entries: view.error ? null : view.entries,
+          entries: view.error ? request.entries : view.entries,
           loading: false,
           error: view.error ?? null,
           truncated: view.truncated,
@@ -95,7 +97,7 @@ function loadDir(thread: ThreadView, dir: string, force = false) {
     })
     .catch(() => {
       if (dirs().get(dir) !== request) return;
-      dirs.update((current) => new Map(current).set(dir, { entries: null, loading: false, error: "internal", truncated: false }));
+      dirs.update((current) => new Map(current).set(dir, { ...request, loading: false, error: "internal" }));
     });
 }
 
@@ -171,7 +173,7 @@ export function loadFile(path: () => string | null): FileDoc {
     const result = await workspaceFileRead(thread, target, isHostPath(target) ? undefined : key);
     if (result.error === "disconnected" || result.error === "remoteTimeout") throw new Error(result.error);
     return result;
-  });
+  }, { online: filesOnline });
   watch(request, () => range.set(null));
   const contents = computed(() => file()?.text);
   const record = computed(() => fileSelection(contents() ?? ""));

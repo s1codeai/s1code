@@ -17,7 +17,7 @@ import { numberColumn, patchLine, PatchRuler, PatchView, wrapColumns, type DiffA
 import { Pressable } from "../../ui/Pressable";
 import { AroundMenu } from "../../ui/RowHold";
 import { scrollbarTheme } from "../../ui/scrollbar";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { rowHeld, rowHover } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -220,7 +220,7 @@ function FileHeader(props: {
 
 export function DiffSkeleton(props: { count: number }) {
   return (
-    <View testID="diff-loading" accessibilityLabel={t("diff.loading")}>
+    <Skeleton testID="diff-loading" label={t("diff.loading")}>
       <Each of={Array.from({ length: Math.max(1, Math.min(5, props.count)) }, (_, index) => index)}>
         {(index) => (
           <>
@@ -241,7 +241,7 @@ export function DiffSkeleton(props: { count: number }) {
           </>
         )}
       </Each>
-    </View>
+    </Skeleton>
   );
 }
 

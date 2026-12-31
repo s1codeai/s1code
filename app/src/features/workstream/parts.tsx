@@ -16,7 +16,7 @@ import { Icon } from "../../ui/Icon";
 import { FloatingIconButton, IconButton, MicroButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
-import { Spinner, Turned } from "../../ui/motion";
+import { Turned } from "../../ui/motion";
 import { PanelNote } from "../../ui/PanelBar";
 import { PickBadge } from "../../ui/PickIcon";
 import { Pressable } from "../../ui/Pressable";
@@ -24,6 +24,7 @@ import { scrollbarTheme } from "../../ui/scrollbar";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { classes, fieldFocus, sayFrame, searchFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { EdgeFade } from "../thread/EdgeFade";
 
 export function Face(props: { project: ThreadView; threadId: string }) {
@@ -154,10 +155,11 @@ export function Empty(props: { title: string; text: string; testID: string; chil
   );
 }
 
-export function Waiting(props: { loaded: boolean; error?: FailureCode | null; children: JSX.Element }) {
+export function Waiting(props: { loaded: boolean; error?: FailureCode | null; skeleton?: () => JSX.Element; children: JSX.Element }) {
+  const skeleton = () => props.skeleton?.() ?? <View class="p-2"><SkeletonRows look="list" label={t("workstream.loading")} testID="workstream-loading" /></View>;
   return (
     <If when={props.loaded} else={
-      <If when={props.error} else={<View class="h-24 items-center justify-center"><Spinner size={16} label={t("workstream.loading")} /></View>}>
+      <If when={props.error} else={skeleton()}>
         {(code) => <PanelNote text={failureText(code())} testID="workstream-load-error" />}
       </If>
     }>

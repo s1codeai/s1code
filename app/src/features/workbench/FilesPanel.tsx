@@ -1,10 +1,11 @@
-import { computed, Scroll, signal, View, type InputRef } from "nsh";
+import { computed, Scroll, signal, View, type InputRef, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { ControlRow } from "../../ui/ControlRow";
 import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
-import { isOnline, projectOf, threadKey } from "../../store/session";
+import { projectOf, threadKey } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
+import { Button } from "../../ui/Button";
 import { FileIcon } from "../../ui/FileIcon";
 import { FoldMark, foldRow } from "../../ui/FoldMark";
 import { Icon } from "../../ui/Icon";
@@ -13,6 +14,7 @@ import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { RefreshButton } from "../../ui/RefreshButton";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { ScrollRows, VirtualRows } from "../../ui/VirtualRows";
@@ -20,8 +22,8 @@ import { failureText } from "../../shared/failures";
 import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
 import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkbench } from "../../shared/panes";
 import { baseName } from "../thread/paths";
-import { flattenTree, gitLetter } from "./fileTree";
-import { collapseAll, dirs, fileCheckout, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch } from "./files";
+import { flattenTree, gitLetter, type TreeRow } from "./fileTree";
+import { collapseAll, dirs, fileCheckout, filesLoading, filesOnline, loadDir, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch } from "./files";
 import { fileKind } from "../../store/assets";
 import { openFile } from "../thread/openFile";
 import { FileMenu } from "./FileItems";
@@ -81,17 +83,34 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
   );
 }
 
+function Inside(props: { depth: number; children: JSX.Element }) {
+  return <View class="h-7 w-full flex-row items-center gap-2 pr-2" style={{ paddingLeft: rowInset + props.depth * indent }}>{props.children}</View>;
+}
+
 function Tree(props: { thread: ThreadView; active: string | null; onOpen: (path: string) => void }) {
   const expanded = computed(() => openSet(props.thread));
   const rows = computed(() => flattenTree(dirs(), expanded()));
   const root = () => dirs().get("");
+  const unread = () => {
+    if (root()?.error) return t("files.unavailable");
+    return filesOnline() ? undefined : failureText("disconnected");
+  };
   return (
-    <If when={!root()?.error} else={<PanelNote centered text={t("files.unavailable")} testID="files-error" />}>
-      <If when={root()?.entries} else={<PanelNote centered text={isOnline(props.thread.envId) ? t("files.loading") : failureText("disconnected")} />}>
+      <If when={root()?.entries} else={
+        <If when={unread()} else={<SkeletonRows look="tree" inset={rowInset} count={6} label={t("files.loading")} testID="files-loading" />}>
+          {(text) => (
+            <PanelNote centered text={text()} testID="files-error">
+              <If when={filesOnline()}>
+                <Button variant="outline" size="small" label={t("files.retry")} busy={filesLoading()} testID="files-retry" onPress={() => refreshFiles(true)} />
+              </If>
+            </PanelNote>
+          )}
+        </If>
+      }>
         <If when={rows().length > 0} else={<PanelNote centered text={t("files.empty")} testID="files-empty" />}>
           <Each of={[`files:${threadKey(props.thread)}`]} key={(place) => place}>
             {(place) => (
-              <ScrollRows testID="files-tree-scroll" each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={28} place={place()}
+              <ScrollRows testID="files-tree-scroll" each={rows()} keyExtractor={(row) => row.key} estimatedItemSize={28} place={place()}
                 footer={
                   <If when={root()?.truncated}>
                     <View class="px-2 py-1.5">
@@ -101,20 +120,44 @@ function Tree(props: { thread: ThreadView; active: string | null; onOpen: (path:
                     </View>
                   </If>
                 }>
-                {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
+                {(row) => <Row thread={props.thread} row={row()} active={props.active} onOpen={props.onOpen} />}
               </ScrollRows>
             )}
           </Each>
         </If>
       </If>
+  );
+}
+
+function Row(props: { thread: ThreadView; row: TreeRow; active: string | null; onOpen: (path: string) => void }) {
+  const entry = () => (props.row.kind === "entry" ? props.row : undefined);
+  const failed = () => (props.row.kind === "failed" ? props.row : undefined);
+  return (
+    <If when={entry()} else={
+      <If when={failed()} else={<SkeletonRows look="tree" inset={rowInset + props.row.depth * indent} count={1} />}>
+        {(row) => (
+          <Inside depth={row().depth}>
+            <Txt size="small" tone="3" lines={1} shrink>{t("files.unavailable")}</Txt>
+            <Button size="small" label={t("files.retry")} testID={`file-retry-${row().dir}`} onPress={() => loadDir(props.thread, row().dir, true)} />
+          </Inside>
+        )}
+      </If>
+    }>
+      {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
     </If>
   );
 }
 
 function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void }) {
   return (
-    <If when={treeSearch.hits() !== null && !treeSearch.searching()} else={<PanelNote centered text={t("files.searching")} />}>
-      <If when={(treeSearch.hits() ?? []).length > 0} else={<PanelNote centered text={t("files.noMatch")} testID="files-no-match" />}>
+    <If when={treeSearch.hits() !== null && !treeSearch.failed()} else={
+      <If when={treeSearch.failed()} else={<SkeletonRows look="tree" inset={rowInset} count={6} label={t("files.searching")} testID="files-searching" />}>
+        <PanelNote centered text={t("files.searchFailed")} testID="files-search-failed">
+          <Button variant="outline" size="small" label={t("files.retry")} onPress={() => treeSearch.run(props.thread, treeSearch.query())} />
+        </PanelNote>
+      </If>
+    }>
+      <If when={(treeSearch.hits() ?? []).length > 0} else={<PanelNote centered text={treeSearch.searching() ? t("files.searching") : t("files.noMatch")} testID="files-no-match" />}>
         <VirtualRows each={treeSearch.hits() ?? []} keyExtractor={(hit) => hit.path} estimatedItemSize={28}>
           {(hit) => (
             <FileMenu
@@ -176,7 +219,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; fills: boo
         />
         <If when={treeSearch.query()} else={
           <ControlRow height={24}>
-            <RefreshButton label={t("files.refresh")} testID="files-refresh" refreshing={false} offline={!isOnline(props.thread.envId)} onPress={props.refresh} />
+            <RefreshButton label={t("files.refresh")} testID="files-refresh" refreshing={filesLoading()} offline={!filesOnline()} onPress={props.refresh} />
             <IconButton icon="collapse-all" label={t("files.collapseAll")} tip testID="files-collapse"
               disabled={openSet(props.thread).size === 0} onPress={() => collapseAll(props.thread)} />
           </ControlRow>
@@ -205,16 +248,16 @@ export function FilesPanel(props: { path: string | null; width: number }) {
   const treeShown = () => props.path === null || (narrow() ? treeOverFile() : fileTreeOpen());
   const treeFills = () => props.path === null || narrow();
   const treeMounted = computed<boolean>((last: boolean | undefined) => treeShown() || (last === true && fileTreeOpen()));
-  watch(fileCheckout, () => refreshFiles());
+  watch(() => [fileCheckout(), filesOnline()] as const, () => refreshFiles());
   const initialRevision = gitRevision();
   watch(gitRevision, (revision) => {
     if (revision !== initialRevision) refreshFiles(true);
   });
-  watch(() => [fileCheckout(), props.path] as const, ([checkout, path]) => {
+  watch(() => [fileCheckout(), filesOnline(), props.path] as const, ([checkout, online, path]) => {
     const thread = currentThread();
-    if (checkout && thread && path) revealFile(thread, path);
+    if (checkout && online && thread && path) revealFile(thread, path);
   });
-  watch(() => props.path, () => treeOverFile.set(false));
+  watch(computed(() => props.path), () => treeOverFile.set(false));
   const open = (path: string) => {
     treeOverFile.set(false);
     openFile({ host: null, subject: workspaceFile(path), testID: "file-tree" });

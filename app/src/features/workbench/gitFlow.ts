@@ -325,11 +325,13 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false, lis
     target.set({ ...current, info: options, action: "commit" });
   };
 
+  const generating = signal(false);
   const generate = async () => {
     const dialog = target();
     if (!dialog || !canGenerateMessage()) return undefined;
     result.set(null);
-    const generated = await gitCommitMessage(dialog.thread, dialog.info.merging ? [] : selected());
+    generating.set(true);
+    const generated = await gitCommitMessage(dialog.thread, dialog.info.merging ? [] : selected()).finally(() => generating.set(false));
     if (target() !== dialog) return undefined;
     if (!generated.ok || !generated.message) {
       result.set(generated);
@@ -554,6 +556,7 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false, lis
     files,
     fileError,
     readingFiles: preview.loading,
+    expectedFiles: () => target()?.thread?.gitStatus?.dirtyFiles || 3,
     retryFiles: preview.refetch,
     selected,
     message,
@@ -574,6 +577,7 @@ export function createGitActions(thread: () => ThreadView, keepInfo = false, lis
     pushOnly: () => work(() => publishOnly("push")),
     createPr: () => work(() => publishOnly("createPr")),
     generate: () => work(generate),
+    generating: () => generating(),
     commit,
     retry,
     primary,

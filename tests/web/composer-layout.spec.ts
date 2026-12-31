@@ -561,7 +561,7 @@ test("command and skill chips show only their names in the composer", async ({ p
     await page.getByText("Reference a workspace file", { exact: true }).click();
     await expect(page.getByTestId("mention-list")).toBeVisible();
     await page.keyboard.insertText("modify");
-    await page.getByTestId("mention-fixture/modify.txt").click();
+    await page.getByTestId("mention-fixture/modify.txt").filter({ visible: true }).click();
     await expect(editor.getByTestId("reference-icon-file")).toBeVisible();
     const labels = editor.getByTestId(/^mention-chip-/);
     const gaps = await labels.evaluateAll(chips => chips.map((chip, index) => {

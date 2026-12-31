@@ -363,6 +363,9 @@ test("the wire and badge open the same grant and a failed unlink is retryable in
   const details = id("env-map-link-details");
   await expect(details).toBeVisible();
   await expect(id("env-map-details")).toHaveCount(0);
+  await b.peer.run("environment", "name", "Office upstairs");
+  await expect(b.node).toContainText("Office upstairs");
+  await expect(details).toBeVisible();
   await badge.click();
   await expect(details).toHaveCount(0);
   await badge.focus();
@@ -662,6 +665,57 @@ test("a disconnected drop keeps the destination while switching to a code and re
   await id("peer-cancel").click();
   expect(await source.grants()).toHaveLength(1);
   expect(await target.grants()).toHaveLength(1);
+});
+
+test("the last of two quick access choices wins", async ({ machines }) => {
+  test.skip(!!process.env.S1_WEB_TEST_PEER_IP, "This test controls RPC delivery");
+  const { add, link, id, hold } = machines;
+  const a = await add("Aster");
+  const b = await add("Birch");
+  await a.choose();
+  await link(b.env);
+  await id("peer-confirm").click();
+  const row = `peer-level-${a.env}-${b.env}`;
+  await expect(id(row)).toHaveText("Ask every time");
+  const choose = async (level: string) => {
+    await id(row).click();
+    await id(`${row}-${level}`).click();
+  };
+  const requested = hold("peer.create");
+  await choose("readOnly");
+  const answer = await requested;
+  await expect(id(row)).toHaveText("Read only");
+  await choose("none");
+  await expect(id(row)).toHaveText("Not allowed");
+  answer();
+  await expect.poll(async () => (await b.grants()).length).toBe(1);
+  await expect(id(row)).toHaveCount(0);
+});
+
+test("a link being set up keeps its choices while the machines answer and change", async ({ machines }) => {
+  test.skip(!!process.env.S1_WEB_TEST_PEER_IP, "This test controls RPC delivery");
+  const { add, link, id, hold } = machines;
+  const a = await add("Aster");
+  const b = await add("Birch");
+  await a.choose();
+  await link(b.env);
+  const requested = hold("remote.access");
+  await id("peer-access").click();
+  await id("peer-access-readOnly").click();
+  const answer = await requested;
+  await id("peer-return").click();
+  await expect(id("peer-confirm")).toHaveText("Link both ways");
+  await expect(id("peer-confirm")).toBeDisabled();
+  answer();
+  await expect(id("peer-confirm")).toBeEnabled();
+  await expect(id("peer-return")).toBeChecked();
+  await a.peer.run("environment", "name", "Aster upstairs");
+  await expect(a.node).toContainText("Aster upstairs");
+  await expect(id("peer-return")).toBeChecked();
+  await id("peer-confirm").click();
+  await expect(id("peer-dialog")).toHaveCount(0);
+  expect(await a.grants()).toHaveLength(2);
+  expect(await b.grants()).toHaveLength(2);
 });
 
 test("a batch links only selected machines and clears consent whenever the set changes", async ({ page, machines }) => {

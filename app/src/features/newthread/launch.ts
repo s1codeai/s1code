@@ -2,8 +2,8 @@ import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { addLaunch, claimThread, launches, launchOf, removeLaunch, updateLaunch, type Launch, type LaunchChoice, type LaunchProblem } from "../../store/launches";
 import { newDraftRevision, openThread, selectedLaunch, setPreferredProject, showLaunch } from "../../store/selection";
-import { allThreads, eachEnvironment, isOnline, onConnectionChanged, scratchProjectIn, threadKey } from "../../store/session";
-import { composerDrafts, createThreadFromDraft, ensureScratchProject, launchKey, linkIssue, stageInitialMessage, titleFrom, updatePermission } from "../../store/threads";
+import { allThreads, eachEnvironment, isOnline, onConnectionChanged, threadKey } from "../../store/session";
+import { composerDrafts, createThreadFromDraft, ensureScratchProject, launchKey, linkIssue, projectWorktreeOptions, stageInitialMessage, titleFrom, updatePermission } from "../../store/threads";
 import { forkThread } from "../../store/workbench";
 import type { ActionResult, ThreadRef } from "../../store/types";
 import { searchOpen } from "../../shared/dialogs";
@@ -87,15 +87,25 @@ eachEnvironment((envId) => {
 });
 
 async function launchProject({ envId, projectId }: LaunchChoice): Promise<ActionResult> {
-  const known = projectId ?? scratchProjectIn(envId)?.projectId;
-  return known ? { ok: true, id: known } : ensureScratchProject(envId);
+  return projectId ? { ok: true, id: projectId } : ensureScratchProject(envId);
+}
+
+async function launchWorkspace({ envId, workspace }: LaunchChoice, projectId: string): Promise<LaunchChoice["workspace"] | LaunchProblem> {
+  if (workspace.mode !== "worktree" || workspace.baseRef) return workspace;
+  const options = await projectWorktreeOptions({ envId, projectId });
+  if (!options) return { text: t("new.worktree.optionsFailed"), interrupted: true };
+  if (options.branches.length === 0) return { mode: "root" };
+  if (!options.baseRef) return { text: t("new.worktree.chooseBase") };
+  return { ...workspace, baseRef: options.baseRef, startFromOrigin: workspace.startFromOrigin ?? options.startFromOrigin };
 }
 
 async function createThread(launch: Launch): Promise<LaunchProblem | { threadId: string; accepted: boolean }> {
   const { id, choice, title, text, files } = launch;
-  const { envId, agentId, permission, plan, workspace, issueUrl } = choice;
+  const { envId, agentId, permission, plan, issueUrl } = choice;
   const project = await launchProject(choice);
   if (!project.ok || !project.id) return failure(project);
+  const workspace = await launchWorkspace(choice, project.id);
+  if ("text" in workspace) return workspace;
   const { modelId: model, effort, serviceTier } = choice.selection;
   const commandId = launch.commandId ?? launchKey(envId);
   updateLaunch(id, { commandId });

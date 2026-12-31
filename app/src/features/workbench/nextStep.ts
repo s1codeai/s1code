@@ -214,7 +214,7 @@ function gitFace(controls: GitControls, look: ReturnType<typeof gitLook>, showLo
   if (!gitStepReady(controls) && !expected) return null;
   if (git.settling() && !there && !look.pending() && !git.success()) return null;
   if (look.initTarget()) {
-    return { testID: "tools-git-action-initialize", label: look.initLabel(), look: initializeGit.busy() ? "busy" : "plain", run: look.initialize };
+    return { testID: "tools-git-action-initialize", label: look.quick().label(), look: initializeGit.busy() ? "busy" : "plain", run: look.initialize };
   }
   const base = { testID: "tools-git-action-primary", label: look.title(), run: () => runGitPrimary(controls) };
   if (look.pending()) return { ...base, look: "busy", note: look.step() && git.elapsed() > 0 ? t("git.action.elapsed", { seconds: git.elapsed() }) : undefined };

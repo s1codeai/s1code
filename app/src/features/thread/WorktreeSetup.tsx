@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { sustained } from "../../lib/reactive";
+import { sustained, task } from "../../lib/reactive";
 import type { ActionResult, ThreadView, WorktreeRecovery, WorktreeSetup as SetupStage } from "../../store/types";
 import { cancelSetup, retrySetup, useLocalCheckout } from "../../store/worktrees";
 import { Button } from "../../ui/Button";
@@ -50,10 +50,16 @@ export function WorktreeSetup() {
   const stopped = () => traits()?.stopped === true;
   const slow = sustained(() => traits()?.passing === true, PASSING_STAGE_MS);
   const text = (stage: SetupStage) => stageTexts[stages[stage].passing && !slow() ? "creating" : stage]();
-  const act = (action: (thread: ThreadView) => Promise<ActionResult>) => () => {
-    const thread = scope.thread();
-    if (thread) reportAsync(action(thread));
+  const act = (action: (thread: ThreadView) => Promise<ActionResult>) => {
+    const run = task(async () => {
+      const thread = scope.thread();
+      if (thread) await reportAsync(action(thread));
+    });
+    return { busy: run.busy, press: () => void run() };
   };
+  const cancel = act(cancelSetup);
+  const retry = act(retrySetup);
+  const local = act(useLocalCheckout);
   return (
     <If when={setup()}>
       {(stage) => (
@@ -61,10 +67,10 @@ export function WorktreeSetup() {
           <StageText live={!stopped()} text={text(stage())} tone={traits()?.warns ? "warning" : "3"} testID={id("worktree-setup-stage")} />
           <If
             when={stopped()}
-            else={<Button size="small" testID={id("setup-cancel")} label={t("common.cancel")} disabled={stage() === "cancelling"} onPress={act(cancelSetup)} />}
+            else={<Button size="small" testID={id("setup-cancel")} label={t("common.cancel")} busy={cancel.busy() || stage() === "cancelling"} disabled={stage() === "cancelling"} onPress={cancel.press} />}
           >
-            <Button size="small" testID={id("setup-retry")} label={t("new.worktree.retry")} onPress={act(retrySetup)} />
-            <Button size="small" testID={id("setup-local")} label={t("worktree.setup.local")} onPress={act(useLocalCheckout)} />
+            <Button size="small" testID={id("setup-retry")} label={t("new.worktree.retry")} busy={retry.busy()} disabled={local.busy()} onPress={retry.press} />
+            <Button size="small" testID={id("setup-local")} label={t("worktree.setup.local")} busy={local.busy()} disabled={retry.busy()} onPress={local.press} />
           </If>
         </MessageStatus>
       )}

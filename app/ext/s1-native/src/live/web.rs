@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use s1_client_core::attachment::upload_params;
 use s1_client_core::net::remote::Sending;
 use s1_client_core::upload::Fault;
-use s1_client_core::{ClientStore, Link, OfflineReason};
+use s1_client_core::{ClientStore, FrameChange, Link, OfflineReason};
 use s1_protocol::attachment::Attachment;
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::ops::{
@@ -158,6 +158,11 @@ pub fn opened(send: Callback<String>) {
     let _ = socket.send::<Hello>(&hello, Pending::Hello);
 }
 
+fn changed(change: &FrameChange) {
+    publish(LOCAL, change);
+    crate::thread_cache::after_change(LOCAL, change);
+}
+
 fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError> {
     let pending = session.0.pending.borrow_mut().remove(&response.id);
     match pending {
@@ -178,7 +183,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
             }
             post_environments();
             if let Some(change) = change {
-                publish(LOCAL, &change);
+                changed(&change);
             }
             super::resume(LOCAL);
         }
@@ -187,7 +192,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
                 if let Some(change) =
                     with_live(LOCAL, |live| live.store.apply_subscription(id, sub))
                 {
-                    publish(LOCAL, &change);
+                    changed(&change);
                 }
             }
             Err(error) => crate::topics::post_thread_error(LOCAL, &id, &error),
@@ -232,7 +237,7 @@ pub fn receive(text: &str) {
             }
             crate::terminal::on_frame(LOCAL, &frame);
             if let Some(change) = with_live(LOCAL, |live| live.store.apply_frame(&frame)) {
-                publish(LOCAL, &change);
+                changed(&change);
             }
         }
         Err(_) => {}

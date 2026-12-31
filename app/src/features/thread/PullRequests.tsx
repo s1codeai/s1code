@@ -1,14 +1,16 @@
 import { openUrl, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { failureText } from "../../shared/failures";
+import { report } from "../../shared/feedback";
 import { openThread } from "../../store/selection";
 import { openPullRequest, openThreadPullRequests } from "../../shared/panes";
 import { canManageLinks, threadOf } from "../../store/session";
-import { linkPullRequest, unlinkPullRequest } from "../../store/threads";
-import type { FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
+import { linkPullRequest } from "../../store/threads";
+import type { ActionResult, FailureCode, PullRequestView, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { Dialog } from "../../ui/Dialog";
+import { failureSlot } from "../../ui/failure";
 import { IconButton } from "../../ui/IconButton";
 import { rowShell } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
@@ -20,6 +22,7 @@ import { Txt } from "../../ui/Txt";
 import { Swap } from "../../ui/motion";
 import type { IconName } from "../../ui/icons";
 import { LinkMenu, pullThing } from "../forge/LinkItems";
+import { unlinkPullWithUndo } from "./unlink";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -72,40 +75,35 @@ export function pullRequestTone(pr: Pick<PullRequestView, "state" | "isDraft">):
   return "3";
 }
 
+const linkFailure = (code: FailureCode | null | undefined) => code === "invalidParams" ? t("pr.invalidUrl") : failureText(code);
+
 function ManagePullRequests(props: { thread: ThreadView }) {
   const url = signal("");
-  const busy = signal(false);
   const error = signal<FailureCode | null | undefined>(undefined);
   const errorText = () => {
     const code = error();
-    if (code === undefined) return null;
-    return errorStatus(code === "invalidParams" ? t("pr.invalidUrl") : failureText(code));
+    return code === undefined ? null : errorStatus(linkFailure(code));
   };
+  const slot = failureSlot();
   const writable = () => canManageLinks(props.thread);
-  const canLink = () => writable() && !busy() && url().trim() !== "";
-  async function update(pr?: PullRequestView) {
-    if (!writable() || busy() || (!pr && !canLink())) return;
-    busy.set(true);
+  const canLink = () => writable() && url().trim() !== "";
+  const link = async () => {
+    if (!canLink()) return;
+    const typed = url().trim();
+    url.set("");
     error.set(undefined);
-    try {
-      const result = pr
-        ? await unlinkPullRequest(props.thread, pr)
-        : await linkPullRequest(props.thread, url().trim());
-      if (!result.ok) error.set(result.code ?? null);
-      else if (!pr) url.set("");
-    } catch {
-      error.set(null);
-    } finally {
-      busy.set(false);
-    }
-  }
+    const result = await linkPullRequest(props.thread, typed).catch((): ActionResult => ({ ok: false }));
+    if (result.ok) return;
+    if (!slot.live()) return report(result, linkFailure, null);
+    if (!url()) url.set(typed);
+    error.set(result.code ?? null);
+  };
   return (
     <Dialog open title={t("pr.manage")} dismissLabel={t("common.done")} testID="thread-pr-dialog"
       onOpenChange={(open) => { if (!open) target.set(null); }}
-      onSubmit={() => void update()}
+      onSubmit={() => void link()}
       actions={
-        <Button label={t("pr.link")} variant="solid" keys="enter" busy={busy()} disabled={!canLink()}
-          testID="thread-pr-link" onPress={() => void update()} />
+        <Button label={t("pr.link")} variant="solid" keys="enter" disabled={!canLink()} testID="thread-pr-link" onPress={() => void link()} />
       }>
       <If when={props.thread.pullRequests.length > 0}>
         <View class="-mx-2">
@@ -126,8 +124,7 @@ function ManagePullRequests(props: { thread: ThreadView }) {
             </Pressable>
             <ControlRow height={28} spacing="mixed">
               <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => void openUrl(pr().url)} />
-              <Button label={t("pr.unlink")} disabled={!writable() || busy()} testID="thread-pr-unlink"
-                onPress={() => void update(pr())} />
+              <Button label={t("pr.unlink")} disabled={!writable()} testID="thread-pr-unlink" onPress={() => void unlinkPullWithUndo(props.thread, pr())} />
             </ControlRow>
           </View>
         )}
@@ -137,7 +134,7 @@ function ManagePullRequests(props: { thread: ThreadView }) {
       <View class="min-w-0 gap-1">
         <View class="min-w-0 flex-row">
           <TextField value={url()} testID="thread-pr-url" label={t("pr.url")} placeholder={t("pr.url")} width="full" autoFocus
-            disabled={!writable() || busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+            disabled={!writable()} submitOnly onEdit={url.set} onCommit={() => void link()} />
         </View>
         <StatusLine reserve status={errorText()} multiline={isNarrow()} />
       </View>

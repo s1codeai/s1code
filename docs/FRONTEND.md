@@ -90,20 +90,20 @@ The main chat of a project is messages, cards and one status line, drawn by `app
 | State | How it shows |
 | :--- | :--- |
 | Online | Normal ink |
-| Reconnecting or offline | The machine icon turns amber. The reason is in the tooltip |
+| Reconnecting or offline | The machine icon and one icon beside a panel's title turn amber. The reason is in the tooltip |
 | Needs the user (sign in, incompatible version, refused) | One line with the reason and the action |
-| Nothing was ever read | One sentence in the empty panel. Never an endless "Loading" |
+| Nothing was ever read | One sentence in the empty panel |
 
 A short reconnect has a grace period.
 
 ## Feedback
 
-- Success shows where it happened. A failure shows on the control that was pressed (`app/src/ui/failure.tsx`) and the value goes back.
+- Success shows where it happened. The pressed control shows a wait of over 150 ms and a failure, and the value goes back.
 - The top notice is for something the user just did that left no trace: a copy from a menu, an undo, a failure whose control is gone. One at a time.
 - What can be undone runs at once and offers undo. What cannot asks first.
 - Status text replaces the row's description.
 - A control whose text changes is as wide as its longest text (`labels`).
-- Loading shows a skeleton of the same height, once.
+- The first read shows a skeleton of the same height, once. Never say "none" before the answer.
 
 ### Closing
 

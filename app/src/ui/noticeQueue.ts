@@ -35,6 +35,13 @@ export function arrive({ shown, waiting }: Notices, notice: Notice): { next: Not
   };
 }
 
+export function withdraw({ shown, waiting }: Notices, part: NoticePart): Notices {
+  const without = (entry: Notice) => entry.parts.includes(part) ? { ...entry, parts: entry.parts.filter((held) => held !== part) } : entry;
+  const left = waiting.map(without).filter((entry) => entry.parts.length > 0);
+  const rest = shown && without(shown);
+  return rest?.parts.length === 0 ? leave({ shown, waiting: left }) : { shown: rest, waiting: left };
+}
+
 export function leave({ waiting: [next, ...rest] }: Notices): Notices {
   return { shown: next ?? null, waiting: rest };
 }

@@ -731,17 +731,9 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
     let updated = client
         .handle
         .request::<ThreadUpdate>(&ThreadUpdateParams {
-            thread_id: standard.thread_id.clone(),
-            title: None,
-            permission_mode: None,
-            model_id: None,
             effort: Some("deep".into()),
             service_tier: Some("default".into()),
-            agent_id: None,
-            archived: None,
-            interaction_mode: None,
-            pinned: None,
-            done: None,
+            ..ThreadUpdateParams::new(standard.thread_id.clone())
         })
         .await
         .unwrap();
@@ -1967,12 +1959,12 @@ async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_sock
             .await;
         let machine = client.remote_label.clone();
         let rename = async |name: &str, handle: &SessionHandle| {
-            remote::RenameAccess::Allowed
-                .rename(name.into(), async |patch| {
-                    handle
-                        .request::<s1_protocol::ops::SettingsUpdate>(&patch)
-                        .await
-                })
+            let patch = s1_protocol::settings::SettingsUpdateParams {
+                environment_name: Some(name.into()),
+                ..Default::default()
+            };
+            handle
+                .request::<s1_protocol::ops::SettingsUpdate>(&patch)
                 .await
                 .unwrap();
         };
@@ -2315,9 +2307,9 @@ async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -
         .unwrap();
     let sent = |c: &Client| {
         let state = c.store.thread(thread)?;
+        let queued = state.queued_messages();
         let item = state.item(&accepted.item_id).or_else(|| {
-            state
-                .queued_messages()
+            queued
                 .iter()
                 .find(|item| accepted.queued && item.item_id == accepted.item_id)
         })?;

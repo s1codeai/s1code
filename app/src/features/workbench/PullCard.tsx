@@ -5,7 +5,7 @@ import { noteInput } from "../../lib/input";
 import { task, watch } from "../../lib/reactive";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { openPullRequest } from "../../shared/panes";
-import { isDone, isOnline } from "../../store/session";
+import { isDone } from "../../store/session";
 import { pullRequestSubmitReview } from "../../store/forge";
 import type { PullRequestChecksState, PullRequestMergeMethod, PullRequestView, SubmitReviewView, ThreadView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
@@ -15,7 +15,7 @@ import type { IconName } from "../../ui/icons";
 import { ChoiceItem, MenuHeader, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { FoldSwap, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { Skeleton, SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { SplitRow, type SplitCancel } from "../../ui/SplitRow";
 import type { Tone } from "../../ui/styles";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -49,6 +49,7 @@ type Gate = {
   label: string;
   tone?: Tone;
   note?: string;
+  unread?: boolean;
   action?: { label: string; labels?: string[]; testID: string; busy?: boolean; disabled?: boolean; press: () => void };
 };
 
@@ -61,15 +62,18 @@ const methodHint: Record<PullRequestMergeMethod, () => string> = {
 
 const mark = (icon: IconName, tone: Tone) => ({ lead: <Icon name={icon} size={16} tone={tone} />, face: `${icon}:${tone}` });
 const face = (name: string) => ({ lead: <Avatar size={16} name={name} />, face: name });
+const unread = (id: string): Gate => ({ id, lead: <SkeletonIcon />, face: "unread", label: "", unread: true });
 
 function GateRow(props: { gate: Gate; read: unknown }) {
   return (
     <SummaryLine testID={`pull-gate-${props.gate.id}`}>
       <SummaryIcon><Swap value={props.gate.face} identity={props.read}>{props.gate.lead}</Swap></SummaryIcon>
-      <FoldSwap value={props.gate.label} identity={props.read} class="min-w-0 flex-1 flex-row items-center gap-2">
-        <Txt lines={1} shrink tone={props.gate.tone ?? "1"}>{props.gate.label}</Txt>
-        <If when={props.gate.note}>{(note) => <Txt size="small" tone="3" lines={1} shrink tabular>{note()}</Txt>}</If>
-      </FoldSwap>
+      <If when={!props.gate.unread} else={<Skeleton testID="pull-gate-loading"><SkeletonBar class="h-2 w-28" fill="soft" /></Skeleton>}>
+        <FoldSwap value={props.gate.label} identity={props.read} class="min-w-0 flex-1 flex-row items-center gap-2">
+          <Txt lines={1} shrink tone={props.gate.tone ?? "1"}>{props.gate.label}</Txt>
+          <If when={props.gate.note}>{(note) => <Txt size="small" tone="3" lines={1} shrink tabular>{note()}</Txt>}</If>
+        </FoldSwap>
+      </If>
       <If when={props.gate.action}>
         {(action) => (
           <View class="-mr-2 shrink-0">
@@ -164,8 +168,8 @@ function checksGate(step: PullStep): Gate {
   const panel = step.panel();
   if (!panel) {
     const state = step.current().checksState;
-    if (!state) return { id: "checks", ...mark("info", "3"), label: t("pr.noChecks") };
-    return { id: "checks", ...mark(checkLooks[state].icon, checkLooks[state].tone), label: checksText[state]() };
+    if (state) return { id: "checks", ...mark(checkLooks[state].icon, checkLooks[state].tone), label: checksText[state]() };
+    return step.problem() ? { id: "checks", ...mark("alert-circle", "warning"), label: t("pr.checksIncomplete") } : unread("checks");
   }
   const skipped = skippedChecks(panel.checks);
   if (!panel.checks.length) {
@@ -187,7 +191,7 @@ const verdictText: Record<Verdict, () => string> = {
   approve: () => t("pull.sent.approve"), requestChanges: () => t("pull.sent.requestChanges"), comment: () => t("pull.sent.comment"),
 };
 
-function reviewGate(props: Props, step: PullStep, sent: Verdict | undefined): Gate {
+function reviewGate(props: Props, step: PullStep, sent: Verdict | undefined): Gate | null {
   const current = step.current();
   const open = step.panel()?.unresolvedThreads ?? 0;
   const note = open ? tn("pull.unresolved", open) : undefined;
@@ -200,11 +204,13 @@ function reviewGate(props: Props, step: PullStep, sent: Verdict | undefined): Ga
   const [first, ...others] = step.panel()?.permissions?.reviewers ?? [];
   if (first) return { id: "review", ...face(first), label: t("pull.waitsFor", { name: first }), note: others.length ? `+${others.length}` : note };
   if (current.reviewDecision === "reviewRequired") return { id: "review", ...mark("pending", "3"), label: t("pr.reviewRequired"), note };
+  if (!step.panel()) return step.problem() ? null : unread("review");
   return { id: "review", ...mark("check-circle", "3"), label: t("pull.noReview"), note };
 }
 
 const troubled = (id: string, label: string, step: PullStep): Gate => ({
-  id, ...mark("alert-circle", "warning"), label, action: { label: t("files.retry"), testID: "pull-retry", press: step.reload },
+  id, ...mark("alert-circle", "warning"), label,
+  action: step.online() ? { label: t("files.retry"), testID: "pull-retry", busy: step.loading(), press: step.reload } : undefined,
 });
 
 function branchGate(step: PullStep): Gate {
@@ -563,13 +569,13 @@ export function PullCard(props: Props) {
   const review = useVerdict(props, step);
   const tidy = useCleanup(props, step);
   cleanup(() => step.decisions.action.forget());
-  usePanelPolling({ enabled: () => isOnline(props.thread.envId) && step.current().state === "open", waiting: () => awaitsChecks(step.panel()),
+  usePanelPolling({ enabled: () => step.online() && step.current().state === "open", waiting: () => awaitsChecks(step.panel()),
     loading: step.loading, read: step.reload });
   const gates = computed<Gate[]>(() => {
     const state = step.current().state;
     if (state === "merged") return tidy.gates();
     if (state === "closed") return [{ id: "closed", ...mark("stop", "3"), label: t("pull.closed") }];
-    return [checksGate(step), reviewGate(props, step, review.sent()), branchGate(step)];
+    return [checksGate(step), reviewGate(props, step, review.sent()), branchGate(step)].filter((gate) => gate !== null);
   });
   return (
     <View testID="pull-card">

@@ -9,7 +9,7 @@ import { Spinner } from "../../ui/motion";
 import { startNewThreadFromPullRequest } from "../../store/selection";
 import { isOnline, isScratch } from "../../store/session";
 import { preparePullRequestThread, pullRequestReference, resolvePullRequest } from "../../store/threads";
-import type { ProjectView, PullRequestCheckoutMode } from "../../store/types";
+import type { ProjectView, PullRequestCheckoutMode, ResolvedPullRequestView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
@@ -17,18 +17,21 @@ import { isNarrow } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
 import { LineMark, Txt } from "../../ui/Txt";
+import { Skeleton, SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
-type Intent = { project: ProjectView; reference: string; mode?: PullRequestCheckoutMode };
+type Intent = { project: ProjectView; reference: string; mode?: PullRequestCheckoutMode; known?: ResolvedPullRequestView };
 const target = signal<Intent | null>(null);
 
 export function canOpenPullRequestThread(project: ProjectView | undefined): project is ProjectView {
   return project !== undefined && isOnline(project.envId) && !isScratch(project);
 }
 
-export function openPullRequestThread(project: ProjectView, reference = "", mode?: PullRequestCheckoutMode) {
-  if (canOpenPullRequestThread(project)) target.set({ project, reference, mode });
+export function openPullRequestThread(project: ProjectView, reference = "", mode?: PullRequestCheckoutMode, known?: ResolvedPullRequestView) {
+  if (canOpenPullRequestThread(project)) target.set({ project, reference, mode, known });
 }
+
+const previewFrame = `min-h-13 min-w-0 flex-row items-start gap-2.5 bg-surface-2 px-2.5 py-2 ${corner.box}`;
 
 function CheckoutDialog(props: { intent: Intent }) {
   const reference = signal(props.intent.reference);
@@ -47,7 +50,8 @@ function CheckoutDialog(props: { intent: Intent }) {
   const resolution = resource(() => isOnline(project().envId) ? settled() : null,
     (value) => resolvePullRequest(project(), value));
   const matches = () => parsed() !== null && parsed() === settled() && !resolution.loading();
-  const pull = () => matches() ? resolution()?.pullRequest : null;
+  const known = () => props.intent.known && parsed() === pullRequestReference(props.intent.reference) ? props.intent.known : null;
+  const pull = () => matches() ? resolution()?.pullRequest : known();
   const ready = () => isOnline(project().envId) && pull() != null && !modeInProgress();
   const choose = task(async (mode: PullRequestCheckoutMode) => {
     const value = parsed();
@@ -83,9 +87,6 @@ function CheckoutDialog(props: { intent: Intent }) {
       onOpenChange={(open) => { if (!open) target.set(null); }}
       onSubmit={() => void choose(defaultMode())}
       onAlternate={props.intent.mode ? undefined : () => void choose("local")}
-      meta={
-        <If when={parsed() && !matches()}><Txt size="small" tone="3" lines={1}>{t("prThread.resolving")}</Txt></If>
-      }
       actions={
         <>
           <If when={!props.intent.mode}>
@@ -108,9 +109,17 @@ function CheckoutDialog(props: { intent: Intent }) {
         </View>
         <StatusLine reserve status={errorStatus(message(), { testID: "pr-thread-error" })} multiline={isNarrow()} />
       </View>
+      <If when={parsed() && !matches() && !pull() && isOnline(project().envId)}>
+        <View class={previewFrame}>
+          <Skeleton class="min-w-0 flex-1 flex-row items-start gap-2.5" label={t("prThread.resolving")} testID="pr-thread-resolving">
+            <LineMark><SkeletonIcon /></LineMark>
+            <View class="min-w-0 flex-1 gap-2.5 pt-1.5"><SkeletonBar class="h-2.5 w-3/4" /><SkeletonBar class="h-2 w-2/5" /></View>
+          </Skeleton>
+        </View>
+      </If>
       <If when={pull()}>
         {(pr) => (
-          <View class={`min-w-0 flex-row items-start gap-2.5 bg-surface-2 px-2.5 py-2 ${corner.box}`} testID="pr-thread-preview">
+          <View class={previewFrame} testID="pr-thread-preview">
             <LineMark><Icon name={pullRequestIcon(pr())} size={16} tone={pullRequestTone({ state: pr().state, isDraft: false })} /></LineMark>
             <View class="min-w-0 flex-1 gap-0.5">
               <Txt lines={2} weight="medium">{t("prThread.preview", { number: pr().number, title: pr().title })}</Txt>

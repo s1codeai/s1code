@@ -1,5 +1,6 @@
-import { computed, resource, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
+import { nothingSaved, snapshotResource } from "../../lib/snapshot";
 import { loadForgeStack } from "../../store/forge";
 import type { PullRequestPanelStackView, PullRequestPanelView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -8,34 +9,32 @@ import { StackHead, StackRow } from "../workbench/PullRequestStack";
 import type { DetailProps } from "./PullRequestDetail";
 import { pullRequestUrl } from "./targets";
 
-export function useReviewStack(props: DetailProps, online: () => string | null, panel: () => PullRequestPanelView | undefined) {
-  const stackKey = computed(() => !props.useActions && online() && panel()?.state === "open" && panel()?.headSha
+export function useReviewStack(props: DetailProps, online: () => boolean, panel: () => PullRequestPanelView | undefined) {
+  const stackKey = computed(() => !props.useActions && panel()?.state === "open" && panel()?.headSha
     ? JSON.stringify([props.scopeKey, panel()?.baseBranch, panel()?.headBranch, panel()?.headSha]) : null);
-  const stackData = resource(stackKey, () => loadForgeStack(props.target, panel()?.baseBranch ?? "", panel()?.headBranch ?? ""));
+  const stackData = snapshotResource(stackKey, nothingSaved, () => loadForgeStack(props.target, panel()?.baseBranch ?? "", panel()?.headBranch ?? ""),
+    { online, scope: () => props.scopeKey });
   const held = computed<{ scope: string; stack: PullRequestPanelStackView } | undefined>((previous) => {
     const reply = stackData();
-    return reply?.stack && stackKey() ? { scope: props.scopeKey, stack: reply.stack } : previous;
+    return reply?.stack ? { scope: props.scopeKey, stack: reply.stack } : previous;
   });
   const stack = () => {
     const saved = held();
     return stackData()?.stack ?? (saved?.scope === props.scopeKey ? saved.stack : undefined);
   };
-  const stackFailed = () => stackKey() && !stackData.loading() && (stackData.error() || stackData()?.error
-    || stack()?.fresh === false || (props.stackMerge && !stack()));
+  const stackFailed = () => stackKey() && online() && (stackData.error() || stackData()?.error
+    || stack()?.fresh === false || (props.stackMerge && !stack() && !stackData.loading()));
   const blockMerge = () => Boolean(props.stackMerge || (stackKey() && (stackData.loading() || stackFailed() || stack())));
   const openLayer = (number: number, title: string) => {
     props.onOpenLayer?.(pullRequestUrl(props.target, number), title, props.target);
   };
   return {
     blockMerge,
-    visible: () => Boolean(stack() || stackFailed() || (stackKey() && stackData.loading())),
+    visible: () => Boolean(stack() || stackFailed()),
     refresh: () => { if (stackKey()) stackData.refetch(); },
     render: () => <>
-      <If when={stackKey() && stackData.loading() && !stack()}>
-        <View class="px-4 py-1"><Txt size="small" tone="3">{t("review.checkingStack")}</Txt></View>
-      </If>
       <If when={stackFailed()}>
-        <Button size="small" label={t("review.retryStack")} icon="refresh" onPress={() => stackData.refetch()} />
+        <Button size="small" label={t("review.retryStack")} icon="refresh" busy={stackData.loading()} onPress={() => stackData.refetch()} />
       </If>
       <If when={stack()}>
         {(value) => <View class="shrink-0" testID="pr-stack">

@@ -16,6 +16,7 @@ import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { CopyButton } from "../../shared/CopyButton";
 import { fieldFocus, fieldFrame, fieldJoin, valueFrame } from "../../ui/styles";
+import { Skeleton, SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 
 type PublishTarget = { envId: string; cwd: string };
 type Readiness =
@@ -138,7 +139,6 @@ export function PublishRepositoryDialog(props: {
   };
   const account = () => {
     const state = readiness();
-    if (state.state === "checking") return t("repository.checkingAccount");
     if (state.state !== "ready") return null;
     return state.environmentVariable
       ? t("repository.tokenAccount", { account: state.account, variable: state.environmentVariable })
@@ -166,7 +166,14 @@ export function PublishRepositoryDialog(props: {
       onSubmit={result() ? undefined : primary}
       status={
         <If when={!result()}>
-          <StatusLine status={footerStatus()} leading={footerStatus()?.tone === "neutral" ? <GitHubLogo size={14} tone="3" /> : undefined} />
+          <If when={readiness().state === "checking"} else={
+            <StatusLine status={footerStatus()} leading={footerStatus()?.tone === "neutral" ? <GitHubLogo size={14} tone="3" /> : undefined} />
+          }>
+            <Skeleton class="h-4.5 flex-row items-center gap-1.5" label={t("repository.checkingAccount")} testID="publish-provider-loading">
+              <SkeletonIcon />
+              <SkeletonBar class="h-2 w-32" fill="soft" />
+            </Skeleton>
+          </If>
         </If>
       }
       actions={

@@ -58,6 +58,7 @@ const display = () => {
   return loadedForSelection() ?? (thread && last?.checkout === checkoutKey(thread) ? last : null);
 };
 export const loaded = () => display()?.view;
+export const answered = () => loadedForSelection() !== null;
 export const displayedDiffKey = () => display()?.key ?? null;
 export const displayedPlace = computed(() => {
   const key = displayedDiffKey();

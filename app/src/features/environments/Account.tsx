@@ -22,6 +22,7 @@ import { HeadEnd, RowEnd, SettingCard, SettingRow } from "../../ui/Setting";
 import { valueFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { accountMachines, refreshAccountMachines, useAccountMachines } from "./accountMachines";
 import { accountName, cancelSignIn, signedIn, signInAttempt, signOut } from "./accountState";
 import { deregister } from "./actions";
@@ -345,7 +346,7 @@ export function AccountDialog() {
         </TunnelUsage>
         <If when={requests.visible().length > 0}><SettingCard><HostRequestRows requests={requests} /></SettingCard></If>
         <SettingCard>
-          <If when={accountMachines()} else={<SettingRow title={t("sharing.loading")} />}>
+          <If when={accountMachines()} else={<SkeletonRows look="setting" count={2} label={t("sharing.loading")} testID="connect-account-loading" />}>
             {(view) => (
               <If when={!view().error} else={<SettingRow title={failureText(view().error)} />}>
                 <If when={view().environments.length > 0} else={<SettingRow title={t("connect.none")} description={t("connect.noneHint")} />}>

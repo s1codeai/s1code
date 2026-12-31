@@ -138,6 +138,17 @@ export function pathSuggestion(path: string): Suggestion {
   return { kind: "file", key: path, label, detail: path, token: `[${escaped}](./${href})` };
 }
 
+export function pathMayMatch(query: string, path: string): boolean {
+  const text = path.toLowerCase();
+  let from = 0;
+  for (const char of query.trim().toLowerCase()) {
+    const at = text.indexOf(char, from);
+    if (at < 0) return false;
+    from = at + char.length;
+  }
+  return true;
+}
+
 export type BuiltinCommand = { name: string; detail: string; token: string; atStartOnly?: boolean; run?: () => void };
 export type CatalogCommand = { name: string; description?: string | null; hint?: string | null };
 export type CatalogSkill = { name: string; description?: string | null; invoke: string };

@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../../i18n/format";
 import { task, watch } from "../../../lib/reactive";
@@ -35,7 +35,7 @@ export function StepsOnDemand(props: { turnId: string }) {
     if (result.ok) none.set(true);
     else failed.set(failureText(result.code, result.detail));
   });
-  watch(() => props.turnId, () => void load());
+  watch(computed(() => props.turnId), () => void load());
   return (
     <If when={failed()} else={
       <StepLine testID={scopedTestId(scope, "steps-loading")} active={!none()}

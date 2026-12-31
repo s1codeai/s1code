@@ -1,10 +1,8 @@
 import { computed, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { keptOpen } from "../../lib/kept";
-import { task } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { copyText } from "../../shared/feedback";
-import { pullRequestReplyToThread } from "../../store/forge";
 import { tn } from "../../i18n/format";
 import type { PullRequestCheckStatus, PullRequestPanelView, ReviewCheckEventView, ReviewCommentView, ReviewCommitView, ReviewRequestEventView, ReviewThreadView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
@@ -23,7 +21,9 @@ import { VirtualRows } from "../../ui/VirtualRows";
 import { CommitMenu } from "../workbench/CommitMenu";
 import { discussionContext } from "./handoff";
 import { ageOf, CheckMark, checksState, checksSummary, reviewStatus } from "./PullRequestContent";
-import { sendingComment, type PullRequestReview } from "./PullRequestReview";
+import { isSending } from "./optimistic";
+import type { PullRequestReview } from "./PullRequestReview";
+import { withReturned } from "./reviewDrafts";
 import { CommentBody, EventLine, TimelineRow, useActivityFilter } from "./Timeline";
 
 const discussionText = ({ comments }: ReviewThreadView) => comments.length === 1
@@ -35,7 +35,7 @@ const meaningful = (item: ReviewCommentView) =>
 function ReviewComment(props: { item: ReviewCommentView; review: PullRequestReview; avatar?: boolean }) {
   const verdict = () => props.item.reviewState && props.item.reviewState !== "COMMENTED" ? reviewStatus(props.item.reviewState) : undefined;
   return <CommentBody testID="pr-review-comment" author={props.item.author} avatarUrl={props.item.avatarUrl} avatar={props.avatar} verdict={verdict()}
-    body={props.item.body} createdAt={props.item.createdAt} sending={props.item.id === sendingComment} reactions={props.item.reactions} writable={props.review.writable()}
+    body={props.item.body} createdAt={props.item.createdAt} sending={isSending(props.item.id)} reactions={props.item.reactions} writable={props.review.writable()}
     react={(content, reacted) => props.review.react({ subjectId: props.item.id, content, reacted })} />;
 }
 
@@ -43,11 +43,14 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   const expanded = keptOpen(() => `thread ${props.thread.id}`);
   const location = () => props.thread.line ? `${props.thread.path}:${props.thread.line}` : props.thread.path;
   const reply = props.review.replyFor(props.thread.id);
-  const send = task(async () => {
-    const body = reply()?.trim();
-    if (body && await props.review.write((target, head) => pullRequestReplyToThread(target, head, { threadId: props.thread.id, body }), "activity")) reply.set(null);
-  });
-  const resolve = task(() => props.review.resolve({ threadId: props.thread.id, resolved: !props.thread.resolved }));
+  const send = async () => {
+    const written = reply();
+    const body = written?.trim();
+    if (!written || !body || !props.review.writable()) return;
+    reply.set(null);
+    if (!await props.review.sendReply(props.thread, body)) reply.set(withReturned(written, reply()));
+  };
+  const resolve = () => void props.review.resolve({ threadId: props.thread.id, resolved: !props.thread.resolved });
   const open = () => !props.thread.resolved || expanded();
   const writing = () => (reply() ?? "").length > 0;
   let field: ViewRef | undefined;
@@ -62,7 +65,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
       <If when={answers}><MenuItem icon="reply" label={t("review.reply")} testID="review-thread-reply" onSelect={answer} /></If>
       <If when={resolves}>
         <MenuItem icon="check-circle" label={props.thread.resolved ? t("review.unresolve") : t("review.resolve")} testID="review-thread-resolve"
-          disabled={!props.review.writable() || resolve.busy()} onSelect={() => void resolve()} />
+          disabled={!props.review.writable()} onSelect={resolve} />
       </If>
       <If when={props.review.ask}>
         {(ask) => <MenuItem icon="mention" label={t("files.addToChat")} testID="review-thread-ask" onSelect={() => ask()(discussionContext(props.thread))} />}
@@ -95,7 +98,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
           <If when={props.review.permission() || reply() !== null} else={<View class="flex-1" />}>
             <View class={`min-w-0 flex-1 flex-row ${noteField} ${fieldFocus}`}>
               <Input small variant="line" value={reply() ?? ""} placeholder={t("review.reply")} testID="pr-thread-reply" inputRef={(view) => { field = view; }} onChange={reply.set}
-                disabled={send.busy()} onShortcutSubmit={() => void send()} />
+                onShortcutSubmit={() => void send()} />
             </View>
           </If>
           <If when={writing()} else={<>
@@ -105,11 +108,10 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
             </If>
             <If when={props.canResolve}>
               <Button size="small" label={props.thread.resolved ? t("review.unresolve") : t("review.resolve")} labels={[t("review.unresolve"), t("review.resolve")]}
-                disabled={!props.review.writable() || resolve.busy()} onPress={() => void resolve()} />
+                disabled={!props.review.writable()} onPress={resolve} />
             </If>
           </>}>
-            <Button size="small" variant="solid" label={t("review.reply")} busy={send.busy()}
-              disabled={!props.review.writable() || send.busy()} onPress={() => void send()} />
+            <Button size="small" variant="solid" label={t("review.reply")} disabled={!props.review.writable()} testID="pr-thread-reply-send" onPress={() => void send()} />
           </If>
         </View>
       </View>

@@ -1,6 +1,8 @@
 use crate::{
     codes::{FailureCode, HandoffPhase, HandoffProblem, PeerAccess},
+    reads::{self, RecentMove},
     rpc::{self, Fallible},
+    state::with_store,
 };
 use nsh_core::prelude::*;
 use s1_protocol::{
@@ -55,14 +57,14 @@ impl From<&Proposal> for MoveProposal {
     }
 }
 
-#[derive(Clone, JsObject)]
+#[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct DestinationProject {
     pub id: String,
     pub name: String,
     pub root: String,
 }
 
-#[derive(Clone, JsObject)]
+#[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct MoveTarget {
     pub env_id: String,
     pub label: String,
@@ -72,7 +74,7 @@ pub struct MoveTarget {
     pub selected: Option<String>,
 }
 
-#[derive(Clone, Default, JsObject)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct MoveOptions {
     pub scratch: bool,
     pub targets: Vec<MoveTarget>,
@@ -106,7 +108,28 @@ pub struct MoveInput {
 
 rpc::fallible!(MoveOptions, MoveResult);
 
+fn options_key(env: &str, id: &str, card: bool) -> Option<String> {
+    let id = ThreadId::from_raw(id);
+    let project = with_store(env, |store| {
+        Some(store.env().thread(&id)?.project_id.clone())
+    });
+    Some(serde_json::json!([env, project.flatten()?, card]).to_string())
+}
+
+pub fn recent(env: &str, id: &str, card: bool) -> Option<RecentMove> {
+    options_key(env, id, card).and_then(RecentMove::get)
+}
+
 pub async fn options(env: &str, id: String, card: Option<String>) -> MoveOptions {
+    let Some(key) = options_key(env, &id, card.is_some()) else {
+        return ask(env, id, card).await;
+    };
+    let (machine, chat) = (env.to_owned(), id.clone());
+    let read = async move { ask(&machine, chat, card).await };
+    reads::load_moves(env.to_owned(), key, id, read).await
+}
+
+async fn ask(env: &str, id: String, card: Option<String>) -> MoveOptions {
     let params = OptionsRequest {
         thread_id: ThreadId::from_raw(id),
         item_id: card.map(ItemId::from_raw),

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { afterFirstRun } from "./checkout";
+import { holdRequests, savedInBrowser } from "./held";
 import { daemonWithout, hostThatLeaves, refuse } from "./outage";
 import { askCard, askLine, createProject, messages, removeProjects, tab } from "./projects";
 
@@ -214,6 +215,23 @@ test("a card waits for the machine to come back, and another device can settle i
   await expect(choice(page)).toHaveCount(0);
   await expect(bar(page)).toHaveCount(0);
   await context.close();
+});
+
+test("a card opens from the copy on this device and is answered before the chat is read again", async ({ page, baseURL }) => {
+  await page.setViewportSize(tall);
+  const daemon = await holdRequests(page);
+  await createProject(page, baseURL!, "Kept card", "Open in under a second");
+  await expect(decision(page)).toBeVisible();
+  await expect.poll(() => savedInBrowser(page, "Four chats are working on it.")).toBe(true);
+  daemon.hold("thread.subscribe");
+  await page.reload();
+  await page.getByTestId("sidebar").getByRole("button", { name: "Kept card", exact: true }).click();
+  await option(decision(page), "Keep it for a month").click();
+  await expect(askLine(page, "The old file cache")).toContainText("Keep it for a month");
+  daemon.release("thread.subscribe");
+  await expect(messages(page).filter({ hasText: "Done, the way you asked." })).toBeVisible();
+  await expect(askLine(page, "The old file cache")).toContainText("Keep it for a month");
+  await expect(decision(page)).toHaveCount(0);
 });
 
 test("a sign-in is typed into its card and kept out of everything else", async ({ page, baseURL }) => {

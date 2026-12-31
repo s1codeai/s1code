@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { machineSuggestions, modelSuggestions, pathSuggestion, sideQuestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
+import { machineSuggestions, modelSuggestions, pathMayMatch, pathSuggestion, sideQuestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
 
 const agents = [
   {
@@ -76,6 +76,14 @@ test("mentions resolve workspaces only for the first five results from the activ
 test("file choices preserve spaces and delimiters in workspace paths", async () => {
   expect(pathSuggestion("src/a (b).ts").token).toBe("[a (b).ts](./src/a%20%28b%29.ts)");
   expect(pathSuggestion("docs/[x].md").label).toBe("[x].md");
+});
+
+test("paths already found stay while they can still match what is typed", () => {
+  const typed = (query: string) => ["src/main.rs", "docs/Menu.md"].filter((path) => pathMayMatch(query, path));
+  expect(typed("")).toEqual(["src/main.rs", "docs/Menu.md"]);
+  expect(typed(" M")).toEqual(["src/main.rs", "docs/Menu.md"]);
+  expect(typed("men")).toEqual(["docs/Menu.md"]);
+  expect(typed("mens")).toEqual([]);
 });
 
 const slash: SlashInput = {

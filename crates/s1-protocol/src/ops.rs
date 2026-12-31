@@ -516,6 +516,8 @@ pub struct ThreadUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interaction_mode: Option<InteractionMode>,
     pub pinned: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<Timestamp>,
     #[serde(
         default,
         rename = "settled",
@@ -538,6 +540,7 @@ impl ThreadUpdateParams {
             archived: None,
             interaction_mode: None,
             pinned: None,
+            pinned_at: None,
             done: None,
         }
     }

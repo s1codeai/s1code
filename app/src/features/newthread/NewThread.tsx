@@ -31,7 +31,6 @@ import { groupName, machineName } from "../../shared/names";
 import type { LaunchChoice } from "../../store/launches";
 import { watch } from "../../lib/reactive";
 import type { AgentView, BranchEntryView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
-import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { chatColumn } from "../../ui/appearance";
 import { composerGutter, composerInset } from "../../ui/layout";
@@ -56,7 +55,8 @@ import { applyBranch, RefPalette } from "../workbench/BranchPicker";
 import { knownProjectBranches, loadProjectBranches, pickProjectBranch } from "../../store/workbench";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Switch } from "../../ui/Switch";
-import { glide, Shimmer } from "../../ui/motion";
+import { glide } from "../../ui/motion";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { choiceTarget, launchError, modeChoice, modelChoice, planChoice, selectDraftModel, workspaceChoice } from "./choices";
 import { ProjectPicker, type ProjectChoice } from "./ProjectPicker";
 import { BranchSlot } from "../composer/PlaceLabel";
@@ -125,15 +125,12 @@ function chosenAgent(): AgentView | undefined {
   return envAgents().find((agent) => agent.agentId === id);
 }
 
-function ContextLabel(props: { icon: IconName; label: string; loading?: boolean; testID?: string }) {
+function BranchLoading() {
   const capsule = CapsuleControls();
   return (
-    <View testID={props.testID} class={contextTriggerFrame(capsule)}>
-      <Icon name={props.icon} size={16} tone="3" />
-      <Shimmer active={props.loading === true} value={props.label} class="min-w-0 shrink"
-        glow={<Txt size="small" tone="1" lines={1} shrink middle>{props.label}</Txt>}>
-        <Txt size="small" tone="3" lines={1} shrink middle>{props.label}</Txt>
-      </Shimmer>
+    <View testID="new-git-loading" class={contextTriggerFrame(capsule)}>
+      <Icon name="branch" size={16} tone="3" />
+      <Skeleton label={t("branchPicker.loading")}><SkeletonBar class="h-2.5 w-14" fill="soft" /></Skeleton>
     </View>
   );
 }
@@ -245,10 +242,8 @@ function WorktreeToggle(props: { options: WorktreeOptionsView; workspace: Worksp
 function PlainFolder(props: { target: GitInitTarget }) {
   return (
     <Menu label={t("new.git.notUsing")} align="start" placement="top"
-      trigger={<MenuTrigger variant="context" testID="new-git-menu" icon="branch" label={t("new.git.notUsing")} />}>
-      <MenuItem testID="new-git-initialize" icon="branch" disabled={initializeGit.busy()}
-        label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
-        onSelect={() => void initializeGit(props.target)} />
+      trigger={<MenuTrigger variant="context" testID="new-git-menu" icon="branch" busy={initializeGit.busy()} label={t("new.git.notUsing")} />}>
+      <MenuItem testID="new-git-initialize" icon="branch" busy={initializeGit.busy()} label={t("git.action.initialize")} onSelect={() => void initializeGit(props.target)} />
     </Menu>
   );
 }
@@ -259,15 +254,18 @@ function Compose() {
     if (problem?.key !== draftKey()) return null;
     return problem.uncertain && problem.revision !== newDraftRevision() ? null : problem;
   };
-  const { options, prefersWorktree, initTarget, expected: optionsExpected, refetch } = createNewThreadGitOptions();
-  const workspace = (): WorkspaceRequest => {
+  const { options, prefersWorktree, initTarget, expected: optionsExpected, reading, refetch } = createNewThreadGitOptions();
+  const requested = (): WorkspaceRequest => {
     const seed = draftWorkspaceSeed();
     const preferred = workspaceChoice();
     if (seed && seed.projectId === chosenProject()?.projectId) return seed.request;
     if (preferred?.target === draftTarget()) return preferred.request;
-    return prefersWorktree()
-      ? { mode: "worktree", baseRef: options()?.baseRef, startFromOrigin: options()?.startFromOrigin }
-      : { mode: "root" };
+    return { mode: prefersWorktree() ? "worktree" : "root" };
+  };
+  const workspace = (): WorkspaceRequest => {
+    const request = requested();
+    if (request.mode !== "worktree" || request.baseRef) return request;
+    return { ...request, baseRef: options()?.baseRef, startFromOrigin: request.startFromOrigin ?? options()?.startFromOrigin };
   };
   const chooseWorkspace = (request: WorkspaceRequest) => {
     const projectId = chosenProject()?.projectId;
@@ -277,7 +275,7 @@ function Compose() {
     }
   };
   const flow = glide(() => JSON.stringify(workspace()), draftTarget, 180);
-  const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
+  const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null || options() === undefined;
   const attachments = () => chosenAgent()?.capabilities.attachments === true;
   const attachKey = draftKey;
   const hasImages = () => draftAttachments(attachKey()).length > 0;
@@ -393,7 +391,7 @@ function Compose() {
                 <If when={options()?.repository ? options() : undefined} else={
                   <>
                     <If when={optionsExpected() && options() === undefined && isOnline(chosenEnv())}>
-                      <ContextLabel testID="new-git-loading" icon="branch" label={t("branchPicker.loading")} loading />
+                      <BranchLoading />
                     </If>
                     <If when={initTarget()}>
                       {(target) => <PlainFolder target={target()} />}
@@ -434,13 +432,13 @@ function Compose() {
         <If when={optionsExpected() && options() === null}>
           <View class="flex-row flex-wrap items-center gap-2 px-4">
             <Txt size="small" tone="warning" shrink>{t("new.worktree.optionsFailed")}</Txt>
-            <Button label={t("new.worktree.retry")} onPress={refetch} />
+            <Button label={t("new.worktree.retry")} busy={reading()} onPress={refetch} />
             <If when={workspace().mode !== "root"}>
               <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
             </If>
           </View>
         </If>
-        <If when={error()}>
+        <If when={options() === null && !baseChosen() ? null : error()}>
           {(problem) => (
             <View class="px-4">
               <LaunchFailure problem={problem()} disabled={!ready()} onRetry={() => submit()} onUseLocalBase={() => submit({ startFromOrigin: false })} />

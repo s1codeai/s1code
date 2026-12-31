@@ -14,6 +14,7 @@ import { renamed, endRename } from "../../shared/rename";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { threadTitle } from "../../shared/names";
 import { deletionNote, inProject } from "../workstream/actions";
+import { whileRemoving } from "./view";
 
 export function newChat(target?: ProjectTarget) {
   setDrawerOpen(false);
@@ -65,7 +66,7 @@ export async function deleteWithConfirm(thread: ThreadView) {
     action: thread.workstream ? t("workstream.delete") : t("thread.delete"),
     destructive: true,
   }, async () => {
-    const deleted = await deleteThread(thread);
+    const deleted = await whileRemoving(thread, () => deleteThread(thread));
     worktree = deleted.id;
     return deleted;
   });

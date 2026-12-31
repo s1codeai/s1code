@@ -14,9 +14,11 @@ export const recovering: Record<Connection, boolean> = {
 
 export function recoveryTracker(after: (ms: number, run: () => void) => () => void) {
   const overdue = signal<Record<string, true>>({});
+  const met = signal<Record<string, true>>({});
   const graces = new Map<string, () => void>();
   return {
     track(envId: string, connection: Connection | undefined): void {
+      if (connection === "online" && !met()[envId]) met.set({ ...met(), [envId]: true });
       if (connection !== undefined && recovering[connection]) {
         if (graces.has(envId) || overdue()[envId]) return;
         graces.set(envId, after(RECONNECT_GRACE_MS, () => {
@@ -29,6 +31,8 @@ export function recoveryTracker(after: (ms: number, run: () => void) => () => vo
       graces.delete(envId);
       if (overdue()[envId]) overdue.set(Object.fromEntries(Object.entries(overdue()).filter(([key]) => key !== envId)));
     },
+    unanswered: (envId: string, connection: Connection | undefined, failed: boolean) =>
+      connection !== undefined && recovering[connection] && !failed && !met()[envId],
     interrupted(envId: string, connection: Connection | undefined): boolean {
       if (connection === "online") return false;
       return connection === undefined || !recovering[connection] || overdue()[envId] === true;

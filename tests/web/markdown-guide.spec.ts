@@ -32,7 +32,7 @@ async function readGuide(page: Page, body: Locator, scroller: Locator, pictures 
     await scroller.hover();
     await page.mouse.wheel(0, -40000);
     await body.getByRole("link", { name: "Notes" }).click();
-    await body.getByRole("link", { name: "Back to the top" }).click();
+    await body.getByRole("link", { name: "Back to the top" }).press("Enter");
     await expect(body.getByRole("heading", { name: "Import guide" })).toBeInViewport();
   });
   await test.step("shortcodes, footnotes and inline elements read as written", async () => {

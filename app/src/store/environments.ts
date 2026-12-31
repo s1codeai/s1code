@@ -65,6 +65,7 @@ export const linkPeerWithCode = (source: string, url: string, code: string, acce
 export const unlinkPeer = (source: string, target: string, grantId: string) => Client.unlinkPeer(source, target, grantId);
 export const pairThroughPeer = (source: string, target: string, label: string) => Client.pairThroughPeer(source, target, label);
 
+export const recentMoveOptions = (thread: ThreadRef, card?: string) => Client.recentMoveOptions(thread.envId, thread.threadId, card !== undefined);
 export const moveOptions = (thread: ThreadRef, card?: string) => Client.moveOptions(thread.envId, thread.threadId, card ?? null);
 export const decideMove = (thread: ThreadRef, input: MoveInput) => Client.decideMove(thread.envId, thread.threadId, input);
 export const answerLinkRequest = (envId: string, threadId: string, itemId: string, target: string | null): Promise<ActionResult> =>

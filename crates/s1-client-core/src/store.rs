@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use s1_protocol::ErrorCode;
 use s1_protocol::attachment::Attachment;
-use s1_protocol::ids::{ItemId, ProjectId, ThreadId};
+use s1_protocol::ids::{ItemId, ProjectId, ThreadId, TurnId};
 use s1_protocol::item::Item;
-use s1_protocol::model::{ThreadStatus, ThreadSummary};
+use s1_protocol::model::{ThreadStatus, ThreadSummary, Timestamp};
 use s1_protocol::ops::{
-    EnvSnapshot, HistoryPage, MessageDispatchParams, MessageSendParams, ThreadHistoryParams,
-    ThreadSubscription, ThreadUpdateParams,
+    EnvSnapshot, HistoryPage, MessageDispatchParams, MessageSendParams, QueueUpdateParams,
+    ThreadHistoryParams, ThreadSubscription, ThreadUpdateParams,
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::workbench::{ProjectWorktreeRefs, VcsRef, WorkspaceSearchRoot};
@@ -19,9 +19,10 @@ use s1_protocol::workstream::WorkstreamUpdateParams;
 
 use crate::draft::Draft;
 use crate::env::{EnvChange, EnvState};
+use crate::links::LinkChange;
 use crate::outbox::Outbox;
 use crate::side::SideLaunches;
-use crate::thread::{ThreadChange, ThreadState, WithdrawnMessage};
+use crate::thread::{ThreadChange, ThreadState};
 use crate::thread_cache::CachedThread;
 use crate::upload::Held;
 use crate::workspace::{WorktreeOptions, worktree_options};
@@ -96,14 +97,55 @@ impl ClientStore {
         self.threads.get_mut(id).map(|state| &mut state.outbox)
     }
 
-    pub fn withdraw_queued(&mut self, id: &ThreadId, item: &ItemId) -> Option<WithdrawnMessage> {
-        self.threads.get_mut(id)?.withdraw_queued(item)
+    pub fn begin_queue_change(
+        &mut self,
+        update: &QueueUpdateParams,
+        at: Timestamp,
+    ) -> Option<(u64, ThreadChange)> {
+        self.threads
+            .get_mut(&update.thread_id)?
+            .begin_queue_change(update, at)
     }
 
-    pub fn return_queued(&mut self, id: &ThreadId, message: WithdrawnMessage) -> bool {
+    pub fn finish_queue_change(
+        &mut self,
+        id: &ThreadId,
+        ticket: u64,
+        accepted: bool,
+    ) -> Option<ThreadChange> {
         self.threads
+            .get_mut(id)?
+            .finish_queue_change(ticket, accepted)
+    }
+
+    pub fn begin_stop(&mut self, id: &ThreadId, at: Timestamp) -> (Option<TurnId>, FrameChange) {
+        self.env.begin_stop(id);
+        let running = self
+            .threads
             .get_mut(id)
-            .is_some_and(|state| state.return_queued(message))
+            .and_then(|state| state.begin_stop(at));
+        let Some((turn_id, change)) = running else {
+            return (None, FrameChange::of_row(id.clone()));
+        };
+        let change = FrameChange {
+            threads: vec![(id.clone(), change)],
+            ..FrameChange::of_row(id.clone())
+        };
+        (Some(turn_id), change)
+    }
+
+    pub fn undo_stop(&mut self, id: &ThreadId, turn_id: Option<&TurnId>) -> FrameChange {
+        self.env.end_stop(id);
+        let change = turn_id
+            .zip(self.threads.get_mut(id))
+            .and_then(|(turn_id, state)| state.undo_stop(turn_id));
+        FrameChange {
+            threads: change
+                .into_iter()
+                .map(|change| (id.clone(), change))
+                .collect(),
+            ..FrameChange::of_row(id.clone())
+        }
     }
 
     pub fn outboxes(&self) -> impl Iterator<Item = (&ThreadId, &Outbox)> {
@@ -172,6 +214,27 @@ impl ClientStore {
         now: i64,
     ) -> Result<u64, ErrorCode> {
         self.env.begin_workstream_edit(params, now)
+    }
+
+    pub fn see_posts(&mut self, id: &ThreadId) -> bool {
+        self.env.see_posts(id)
+    }
+
+    pub fn unsee_posts(&mut self, id: &ThreadId) {
+        self.env.unsee_posts(id);
+    }
+
+    pub fn begin_link(
+        &mut self,
+        id: &ThreadId,
+        change: LinkChange,
+        now: i64,
+    ) -> Result<u64, ErrorCode> {
+        self.env.begin_link(id, change, now)
+    }
+
+    pub fn finish_link(&mut self, id: &ThreadId, ticket: u64, accepted: bool) {
+        self.env.finish_link(id, ticket, accepted);
     }
 
     pub fn finish_edit(
@@ -262,9 +325,11 @@ impl ClientStore {
         if !summary.status.is_busy() {
             return summary.status;
         }
+        let id = &summary.thread_id;
         self.threads
-            .get(&summary.thread_id)
+            .get(id)
             .and_then(ThreadState::settled_status)
+            .or_else(|| self.env.is_stopping(id).then_some(ThreadStatus::Cancelled))
             .unwrap_or(summary.status)
     }
 
@@ -321,6 +386,8 @@ impl ClientStore {
             .collect();
         let mut env = EnvChange {
             finished_guides,
+            reset_reads: self.env.lost_places(&snapshot),
+            listed: removed.is_none(),
             ..EnvChange::all(Vec::new())
         };
         if let Some(ids) = &removed {
@@ -360,7 +427,12 @@ impl ClientStore {
     }
 
     pub fn restore_env(&mut self, snapshot: EnvSnapshot) -> Option<FrameChange> {
-        (!self.env.hydrated()).then(|| self.reset_env(snapshot))
+        if self.env.hydrated() {
+            return None;
+        }
+        let mut change = self.reset_env(snapshot);
+        change.env.listed = false;
+        Some(change)
     }
 
     pub fn cached_thread(&self, id: &ThreadId) -> Option<CachedThread> {
@@ -369,16 +441,23 @@ impl ClientStore {
 
     pub fn restore_cached(&mut self, cached: CachedThread) -> Option<FrameChange> {
         let id = cached.thread_id.clone();
-        if self
-            .threads
-            .get(&id)
-            .is_some_and(|state| state.last_seq > 0)
-        {
+        if self.threads.get(&id).is_some_and(ThreadState::is_read) {
             return None;
         }
-        let change = self.apply_subscription(id.clone(), cached.into_subscription());
+        let mut change = self.apply_subscription(id.clone(), cached.into_subscription());
+        change.merge(self.leave(&id));
         self.open_timeline(&id);
         Some(change)
+    }
+
+    pub fn leave(&mut self, id: &ThreadId) -> FrameChange {
+        let before = self.status_of(id);
+        if let Some(state) = self.threads.get_mut(id) {
+            state.leave();
+        }
+        let mut change = FrameChange::default();
+        self.note_status(&mut change, id, before);
+        change
     }
 
     pub fn apply_frame(&mut self, frame: &EventFrame) -> FrameChange {
@@ -514,6 +593,7 @@ impl ClientStore {
 mod tests {
     use super::*;
     use crate::outbox::{Delivery, draft_message};
+    use crate::thread_cache::Cached;
     use s1_protocol::RpcError;
     use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, ThreadEvent, TurnTrigger};
     use s1_protocol::ids::TurnId;
@@ -672,6 +752,88 @@ mod tests {
 
     fn status(store: &ClientStore, thread: &ThreadId) -> ThreadStatus {
         store.status(store.env().thread(thread).unwrap())
+    }
+
+    #[test]
+    fn a_stopped_chat_stops_in_the_list_at_once_whether_it_is_open_or_not() {
+        for open in [true, false] {
+            let id = ThreadId::from_raw("thr_1");
+            let mut store = ClientStore::default();
+            store.apply_frame(&upserted(&id, 1, ThreadStatus::Running));
+            if open {
+                store.apply_frame(&turn(&id, 1, None));
+            }
+            let (turn_id, change) = store.begin_stop(&id, 15);
+            assert_eq!(turn_id.is_some(), open);
+            assert_eq!(change.env.threads, std::slice::from_ref(&id));
+            assert_eq!(change.thread(&id).is_some(), open);
+            assert_eq!(status(&store, &id), ThreadStatus::Cancelled);
+            store.apply_frame(&upserted(&id, 2, ThreadStatus::Running));
+            assert_eq!(status(&store, &id), ThreadStatus::Cancelled);
+
+            store.undo_stop(&id, turn_id.as_ref());
+            assert_eq!(status(&store, &id), ThreadStatus::Running);
+
+            store.begin_stop(&id, 16);
+            if open {
+                store.apply_frame(&turn(&id, 2, Some(StopReason::Cancelled)));
+            }
+            store.apply_frame(&upserted(&id, 3, ThreadStatus::Cancelled));
+            store.apply_frame(&upserted(&id, 4, ThreadStatus::Running));
+            assert_eq!(
+                status(&store, &id) == ThreadStatus::Running,
+                !open,
+                "an open chat waits for its own turn"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chat_that_was_left_follows_its_row_until_it_is_open_again() {
+        let id = ThreadId::from_raw("thr_1");
+        let mut store = ClientStore::default();
+        store.apply_frame(&upserted(&id, 1, ThreadStatus::Running));
+        store.apply_frame(&turn(&id, 1, None));
+        let left = store.leave(&id);
+        assert!(left.env.threads.is_empty());
+
+        let (turn_id, _) = store.begin_stop(&id, 15);
+        assert_eq!(turn_id, None, "the turn it knows may be over");
+        assert_eq!(status(&store, &id), ThreadStatus::Cancelled);
+        store.undo_stop(&id, None);
+        assert_eq!(status(&store, &id), ThreadStatus::Running);
+
+        store.apply_subscription(id.clone(), ThreadSubscription::Catchup { from_seq: 1 });
+        store.apply_frame(&turn(&id, 2, Some(StopReason::EndTurn)));
+        assert_eq!(status(&store, &id), ThreadStatus::Completed);
+        let left = store.leave(&id);
+        assert_eq!(left.env.threads, std::slice::from_ref(&id));
+        assert_eq!(status(&store, &id), ThreadStatus::Running);
+    }
+
+    #[test]
+    fn a_stopped_chat_stays_stopped_in_the_list_when_it_is_left() {
+        let id = ThreadId::from_raw("thr_1");
+        let mut store = ClientStore::default();
+        store.apply_frame(&upserted(&id, 1, ThreadStatus::Running));
+        store.apply_frame(&turn(&id, 1, None));
+        assert!(store.begin_stop(&id, 15).0.is_some());
+        assert!(store.leave(&id).env.threads.is_empty());
+        assert_eq!(status(&store, &id), ThreadStatus::Cancelled);
+        store.apply_frame(&upserted(&id, 2, ThreadStatus::Cancelled));
+        store.apply_frame(&upserted(&id, 3, ThreadStatus::Running));
+        assert_eq!(status(&store, &id), ThreadStatus::Running);
+    }
+
+    #[test]
+    fn stopping_an_idle_chat_changes_nothing_in_the_list() {
+        let id = ThreadId::from_raw("thr_1");
+        let mut store = ClientStore::default();
+        store.apply_frame(&upserted(&id, 1, ThreadStatus::Completed));
+        store.begin_stop(&id, 15);
+        assert_eq!(status(&store, &id), ThreadStatus::Completed);
+        store.apply_frame(&upserted(&id, 2, ThreadStatus::Running));
+        assert_eq!(status(&store, &id), ThreadStatus::Running);
     }
 
     #[test]
@@ -1179,7 +1341,8 @@ mod tests {
         assert!(!same.env.thread_list);
         assert!(same.env.threads.is_empty());
         assert!(!same.env.projects && !same.env.agents);
-        assert!(same.env.permissions && same.env.settings && same.env.reset_reads);
+        assert!(same.env.permissions && same.env.settings);
+        assert!(same.env.recheck_reads && !same.env.reset_reads);
         let removed = store.refresh_env(snapshot(5), vec![gone.clone()]);
         assert!(removed.env.thread_list && !removed.env.reset_threads);
         assert_eq!(removed.env.threads, std::slice::from_ref(&gone));

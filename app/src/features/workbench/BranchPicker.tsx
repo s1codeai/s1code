@@ -101,10 +101,14 @@ function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: 
   );
 }
 
-function ActionRow(props: { testID: string; icon?: IconName; label: string }) {
+function ActionRow(props: { testID: string; icon?: IconName; label: string; pending?: boolean }) {
   return (
     <View class={branchRowFrame} testID={props.testID}>
-      <If when={props.icon} else={<View class="w-4 shrink-0" />}>{(name) => <Icon name={name()} size={16} tone="3" />}</If>
+      <If when={props.pending} else={
+        <If when={props.icon} else={<View class="w-4 shrink-0" />}>{(name) => <Icon name={name()} size={16} tone="3" />}</If>
+      }>
+        <Spinner size={16} testID="branch-picker-switching" label={props.label} />
+      </If>
       <Txt lines={1} shrink>{props.label}</Txt>
     </View>
   );
@@ -198,8 +202,8 @@ export function RefPalette(props: RefPaletteProps) {
   };
   const actionRow = (id: string) => {
     if (id === prItem) return <ActionRow testID="branch-picker-pull-request" icon="pull-request" label={t("prThread.open")} />;
-    if (id === createItem) return <ActionRow testID="branch-picker-create" label={createLabel()} />;
-    if (id === moreItem) return <ActionRow testID="branch-picker-more" label={t("branchPicker.more")} />;
+    if (id === createItem) return <ActionRow testID="branch-picker-create" label={createLabel()} pending={selection() === createItem} />;
+    if (id === moreItem) return <ActionRow testID="branch-picker-more" label={t("branchPicker.more")} pending={loadMore.busy()} />;
     return <ActionRow testID="branch-picker-refresh" icon="refresh" label={refreshLabel()} />;
   };
   return (

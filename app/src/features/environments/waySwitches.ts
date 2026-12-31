@@ -71,14 +71,14 @@ const confirmOff = async (env: EnvironmentView, way: Way | undefined) => !way?.r
   action: t("machines.turnOff"),
 });
 
-export function useAim(access: () => HostAccessView | undefined) {
-  const aim = signal<boolean | null>(null);
-  let before: HostAccessView | undefined;
-  watch(computed(access), (view) => { if (view && view !== before) aim.set(null); });
+export function useAim<T = boolean>(source: () => object | null | undefined) {
+  const aim = signal<T | null>(null);
+  let before: object | null | undefined;
+  watch(computed(source), (view) => { if (view && view !== before) aim.set(null); });
   return {
     value: () => aim(),
-    at: (next: boolean) => {
-      before = untracked(access);
+    at: (next: T) => {
+      before = untracked(source);
       aim.set(next);
     },
     miss: () => aim.set(null),

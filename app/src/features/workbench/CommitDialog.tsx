@@ -5,7 +5,7 @@ import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { SkeletonBar, SkeletonRows } from "../../ui/Skeleton";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { tn } from "../../i18n/format";
@@ -77,6 +77,8 @@ function confirmLabel(git: GitActionsState): string {
   return t("git.action.commit");
 }
 
+const SHOWN_FILES = 7;
+
 export function CommitDialog(props: { git: GitActionsState }) {
   const git = props.git;
   const selected = computed(() => new Set(git.selected()));
@@ -133,7 +135,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
             </View>
             <If when={git.dialogInfo()?.canGenerate}>
               <View class={`flex-row justify-end ${cardInset.body}`}>
-                <Button icon="zap" label={t("git.action.generate")} testID="git-commit-generate" disabled={git.busy() || !git.canGenerateMessage()}
+                <Button icon="zap" label={t("git.action.generate")} testID="git-commit-generate" busy={git.generating()} disabled={git.busy() || !git.canGenerateMessage()}
                   onPress={() => void git.generate()} />
               </View>
             </If>
@@ -162,12 +164,17 @@ export function CommitDialog(props: { git: GitActionsState }) {
             <If when={git.fileError()}>
               {(error) => <View class="flex-row items-center gap-2">
                 <Txt grow size="small" tone="warning">{error()}</Txt>
-                <Button label={t("files.retry")} disabled={git.readingFiles()} onPress={() => git.retryFiles()} />
+                <Button label={t("files.retry")} busy={git.readingFiles()} onPress={() => git.retryFiles()} />
               </View>}
+            </If>
+            <If when={git.readingFiles() && !git.files().length && !git.fileError()}>
+              <View class="overflow-hidden" style={{ height: Math.min(SHOWN_FILES, git.expectedFiles()) * 28 }}>
+                <SkeletonRows look="tree" inset={8} count={Math.min(SHOWN_FILES, git.expectedFiles())} testID="git-commit-files-loading" />
+              </View>
             </If>
             <If when={git.files().length > 0}>
               <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-49">
-                <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-px">
+                <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28}>
                   {(file) => (
                     <View class={`min-h-7 gap-2 px-2 ${rowShell}`}>
                       <If when={fileEditable()}>

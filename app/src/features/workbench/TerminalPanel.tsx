@@ -3,7 +3,7 @@ import { outputLinks, WebLinks } from "../thread/WebLinks";
 import { Clipboard, effect, platform, signal, untracked, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
-import { latest } from "../../lib/reactive";
+import { latest, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { terminalFeed, terminalResize, terminalWrite } from "../../store/terminal";
 import { launcherBlocked, reopenTerminal } from "./actions";
@@ -44,8 +44,9 @@ function TerminalItems(props: {
   );
 }
 
-export function TerminalPanel(props: { envId: string; threadId: string; pane: TerminalPane; terminalNumber: number }) {
+export function TerminalPanel(props: { envId: string; threadId: string; pane: TerminalPane; terminalNumber: number; active: boolean }) {
   const exit = signal<Exit | null>(null);
+  const place = signal<{ width: number; height: number } | undefined>(undefined);
   const selection = signal<SelectionRecord | null>(null);
   const picked = signal("");
   const actionSelection = signal<SelectionRecord | null>(null);
@@ -112,12 +113,14 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       actionSelection.set(selection());
     });
   };
+  watch(() => props.active, (active) => { if (!active) resetSelection(); });
   let size: { cols: number; rows: number } | null = null;
+  let running: string | null = null;
   const terminalId = () => props.pane.terminalId;
 
   const urls = signal<string[]>([]);
   let tail = "";
-  const feed = terminalFeed(terminalId, {
+  const feed = terminalFeed(() => props.active ? terminalId() : null, {
     onOutput(data, reset) {
       const text = (reset ? "" : tail) + data;
       const matches = outputLinks(text.slice(-16384));
@@ -128,14 +131,15 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
     onExit: (code) => exit.set({ code }),
     onReset: resetSelection,
     onAttach(id) {
-      exit.set(null);
+      if (id !== running) exit.set(null);
+      running = id;
       if (size) void terminalResize(id, size.cols, size.rows, props.envId);
     },
   }, props.envId);
 
   effect(() => {
     const view = feed.view();
-    if (view && exit() === null) view.focus();
+    if (props.active && view && exit() === null) view.focus();
   });
 
   const send = (data: string) => {
@@ -146,6 +150,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
   };
 
   const resize = (cols: number, rows: number) => {
+    if (!untracked(() => props.active)) return;
     size = { cols, rows };
     const id = terminalId();
     if (id && exit() === null) void terminalResize(id, cols, rows, props.envId);
@@ -191,12 +196,20 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       onContextMenu={web ? ({ position }) => openContextAt(position) : undefined}
       onSelectionChange={({ text, start, dragging }) => select(dragging ? "" : text, start)}
     >
-      <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={feed.ref} onData={send} onResize={resize} />
+      <Terminal label={t("terminal.label")} testID={props.active ? "terminal-view" : undefined} terminalRef={feed.ref} onData={send} onResize={resize} />
     </View>
   );
 
   return (
-    <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background" classList={{ relative: web }}>
+    <View
+      testID={props.active ? "terminal-panel" : undefined}
+      class="flex-col bg-background"
+      classList={{ "min-h-0 min-w-0 flex-1": props.active, relative: web && props.active, "pointer-events-none absolute bottom-0 left-0 opacity-0": !props.active }}
+      style={props.active ? undefined : place()}
+      accessibilityElementsHidden={!props.active}
+      importantForAccessibility={props.active ? "auto" : "no-hide-descendants"}
+      onLayout={({ bounds }) => { if (untracked(() => props.active)) place.set({ width: bounds.size.width, height: bounds.size.height }); }}
+    >
       <WebLinks prefix="terminal" thread={props} urls={urls()} />
       {web ? terminal() : undefined}
       <ContextMenu

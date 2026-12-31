@@ -35,6 +35,13 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub(super) fn returning(&self) -> bool {
+        match self.status.phase {
+            Phase::Connected | Phase::Connecting | Phase::Backoff => true,
+            Phase::Available | Phase::Offline | Phase::Blocked => false,
+        }
+    }
+
     fn interrupted(&self) -> bool {
         self.status.preferences.enabled && self.updates.upgrade().is_none_or(|tx| tx.is_closed())
     }
@@ -374,6 +381,7 @@ async fn reconcile_with(
                 });
                 for id in removed {
                     uninstall(&id);
+                    forget_saved(&id).await;
                 }
             }
             if invalid {
@@ -1003,8 +1011,7 @@ pub async fn forget(id: String) -> ActionResult {
     let retiring = retiring_ssh(&id, None);
     let session = crate::rpc::session(&id).ok();
     let connected = uninstall(&id);
-    crate::thread_cache::forget_environment(&id);
-    crate::env_cache::forget(&id).await;
+    forget_saved(&id).await;
     if let Some(session) = session {
         leave(session).await;
     }
@@ -1046,6 +1053,11 @@ async fn leave(session: Session) {
     {
         eprintln!("Could not withdraw this device's access: {}", error.code);
     }
+}
+
+async fn forget_saved(id: &str) {
+    crate::thread_cache::forget_environment(id);
+    crate::env_cache::forget(id).await;
 }
 
 fn uninstall(id: &str) -> Option<Live> {
@@ -1196,7 +1208,7 @@ fn apply_batch(id: &str, generation: u64, batch: Vec<Update>) -> Option<(FrameCh
             };
             change.merge(next);
         }
-        change.env.reset_reads |= online;
+        change.env.recheck_reads |= online;
         acknowledge_threads(live, &change);
         Some((change, links, online))
     })
@@ -1454,14 +1466,14 @@ mod tests {
     }
 
     #[test]
-    fn reconnecting_without_a_snapshot_drops_cached_reads() {
+    fn reconnecting_without_a_snapshot_checks_cached_reads_again() {
         let id = "rejoined";
         let generation = install(id, ClientStore::default());
         let connect = || apply_batch(id, generation, vec![Update::Link(Link::Online)]).unwrap();
         let (change, _, online) = connect();
-        assert!(online && change.env.reset_reads);
+        assert!(online && change.env.recheck_reads && !change.env.reset_reads);
         let (change, _, online) = connect();
-        assert!(!online && !change.env.reset_reads);
+        assert!(!online && !change.env.recheck_reads);
         STATE.with_borrow_mut(|s| s.slots.remove(id));
     }
 }

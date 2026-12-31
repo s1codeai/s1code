@@ -13,6 +13,8 @@ export type ThreadScope = {
   thread: () => ThreadView | undefined;
   itemIds: () => string[];
   loadError: ThreadFeed["loadError"];
+  loading: ThreadFeed["loading"];
+  retry: ThreadFeed["retry"];
   turns: () => TurnView[];
   steerable: () => boolean;
   queued: () => ItemView[];
@@ -57,6 +59,8 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     thread: feed.thread,
     itemIds: feed.itemIds,
     loadError: feed.loadError,
+    loading: feed.loading,
+    retry: feed.retry,
     turns: feed.turns,
     steerable: computed(() => {
       const thread = feed.thread();

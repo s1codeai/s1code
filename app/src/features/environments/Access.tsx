@@ -26,10 +26,10 @@ import { Glyph } from "../../ui/Glyph";
 import { IconButton } from "../../ui/IconButton";
 import { disclosure } from "../../ui/motion";
 import { Select } from "../../ui/Select";
-import { AddRow, RowEnd, SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { AddRow, RowEnd, SettingGroup, SettingRow } from "../../ui/Setting";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { targetRow } from "../settings/navigation";
 import { prefs } from "../settings/prefs";
 import { Row, SelectRow, settingText, Target } from "../settings/rows";
@@ -40,6 +40,7 @@ import { localEnvironmentAvailable } from "./LocalEnvironment";
 import { CreateLinkDialog, linkClock } from "./PairingInvite";
 import { GrantedScopes, pairingPermissions, PermissionPicker } from "./PairingPermissions";
 import { accessNames } from "./Permissions";
+import { useAim } from "./waySwitches";
 
 const rows = {
   create: settingText("sharing.invite", { aliases: ["sharing.create", "sharing.links"], keywords: ["pair", "qr", "invite", "code", "phone"] }),
@@ -129,13 +130,18 @@ function DeviceRow(props: { envId: string; manage: boolean; device: AccessDevice
     action: t("sharing.remove"),
     destructive: true,
   }, () => refreshed(removeDevice(props.envId, props.device.id)));
+  const aim = useAim<AccessLevel>(() => props.device);
   const choose = (level: AccessLevel) => {
     const choices = props.choices;
     if (!choices) return;
     const presets: Record<AccessLevel, PairingScope[] | undefined> = { standard: choices.standard, readOnly: choices.readOnly, custom: undefined };
     const scopes = presets[level];
-    if (scopes) void reportAsync(refreshed(setDeviceAccess(props.envId, props.device.id, scopes)));
-    else customizing.set(true);
+    if (!scopes) return customizing.set(true);
+    aim.at(level);
+    void reportAsync(refreshed(setDeviceAccess(props.envId, props.device.id, scopes)).then((result) => {
+      if (!result.ok) aim.miss();
+      return result;
+    }));
   };
   return (
     <Row
@@ -162,7 +168,7 @@ function DeviceRow(props: { envId: string; manage: boolean; device: AccessDevice
         </>
       }>
         <Select testID={`sharing-client-level-${props.device.id}`} label={t("sharing.levelOf", { name: deviceName(props.device) })}
-          value={props.device.access} options={levels.map((level) => ({ value: level, label: accessNames[level](), opens: level === "custom" }))} onChange={choose} />
+          value={aim.value() ?? props.device.access} busy={aim.value() !== null} options={levels.map((level) => ({ value: level, label: accessNames[level](), opens: level === "custom" }))} onChange={choose} />
       </If>
       <If when={props.manage && !props.device.current}>
         <RowEnd><IconButton icon="trash" label={t("sharing.removeNamed", { name: deviceName(props.device) })}
@@ -200,11 +206,18 @@ function WaitingRow(props: { envId: string; device: ConnectDeviceView }) {
 }
 
 function JoinRow(props: { envId: string; host: ConnectHostView }) {
+  const aim = useAim<"ask" | "open">(() => props.host);
   return (
     <SelectRow entry={rows.join} testID="sharing-join" disabled={!props.host.canChangePolicy}
-      value={props.host.requireApproval ? "ask" : "open"}
+      value={aim.value() ?? (props.host.requireApproval ? "ask" : "open")} busy={aim.value() !== null}
       options={[{ value: "open", label: t("connect.join.open") }, { value: "ask", label: t("connect.join.ask") }]}
-      save={(choice) => setConnectApproval(props.envId, choice === "ask").then((view) => ({ ok: !view.error, code: view.error }))} />
+      save={(choice) => {
+        aim.at(choice);
+        return setConnectApproval(props.envId, choice === "ask").then((view) => {
+          aim.miss();
+          return { ok: !view.error, code: view.error };
+        });
+      }} />
   );
 }
 
@@ -215,10 +228,8 @@ export function useHostAccess(env: () => EnvironmentView) {
     envId: envId(), revision: accessRevision(), manage: env().permissions?.accessWrite,
   }, (request) => hostAccess(request.envId));
   const current = () => readable() ? access() : undefined;
-  return {
-    view: bridged(current, () => restartingHere(envId()) || (readable() && !current())),
-    loading: access.loading,
-  };
+  const view = bridged(current, () => restartingHere(envId()) || (readable() && !current()));
+  return { view, loading: access.loading, waiting: () => access.loading() && !view() };
 }
 
 export type HostAccess = ReturnType<typeof useHostAccess>;
@@ -258,20 +269,19 @@ export function DeviceAccess(props: { env: EnvironmentView; access: HostAccess }
   const refused = () => current()?.error;
   const denied = () => !allows(props.env, "accessRead") || !!refused();
   const fromBrowser = () => local() && !localEnvironmentAvailable() && refused() === "localOwnerRequired";
-  const checking = () => props.access.loading() && !current();
   const granted = () => (
     <If when={!denied()} else={
       <SettingRow title={fromBrowser() || !refused() ? t("machines.noAccess") : failureText(refused())}
         description={fromBrowser() ? t("sharing.manageOnHost") : t("sharing.noAccessHint")} testID="sharing-no-access" />
     }>
-      <If when={checking()}><SettingBlock><SkeletonBar class="h-2 w-36" /></SettingBlock></If>
+      <If when={props.access.waiting()}><SkeletonRows look="setting" count={2} label={rows.clients.label()} testID="sharing-clients-loading" /></If>
       <Each of={devices()} key={(device) => device.id}>
         {(device) => <DeviceRow envId={envId()} manage={manage()} device={device()} choices={current()?.pairing} />}
       </Each>
       <Each of={links()} key={(link) => link.id}>
         {(link) => <LinkRow envId={envId()} manage={manage()} link={link()} now={now()} />}
       </Each>
-      <If when={canInvite() && (manage() || checking())}>
+      <If when={canInvite() && (manage() || props.access.waiting())}>
         <Target entry={rows.create}><AddRow label={rows.create.label()} disabled={!manage()} onPress={invite} testID="sharing-create" /></Target>
       </If>
       <If when={manage() && devices().filter((device) => !device.current).length + links().length > 1}>

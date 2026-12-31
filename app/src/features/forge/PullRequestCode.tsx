@@ -1,8 +1,10 @@
 import { computed, resource, signal, View, type JSX, type KeyEvent } from "nsh";
 import { t } from "nsh/i18n";
-import { task, watch } from "../../lib/reactive";
+import { sustained, task, watch } from "../../lib/reactive";
+import { nothingSaved, snapshotResource } from "../../lib/snapshot";
 import { loadPullRequestDiff, loadPullRequestFilesViewed, pullRequestSetFilesViewed } from "../../store/forge";
 import type { WorkspaceSubject } from "../../store/assets";
+import { isOnline } from "../../store/session";
 import type { FileViewedState, PullRequestFileView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
@@ -14,7 +16,7 @@ import { fieldFocus, insetCard, textFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 import { diffPrefs } from "../../shared/diffPrefs";
-import { DiffFileList, fileSelectionRecord, keepUnchanged, patchFiles, startsClosed, useDiffFiles, type DiffNote, type FileSelection, type PaneFile } from "../workbench/DiffFiles";
+import { DiffFileList, DiffSkeleton, fileSelectionRecord, keepUnchanged, patchFiles, startsClosed, useDiffFiles, type DiffNote, type FileSelection, type PaneFile } from "../workbench/DiffFiles";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "../workbench/DiffOptions";
 import { ChangedFileItems } from "../workbench/FileItems";
 import { SelectionMenu } from "../workbench/SelectionMenu";
@@ -41,6 +43,8 @@ type CodeProps = {
   head?: string; canResolve?: boolean; jump?: GuideJump; onOpen: (path: string) => void;
   subject: (path: string) => WorkspaceSubject | undefined;
 };
+
+const VIEWED_WAIT_MS = 400;
 
 function useViewed(props: CodeProps, paths: () => string[]) {
   const target = computed(() => {
@@ -71,7 +75,11 @@ function useViewed(props: CodeProps, paths: () => string[]) {
       data.refetch();
     }
   });
-  return { data, state, change };
+  const waited = sustained(() => data.state() === "pending", VIEWED_WAIT_MS);
+  const late = computed<boolean>((before: boolean | undefined) => before || waited());
+  const ready = () => data.state() !== "pending" || late();
+  const folded = (path: string) => (local().get(path) ?? (late() ? undefined : server().get(path))) === "viewed";
+  return { data, state, change, ready, folded };
 }
 
 export function PullRequestCode(props: CodeProps) {
@@ -79,11 +87,8 @@ export function PullRequestCode(props: CodeProps) {
   const scope = signal<string | null>(null);
   const commits = computed(() => (props.review.activityValue()?.commits ?? []).slice()
     .sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt)));
-  const scoped = resource(computed(() => {
+  const scoped = snapshotResource(scope, nothingSaved, async (commit) => {
     const target = props.review.target();
-    const commit = scope();
-    return commit ? { target, commit } : null;
-  }), async ({ target, commit }, info) => {
     const files: PullRequestFileView[] = [];
     const seen = new Set<string>();
     let cursor: string | undefined;
@@ -95,12 +100,14 @@ export function PullRequestCode(props: CodeProps) {
       cursor = value.nextCursor ?? undefined;
       if (cursor && seen.has(cursor)) throw new Error("Repeated commit diff cursor");
       if (cursor) seen.add(cursor);
-    } while (cursor && !info.signal.aborted);
-    return { commit, files };
-  });
-  const scopedPatch = () => {
-    const value = scoped();
-    return value && value.commit === scope() && !scoped.error() ? value.files.map(commitPatch).join("") : "";
+    } while (cursor && commit === scope());
+    return files;
+  }, { online: () => isOnline(props.envId) });
+  const scopedPatch = () => (scoped() ?? []).map(commitPatch).join("");
+  const note = () => {
+    const unread = scope() !== null && scoped() === undefined;
+    if (unread && !isOnline(props.envId)) return t("pr.offline");
+    return unread || !viewed.ready() ? undefined : t("pr.noChanges");
   };
   const jump = () => scope() ? undefined : props.jump;
   const allFiles = computed<PaneFile[]>((last: PaneFile[] | undefined) => scope() ? keepUnchanged(patchFiles(scopedPatch()), last) : props.files);
@@ -117,7 +124,7 @@ export function PullRequestCode(props: CodeProps) {
   const view = useDiffFiles(files, {
     place: () => JSON.stringify(["pr", props.review.scope(), scope()]),
     closed: (file, index) => folds().paths.get(file.path) ?? folds().all
-      ?? (viewed.state(file.path) === "viewed" || startsClosed(file, index, files().length)),
+      ?? (viewed.folded(file.path) || startsClosed(file, index, files().length)),
     set: setFold,
   });
   const located = computed(() => {
@@ -217,7 +224,7 @@ export function PullRequestCode(props: CodeProps) {
     </View>
   </If>;
   const narrow = () => props.width < widePane;
-  const { mode, commands: layout } = diffLayout(narrow, () => false);
+  const { mode, commands: layout } = diffLayout(narrow);
   const { items, tree: treeCommand, panel: treePanel } = diffOptions({
     narrow, empty: () => !files().length, allClosed: view.allClosed, closeAll: (all) => folds.set({ all, paths: new Map() }),
   });
@@ -254,11 +261,15 @@ export function PullRequestCode(props: CodeProps) {
         </Txt>
       </View>}
     </If>
-    <If when={files().length} else={<PanelNote centered text={scoped.loading() ? t("pr.loading") : t("pr.noChanges")}>
-      <If when={scope() && scoped.error()}>
-        <View class="pt-2"><Button size="small" variant="outline" label={t("forge.retry")} onPress={() => scoped.refetch()} /></View>
+    <If when={viewed.ready() && files().length} else={
+      <If when={scoped.error()} else={
+        <If when={note()} else={<DiffSkeleton count={5} />}>{(text) => <PanelNote centered text={text()} />}</If>
+      }>
+        <PanelNote centered text={t("pr.loadFailed")} testID="pr-commit-failed">
+          <View class="pt-2"><Button size="small" variant="outline" label={t("forge.retry")} busy={scoped.loading()} testID="pr-commit-retry" onPress={scoped.refetch} /></View>
+        </PanelNote>
       </If>
-    </PanelNote>}>
+    }>
       <DiffFileList testID="pr-changes" state={view} split={mode() === "split"} wrap={diffPrefs().wrapLines} ignoreWhitespace={diffPrefs().ignoreWhitespace}
         colorScheme={diffPrefs().colorScheme} selection={anchor()} bottomInset={props.bottomInset}
         onSelection={(range) => { if (canComment()) anchor.set(range); }} addLabel={canComment() ? t("review.addLineComment") : undefined}

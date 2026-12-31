@@ -6,6 +6,7 @@ import { isOnline } from "../../store/session";
 import type { ForgeEntryView, PullRequestChecksState } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { markHover, type Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { failureMessage } from "./failures";
@@ -29,8 +30,8 @@ export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChe
 
 function RowChecks(props: { row: ForgeEntryView; label: string; first: Parameters<typeof Button>[0]["buttonRef"] }) {
   const online = () => isOnline(props.row.target.envId);
-  const source = computed(() => online() ? JSON.stringify([props.row.target, "checks", props.row.headSha, props.row.updatedAt]) : null);
-  const data = snapshotResource(source, recentPullRequest, (key) => loadForgePullRequest(props.row.target, "checks", undefined, key));
+  const source = computed(() => JSON.stringify([props.row.target, "checks", props.row.headSha, props.row.updatedAt]));
+  const data = snapshotResource(source, recentPullRequest, (key) => loadForgePullRequest(props.row.target, "checks", undefined, key), { online });
   usePanelPolling({ enabled: () => online() && props.row.pullRequestState === "open", waiting: () => awaitsChecks(data()?.panel ?? undefined), loading: data.loading,
     read: () => data.refetch() });
   const summary = () => {
@@ -39,22 +40,26 @@ function RowChecks(props: { row: ForgeEntryView; label: string; first: Parameter
     if (checks.length && checks.every(({ status }) => status === "success")) return t("forge.checksPassed");
     return checksSummary(checks);
   };
-  const unavailable = () => {
+  const problem = () => {
     if (!online()) return t("pr.offline");
-    if (data.loading()) return t("forge.loadingChecks");
+    if (data.error()) return t("pr.loadFailed");
     const result = data();
-    return result ? failureMessage(result, props.row.target) : t("pr.loadFailed");
+    return result ? failureMessage(result, props.row.target) : undefined;
   };
   return <View class="gap-1 p-3">
     <Txt weight="medium">{summary()}</Txt>
-    <If when={data()?.panel} else={
-      <View class="gap-1">
-        <Txt tone="3" size="small">{unavailable()}</Txt>
-        <If when={online() && !data.loading()}><Button buttonRef={props.first} label={t("forge.retry")} onPress={() => data.refetch()} /></If>
-      </View>
-    }>
-      {(panel) => <CheckRows panel={panel()}
-        onFixCheck={panel().headSha && online() ? (check) => repairPullRequest(props.row.target, props.row.url, panel(), { check }) : undefined} />}
-    </If>
+    <View class="min-h-27">
+      <If when={data()?.panel} else={
+        <If when={problem()} else={<SkeletonRows look="line" count={4} label={t("forge.loadingChecks")} testID="forge-checks-loading" />}>
+          {(text) => <View class="items-start gap-1">
+            <Txt tone="3" size="small">{text()}</Txt>
+            <If when={online()}><Button buttonRef={props.first} label={t("forge.retry")} busy={data.loading()} onPress={() => data.refetch()} /></If>
+          </View>}
+        </If>
+      }>
+        {(panel) => <CheckRows panel={panel()}
+          onFixCheck={panel().headSha && online() ? (check) => repairPullRequest(props.row.target, props.row.url, panel(), { check }) : undefined} />}
+      </If>
+    </View>
   </View>;
 }

@@ -26,7 +26,7 @@ export function PanelBar(props: { lead?: PanelLead; height?: RowHeight; children
 
 export function PanelNote(props: { text: string; testID?: string; centered?: boolean; children?: JSX.Element }) {
   return (
-    <View class={props.centered ? "items-center p-6" : "p-4"}>
+    <View class={props.centered ? "items-center gap-3 p-6" : "gap-2 p-4"}>
       <Txt size="small" tone="3" testID={props.testID}>
         {props.text}
       </Txt>

@@ -291,7 +291,7 @@ export function MachineMap(props: {
     const scale = Math.max(0.9, view().zoom);
     camera.set({ zoom: scale, x: inner() / 2 - (edge() + right()) * scale / 2, y: height() / 2 - box.y * scale });
   };
-  watch(hit, (id) => { if (id) center(id); else fit(); });
+  watch(computed(hit), (id) => { if (id) center(id); else fit(); });
   const jump = (by: number) => {
     if (!matches().length) return;
     index.update((value) => (value + by) % matches().length);
@@ -362,7 +362,7 @@ export function MachineMap(props: {
   };
   const clearPicked = () => marked.set(new Set());
   watch(drawn, () => { drag.cancel(); stopPan(); fit(); hovering.set(null); });
-  watch(() => props.selected, () => picked.set(null));
+  watch(computed(() => props.selected), () => picked.set(null));
   watch(computed(() => items().map((item) => item.id).join("\n")), () => {
     const id = hit();
     if (id) center(id);

@@ -1,4 +1,4 @@
-import { cleanup, context, platform, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
+import { cleanup, context, platform, Scroll, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
@@ -14,8 +14,10 @@ import { hoverWidth, isNarrow, menuWidths, popupMargin } from "./layout";
 import { covered, levelOf, LevelContext, menuLevel, menuRow, type Level, type MenuRow, type Rule } from "./menuLevel";
 import { besideIcon, control, corner, RowControls, rowSlot, type ControlSize } from "./control";
 import { CapsuleControls, classes, controlCorner, fieldFrame, focusRing, floating, InPopover, pressScale, rowHeld, sheetPress } from "./styles";
-import { popupFade, popupStart } from "./motion";
+import { popupFade, popupStart, Spinner } from "./motion";
 import { AroundMenu, keepRowLit } from "./RowHold";
+import { scrollbarTheme } from "./scrollbar";
+import { SkeletonRows } from "./Skeleton";
 import { ClipText, Tip } from "./Tip";
 import { LineMark, Txt } from "./Txt";
 import { Widest } from "./Widest";
@@ -241,6 +243,7 @@ export type MenuTriggerProps = {
   detailTestID?: string;
   detailIcon?: { name: IconName; label: string; testID?: string };
   hideChevron?: boolean;
+  busy?: boolean;
   testID?: string;
   truncate?: boolean;
   bare?: boolean;
@@ -320,7 +323,11 @@ export function MenuTrigger(props: MenuTriggerProps) {
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true, "gap-1": picker() && height() === 24, "gap-1.5": picker() && height() === 28 }}
     >
       <If when={reason()} else={
-        <If when={props.icon}>{(name) => <Icon name={name()} size={iconSize()} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
+        <If when={props.busy} else={
+          <If when={props.icon}>{(name) => <Icon name={name()} size={iconSize()} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
+        }>
+          <Spinner size={iconSize()} tone="3" />
+        </If>
       }>
         <Icon name="alert-circle" size={iconSize()} tone="destructive" />
       </If>
@@ -424,6 +431,7 @@ type RowProps = {
   path?: string;
   hint?: string;
   disabled?: boolean;
+  busy?: boolean;
   testID?: string;
   onSelect?: () => void;
   compact?: boolean;
@@ -480,8 +488,8 @@ function ItemBody(props: LevelRowProps & { probe: boolean; onClip: (clipped: boo
         <If when={props.description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
         <If when={props.path}>{(path) => <Txt size="small" tone="3" lines={1} middle>{path()}</Txt>}</If>
       </View>
-      <If when={props.trailing}>
-        <View class="shrink-0 flex-row items-center gap-1.5 self-center pl-2">{props.trailing}</View>
+      <If when={props.busy || props.trailing}>
+        <View class="shrink-0 flex-row items-center gap-1.5 self-center pl-2"><If when={props.busy} else={props.trailing}><Spinner /></If></View>
       </If>
       <If when={checkable() || (props.trailing !== undefined && checks() > 0)}>
         <View class="w-4 shrink-0 items-center justify-center self-center">
@@ -538,6 +546,7 @@ function LevelRow(props: LevelRowProps) {
       closeOnSelect={props.closeOnSelect ?? props.role !== "menuitemcheckbox"}
       onSelect={() => {
         noteInput();
+        if (props.busy) return;
         const slot = menu.failure();
         if (slot) pressing(slot, () => props.onSelect?.());
         else props.onSelect?.();
@@ -601,6 +610,18 @@ export function MenuNote(props: { text: string; tone?: "3" | "warning"; leading?
       </Txt>
       <If when={props.detail}>{(detail) => <Txt size="small" tone="warning" shrink lines={1}>{detail()}</Txt>}</If>
     </View>
+  );
+}
+
+export function MenuList(props: { waiting: boolean; label?: string; testID?: string; children: JSX.Element }) {
+  const held = untracked(() => props.waiting);
+  return (
+    <Scroll scrollbar={scrollbarTheme} smoothWheel class={held ? "h-56" : "max-h-56"} contentClass="gap-0.5" testID={props.testID}>
+      {props.children}
+      <If when={props.waiting}>
+        <SkeletonRows look="menu" icon={false} label={props.label} testID={props.testID ? `${props.testID}-loading` : undefined} />
+      </If>
+    </Scroll>
   );
 }
 

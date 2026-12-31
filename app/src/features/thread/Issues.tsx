@@ -1,14 +1,15 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { report } from "../../shared/feedback";
 import { openIssue, openWorkbench } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { canManageLinks, threadOf } from "../../store/session";
-import { linkIssue, unlinkIssue } from "../../store/threads";
-import type { IssueFailure, ThreadIssueView, ThreadRef, ThreadView } from "../../store/types";
+import { linkIssue } from "../../store/threads";
+import type { IssueFailure, ThreadRef, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { Dialog } from "../../ui/Dialog";
+import { failureSlot } from "../../ui/failure";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -17,6 +18,7 @@ import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { issueThing, LinkMenu } from "../forge/LinkItems";
+import { unlinkIssueWithUndo } from "./unlink";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -66,26 +68,26 @@ function ManageIssues(props: { thread: ThreadView }) {
     const reason = error();
     return errorStatus(reason ? issueError(reason) : null);
   };
+  const slot = failureSlot();
   const writable = () => canManageLinks(props.thread);
-  const update = task(async (issue?: ThreadIssueView) => {
-    const value = url().trim();
-    if (!writable() || (!issue && !value)) return;
+  const canLink = () => writable() && url().trim() !== "";
+  const link = async () => {
+    if (!canLink()) return;
+    const typed = url().trim();
+    url.set("");
     error.set(null);
-    try {
-      const result = issue ? await unlinkIssue(props.thread, issue) : await linkIssue(props.thread, value);
-      error.set(result.error ?? null);
-      if (!result.error && !issue) url.set("");
-    } catch {
-      error.set("failed");
-    }
-  });
+    const { error: refused } = await linkIssue(props.thread, typed).catch(() => ({ error: "failed" as const }));
+    if (!refused) return;
+    if (!slot.live()) return report({ ok: false }, () => issueError(refused), null);
+    if (!url()) url.set(typed);
+    error.set(refused);
+  };
   return (
     <Dialog open title={t("issue.manage")} dismissLabel={t("common.done")} testID="thread-issue-dialog"
       onOpenChange={(open) => { if (!open) target.set(null); }}
-      onSubmit={() => void update()}
+      onSubmit={() => void link()}
       actions={
-        <Button variant="solid" label={t("issue.link")} testID="thread-issue-link" keys="enter"
-          busy={update.busy()} disabled={!writable() || update.busy() || !url().trim()} onPress={() => void update()} />
+        <Button variant="solid" label={t("issue.link")} testID="thread-issue-link" keys="enter" disabled={!canLink()} onPress={() => void link()} />
       }>
       <If when={props.thread.issues.length > 0}>
         <View class="-mx-2">
@@ -103,8 +105,7 @@ function ManageIssues(props: { thread: ThreadView }) {
               </View>
             </Pressable>
             <ControlRow height={28} spacing="mixed">
-              <Button label={t("issue.unlink")} disabled={!writable() || update.busy()} testID="thread-issue-unlink"
-                onPress={() => void update(issue())} />
+              <Button label={t("issue.unlink")} disabled={!writable()} testID="thread-issue-unlink" onPress={() => void unlinkIssueWithUndo(props.thread, issue())} />
             </ControlRow>
           </View>
         )}
@@ -114,7 +115,7 @@ function ManageIssues(props: { thread: ThreadView }) {
       <View class="min-w-0 gap-1">
         <View class="min-w-0 flex-row">
           <TextField value={url()} testID="thread-issue-url" label={t("issue.url")} placeholder={t("issue.url")} width="full" autoFocus
-            disabled={!writable() || update.busy()} submitOnly onEdit={url.set} onCommit={() => void update()} />
+            disabled={!writable()} submitOnly onEdit={url.set} onCommit={() => void link()} />
         </View>
         <StatusLine reserve status={errorText()} multiline={isNarrow()} />
       </View>

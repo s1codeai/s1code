@@ -257,25 +257,12 @@ impl RenameAccess {
         }
     }
 
-    pub async fn rename(
-        self,
-        name: String,
-        write: impl AsyncFnOnce(
-            s1_protocol::settings::SettingsUpdateParams,
-        )
-            -> Result<s1_protocol::settings::Settings, s1_protocol::RpcError>,
-    ) -> Result<s1_protocol::settings::Settings, s1_protocol::RpcError> {
+    pub fn allowed(self) -> Result<(), ErrorCode> {
         match self {
-            Self::Allowed => {
-                write(s1_protocol::settings::SettingsUpdateParams {
-                    environment_name: Some(name),
-                    ..Default::default()
-                })
-                .await
-            }
-            Self::NotConnected => Err(ErrorCode::Disconnected.into()),
-            Self::HostTooOld => Err(ErrorCode::UnknownOp.into()),
-            Self::NoSettingsWrite => Err(ErrorCode::InsufficientScope.into()),
+            Self::Allowed => Ok(()),
+            Self::NotConnected => Err(ErrorCode::Disconnected),
+            Self::HostTooOld => Err(ErrorCode::UnknownOp),
+            Self::NoSettingsWrite => Err(ErrorCode::InsufficientScope),
         }
     }
 }
@@ -3421,25 +3408,22 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn renaming_on_an_old_host_or_without_authority_never_writes_settings() {
+    #[test]
+    fn a_machine_is_renamed_only_on_a_new_host_with_authority() {
         let old: s1_protocol::ops::HelloResult = serde_json::from_value(serde_json::json!({
             "daemon_name": "Old host", "daemon_version":"0", "version": PROTOCOL_VERSION
         }))
         .unwrap();
         for (access, expected) in [
-            (RenameAccess::connected(&old), ErrorCode::UnknownOp),
-            (RenameAccess::NoSettingsWrite, ErrorCode::InsufficientScope),
-            (RenameAccess::NotConnected, ErrorCode::Disconnected),
+            (RenameAccess::connected(&old), Err(ErrorCode::UnknownOp)),
+            (
+                RenameAccess::NoSettingsWrite,
+                Err(ErrorCode::InsufficientScope),
+            ),
+            (RenameAccess::NotConnected, Err(ErrorCode::Disconnected)),
+            (RenameAccess::Allowed, Ok(())),
         ] {
-            assert_eq!(
-                access
-                    .rename("New name".into(), async |_| panic!("sent a blocked rename"))
-                    .await
-                    .unwrap_err()
-                    .code,
-                expected
-            );
+            assert_eq!(access.allowed(), expected);
         }
     }
 

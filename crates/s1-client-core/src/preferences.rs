@@ -4,17 +4,19 @@ use s1_protocol::ops::{EditReceipt, ProjectUpdateParams};
 use s1_protocol::settings::{Settings, SettingsUpdateParams};
 
 pub(crate) trait Patch<T>: Clone {
-    fn apply(&self, value: &mut T);
+    fn on(&self, value: &T) -> Option<T>;
 }
 
 impl Patch<Settings> for SettingsUpdateParams {
-    fn apply(&self, value: &mut Settings) {
-        value.apply_preferences(self.clone());
+    fn on(&self, value: &Settings) -> Option<Settings> {
+        let mut next = value.clone();
+        next.apply(self.clone()).is_ok().then_some(next)
     }
 }
 
 impl Patch<ProjectSummary> for ProjectUpdateParams {
-    fn apply(&self, value: &mut ProjectSummary) {
+    fn on(&self, value: &ProjectSummary) -> Option<ProjectSummary> {
+        let mut value = value.clone();
         if let Some(name) = &self.name {
             value.name = name.trim().to_owned();
         }
@@ -27,6 +29,7 @@ impl Patch<ProjectSummary> for ProjectUpdateParams {
         if let Some(folders) = &self.tracked_folders {
             value.tracked_folders.clone_from(folders);
         }
+        Some(value)
     }
 }
 
@@ -59,6 +62,10 @@ impl<T: Clone + PartialEq, P: Patch<T>> Preview<T, P> {
         }
     }
 
+    pub(crate) fn confirmed(&self) -> &T {
+        &self.confirmed
+    }
+
     pub(crate) fn shown(&self) -> &T {
         self.preview.as_deref().unwrap_or(&self.confirmed)
     }
@@ -67,11 +74,9 @@ impl<T: Clone + PartialEq, P: Patch<T>> Preview<T, P> {
         if self.pending.len() >= 32 {
             return Err(ErrorCode::ServerBusy);
         }
-        let mut next = self.shown().clone();
-        patch.apply(&mut next);
-        if &next == self.shown() {
+        let Some(next) = patch.on(self.shown()).filter(|next| next != self.shown()) else {
             return Ok(false);
-        }
+        };
         self.pending.push(Pending {
             ticket,
             patch: patch.clone(),
@@ -85,6 +90,15 @@ impl<T: Clone + PartialEq, P: Patch<T>> Preview<T, P> {
     pub(crate) fn abandon(&mut self) {
         self.pending.clear();
         self.preview = None;
+    }
+
+    pub(crate) fn onto(mut self, fresh: Self) -> Self {
+        self.pending.retain(|edit| edit.until.is_none());
+        for edit in &mut self.pending {
+            edit.started = fresh.seq;
+        }
+        self.received(fresh.seq, fresh.confirmed);
+        self
     }
 
     pub(crate) fn received(&mut self, seq: u64, value: T) -> bool {
@@ -129,7 +143,7 @@ impl<T: Clone + PartialEq, P: Patch<T>> Preview<T, P> {
         if !self.pending.is_empty() {
             let mut next = self.confirmed.clone();
             for edit in &self.pending {
-                edit.patch.apply(&mut next);
+                next = edit.patch.on(&next).unwrap_or(next);
             }
             self.preview = Some(Box::new(next));
         }
@@ -171,7 +185,7 @@ mod tests {
             assert!(state.received(1, other.clone()));
             assert!(starred(&state));
             assert!(state.shown().ghq_clone_layout);
-            other.apply_preferences(favorite(true));
+            other.apply(favorite(true)).unwrap();
             assert!(!state.received(2, other));
             if !early {
                 assert!(!state.finish(1, reply()));
@@ -187,7 +201,7 @@ mod tests {
     fn an_older_host_can_reply_in_full_without_overwriting_a_newer_event() {
         let mut state = Preferences::default();
         let mut applied = Settings::default();
-        applied.apply_preferences(favorite(true));
+        applied.apply(favorite(true)).unwrap();
         state.begin(1, &favorite(true)).unwrap();
         assert!(!state.finish(1, Some(SettingsReceipt::Legacy(Box::new(applied)))));
         assert!(starred(&state));
@@ -196,7 +210,7 @@ mod tests {
             ghq_clone_layout: true,
             ..Settings::default()
         };
-        other.apply_preferences(favorite(true));
+        other.apply(favorite(true)).unwrap();
         state.received(2, other);
         state.finish(2, Some(SettingsReceipt::Legacy(Box::default())));
         assert!(state.shown().ghq_clone_layout);
@@ -214,11 +228,167 @@ mod tests {
         state.begin(3, &favorite(false)).unwrap();
         state.finish(3, Some(SettingsReceipt::Applied { applied_seq: 3 }));
         let mut old = Settings::default();
-        old.apply_preferences(favorite(true));
+        old.apply(favorite(true)).unwrap();
         state.received(2, old);
         assert!(!starred(&state));
         state.received(3, Settings::default());
         assert!(!state.finish(1, Some(SettingsReceipt::Applied { applied_seq: 2 })));
         assert!(!starred(&state));
+    }
+
+    #[test]
+    fn every_setting_shows_at_once_and_returns_when_it_is_refused() {
+        let confirmed: Settings = serde_json::from_value(json!({
+            "browser": {"profiles": [{"id": "work", "name": "Work"}], "source": "automatic"},
+            "provider_instances": {
+                "codex-work": {"driver": "codex", "display_name": "Work"},
+                "claude": {"driver": "claude", "environment": {"KEY": "old"}}
+            },
+            "worktrees_directory": "/old"
+        }))
+        .unwrap();
+        let provider = |patch: serde_json::Value| {
+            json!({"provider_instance_mutation": {
+                "operation": "patch", "instance_id": "codex-work", "driver": "codex", "patch": patch
+            }})
+        };
+        for (patch, field, shown) in [
+            (
+                json!({"browser": {"kind": "zoom", "zoom": 125}}),
+                "/browser/zoom",
+                json!(125),
+            ),
+            (
+                json!({"browser": {"kind": "remove_profile", "id": "work"}}),
+                "/browser/profiles",
+                json!(null),
+            ),
+            (
+                json!({"environment_name": " Studio "}),
+                "/environment_name",
+                json!("Studio"),
+            ),
+            (
+                json!({"usage_price_overrides": {" fast ": {"input": 1, "output": 2}}}),
+                "/usage_price_overrides/fast/input",
+                json!(1),
+            ),
+            (
+                provider(json!({"enabled": false})),
+                "/provider_instances/codex-work/enabled",
+                json!(false),
+            ),
+            (
+                provider(json!({"config": {"binary_path": " /opt/codex "}})),
+                "/provider_instances/codex-work/config/binary_path",
+                json!("/opt/codex"),
+            ),
+            (
+                json!({"provider_instance_mutation": {"operation": "patch", "instance_id": "claude",
+                    "driver": "claude", "patch": {"environment": {"KEY": "new"}}}}),
+                "/provider_instances/claude/environment/KEY",
+                json!("new"),
+            ),
+            (
+                json!({"provider_instance_mutation": {"operation": "patch", "instance_id": "codex",
+                    "driver": "codex", "patch": {"enabled": false}}}),
+                "/provider_instances/codex/enabled",
+                json!(false),
+            ),
+            (
+                json!({"provider_instance_mutation": {"operation": "remove", "instance_id": "codex-work"}}),
+                "/provider_instances/codex-work",
+                json!(null),
+            ),
+            (
+                json!({"add_project_base_directory": " ~/code "}),
+                "/add_project_base_directory",
+                json!("~/code"),
+            ),
+            (
+                json!({"branch_naming": {"mode": "custom", "prefix": " me "}}),
+                "/branch_name_prefix",
+                json!("me"),
+            ),
+            (
+                json!({"worktrees_directory": "/new"}),
+                "/worktrees_directory",
+                json!("/new"),
+            ),
+            (
+                json!({"worktree_cleanup": {"auto": false, "cache_after_days": 3}}),
+                "/worktree_cleanup/cache_after_days",
+                json!(3),
+            ),
+        ] {
+            let patch: SettingsUpdateParams = serde_json::from_value(patch).unwrap();
+            let mut state = Preferences::new(confirmed.clone(), 1);
+            let read = |state: &Preferences| {
+                let value = serde_json::to_value(state.shown()).unwrap();
+                value.pointer(field).cloned().unwrap_or_default()
+            };
+            let before = read(&state);
+            assert_ne!(before, shown, "{field}");
+            assert!(state.begin(1, &patch).unwrap(), "{field}");
+            assert_eq!(read(&state), shown, "{field}");
+            assert!(state.finish(1, None), "{field}");
+            assert_eq!(read(&state), before, "{field}");
+        }
+    }
+
+    #[test]
+    fn a_setting_the_host_would_refuse_is_not_shown_first() {
+        for patch in [
+            json!({"browser": {"kind": "zoom", "zoom": 7}}),
+            json!({"browser": {"kind": "add_profile", "name": "Work"}}),
+            json!({"environment_name": "n".repeat(65)}),
+            json!({"add_project_base_directory": "a\0b"}),
+            json!({"worktree_cleanup": {"cache_after_days": 0}}),
+            json!({"provider_instance_mutation": {"operation": "remove", "instance_id": "nobody"}}),
+        ] {
+            let patch: SettingsUpdateParams = serde_json::from_value(patch).unwrap();
+            let mut state = Preferences::default();
+            assert_eq!(state.begin(1, &patch), Ok(false));
+            assert_eq!(state.shown(), &Settings::default());
+        }
+    }
+
+    #[test]
+    fn two_quick_cleanup_edits_keep_each_other() {
+        let mut state = Preferences::default();
+        let edit = |rules| SettingsUpdateParams {
+            worktree_cleanup: Some(rules),
+            ..Default::default()
+        };
+        let mut rules = state.shown().worktree_cleanup.clone();
+        rules.auto = false;
+        state.begin(1, &edit(rules)).unwrap();
+        let mut rules = state.shown().worktree_cleanup.clone();
+        rules.storage_budget_gb = Some(40);
+        state.begin(2, &edit(rules)).unwrap();
+        let shown = &state.shown().worktree_cleanup;
+        assert_eq!((shown.auto, shown.storage_budget_gb), (false, Some(40)));
+    }
+
+    #[test]
+    fn an_edit_on_its_way_survives_a_fresh_copy_and_an_accepted_one_does_not_outlive_it() {
+        let mut state = Preferences::new(Settings::default(), 8);
+        state.begin(1, &favorite(true)).unwrap();
+        state.finish(1, Some(SettingsReceipt::Applied { applied_seq: 9 }));
+        let naming = SettingsUpdateParams {
+            ghq_clone_layout: Some(true),
+            ..Default::default()
+        };
+        state.begin(2, &naming).unwrap();
+        let mut state = state.onto(Preferences::new(Settings::default(), 2));
+        assert!(!starred(&state));
+        assert!(state.shown().ghq_clone_layout);
+        state.finish(2, Some(SettingsReceipt::Applied { applied_seq: 3 }));
+        let kept = Settings {
+            ghq_clone_layout: true,
+            ..Settings::default()
+        };
+        assert!(!state.received(3, kept));
+        assert!(state.pending.is_empty());
     }
 }

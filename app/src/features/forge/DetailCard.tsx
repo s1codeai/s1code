@@ -8,9 +8,12 @@ import { Icon } from "../../ui/Icon";
 import { MicroButton } from "../../ui/IconButton";
 import { Chevron, Pop, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
+import { Skeleton, SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { cardFrame, cardRow, cardRowFlush } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { CandidatePicker, LabelDot, usePicking, type LoadCandidates } from "./ReviewFields";
+
+const rowClass = (bare: boolean) => `${cardRow} ${bare ? cardRowFlush : ""}`;
 
 export function CardRow(props: {
   lead: JSX.Element; label: string; prefix?: string; quiet?: boolean; note?: string; open?: boolean; leads?: boolean; onPress?: () => void; tail?: JSX.Element; children?: JSX.Element;
@@ -19,7 +22,7 @@ export function CardRow(props: {
   return (
     <View testID={props.testID} ref={props.rowRef}>
       <If when={!props.first}><View class="h-px bg-line-1" classList={{ "mx-3": !props.bare }} /></If>
-      <ControlRow height={24} fit="grow" class={`group ${cardRow} ${props.bare ? cardRowFlush : ""}`}>
+      <ControlRow height={24} fit="grow" class={`group ${rowClass(props.bare)}`}>
         <Pressable shape={props.onPress ? "cardFill" : "cardText"} label={props.label} expanded={props.open} disabled={!props.onPress} keepDisabledOpacity
           testID={`${props.testID}-toggle`} onPress={() => props.onPress?.()}>
           <View class="min-w-0 flex-1 flex-row items-center gap-3">
@@ -49,6 +52,25 @@ export function CardRow(props: {
 
 export function CardPanel(props: { bare: boolean; testID: string; children: JSX.Element }) {
   return <View testID={props.testID} classList={{ [cardFrame]: !props.bare }}>{props.children}</View>;
+}
+
+export function CardSkeleton(props: { bare: boolean }) {
+  return (
+    <CardPanel testID="detail-card-loading" bare={props.bare}>
+      <Skeleton>
+        <Each of={["w-24", "w-32", "w-18"]} key={(width) => width}>
+          {(width, index) => (
+            <>
+              <If when={index() > 0}><View class="h-px bg-line-1" classList={{ "mx-3": !props.bare }} /></If>
+              <View class={rowClass(props.bare)}>
+                <View class="flex-row items-center gap-3 px-2"><SkeletonIcon /><SkeletonBar class={`h-2 ${width()}`} fill="soft" /></View>
+              </View>
+            </>
+          )}
+        </Each>
+      </Skeleton>
+    </CardPanel>
+  );
 }
 
 export function LabelsRow(props: {

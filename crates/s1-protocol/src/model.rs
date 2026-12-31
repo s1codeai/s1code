@@ -15,6 +15,16 @@ pub fn parse_timestamp(value: &str) -> Option<Timestamp> {
     i64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()
 }
 
+pub fn format_timestamp(at: Timestamp) -> String {
+    time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(at) * 1_000_000)
+        .ok()
+        .and_then(|date| {
+            date.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned())
+}
+
 pub fn now_ms() -> Timestamp {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -254,7 +254,7 @@ test("a paired machine opens a linked worktree in its data directory and explain
     await id("file-tree-other/report.txt").click();
     await expect(id("file-text")).toContainText("Made by another chat");
     await id("files-back").click();
-    await id("file-tree-shot.png").click();
+    await id("file-tree-shot.png").filter({ visible: true }).click();
     await expect(id("asset-unavailable")).toHaveText("This device is not allowed to do that");
     await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
   } finally {

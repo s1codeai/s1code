@@ -898,6 +898,44 @@ test("the terminal opens before listing or creating a shell and keeps early inpu
   expect(operations.filter((op) => op === "terminal.attach")).toHaveLength(1);
 });
 
+test("going back to a terminal shows its last screen before the daemon answers", async ({ page }) => {
+  const terminals = new Map<string, object>();
+  const late: (() => void)[] = [];
+  let slow = false;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (!op?.startsWith("terminal.")) return server.send(data);
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "terminal.list") return send([]);
+      if (op === "terminal.open") {
+        const terminal_id = `term_${terminals.size + 1}`;
+        terminals.set(terminal_id, { terminal_id, thread_id: params.thread_id, cwd: "/checkout" });
+        return send(terminals.get(terminal_id));
+      }
+      if (op !== "terminal.attach") return send({});
+      const answer = () => send({ terminal: terminals.get(params.terminal_id), start: 0, data: `Screen of ${params.terminal_id}` });
+      if (slow) late.push(answer);
+      else answer();
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("details-terminal").click();
+  const view = page.getByTestId("terminal-view");
+  await expect(view).toContainText("Screen of term_1");
+  await page.getByTestId("workbench-add-trigger").click();
+  await page.getByTestId("add-terminal").click();
+  await expect(view).toContainText("Screen of term_2");
+  slow = true;
+  await page.getByTestId(/^tab-terminal-/).first().click();
+  await expect(view).toHaveCount(1);
+  await expect(view).toContainText("Screen of term_1");
+  await expect.poll(() => late.length).toBe(1);
+  late.forEach((answer) => answer());
+  await expect(view).toContainText("Screen of term_1");
+});
+
 test("closing a pending terminal keeps the next tab selected and releases the late shell", async ({ page }) => {
   const open = Promise.withResolvers<() => void>();
   const close = Promise.withResolvers<string>();

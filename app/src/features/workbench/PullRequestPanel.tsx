@@ -19,11 +19,10 @@ function readKey(props: Target) {
 
 export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null, scope?: () => string) {
   const source = computed(() => {
-    if (!isOnline(props.thread.envId)) return null;
     const key = readKey(props);
     return tab() === "description" && !cursor() ? key : JSON.stringify([key, tab(), cursor()]);
   });
-  return usePullRequestRead(source, (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key), scope);
+  return usePullRequestRead(source, () => isOnline(props.thread.envId), (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key), scope);
 }
 
 export const pullRequestReadKey = readKey;

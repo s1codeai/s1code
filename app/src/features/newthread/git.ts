@@ -45,5 +45,5 @@ export function createNewThreadGitOptions() {
     const current = project();
     return options()?.preferWorktree ?? (current !== null && !startsInCheckout(current));
   };
-  return { options, prefersWorktree, initTarget, expected: () => project() !== null, refetch: loaded.refetch };
+  return { options, prefersWorktree, initTarget, expected: () => project() !== null, reading: loaded.loading, refetch: loaded.refetch };
 }

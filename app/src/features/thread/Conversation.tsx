@@ -6,7 +6,9 @@ import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Resul
 import { resultNavigation } from "./resultNavigation";
 import { resultExcerpt } from "./quote";
 import { EdgeFade } from "./EdgeFade";
+import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
+import { PanelNote } from "../../ui/PanelBar";
 import { pending } from "../../lib/timers";
 import { chatColumn } from "../../ui/appearance";
 import { isNarrow, readingGutter, readingMargin } from "../../ui/layout";
@@ -14,10 +16,12 @@ import { menuSheetShown } from "../../ui/Menu";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
-import { rootOf, threadKey } from "../../store/session";
+import { failureText } from "../../shared/failures";
+import { isInterrupted, rootOf, threadKey } from "../../store/session";
 import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, returnTo, shiftWithinRow } from "./reading";
 import { expandedKeys, lastToggled } from "./expanded";
 import { glance } from "./glance";
+import { ChatSkeleton } from "./ChatSkeleton";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import type { Display, RowPlace, ShellRow } from "./display";
@@ -400,12 +404,25 @@ export function Conversation(props: { display: Display; inset?: number; topInset
   });
   cleanup(() => { move(); measure(); });
   const inset = () => props.inset ?? 0;
+  const unreachable = () => isInterrupted(scope.envId() ?? "");
   return (
     <ScrollChain.Provider value={chainWheel}>
       <View class="min-h-0 flex-1">
         <If when={scope.loadError()}>
-          <View class={`pt-4 ${readingGutter}`} style={{ marginRight: inset(), marginTop: props.topInset }}>
-            <StatusLine testID={scopedTestId(scope, "thread-load-error")} status={errorStatus(t("thread.loadFailed"))} multiline />
+          <View style={{ paddingRight: inset(), paddingTop: props.topInset }}>
+            <View class={`w-full items-start gap-2 self-center pt-4 ${readingGutter}`} style={{ maxWidth: chatColumn() }}>
+              <StatusLine testID={scopedTestId(scope, "thread-load-error")} status={errorStatus(t("thread.loadFailed"))} multiline />
+              <Button variant="outline" size="small" label={t("files.retry")} testID={scopedTestId(scope, "thread-load-retry")} onPress={scope.retry} />
+            </View>
+          </View>
+        </If>
+        <If when={scope.loading()}>
+          <View class="absolute inset-0 items-center pt-4" style={{ paddingRight: inset(), marginTop: props.topInset }}>
+            <If when={!unreachable()} else={<PanelNote centered text={failureText("disconnected")} testID={scopedTestId(scope, "thread-offline")} />}>
+              <View class={`min-h-0 w-full flex-1 ${readingGutter}`} style={{ maxWidth: chatColumn() }}>
+                <ChatSkeleton class="h-full" testID={scopedTestId(scope, "thread-loading")} />
+              </View>
+            </If>
           </View>
         </If>
         <List

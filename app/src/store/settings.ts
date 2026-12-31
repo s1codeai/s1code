@@ -114,7 +114,9 @@ export const removeProvider = (instanceId: string, envId: string) =>
 export const refreshProvider = (instanceId: string, envId: string) => Client.refreshProvider(envId, instanceId);
 export const providerUsesRegistryAgent = (agentId: string, envId: string) => settingsIn(envId).agents.some((instance) => instance.registryAgentId === agentId);
 
-export const acpRegistrySearch = (query: string, envId: string) => Client.acpRegistrySearchIn(envId, query);
+export const acpRegistry = (envId: string) => Client.acpRegistry(envId);
+export const recentAcpRegistry = (envId: string) => Client.recentAcpRegistry(envId);
+export const searchAcpRegistry = (agents: RegistryAgentView[], query: string) => Client.searchAcpRegistry(agents, query);
 export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean, envId: string) =>
   Client.acpRegistryPrepareIn(envId, agent.agentId, agent.version, agent.distribution, install);
 export const connectDefaults = () => Client.connectDefaults();

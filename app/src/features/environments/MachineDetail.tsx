@@ -235,7 +235,7 @@ export function MachineDetail(props: { env: EnvironmentView; directory: PeerList
       </If>
       <If when={stopped()}>{(reason) => <View class="px-3 pt-2"><Txt size="small" tone="4">{failureText(reason())}</Txt></View>}</If>
       <If when={!remote()}><ComputerRole access={access} /></If>
-      <Connections env={env()} access={access.view()} />
+      <Connections env={env()} access={access.view()} waiting={access.waiting()} />
       <If when={remote() && env().permissions?.level && env().permissions?.level !== "standard"}>
         <SettingGroup><ConnectionPermissions env={env()} /></SettingGroup>
       </If>

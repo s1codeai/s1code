@@ -107,7 +107,8 @@ pub(super) fn patch_thread(
                   OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
             interaction_mode = COALESCE(?11, interaction_mode),
             cloud = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN cloud ELSE NULL END,
-            pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
+            pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at
+                WHEN ?9 THEN COALESCE(pinned_at, MIN(?13, ?7), ?7) ELSE NULL END
          WHERE thread_id = ?1",
     )?
     .execute(params![
@@ -123,6 +124,7 @@ pub(super) fn patch_thread(
         organizing,
         patch.interaction_mode.map(InteractionMode::as_str),
         patch.service_tier,
+        patch.pinned_at,
     ])?;
     Ok(())
 }

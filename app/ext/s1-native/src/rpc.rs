@@ -102,6 +102,15 @@ pub fn session(env_id: &str) -> Result<Session, Failure> {
     live::session(env_id).ok_or_else(|| FailureCode::Disconnected.into())
 }
 
+pub fn returning_session(env_id: &str) -> Result<Session, Failure> {
+    environment(env_id)?;
+    live::with_live(env_id, |live| {
+        live.session.clone().filter(|_| live.returning())
+    })
+    .flatten()
+    .ok_or_else(|| FailureCode::Disconnected.into())
+}
+
 pub async fn call<O: Op>(env_id: &str, params: &O::Params) -> Result<O::Output, Failure> {
     Ok(session(env_id)?.request::<O>(params).await?)
 }

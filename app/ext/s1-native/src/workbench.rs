@@ -33,6 +33,7 @@ use crate::codes::{
     GitFileStatus, GitPullStatus, GitQuickAction, GitStackedAction, RollbackReason, SkillScope,
 };
 use crate::drafts;
+use crate::reads::RecentCatalog;
 use crate::rpc::{self, Failure, Fallible, fallible, thread_ref};
 use crate::state::with_store;
 
@@ -962,13 +963,9 @@ fn catalog_view(catalog: WorkspaceCatalog) -> WorkspaceCatalogView {
     }
 }
 
-pub async fn workspace_catalog(
-    env_id: &str,
-    agent_id: String,
-    root: WorkspaceSearchRoot,
-) -> WorkspaceCatalogView {
-    let key = with_store(env_id, |store| {
-        let (project, checkout) = match &root {
+fn catalog_key(env_id: &str, agent_id: &str, root: &WorkspaceSearchRoot) -> Option<String> {
+    with_store(env_id, |store| {
+        let (project, checkout) = match root {
             WorkspaceSearchRoot::ProjectId(id) => (id, None),
             WorkspaceSearchRoot::ThreadId(id) => {
                 let thread = store.env().thread(id)?;
@@ -980,7 +977,23 @@ pub async fn workspace_catalog(
         };
         Some(serde_json::json!([env_id, project, checkout, agent_id]).to_string())
     })
-    .flatten();
+    .flatten()
+}
+
+pub fn recent_catalog(
+    env_id: &str,
+    agent_id: &str,
+    root: &WorkspaceSearchRoot,
+) -> Option<RecentCatalog> {
+    catalog_key(env_id, agent_id, root).and_then(RecentCatalog::get)
+}
+
+pub async fn workspace_catalog(
+    env_id: &str,
+    agent_id: String,
+    root: WorkspaceSearchRoot,
+) -> WorkspaceCatalogView {
+    let key = catalog_key(env_id, &agent_id, &root);
     let env_id = env_id.to_owned();
     let params = WorkspaceCatalogParams { agent_id, root };
     crate::reads::catalog(env_id.clone(), key, async move {

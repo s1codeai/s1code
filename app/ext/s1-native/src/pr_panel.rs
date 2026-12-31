@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use nsh_core::prelude::*;
+use s1_client_core::links::LinkChange;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
     PullRequestPanelAct, PullRequestPanelGet, PullRequestPanelStackGet, PullRequestStackRebase,
@@ -231,11 +232,16 @@ pub async fn watch(
     let Some(target) = key.target(thread_id) else {
         return ActionResult::failed(FailureCode::InvalidParams);
     };
-    actions::perform::<ThreadWatchPullRequest>(
-        env_id,
-        &s1_protocol::pull_request::ThreadWatchPullRequestParams { target, watching },
+    let thread_id = target.thread_id.clone();
+    let change = LinkChange::Watch {
+        key: target.key.clone(),
+        watching,
+    };
+    let params = s1_protocol::pull_request::ThreadWatchPullRequestParams { target, watching };
+    actions::done(
+        actions::change_link::<ThreadWatchPullRequest>(env_id, &thread_id, Some(change), &params)
+            .await,
     )
-    .await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]

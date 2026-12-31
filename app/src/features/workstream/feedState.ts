@@ -57,6 +57,7 @@ export function createFeed(project: () => ThreadView, book: Accessor<WorkstreamB
   return {
     rows,
     hidden: () => view().hidden,
+    readingOlder: () => older.busy(),
     hold,
     ref: (target: ScrollRef) => { scroll = target; },
     scrolled: (event: ScrollEvent) => {

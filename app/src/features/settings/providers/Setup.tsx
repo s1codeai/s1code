@@ -1,6 +1,6 @@
 import { batch, cleanup, computed, openUrl, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { latest, watch } from "../../../lib/reactive";
+import { latest, task, watch } from "../../../lib/reactive";
 import { failureText } from "../../../shared/failures";
 import { reportAsync } from "../../../shared/feedback";
 import { CopyButton } from "../../../shared/CopyButton";
@@ -43,12 +43,12 @@ const openGuide = (kind: AgentKind) => {
   if (driver) void openUrl(installGuides[driver]);
 };
 
-export function InstallButton(props: { agent: AgentView; variant: "outline" | "ghost"; disabled?: boolean; testID: string; onPress: () => void }) {
+export function InstallButton(props: { agent: AgentView; variant: "outline" | "ghost"; disabled?: boolean; busy?: boolean; testID: string; onPress: () => void }) {
   return (
     <If when={supportsLogin(props.agent.kind)} else={
       <Button variant={props.variant} icon="external" label={t("settings.provider.installGuide")} testID={props.testID} onPress={() => openGuide(props.agent.kind)} />
     }>
-      <Button variant={props.variant} label={t("settings.provider.install")} disabled={props.disabled} testID={props.testID} onPress={props.onPress} />
+      <Button variant={props.variant} label={t("settings.provider.install")} disabled={props.disabled} busy={props.busy} testID={props.testID} onPress={props.onPress} />
     </If>
   );
 }
@@ -97,16 +97,17 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; sta
   const answer = signal("");
   const interaction = () => props.view.interaction ?? undefined;
   const asks = (current: AuthInteractionView) => current.field ? t("welcome.auth.apiKey") : t("welcome.auth.paste");
-  const submit = () => {
+  const submit = task(async () => {
     const current = interaction();
     const flow = props.view.flowId;
-    if (!current || !flow || !answer().trim()) return;
     const value = answer().trim();
-    answer.set("");
-    void reportSetup(current.field
+    if (!current || !flow || !value) return;
+    const sent = current.field
       ? respondProviderAuth(props.envId, props.agent.agentId, flow, current.id, current.field, value)
-      : completeProviderAuth(props.envId, props.agent.agentId, flow, value));
-  };
+      : completeProviderAuth(props.envId, props.agent.agentId, flow, value);
+    await reportSetup(sent);
+    if (!(await sent).error && answer().trim() === value) answer.set("");
+  });
   return (
     <View class="gap-2" testID={`${props.testID}-auth-${props.agent.agentId}`}>
       <If when={props.status}>
@@ -141,9 +142,9 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; sta
               autoFocus
               submitOnly
               onEdit={answer.set}
-              onCommit={submit}
+              onCommit={() => void submit()}
             />
-            <Button variant="solid" label={t("welcome.auth.submit")} disabled={!answer().trim()} onPress={submit} testID={`${props.testID}-auth-submit-${props.agent.agentId}`} />
+            <Button variant="solid" label={t("welcome.auth.submit")} disabled={!answer().trim()} busy={submit.busy()} onPress={() => void submit()} testID={`${props.testID}-auth-submit-${props.agent.agentId}`} />
           </View>
         )}
       </If>
@@ -154,7 +155,10 @@ function AuthPanel(props: { envId: string; agent: AgentView; view: AuthView; sta
 const runningInstall = (view: InstallView) => !!view.operationId && view.phase !== "idle" && !finishedInstall(view.phase);
 const runningAuth = (view: AuthView) => !!view.flowId && view.phase !== "idle" && !finishedAuth(view.phase);
 
+export type SetupStep = "install" | "signIn" | "key";
+
 export function agentSetup(target: () => { envId: string; agentId: string }) {
+  const starting = signal<SetupStep | null>(null);
   const install = signal<InstallView | null>(null);
   const auth = signal<AuthView | null>(null);
   const terminal = signal<TerminalStep | null>(null);
@@ -169,12 +173,14 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
   const settle = (message: string | null = null) => batch(() => {
     failure.set(message);
     succeeded.set(null);
+    starting.set(null);
     install.set(null);
     auth.set(null);
   });
-  const begin = () => {
+  const begin = (step: SetupStep | null) => {
     const current = run();
     settle();
+    starting.set(step);
     return () => current() && !unmounted.signal.aborted;
   };
   const followInstall = async (first: Promise<InstallView>, live: () => boolean) => {
@@ -193,7 +199,10 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
         return terminal.set("terminalInstall");
       }
       if (finishedInstall(view.phase)) return settle(view.failure ? setupFailures[view.failure]() : null);
-      install.set(view);
+      batch(() => {
+        starting.set(null);
+        install.set(view);
+      });
       view = await providerInstallState(envId, agentId, view.revision);
     }
   };
@@ -204,25 +213,28 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
       if (view.error) return settle(failureText(view.error));
       if (view.phase === "succeeded") return succeeded.set("auth");
       if (finishedAuth(view.phase)) return settle(view.failure ? setupFailures[view.failure]() : null);
-      auth.set(view);
+      batch(() => {
+        starting.set(null);
+        auth.set(view);
+      });
       view = await providerAuthState(envId, agentId, view.revision);
     }
   };
   const runInstall = () => {
     const { envId, agentId } = target();
-    return followInstall(startProviderInstall(envId, agentId), begin());
+    return followInstall(startProviderInstall(envId, agentId), begin("install"));
   };
   const runAuth = (method?: string) => {
     const { envId, agentId } = target();
     const mode = platform.os === "web" || envId !== LOCAL ? "client" : "server";
-    return followAuth(startProviderAuth(envId, agentId, mode, method), begin());
+    return followAuth(startProviderAuth(envId, agentId, mode, method), begin(method ? "key" : "signIn"));
   };
   const resume = async () => {
     const { envId, agentId } = target();
     const [installing, signing] = await Promise.all([providerInstallState(envId, agentId), providerAuthState(envId, agentId)]);
     if (busy() || unmounted.signal.aborted) return;
-    if (runningInstall(installing)) void followInstall(Promise.resolve(installing), begin());
-    else if (runningAuth(signing)) void followAuth(Promise.resolve(signing), begin());
+    if (runningInstall(installing)) void followInstall(Promise.resolve(installing), begin(null));
+    else if (runningAuth(signing)) void followAuth(Promise.resolve(signing), begin(null));
   };
   watch(computed(() => isOnline(target().envId)), (online) => {
     if (online) void resume();
@@ -255,6 +267,7 @@ export function agentSetup(target: () => { envId: string; agentId: string }) {
   };
   return {
     failure,
+    starting: () => starting(),
     install,
     auth,
     terminal,

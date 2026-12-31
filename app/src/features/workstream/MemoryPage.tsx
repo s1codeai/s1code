@@ -1,9 +1,10 @@
 import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { inTurn } from "../../lib/reactive";
 import { formatStamp, joinDots, tn } from "../../i18n/format";
 import { failureText } from "../../shared/failures";
 import { reportAsync } from "../../shared/feedback";
-import { isOnline } from "../../store/session";
+import { isOnline, threadKey } from "../../store/session";
 import type { ThreadView, WorkstreamMemoryView, WorkstreamNoteView } from "../../store/types";
 import { readMemory, remember, removeMemory, undoNote, updateWorkstream, workstreamBook, writeMemory } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
@@ -27,12 +28,11 @@ function MemoryFile(props: { project: ThreadView; name: string; removable: boole
   const read = resource(() => props.name, (name) => readMemory(props.project, name));
   const saved = signal<string | null>(null);
   const before = () => saved() ?? read()?.text ?? "";
-  const save = (text: string) => {
-    void reportAsync(writeMemory(props.project, props.name, before(), text).then((result) => {
-      if (result.ok) saved.set(text);
-      return result;
-    }));
-  };
+  const save = (text: string) => inTurn(`memory ${threadKey(props.project)} ${props.name}`, async () => {
+    const result = await writeMemory(props.project, props.name, before(), text);
+    if (result.ok) saved.set(text);
+    return result;
+  });
   return (
     <View class="min-h-0 flex-1" testID="project-memory-file">
       <PanelBar height={24}>

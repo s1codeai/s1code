@@ -34,6 +34,7 @@ function threadFeed() {
   let opened: ThreadRef | null = null;
   const items = timelineItems(id => opened && Client.item(opened.envId, opened.threadId, id));
   const loadError = signal<FailureCode | null>(null);
+  const read = signal(false);
   const queued = signal<ItemView[]>([]);
   const history = computed(() => {
     const selected = selection();
@@ -44,6 +45,7 @@ function threadFeed() {
     batch(() => {
       if (update.queued) queued.set(update.queued);
       if (update.items) loadError.set(null);
+      read.set(update.read);
       items.apply(update);
     });
   }
@@ -78,9 +80,17 @@ function threadFeed() {
       opened = null;
       selection.set(null);
       loadError.set(null);
+      read.set(false);
       items.clear();
       queued.set([]);
     });
+  }
+
+  function retry() {
+    const selected = untracked(selection);
+    if (!selected) return;
+    loadError.set(null);
+    Client.retryThread(selected.envId, selected.threadId);
   }
 
   return {
@@ -93,6 +103,8 @@ function threadFeed() {
     }),
     itemIds: () => items.ids(),
     loadError: () => loadError(),
+    loading: () => selection() !== null && !read() && loadError() === null && items.ids().length === 0,
+    retry,
     turns: () => items.turns(),
     queued: () => queued(),
     item: items.item,

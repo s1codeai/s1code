@@ -45,6 +45,8 @@ export const workspaceSearch = (thread: ThreadRef, query: string, limit: number)
   Client.workspaceSearch(thread.envId, thread.threadId, query, limit);
 export const composerSearch = (project: ProjectView, threadId: string | null, query: string) =>
   Client.composerSearch(project.envId, project.projectId, threadId, query);
+export const recentWorkspaceCatalog = (project: ProjectView, threadId: string | null, agentId: string) =>
+  Client.recentWorkspaceCatalog(project.envId, agentId, project.projectId, threadId);
 export const workspaceCatalog = (project: ProjectView, threadId: string | null, agentId: string) =>
   Client.workspaceCatalog(project.envId, agentId, project.projectId, threadId);
 

@@ -108,13 +108,13 @@ s1-daemon → drivers → s1-provider → s1-protocol
 
 ### Local first
 
-The client core shows the result of an action at once and the daemon's receipt only confirms it or takes it back. A remote machine takes hundreds of milliseconds. Local previews hide that.
+The client core shows the result of an action at once and the daemon's receipt confirms it or takes it back. A remote machine takes hundreds of milliseconds, which local tests hide.
 
-- Thread edits go through the edit preview in `s1-client-core`.
-- Client and daemon share one implementation of each rule, for example `Organization::mark_done`.
-- If the daemon may refuse, such as marking a running chat as done, wait for the answer.
-- Creating a thread and deleting one need data from the machine. Show progress on the pressed control and leave the page in place.
-- Test it by holding the reply in a web spec and asserting the change first, then accept and refuse. See `tests/web/done.spec.ts`.
+- Thread edits go through `Edit::show`. Client and daemon share the code of each rule, as in `Organization::mark_done`.
+- Wait only where the machine decides: marking a running chat as done, creating or deleting a chat, docked approvals, merge, commit, push, worktree removal, pairing.
+- Changes to one object go out in order (`inTurn`), never lock its controls and wait for a lost connection.
+- `thread_cache` keeps chats and project pages on the device until their machine is removed or the user signs out.
+- Test it by holding the reply with `tests/web/held.ts`.
 
 ## Workspaces and git
 
@@ -237,8 +237,8 @@ One SQLite file in WAL mode. Tables and migrations are in `crates/s1-daemon/src/
 - Actions return `{ ok, code, id }`, where `code` is a `FailureCode`. Status, category and permission values cross the bridge as typed enums.
 - `app/src/store` is the only importer of `s1-native`. Start subscriptions at module level or in `watch`, never in an event handler: they end with the scope that started them.
 - A thread of your own must not touch a `Signal`. It compiles and panics at runtime. Send data through a channel to an engine task. A module function that spawns takes `&mut ModuleCx`.
-- Cached results may outlive a panel. Reopening shows the old value and reads again. A denied or failed read never counts as "unchanged".
-- A chat seen in this run is back in one frame: selection, rows, picture URLs and reading position change together. Memory is limited by size and recency, never by time.
+- Reopening a panel shows the old value and reads again. A denied or failed read never counts as "unchanged".
+- A chat seen in this run is back in one frame, with its rows, pictures and reading position. Memory is limited by size and recency, never by time.
 - Drafts are one stored snapshot. If it cannot be read, keep the new text in memory and stop writing, so an empty set never replaces real drafts.
 - `t(key, params)` is reactive. Call it where the text is shown. Agent answers, file names and commands are content and stay untranslated.
 - Web is for development only.

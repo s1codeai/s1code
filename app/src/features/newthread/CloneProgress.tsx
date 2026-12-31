@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
+import { task } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
 import { localOnline } from "../../store/session";
 import { cancelProjectClone, retryProjectClone } from "../../store/threads";
@@ -26,8 +27,8 @@ export function pendingClone(project: ProjectView | null | undefined) {
 
 export function CloneProgress(props: { project: ProjectView }) {
   const clone = () => pendingClone(props.project);
-  const cancel = () => reportAsync(cancelProjectClone(props.project));
-  const retry = () => reportAsync(retryProjectClone(props.project));
+  const cancel = task(() => reportAsync(cancelProjectClone(props.project)));
+  const retry = task(() => reportAsync(retryProjectClone(props.project)));
   return (
     <If when={clone()}>
       {(status) => (
@@ -44,13 +45,13 @@ export function CloneProgress(props: { project: ProjectView }) {
               </If>
               <View class="flex-row gap-2">
                 <Button testID="clone-remove" label={t("settings.workspace.remove")} disabled={!localOnline()} onPress={() => void removeWorkspace(props.project)} />
-                <Button testID="clone-retry" label={t("new.worktree.retry")} disabled={!localOnline()} onPress={retry} />
+                <Button testID="clone-retry" label={t("new.worktree.retry")} busy={retry.busy()} disabled={!localOnline()} onPress={() => void retry()} />
               </View>
             </>
           }>
             <View class="flex-row items-center gap-2">
               <Txt weight="medium" grow>{t("clone.running", { name: props.project.name })}</Txt>
-              <Button testID="clone-cancel" label={t("common.cancel")} disabled={!localOnline()} onPress={cancel} />
+              <Button testID="clone-cancel" label={t("common.cancel")} busy={cancel.busy()} disabled={!localOnline()} onPress={() => void cancel()} />
             </View>
             <View class="flex-row items-center gap-2">
               <Txt size="small" tone="3" grow>

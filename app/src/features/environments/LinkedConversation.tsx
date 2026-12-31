@@ -10,9 +10,10 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Markdown } from "../../ui/Markdown";
 import { Pressable } from "../../ui/Pressable";
-import { busyStatus, errorStatus, StatusLine } from "../../ui/Status";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { panel } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
+import { ChatSkeleton } from "../thread/ChatSkeleton";
 import { MoveDivider } from "../thread/MoveDivider";
 import { describeItem } from "../thread/describe";
 import { addRequest } from "./actions";
@@ -110,9 +111,9 @@ function LinkedConversation(props: { target: LinkedTarget }) {
           disabled={connection.connect.busy()} onPress={() => void connection.connect(manual())} />
       </If>}>
       <If when={error()} else={
-        <If when={page()} else={<StatusLine status={busyStatus(t("peer.loadingThread"))} />}>
+        <If when={page()} else={<View class="h-90"><ChatSkeleton class="h-full" testID="linked-thread-loading" /></View>}>
           {(loaded) => (
-            <>
+            <View class="min-h-90 gap-3">
               <Txt size="small" tone="3">{subtitle()}</Txt>
               <If when={loaded().earlier}>
                 <Button label={t("thread.loadEarlier")} disabled={loading()} busy={loading()} testID="linked-thread-more" onPress={more} />
@@ -120,7 +121,7 @@ function LinkedConversation(props: { target: LinkedTarget }) {
               <Each of={loaded().items} key={(item) => item.itemId}>
                 {(item) => <If when={item().movedFrom} else={<Entry item={item()} />}>{(from) => <MoveDivider from={from()} />}</If>}
               </Each>
-            </>
+            </View>
           )}
         </If>
       }>

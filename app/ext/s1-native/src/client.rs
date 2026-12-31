@@ -11,30 +11,32 @@ use std::num::NonZeroU32;
 
 use nsh_core::prelude::*;
 use s1_client_core::ask::Reply;
+use s1_client_core::links::LinkChange;
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
     ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
-    QuestionAnswerParams, QuestionDismiss, QuestionDismissParams, RunCancel, SecretAnswer,
-    SecretAnswerParams, SecretReply, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
-    ThreadUnlinkPullRequest, ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel,
-    WorktreeSetupLocal, WorktreeSetupRetry,
+    QuestionAnswerParams, QuestionDismiss, QuestionDismissParams, SecretAnswer, SecretAnswerParams,
+    SecretReply, ThreadLinkPullRequest, ThreadMoveToWorktree, ThreadUnlinkPullRequest,
+    ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
 };
 use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::pull_request::{
-    ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
+    PullRequestIdentity, ThreadLinkPullRequestParams, ThreadPullRequestKey,
+    ThreadUnlinkPullRequestParams,
 };
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
-use s1_protocol::workstream::feed::{FeedSeenParams, PostEdit};
+use s1_protocol::workstream::feed::PostEdit;
 use s1_protocol::workstream::folder::{FileEdit, MemoryEdit};
 use s1_protocol::workstream::routine::RoutineEdit;
 use s1_protocol::workstream::watch::WatchEdit;
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
 use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
-use crate::acp_registry::{self, RegistryCatalogView};
+use crate::acp_registry::{self, RegistryAgentView, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::assets::{AssetAction, AssetInput, AssetView, RecentAsset};
 use crate::attachments::{self, AttachOutcome, AttachmentInput, RejectedAttachment};
@@ -66,8 +68,8 @@ use crate::pr_panel::{
     PullRequestStackLoad, StackPinView, StackRebaseResult,
 };
 use crate::reads::{
-    self, RecentActivity, RecentDirectory, RecentImage, RecentIssue, RecentList, RecentOutput,
-    RecentPanel, RecentTimeline,
+    self, RecentActivity, RecentCatalog, RecentDirectory, RecentImage, RecentIssue, RecentList,
+    RecentMove, RecentOutput, RecentPanel, RecentRegistry, RecentTimeline,
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
@@ -474,18 +476,17 @@ impl Client {
         live::remote::ssh_hosts().await
     }
     pub async fn rename_environment(env_id: String, name: String) -> ActionResult {
-        let session = match rpc::session(&env_id) {
-            Ok(session) => session,
-            Err(error) => return actions::failed(error),
-        };
         let access = crate::state::rename_access(&env_id);
-        actions::done_without_detail(
-            access
-                .rename(name, async |patch| {
-                    session.request::<SettingsUpdate>(&patch).await
-                })
-                .await,
-        )
+        actions::done_without_detail(match access.allowed() {
+            Ok(()) => {
+                let change = SettingsUpdateParams {
+                    environment_name: Some(name),
+                    ..Default::default()
+                };
+                actions::save_settings(&env_id, change).await
+            }
+            Err(code) => Err(FailureCode::from(code).into()),
+        })
     }
     pub async fn set_environment_pinned(env_id: String, pinned: bool) -> ActionResult {
         live::remote::set_pinned(env_id, pinned).await
@@ -639,6 +640,15 @@ impl Client {
     ) -> MoveOptions {
         peers::handoff::options(&env_id, thread_id, card).await
     }
+
+    pub fn recent_move_options(
+        env_id: String,
+        thread_id: String,
+        card: bool,
+    ) -> Option<RecentMove> {
+        peers::handoff::recent(&env_id, &thread_id, card)
+    }
+
     pub async fn decide_move(env_id: String, thread_id: String, input: MoveInput) -> MoveResult {
         peers::handoff::decide(&env_id, thread_id, input).await
     }
@@ -1106,8 +1116,19 @@ impl Client {
         acp_registry::prepare(&env_id, agent_id, version, distribution, install).await
     }
 
-    pub async fn acp_registry_search_in(env_id: String, query: String) -> RegistryCatalogView {
-        acp_registry::search(&env_id, &query).await
+    pub async fn acp_registry(env_id: String) -> RegistryCatalogView {
+        acp_registry::list(env_id).await
+    }
+
+    pub fn recent_acp_registry(env_id: String) -> Option<RecentRegistry> {
+        RecentRegistry::get(env_id)
+    }
+
+    pub fn search_acp_registry(
+        agents: Vec<RegistryAgentView>,
+        query: String,
+    ) -> Vec<RegistryAgentView> {
+        acp_registry::search(agents, &query)
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
@@ -1167,6 +1188,11 @@ impl Client {
 
     pub fn thread_items(env_id: String, thread_id: String) -> topics::TimelineUpdate {
         topics::open_items(&env_id, &thread_id)
+    }
+
+    pub fn retry_thread(env_id: String, thread_id: String) {
+        live::unwatch(&env_id, &thread_id);
+        live::watch(&env_id, &thread_id);
     }
 
     pub fn on_thread_items(
@@ -1564,11 +1590,7 @@ impl Client {
     }
 
     pub async fn see_workstream_feed(env_id: String, thread_id: String, at: f64) -> ActionResult {
-        let params = FeedSeenParams {
-            thread_id: ThreadId::from_raw(thread_id),
-            at: at as i64,
-        };
-        actions::perform::<s1_protocol::ops::WorkstreamFeedSeen>(&env_id, &params).await
+        actions::done(workstream::see_posts(&env_id, thread_id, at as i64).await)
     }
 
     pub async fn save_routine(
@@ -2054,23 +2076,7 @@ impl Client {
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
-        let id = ThreadId::from_raw(thread_id.clone());
-        if actions::reliable(&env_id)
-            && let Some(turn_id) = crate::state::with_store(&env_id, |s| {
-                s.thread(&id)?.running_turn().map(|t| t.turn_id.clone())
-            })
-            .flatten()
-        {
-            return actions::perform::<ops::CancelTurn>(
-                &env_id,
-                &ops::CancelTurnParams {
-                    thread_id: id,
-                    turn_id,
-                },
-            )
-            .await;
-        }
-        actions::perform::<RunCancel>(&env_id, &thread_ref(thread_id)).await
+        actions::stop_run(&env_id, ThreadId::from_raw(thread_id)).await
     }
 
     pub async fn update_thread(
@@ -2147,9 +2153,15 @@ impl Client {
         actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
-    pub async fn set_pinned(env_id: String, thread_id: String, pinned: bool) -> ActionResult {
+    pub async fn set_pinned(
+        env_id: String,
+        thread_id: String,
+        pinned: bool,
+        pinned_at: Option<f64>,
+    ) -> ActionResult {
         let params = ThreadUpdateParams {
             pinned: Some(pinned),
+            pinned_at: pinned_at.map(|at| at as i64),
             ..thread_patch(thread_id)
         };
         actions::done(actions::edit_thread(&env_id, &params).await)
@@ -2298,14 +2310,16 @@ impl Client {
     }
 
     pub async fn link_pull_request(env_id: String, thread_id: String, url: String) -> ActionResult {
-        actions::perform::<ThreadLinkPullRequest>(
-            &env_id,
-            &ThreadLinkPullRequestParams {
-                thread_id: ThreadId::from_raw(thread_id),
-                url,
-            },
+        let thread_id = ThreadId::from_raw(thread_id);
+        let change = PullRequestIdentity::read(&url).map(LinkChange::AddPullRequest);
+        let params = ThreadLinkPullRequestParams {
+            thread_id: thread_id.clone(),
+            url,
+        };
+        actions::done(
+            actions::change_link::<ThreadLinkPullRequest>(&env_id, &thread_id, change, &params)
+                .await,
         )
-        .await
     }
 
     pub async fn link_issue(env_id: String, thread_id: String, url: String) -> IssueActionResult {
@@ -2893,20 +2907,26 @@ impl Client {
         let Some(number) = NonZeroU32::new(number) else {
             return ActionResult::failed(FailureCode::InvalidParams);
         };
-        let result = actions::perform::<ThreadUnlinkPullRequest>(
+        let thread_id = ThreadId::from_raw(thread_id);
+        let key = ThreadPullRequestKey {
+            host,
+            repository,
+            number,
+        };
+        let change = LinkChange::DropPullRequest(key.clone());
+        let params = ThreadUnlinkPullRequestParams {
+            thread_id: thread_id.clone(),
+            key,
+        };
+        let result = actions::change_link::<ThreadUnlinkPullRequest>(
             &env_id,
-            &ThreadUnlinkPullRequestParams {
-                thread_id: ThreadId::from_raw(thread_id),
-                key: ThreadPullRequestKey {
-                    host,
-                    repository,
-                    number,
-                },
-            },
+            &thread_id,
+            Some(change),
+            &params,
         )
         .await;
         reads::invalidate(ForgeListKind::PullRequests);
-        result
+        actions::done(result)
     }
 
     pub fn known_branches(
@@ -3227,6 +3247,16 @@ impl Client {
     ) -> WorkspaceCatalogView {
         let root = workbench::search_root(project_id, thread_id);
         workbench::workspace_catalog(&env_id, agent_id, root).await
+    }
+
+    pub fn recent_workspace_catalog(
+        env_id: String,
+        agent_id: String,
+        project_id: String,
+        thread_id: Option<String>,
+    ) -> Option<RecentCatalog> {
+        let root = workbench::search_root(project_id, thread_id);
+        workbench::recent_catalog(&env_id, &agent_id, &root)
     }
 
     pub async fn editor_list(env_id: String) -> EditorsView {
@@ -3743,7 +3773,7 @@ mod tests {
         let older = wait(Client::load_older(FOREIGN.into(), id()));
         assert_eq!(older.code, Some(FailureCode::UnknownEnvironment));
         assert!(wait(Client::load_older(LOCAL.into(), id())).ok);
-        let registry = wait(Client::acp_registry_search_in(LOCAL.into(), String::new()));
+        let registry = wait(Client::acp_registry(LOCAL.into()));
         assert_eq!(registry.error, Some(RegistryFailure::Disconnected));
     }
 }

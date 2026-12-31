@@ -5,12 +5,14 @@ import { nextFrame, pending } from "../../lib/timers";
 import { effortLabel } from "../../shared/models";
 import { modelFamilyName, modelOf, type SelectionResolver } from "../../store/models";
 import type { AgentView, ModelSelectionView, PermissionMode } from "../../store/types";
+import { unanswered } from "../../store/session";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { IconButton } from "../../ui/IconButton";
 import { MenuTrigger } from "../../ui/Menu";
 import { Popover, PopoverAnchor, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { effortEnergy, effortState } from "./effort";
 import { fastTier, fastTiers, LevelTitle, PersistentButton, SpeedButton } from "./EffortControls";
@@ -235,6 +237,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const current = () => preview() ?? selection();
   const agent = () => props.catalog.find((entry) => entry.agentId === current()?.agentId);
   const effort = computed(() => effortState(agent(), current()));
+  const waiting = () => !props.triggerLabel && !props.catalog.length && !current()?.modelId && unanswered(props.envId);
   const label = () => props.triggerLabel ?? pickerName(agent(), current()?.agentId, current()?.modelId ?? "");
   const detail = () => !props.triggerLabel && (effort().level || effort().levels.length) ? effortLabel(effort().level, effort().model) : undefined;
   const fast = () => props.onPermission && fastTier(effort().model, current()?.serviceTier);
@@ -262,7 +265,10 @@ export function ModelPicker(props: ModelPickerProps) {
             variant={props.field ? "field" : "picker"}
             hideChevron={composer}
             testID={props.testID}
-            leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
+            leading={<If when={!waiting()} else={<Skeleton><SkeletonBar class="h-2 w-20" fill="soft" /></Skeleton>}>
+              <If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>
+            </If>}
+            bare={waiting()}
             label={label()}
             detail={detail()}
             tooltip={!open() && !props.triggerLabel ? <Tip label={label()} detail={tipDetail()} placement="top" /> : undefined}

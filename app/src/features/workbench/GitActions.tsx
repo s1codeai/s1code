@@ -35,7 +35,7 @@ export function createGitControls(thread: () => ThreadView, keepInfo = false, li
     const target = publishTarget();
     return target?.key === git.checkoutKey() && writable() ? target : null;
   };
-  watch(() => [git.checkoutKey(), writable()] as const, () => {
+  watch(computed(() => [git.checkoutKey(), writable()].join("/")), () => {
     if (!activePublish()) publishTarget.set(null);
     pushOutputOpen.set(false);
   });
@@ -121,8 +121,9 @@ export function gitLook(controls: GitControls, diffPane = false) {
     if (action) {
       return action === "pull" && !diffPane ? t("git.progress.pulling") : quickActions[action].label();
     }
-    return git.success()?.title() ?? (git.loading() ? t("git.action.loading") : quick().label());
+    return git.success()?.title() ?? quick().label();
   };
+  const loading = () => git.loading() && !pending() && !git.success();
   const result = () => running() ? undefined : git.success()?.description?.() || undefined;
   const refused = () => pending() ? undefined : git.failure();
   const hint = () => {
@@ -153,14 +154,13 @@ export function gitLook(controls: GitControls, diffPane = false) {
   };
   const refresh = () => diffPane ? git.refreshInfo() : refreshGitState(thread());
   const initTarget = () => initTargetOf(controls);
-  const initLabel = () => initializeGit.busy() ? t("git.action.initializing") : quick().label();
   const initialize = () => {
     const current = initTarget();
     if (current && !initializeGit.busy()) void initializeGit(current);
   };
   return {
-    writable, quick, running, pending, step, title, result, refused, hint, offersPush, offersPr, offersPublish, notice, hasMenu, refresh,
-    initTarget, initLabel, initialize,
+    writable, quick, running, pending, step, title, loading, result, refused, hint, offersPush, offersPr, offersPublish, notice, hasMenu, refresh,
+    initTarget, initialize,
   };
 }
 
@@ -224,9 +224,9 @@ export function GitActionButton(props: {
     <>
       <If when={look.initTarget()}>
         <If when={row()} else={
-          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={props.disabled || initializeGit.busy()} labels={diffPane ? [quick().label(), t("git.action.initializing")] : undefined} label={look.initLabel()} onPress={look.initialize} />
+          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={props.disabled} busy={initializeGit.busy()} label={quick().label()} onPress={look.initialize} />
         }>
-          <SplitRow layout={props.layout} icon={quick().icon} label={look.initLabel()} testID={id("action-initialize")} disabled={initializeGit.busy()}
+          <SplitRow layout={props.layout} icon={quick().icon} label={quick().label()} testID={id("action-initialize")}
             busy={initializeGit.busy()} menuLabel={menuLabel()} menuHidden onPress={look.initialize}>{null}</SplitRow>
         </If>
       </If>
@@ -242,7 +242,9 @@ export function GitActionButton(props: {
           <SplitRow
             layout={props.layout}
             icon={git.success() ? "check" : quick().icon}
-            label={title()}
+            label={look.loading() ? "" : title()}
+            accessibilityLabel={look.loading() ? t("git.action.loading") : undefined}
+            loading={look.loading()}
             labels={diffPane ? widths() : undefined}
             compact={props.compact}
             detail={<If when={!diffPane && running() && git.elapsed() > 0}>

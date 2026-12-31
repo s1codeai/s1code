@@ -38,6 +38,14 @@ export function rememberRecent<T>(entries: Map<string, T>, key: string, value: T
   }
 }
 
+export function withinBudget<T>(newestFirst: readonly T[], size: (item: T) => number, budget: number): T[] {
+  let used = 0;
+  return newestFirst.filter((item) => {
+    used += size(item);
+    return used <= budget;
+  });
+}
+
 export function partitionPoint<T>(items: readonly T[], before: (item: T) => boolean): number {
   let low = 0;
   let high = items.length;

@@ -62,7 +62,7 @@ import { WorktreeSetup } from "./WorktreeSetup";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival, landed, Morph, moving } from "../../ui/motion";
 import { onGlance } from "./glance";
-import { task, watch } from "../../lib/reactive";
+import { watch } from "../../lib/reactive";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "context" }>; record: SelectionContextView }) {
@@ -416,27 +416,32 @@ export function QueuedBubble(props: { itemId: string }) {
     return next ? `${text} · ${next.name}` : text;
   };
   const canSteer = () => thread()?.status === "running" && scope.steerable() && !compacts() && target()?.sameAgent !== false;
-  const act = task(async (action: QueueAction) => {
+  const act = async (action: QueueAction) => {
     const target = scope.selection();
     const itemId = props.itemId;
     if (!target || !online()) return;
     const slot = pressedSlot();
-    const result = await updateQueued(target, itemId, action, action === "edit" ? edit() : undefined).catch(() => ({ ok: false }));
-    if (!result.ok) return report(result, failureText, slot);
-    if (props.itemId === itemId) edit.set(undefined);
-    if (action === "remove" && canRestoreQueued(target.envId)) offerUndo({
+    const typed = action === "edit" ? edit() : undefined;
+    const answer = updateQueued(target, itemId, action, typed);
+    if (typed !== undefined) edit.set(undefined);
+    const withdraw = action === "remove" && canRestoreQueued(target.envId) ? offerUndo({
       key: "queue",
       icon: "trash",
       text: (count) => count > 1 ? t("notice.queue.many", { count }) : t("notice.queue.one"),
       undo: () => void reportAsync(updateQueued(target, itemId, "restore")),
-    });
-  });
+    }) : undefined;
+    const result = await answer;
+    if (result.ok) return;
+    withdraw?.();
+    if (typed !== undefined && props.itemId === itemId && edit() === undefined) edit.set(typed);
+    report(result, failureText, slot);
+  };
   const invalid = () => {
     const text = edit()?.trim() ?? "";
     return !text || sideQuestion(text) !== null || isClearCommand(text) || isCompactCommand(text);
   };
-  watch(() => props.itemId, () => edit.set(undefined));
-  const disabled = () => !online() || act.busy();
+  watch(computed(() => props.itemId), () => edit.set(undefined));
+  const disabled = () => !online();
   const actions = computed((): QueuedAction[] => briefed() ? [] : [
     ...(!busy() || canSteer() ? [{
       id: "send", icon: busy() ? "steer" as const : "arrow-up" as const, label: busy() ? t("composer.steerMessage") : t("composer.send"), title: busy() ? t("composer.steerMessage") : t("composer.send"), run: () => void act(busy() ? "steer" : "send"),
@@ -493,7 +498,7 @@ export function QueuedBubble(props: { itemId: string }) {
       )}>
         {() => (
           <QueuedComposer open={edit() !== undefined} draft={edit() ?? ""} references={references()} disabled={disabled() || invalid()}
-            onChange={edit.set} onSave={() => void act("edit")} onClose={() => { if (!act.busy()) edit.set(undefined); }} />
+            onChange={edit.set} onSave={() => void act("edit")} onClose={() => edit.set(undefined)} />
         )}
       </Morph>
     </View>

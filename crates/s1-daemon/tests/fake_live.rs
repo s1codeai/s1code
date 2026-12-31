@@ -2207,17 +2207,8 @@ async fn a_fresh_context_starts_a_new_fake_session_in_parents_and_children_alone
 
 fn archive_params(thread: &ThreadId) -> s1_protocol::ops::ThreadUpdateParams {
     s1_protocol::ops::ThreadUpdateParams {
-        thread_id: thread.clone(),
         archived: Some(true),
-        title: None,
-        permission_mode: None,
-        model_id: None,
-        effort: None,
-        service_tier: None,
-        agent_id: None,
-        interaction_mode: None,
-        pinned: None,
-        done: None,
+        ..s1_protocol::ops::ThreadUpdateParams::new(thread.clone())
     }
 }
 

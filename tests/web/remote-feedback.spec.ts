@@ -1,7 +1,18 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
+import { holdRequests } from "./held";
 import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
+
+const preferPlace = async (baseURL: string | undefined, mode: "worktree" | null) =>
+  expect((await call(baseURL ?? "", "settings.update", { worktree_launch: { mode } })).ok).toBe(true);
+
+async function writeNewChat(page: Page, text: string) {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  await chooseScenario(page, "attach");
+  await page.getByTestId("new-input").locator("textarea").fill(text);
+}
 
 test("launch paints the local message before dispatch and a late receipt cannot steal navigation", async ({ page }) => {
   const gate = Promise.withResolvers<void>();
@@ -592,44 +603,63 @@ test("a message sent right after a settings change shows at once and never runs 
   await markDone(page, title);
 });
 
-test("a new chat in the current checkout does not wait for the branch list", async ({ page, baseURL }) => {
-  const origin = baseURL ?? "";
-  const prefer = async (mode: string | null) => expect((await call(origin, "settings.update", { worktree_launch: { mode } })).ok).toBe(true);
-  const launched: string[] = [];
-  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
-    const server = route.connectToServer();
-    route.onMessage((data) => {
-      const { op } = JSON.parse(String(data));
-      if (op === "project.worktree.refs") return;
-      if (op === "thread.launch") launched.push(String(data));
-      server.send(data);
-    });
-  });
-  await page.goto("/");
-  await page.getByTestId("nav-new").click();
-  await chooseScenario(page, "attach");
+test("a new chat in the current checkout does not wait for the branch list", async ({ page }) => {
+  const daemon = await holdRequests(page);
+  daemon.hold("project.worktree.refs", "thread.launch");
   const text = "Start before the branches are known";
-  await page.getByTestId("new-input").locator("textarea").fill(text);
+  await writeNewChat(page, text);
   await expect(page.getByTestId("new-git-loading")).toBeVisible();
-  const send = page.getByTestId("new-send");
-  await expect(send).toBeEnabled();
-  try {
-    await prefer("worktree");
-    await expect(send).toBeDisabled();
-  } finally {
-    await prefer(null);
-  }
-  await expect(send).toBeEnabled();
-  await send.click();
+  await page.getByTestId("new-send").click();
+  const launch = await daemon.next("thread.launch");
+  expect(launch.params).toMatchObject({ workspace_strategy: { type: "root" } });
+  launch.accept();
   await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);
-  expect(launched).toHaveLength(1);
-  expect(launched[0]).not.toContain("worktree");
   await markDone(page, text);
 });
 
+test("a new chat meant for its own worktree is sent before the branches are known and starts from the base they name", async ({ page, baseURL }) => {
+  const daemon = await holdRequests(page);
+  daemon.hold("project.worktree.refs", "thread.launch");
+  const text = "Work beside my checkout";
+  await preferPlace(baseURL, "worktree");
+  try {
+    await writeNewChat(page, text);
+    await expect(page.getByTestId("new-git-loading")).toBeVisible();
+    await page.getByTestId("new-send").click();
+    await expect(page.getByTestId("launch-bubble")).toHaveText(text);
+    expect(daemon.asked("thread.launch")).toBe(0);
+    daemon.release("project.worktree.refs");
+    const launch = await daemon.next("thread.launch");
+    expect(launch.params).toMatchObject({ workspace_strategy: { type: "worktree", baseRef: { refName: expect.stringMatching(/^refs\/(heads|remotes\/origin)\/main$/) } } });
+    launch.refuse("server_busy");
+    await expect(page.getByTestId("new-launch-error")).toContainText("This machine is busy");
+    await expect(page.getByTestId("new-branch-menu")).toHaveText(/main/);
+  } finally {
+    await preferPlace(baseURL, null);
+  }
+});
+
+test("a new chat meant for its own worktree comes back for a base when the branches name none", async ({ page, baseURL }) => {
+  const daemon = await holdRequests(page);
+  daemon.hold("project.worktree.refs", "thread.launch");
+  const text = "Ask me for the base";
+  const send = page.getByTestId("new-send");
+  await preferPlace(baseURL, "worktree");
+  try {
+    await writeNewChat(page, text);
+    await send.click();
+    await expect(page.getByTestId("launch-bubble")).toHaveText(text);
+    daemon.answer("project.worktree.refs", { repository: true, current_branch: null, worktree_paths: [], refs: { branches: [{ name: "main", remote: false }] } });
+    await expect(page.getByTestId("new-launch-error")).toContainText("Choose a base branch for the worktree first.");
+    await expect(page.getByTestId("new-input")).toContainText(text);
+    await expect(send).toBeDisabled();
+    expect(daemon.asked("thread.launch")).toBe(0);
+  } finally {
+    await preferPlace(baseURL, null);
+  }
+});
+
 test("a new chat meant for its own worktree asks before it uses the current checkout", async ({ page, baseURL }) => {
-  const origin = baseURL ?? "";
-  const prefer = async (mode: string | null) => expect((await call(origin, "settings.update", { worktree_launch: { mode } })).ok).toBe(true);
   const launched: string[] = [];
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
@@ -641,12 +671,9 @@ test("a new chat meant for its own worktree asks before it uses the current chec
     });
   });
   const text = "Keep my checkout as it is";
-  await prefer("worktree");
+  await preferPlace(baseURL, "worktree");
   try {
-    await page.goto("/");
-    await page.getByTestId("nav-new").click();
-    await chooseScenario(page, "attach");
-    await page.getByTestId("new-input").locator("textarea").fill(text);
+    await writeNewChat(page, text);
     await expect(page.getByText("Couldn’t load worktree options.")).toBeVisible();
     await expect(page.getByTestId("new-send")).toBeDisabled();
     await page.getByRole("button", { name: "Use your folder" }).click();
@@ -654,7 +681,7 @@ test("a new chat meant for its own worktree asks before it uses the current chec
     await page.getByTestId("new-send").click();
     await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);
   } finally {
-    await prefer(null);
+    await preferPlace(baseURL, null);
   }
   expect(launched).toHaveLength(1);
   expect(launched[0]).not.toContain("worktree");

@@ -9,11 +9,12 @@ import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListVi
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
-import { IconButton, MicroButton } from "../../ui/IconButton";
+import { MicroButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { ContextMenu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
-import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
+import { RefreshButton } from "../../ui/RefreshButton";
+import { Skeleton, SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Tip } from "../../ui/Tip";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { LineMark, Txt } from "../../ui/Txt";
@@ -36,9 +37,9 @@ import { listFailure } from "./failures";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { fieldFocus, type Tone, insetCard, rowSelected, rowShell, searchFrame } from "../../ui/styles";
 
-function Skeleton() {
+function ListSkeleton() {
   return (
-    <View class="px-2 pt-3" testID="forge-loading">
+    <Skeleton class="px-2 pt-3" testID="forge-loading">
       <Each of={[0, 1, 2, 3, 4]}>
         {() => <View class="h-12 flex-row items-start gap-2 px-2 pt-2">
           <SkeletonIcon />
@@ -49,7 +50,7 @@ function Skeleton() {
           <SkeletonBar fill="soft" class="h-2 w-10" />
         </View>}
       </Each>
-    </View>
+    </Skeleton>
   );
 }
 
@@ -92,6 +93,7 @@ function EmptyList(props: {
   state: EmptyKind;
   query: string;
   failure?: ForgeListView["failures"][number];
+  busy: boolean;
   refresh: () => void;
   clearSearch: () => void;
   clearFilters: () => void;
@@ -124,7 +126,7 @@ function EmptyList(props: {
         </If>
         <If when={props.state !== "offline" && props.state !== "projects" && props.state !== "trackers" && props.state !== "hidden"}>
           <Button label={props.state === "error" ? t("forge.retry") : t("forge.checkAgain")} labels={[t("forge.retry"), t("forge.checkAgain")]} icon="refresh" variant="outline"
-            onPress={props.refresh} testID="forge-retry" />
+            busy={props.busy} onPress={props.refresh} testID="forge-retry" />
         </If>
       </View>
     </View>
@@ -266,7 +268,7 @@ export function ReviewList(props: {
   watch(() => [lists.loading(), lists.repositories()] as const, ([loading, repositories]) => {
     if (!loading && lists.pages().length) props.onRepositories(repositories);
   });
-  watch(() => anyOnline() && !lists.pending() && wanted() === settled() ? shown().find((group) => group.rows.length)?.rows[0] : undefined,
+  watch(() => !lists.pending() && wanted() === settled() ? shown().find((group) => group.rows.length)?.rows[0] : undefined,
     (first) => props.onFirst(first && rowEntry(first)));
   let search: ViewRef | undefined;
   keymap.bind("mod+f", () => { if (!searchOpen()) search?.focus(); }, { when: "always", overFocused: true });
@@ -286,7 +288,7 @@ export function ReviewList(props: {
     settle();
   };
   const many = computed(() => new Set(lists.repositories().map((repo) => repositoryOf({ host: repo.host, repository: repo.name }))).size > 1);
-  const pendingList = () => (!anyOnline() && anyConnecting()) || (anyOnline() && lists.pending() && !count());
+  const pendingList = () => !count() && (anyOnline() ? lists.pending() : anyConnecting());
   const state = (): EmptyKind => {
     const pages = lists.pages();
     const failures = lists.failures();
@@ -318,13 +320,12 @@ export function ReviewList(props: {
         </View>
         <FilterMenu scope={props.scope} filter={wanted()} rows={lists.rows().flat()} repositories={lists.repositories()} onChange={update}
           onApply={(saved) => { reviewFilter.set(saved.filter); props.onScope(saved.scope); }} />
-        <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip busy={anyOnline() && lists.loading()}
-          disabled={!anyOnline()} onPress={lists.reload} />
+        <RefreshButton label={t("forge.refresh")} testID="forge-refresh" refreshing={lists.loading()} offline={!anyOnline()} onPress={lists.reload} />
       </ControlRow>
       <FilterChips filter={wanted()} repositories={lists.repositories()} onChange={update} />
       <If when={pendingList()} else={
-        <If when={anyOnline() && count()} else={<EmptyList scope={props.scope} state={state()} query={settled().query} failure={lists.failures()[0]}
-          refresh={lists.reload} clearSearch={() => update({ query: "" })} clearFilters={() => update({ ...clearedFilter, query: settled().query })}
+        <If when={count()} else={<EmptyList scope={props.scope} state={state()} query={settled().query} failure={lists.failures()[0]}
+          busy={lists.loading()} refresh={lists.reload} clearSearch={() => update({ query: "" })} clearFilters={() => update({ ...clearedFilter, query: settled().query })}
           showProjects={() => update({ excludedProjects: emptyFilter.excludedProjects })} />}>
           <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-2 pb-4" testID="forge-scroll"
             onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
@@ -359,7 +360,7 @@ export function ReviewList(props: {
           </Scroll>
         </If>
       }>
-        <Skeleton />
+        <ListSkeleton />
       </If>
     </View>
   );

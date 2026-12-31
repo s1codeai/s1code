@@ -12,10 +12,10 @@ import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { PickIcon } from "../../ui/PickIcon";
-import { Leaving } from "../../ui/motion";
+import { Leaving, Spinner } from "../../ui/motion";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { HoverCard, Tip } from "../../ui/Tip";
-import { watch } from "../../lib/reactive";
+import { slow, watch } from "../../lib/reactive";
 import { Txt } from "../../ui/Txt";
 import { agentKind } from "../../shared/models";
 import { environmentName, threadTitle } from "../../shared/names";
@@ -30,7 +30,7 @@ import { LinkMark } from "./LinkMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadHint } from "./ThreadHint";
 import { ThreadMenu } from "./ThreadMenu";
-import { familyState, isFolded, isLeaving, refusalOf, rowState, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
+import { familyState, isBeingRemoved, isFolded, isLeaving, refusalOf, rowState, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
 function RowAction(props: { thread: ThreadView; action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
@@ -172,7 +172,8 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   const shownPlan = () => plan() && state() === ownState();
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const leaving = () => isLeaving(props.thread) && isDone(props.thread);
-  const actionable = computed(() => !leaving() && (isNarrow() || isLive()));
+  const removing = slow(() => isBeingRemoved(props.thread));
+  const actionable = computed(() => !leaving() && !removing() && (isNarrow() || isLive()));
   const row = () => (
     <ListItem
       testID={`thread-${props.thread.threadId}`}
@@ -221,18 +222,20 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       } : undefined}
       trailing={linked() ? <ThreadLinks thread={props.thread} /> : undefined}
       trailingLabel={<View classList={{ "opacity-0": leaving() }}>
-        <If when={refusalOf(props.thread)} else={
-          <If when={project()} else={<RowAge label={threadAge(props.thread)} />}>
-            {(stream) => <ProjectState thread={props.thread} paused={stream().paused} state={state()} needsYou={needsYou()} />}
+        <If when={!removing()} else={<EdgeSlot><Spinner size={16} label={t("thread.deleting")} testID={`thread-removing-${props.thread.threadId}`} /></EdgeSlot>}>
+          <If when={refusalOf(props.thread)} else={
+            <If when={project()} else={<RowAge label={threadAge(props.thread)} />}>
+              {(stream) => <ProjectState thread={props.thread} paused={stream().paused} state={state()} needsYou={needsYou()} />}
+            </If>
+          }>
+            {(reason) => (
+              <EdgeSlot>
+                <View testID={`thread-refused-${props.thread.threadId}`} role="image" accessibilityLabel={reason()}>
+                  <Icon name="alert-circle" size={16} tone="destructive" />
+                </View>
+              </EdgeSlot>
+            )}
           </If>
-        }>
-          {(reason) => (
-            <EdgeSlot>
-              <View testID={`thread-refused-${props.thread.threadId}`} role="image" accessibilityLabel={reason()}>
-                <Icon name="alert-circle" size={16} tone="destructive" />
-              </View>
-            </EdgeSlot>
-          )}
         </If>
       </View>}
       onPressDown={gate.down}

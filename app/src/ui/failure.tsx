@@ -1,5 +1,7 @@
 import { cleanup, signal, View } from "nsh";
+import { slow } from "../lib/reactive";
 import { Icon } from "./Icon";
+import { Spinner } from "./motion";
 import { Tip } from "./Tip";
 
 export type FailureSlot = {
@@ -36,6 +38,15 @@ export function pressing(slot: FailureSlot, run: () => void) {
   } finally {
     pressed = outer;
   }
+}
+
+export function ControlMark(props: { slot: FailureSlot; busy?: boolean; testID?: string }) {
+  const waiting = slow(() => props.busy === true);
+  return (
+    <If when={waiting()} else={<FailureMark slot={props.slot} testID={props.testID ? `${props.testID}-failed` : undefined} />}>
+      <Spinner testID={props.testID ? `${props.testID}-busy` : undefined} />
+    </If>
+  );
 }
 
 export function FailureMark(props: { slot: FailureSlot; testID?: string }) {

@@ -61,11 +61,11 @@ function historyKey(thread: ThreadView) {
   return JSON.stringify([threadKey(thread), rootOf(thread), gitInfoRevision(), historyInputs(thread, allThreadsOf(thread))]);
 }
 
-function FailureLine(props: { code: FailureCode; testID: string; onRetry: () => void }) {
+function FailureLine(props: { code: FailureCode; testID: string; busy?: boolean; onRetry: () => void }) {
   return (
     <View testID={props.testID} class="flex-row items-center gap-2 py-2 pl-4 pr-2.5">
       <Txt size="small" tone="3" lines={1} grow shrink>{failureText(props.code)}</Txt>
-      <Button variant="outline" label={t("history.retry")} testID={`${props.testID}-retry`} onPress={props.onRetry} />
+      <Button variant="outline" label={t("history.retry")} testID={`${props.testID}-retry`} busy={props.busy} onPress={props.onRetry} />
     </View>
   );
 }
@@ -375,7 +375,7 @@ export function HistoryPanel(props: { active: boolean }) {
               <If when={skeleton()}><GraphSkeleton /></If>
             </If>
           }>
-            {(code) => <FailureLine code={code()} testID="history-failed" onRetry={refresh} />}
+            {(code) => <FailureLine code={code()} testID="history-failed" busy={refreshing()} onRetry={refresh} />}
           </If>
         }>
           <PanelNote testID="history-state" text={t("history.notRepository")} />

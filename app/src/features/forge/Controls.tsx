@@ -10,7 +10,7 @@ import { Txt } from "../../ui/Txt";
 import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
 import { labelCandidate, LabelDot, type Candidate } from "./ReviewFields";
-import { ChoiceItem, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuItem, MenuList, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { pending } from "../../lib/timers";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
@@ -64,9 +64,10 @@ function SearchFilter(props: {
   const query = signal("");
   const timer = pending();
   const remote = resource(query, (key) => props.load(key));
+  const failed = () => Boolean(remote.error() || remote()?.error);
   const rows = () => {
     const needle = text().trim().toLowerCase();
-    const hosted = !remote.loading() && query().toLowerCase() === needle ? remote()?.values ?? [] : [];
+    const hosted = remote()?.values ?? [];
     const merged = new Map<string, Candidate>(props.picked.map((value) => [value.toLowerCase(), { value }]));
     for (const candidate of [...props.candidates, ...hosted]) {
       const key = candidate.value.toLowerCase();
@@ -89,20 +90,21 @@ function SearchFilter(props: {
           timer.after(250, () => query.set(value.trim()));
         }} onSubmit={() => { if (props.freeInput && typed()) choose(typed()); }} />
     </View>
-    <ChoiceItem compact label={props.anyLabel ?? t("forge.any")} testID="forge-filter-any" checked={!props.picked.length} closeOnSelect={props.single === true} onSelect={() => props.choose([])} />
-    <Each of={rows().slice(0, 12)} key={(candidate) => candidate.value}>
-      {(candidate) => <ChoiceItem compact label={candidate().value} description={candidate().detail}
-        leading={candidate().labelColor ? <LabelDot color={candidate().labelColor} /> : undefined}
-        trailing={candidate().count ? <MenuCount count={candidate().count ?? 0} /> : undefined}
-        many={!props.single} checked={props.picked.includes(candidate().value)} onSelect={() => choose(candidate().value)} />}
-    </Each>
-    <If when={props.freeInput && typed() && !rows().some(({ value }) => value.toLowerCase() === typed().toLowerCase())}>
-      <ChoiceItem label={t("forge.useFilter", { value: typed() })} closeOnSelect={props.single === true} onSelect={() => choose(typed())} />
-    </If>
-    <If when={remote.loading()}><MenuNote text={props.loadingLabel ?? t("forge.loadingFilters")} /></If>
-    <If when={remote.error() || remote()?.error}>
-      <ChoiceItem label={t("forge.retry")} closeOnSelect={false} onSelect={() => remote.refetch()} />
-    </If>
+    <MenuList waiting={remote() === undefined && !failed()} label={props.loadingLabel ?? t("forge.loadingFilters")} testID="forge-filter-choices">
+      <ChoiceItem compact label={props.anyLabel ?? t("forge.any")} testID="forge-filter-any" checked={!props.picked.length} closeOnSelect={props.single === true} onSelect={() => props.choose([])} />
+      <Each of={rows().slice(0, 50)} key={(candidate) => candidate.value}>
+        {(candidate) => <ChoiceItem compact label={candidate().value} description={candidate().detail}
+          leading={candidate().labelColor ? <LabelDot color={candidate().labelColor} /> : undefined}
+          trailing={candidate().count ? <MenuCount count={candidate().count ?? 0} /> : undefined}
+          many={!props.single} checked={props.picked.includes(candidate().value)} onSelect={() => choose(candidate().value)} />}
+      </Each>
+      <If when={props.freeInput && typed() && !rows().some(({ value }) => value.toLowerCase() === typed().toLowerCase())}>
+        <ChoiceItem label={t("forge.useFilter", { value: typed() })} closeOnSelect={props.single === true} onSelect={() => choose(typed())} />
+      </If>
+      <If when={failed()}>
+        <ChoiceItem label={t("forge.retry")} busy={remote.loading()} closeOnSelect={false} onSelect={() => remote.refetch()} />
+      </If>
+    </MenuList>
     <If when={props.loaded !== undefined}><MenuNote text={tn("forge.loadedFromRows", props.loaded ?? 0)} /></If>
   </>;
 }

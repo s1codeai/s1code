@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { Switch as BaseSwitch } from "nsh/base";
-import { FailureMark, failureSlot, pressing } from "./failure";
+import { ControlMark, failureSlot, pressing } from "./failure";
 import { isNarrow } from "./layout";
 import { focusRing, thumbPress } from "./styles";
 
@@ -18,7 +18,7 @@ export function Switch(props: SwitchProps) {
   const failure = failureSlot();
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
-      <FailureMark slot={failure} testID={props.testID ? `${props.testID}-failed` : undefined} />
+      <ControlMark slot={failure} busy={props.busy} testID={props.testID} />
       <BaseSwitch
         testID={props.testID}
         checked={props.checked}

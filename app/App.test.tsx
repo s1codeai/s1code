@@ -1,9 +1,9 @@
 import { expect, open, test, type App } from "nsh/test";
-import { missingKeys, started, wide } from "./LiveTestKit";
+import { appReady, missingKeys, wide } from "./LiveTestKit";
 
 async function newChatInSandbox(app: App, zh: boolean) {
   const command = zh ? "在 sandbox 中新建对话" : "New chat in sandbox";
-  await started(app);
+  await appReady(app);
   await app.press("id:nav-search");
   await app.type("id:search-command", "sandbox");
   await app.press(`id:search-dialog >> text:${command}`);
@@ -538,7 +538,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a new chat starts in the project of the chat being viewed", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
-  await started(app);
+  await appReady(app);
   await app.press("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
   await app.press("id:nav-new");
@@ -637,7 +637,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const prompt = zh ? "标为完成前委派的任务" : "Delegate before marking done";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
-    await started(app);
+    await appReady(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");
@@ -672,7 +672,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const prompt = zh ? "委派并等待提问" : "Delegate and wait for a question";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
-    await started(app);
+    await appReady(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");
@@ -699,7 +699,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a grandchild approval docks in the root thread and is approved there", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await started(app);
+  await appReady(app);
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");
@@ -719,7 +719,7 @@ test("a grandchild approval docks in the root thread and is approved there", asy
 
 test("a queued approval waits for a fresh decision", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {}, clock: {} });
-  await started(app);
+  await appReady(app);
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");
@@ -767,7 +767,7 @@ async function askQuestion(app: App, prompt: string, model = "question") {
 
 test("a question pages through numbered options and submits every answer", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await started(app);
+  await appReady(app);
   await askQuestion(app, "Review parser cases");
   const first = app.texts();
   for (const expected of ["Cases", "Which parser cases should we investigate?", "Choose any that apply", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next"]) {
@@ -804,7 +804,7 @@ test("a question pages through numbered options and submits every answer", async
 
 test("question drafts belong to the displayed request", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await started(app);
+  await appReady(app);
   for (const prompt of ["Review first parser", "Review second parser"]) {
     await askQuestion(app, prompt);
   }
@@ -827,7 +827,7 @@ test("question drafts belong to the displayed request", async () => {
 
 test("a question answered by message outlives its turn, starts the next one, or is dismissed", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await started(app);
+  await appReady(app);
   await askQuestion(app, "Pick a chart color", "question-message");
   await app.waitFor("text:I will wait for your answer.", { timeout: 15000 });
   expect(app.shows("id:question-dock >> text:Which color should the chart use?")).toBe(true);
@@ -849,7 +849,7 @@ test("a question answered by message outlives its turn, starts the next one, or 
 });
 
 async function askSecret(app: App, prompt: string) {
-  await started(app);
+  await appReady(app);
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");

@@ -10,13 +10,13 @@ import { currentThread } from "../../store/selection";
 import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { gitDiff } from "../../store/workbench";
-import { watch } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { ContextMenu } from "../../ui/Menu";
-import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
+import { IconButton } from "../../ui/IconButton";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import { byWeight, changedFolders, type ChangedFile, type ChangedFolder } from "./changedFolders";
 import { ChangesFooter } from "./ChangesFooter";
@@ -167,7 +167,7 @@ export function ChangesSummary(props: { thread: ThreadView }) {
   };
   const expected = () => shownCount(props.thread);
   const placeholders = () => {
-    const count = expected() ?? 0;
+    const count = expected() ?? 3;
     return files() ? [] : Array.from({ length: count > GROUPED_AT ? SHOWN_FOLDERS + 1 : Math.min(count, SHOWN_FILES + 1) }, (_, row) => row);
   };
   const note = () => {
@@ -180,11 +180,13 @@ export function ChangesSummary(props: { thread: ThreadView }) {
     if (!isOnline(props.thread.envId)) return t("failure.disconnected");
     if (summary()?.error || preview.error() || current()?.error) return t("diff.unavailable");
     if (summary()?.repo === false) return t("diff.notRepo");
-    if (listed) return t("tools.noChanges");
-    if (expected() === undefined) return t("diff.loading");
-    return expected() ? undefined : t("tools.noChanges");
+    return listed || expected() === 0 ? t("tools.noChanges") : undefined;
   };
   const retryable = () => isOnline(props.thread.envId) && Boolean(summary()?.error || preview.error() || current()?.error);
+  const again = task(async () => {
+    await refreshGit(props.thread);
+    if (preview.error() || current()?.error) await preview.refetch();
+  });
   const controls = ThreadGit();
   const git = () => detailsRowVisible("git") && controls && hasGitAction(controls) ? controls : null;
   return (
@@ -212,9 +214,7 @@ export function ChangesSummary(props: { thread: ThreadView }) {
           {(text) => <SummaryLine>
             <Txt tone="3" grow size="small" lines={2}>{text()}</Txt>
             <If when={retryable()}>
-              <Pressable shape="chip" label={t("diff.refresh")} onPress={() => refreshGit(props.thread)}>
-                <Icon name="refresh" size={14} tone="3" />
-              </Pressable>
+              <IconButton icon="refresh" size="small" label={t("diff.refresh")} busy={again.busy()} testID="changes-summary-retry" onPress={() => void again()} />
             </If>
           </SummaryLine>}
         </If>
