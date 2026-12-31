@@ -8,7 +8,7 @@ import type { AgentView, ModelSelectionView, PermissionMode } from "../../store/
 import { AgentLogo } from "../../ui/AgentLogo";
 import { IconButton } from "../../ui/IconButton";
 import { MenuTrigger } from "../../ui/Menu";
-import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
+import { Popover, PopoverAnchor, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { favoriteIcon } from "../settings/favoriteIcon";
@@ -39,6 +39,7 @@ export type ModelPickerProps = {
   agentTestID: string;
   triggerLabel?: string;
   field?: boolean;
+  align?: "start" | "end";
   resolveSelection?: SelectionResolver;
   owner?: string;
   onChoose: ChooseModel;
@@ -225,6 +226,7 @@ function PickerBody(props: OpenPickerProps) {
 
 export function ModelPicker(props: ModelPickerProps) {
   const composer = CapsuleControls();
+  const anchor = PopoverAnchor();
   const panel = props.panel ?? createPickerPanel();
   const open = computed(() => panel() !== null);
   const preview = signal<ModelSelectionView | null>(null);
@@ -249,7 +251,8 @@ export function ModelPicker(props: ModelPickerProps) {
         open={open()}
         onOpenChange={(next) => panel.set(next ? {} : null)}
         placement={fit().placement}
-        align="end"
+        align={props.align ?? "end"}
+        anchor={anchor()}
         margin={popoverMargin()}
         picker
         size="large"

@@ -40,6 +40,7 @@ export function TextModelRow(props: {
   });
   return (
     <Row
+      reserve
       entry={props.entry}
       description={props.description}
       reset={{ visible: !!props.selection, disabled: !settingsWritable(), save: () => save() }}

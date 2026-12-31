@@ -1,4 +1,4 @@
-import { signal, windowSize, type JSX, type ViewRef } from "nsh";
+import { context, signal, windowSize, type JSX, type ViewRef } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
 import { latest, watch } from "../lib/reactive";
 import { panelWidth, popupMargin, type PanelSize } from "./layout";
@@ -10,6 +10,8 @@ import { popupFade, popupStart } from "./motion";
 const popoverGap = 8;
 const preferredMinimum = 200;
 export const popoverMargin = () => Math.max(12, popupMargin());
+
+export const PopoverAnchor = context<() => ViewRef | null>(() => null);
 
 export type PopoverSide = "top" | "bottom";
 export type PopoverFit = { placement: PopoverSide; height: number | undefined };

@@ -93,10 +93,10 @@ function NewWorkstream(props: { home: WorkstreamHome }) {
         <TextField multiline short testID="new-workstream-goal" label={t("workstream.goal")} placeholder={t("workstream.goalPlaceholder")} value={goal()} width="full" disabled={create.busy()} onEdit={(next) => goal.set(next)} />
       </DialogField>
       <DialogField label={t("workstream.modelField")}>
-        <ModelField envId={envId()} model={chosenModel()} testID="new-workstream-model" onChoose={(selection) => { model.set({ envId: envId(), selection }); }} />
+        <ModelField envId={envId()} model={chosenModel()} align="start" testID="new-workstream-model" onChoose={(selection) => { model.set({ envId: envId(), selection }); }} />
       </DialogField>
       <DialogField label={t("workstream.fallback")} hint={t("workstream.fallbackHint")}>
-        <ModelField envId={envId()} model={chosenFallback()} suggested={chosenModel()} unset={t("workstream.noFallback")} clearLabel={t("workstream.noFallback")} testID="new-workstream-fallback"
+        <ModelField envId={envId()} model={chosenFallback()} suggested={chosenModel()} unset={t("workstream.noFallback")} clearLabel={t("workstream.noFallback")} align="start" testID="new-workstream-fallback"
           onChoose={(selection) => { fallback.set({ envId: envId(), selection }); }} onClear={() => fallback.set(null)} />
       </DialogField>
       <DialogField label={t("workstream.workspace")}>

@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { View, type JSX, type ViewRef } from "nsh";
 import { PITCH, RowControls, type RowHeight } from "./control";
 import { classes } from "./styles";
 
@@ -34,12 +34,13 @@ export function ControlRow(props: {
   fit?: RowFit;
   class?: string;
   testID?: string;
+  ref?: (view: ViewRef) => void;
   children: JSX.Element;
 }) {
   const gap = gaps[props.spacing ?? "icons"](props.height);
   return (
     <RowControls.Provider value={{ height: props.height, gap }}>
-      <View testID={props.testID} class={classes("flex-row items-center", fits[props.fit ?? "fixed"], places[props.place ?? "flow"], props.class)} style={{ gap }}>
+      <View ref={props.ref} testID={props.testID} class={classes("flex-row items-center", fits[props.fit ?? "fixed"], places[props.place ?? "flow"], props.class)} style={{ gap }}>
         {props.children}
       </View>
     </RowControls.Provider>

@@ -10,6 +10,7 @@ export function ModelField(props: {
   suggested?: ModelSelectionView;
   unset?: string;
   clearLabel?: string;
+  align: "start" | "end";
   testID: string;
   onChoose: (selection: ModelSelectionView) => void | Promise<void>;
   onClear?: () => void;
@@ -17,7 +18,7 @@ export function ModelField(props: {
   const agents = () => agentsIn(props.envId).filter((agent) => agent.enabled);
   return (
     <View class="shrink-0 flex-row items-center gap-1">
-      <ModelPicker field envId={props.envId} catalog={agents()} testID={props.testID} agentTestID={`${props.testID}-agent`} selection={props.model ?? props.suggested}
+      <ModelPicker field align={props.align} envId={props.envId} catalog={agents()} testID={props.testID} agentTestID={`${props.testID}-agent`} selection={props.model ?? props.suggested}
         triggerLabel={props.model ? undefined : props.unset} onChoose={props.onChoose} />
       <If when={props.model && props.clearLabel}>
         {(label) => <IconButton icon="close" size="small" label={label()} tip testID={`${props.testID}-clear`} onPress={() => props.onClear?.()} />}

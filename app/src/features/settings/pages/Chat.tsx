@@ -43,6 +43,7 @@ function StartWith() {
   });
   return (
     <Row
+      reserve
       entry={rows.start}
       description={t("settings.startHint")}
       reset={{ visible: pinned() !== undefined, disabled: !settingsWritable(), save: () => save({ agent_id: null }) }}
