@@ -32,7 +32,7 @@ Measured on 30 December 2026 with a 0.1.5 nightly build on a Mac mini (M4, 16 GB
 
 - **Your agents, as you already run them.** s1code starts the agent CLIs installed on your machine and uses their sign-ins, subscriptions, hooks, skills and MCP servers. There are no keys to paste.
 - **Chats that lead other chats.** Any chat can hand work to chats on other agents. Their approvals come back to the chat you are watching.
-- **Projects.** Give a project a goal. It starts the chats it needs, reports results and asks you when a decision is yours. From v0.1.5.
+- **Projects.** Give a project a goal. It starts the chats it needs, reports results and asks you when a decision is yours.
 - **A text-first interface.** The agent's answer is the largest thing on the page. Each tool call is one gray line, and detail opens when you ask for it.
 - **A worktree per chat.** A chat can work in its own git worktree. Commit, push, open the pull request and read CI logs from the same window. GitHub only.
 - **Checkpoints.** Every turn is saved, so you can go back to before any message, files included.
