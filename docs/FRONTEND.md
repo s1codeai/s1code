@@ -7,7 +7,7 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 1. **The answer is the page.** The agent's answer is the largest and darkest text. Reading, searching, editing and running are single gray lines.
 2. **Detail on request.** A finished turn folds into one line, then its phases, then single steps, then output. Start at the smallest useful level.
 3. **One ink.** Text levels, fills and lines are one color at different strengths. Hue has a meaning: amber needs you, green is added, red is removed or failed, blue is a link. A vendor's color only identifies the vendor. Brand color never marks a status.
-4. **Few containers.** Content to read sits in a `well`. Something to act on is a `panel`. Menus and popovers are `floating`. All three are in `app/src/ui/styles.ts`.
+4. **Few containers.** Content to read sits in a `well`. Something to act on is a `panel`. Menus and popovers are `floating`.
 5. **Say it once.** If an icon or a color already shows a state, do not add a word or a row for it. The reason goes into the tooltip and the accessibility label.
 6. **Nothing jumps.** Reserve the space, change values in place and keep old content while refreshing.
 7. **Open first, load later.** A press responds in the same frame. A late reply never reopens, overwrites or takes focus.
@@ -142,14 +142,12 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 ### Text
 
-- Render text with `Txt`. Every size has one baseline in every language, so never move a label or icon by a pixel.
+- Render text with `Txt`: every size has one baseline in every language.
 - Long labels truncate and show in full on hover. Paths and branches truncate in the middle.
 
 ### Press and pointer
 
-- Buttons shrink on press. Rows, tabs and menu items do not, nor does a button that opens something (`opensPopup`).
-- No press changes a fill or an opacity.
-- Every control keeps the arrow. Only links that open a URL or a reference show the hand.
+- Buttons shrink on press. Rows, tabs and menu items do not.
 
 ### Focus
 
