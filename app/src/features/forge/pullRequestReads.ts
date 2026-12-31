@@ -6,7 +6,7 @@ import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
 import { recentPullRequest } from "../../store/forge";
 import type { PullRequestPanelLoad, PullRequestPanelView } from "../../store/types";
-import { idleAfter } from "./liveRefresh";
+import { idleAfter, quietDelay } from "./liveRefresh";
 
 class PanelError extends Error {
   readonly failure: PullRequestPanelLoad;
@@ -59,7 +59,12 @@ export function awaitsChecks(panel: PullRequestPanelView | undefined) {
     || panel.focus === "incomplete" || (panel.focus === "verifyMerge" && panel.mergeability === "unknown");
 }
 
-export function usePanelPolling(options: { waiting: () => boolean; loading: () => boolean; read: () => void }) {
+export function readDelay(state: { waiting: boolean; focused: boolean; waited: number }) {
+  if (!state.waiting) return quietDelay;
+  return state.focused ? checkDelay(state.waited) : minute;
+}
+
+export function usePanelPolling(options: { enabled: () => boolean; waiting: () => boolean; loading: () => boolean; read: () => void }) {
   const timer = pending();
   let since = Date.now();
   let readAt = Date.now();
@@ -67,18 +72,19 @@ export function usePanelPolling(options: { waiting: () => boolean; loading: () =
     readAt = Date.now();
     if (!untracked(options.loading)) options.read();
   };
-  const schedule = () => timer.after(checkDelay(Date.now() - since), () => {
-    if (inputAge() < idleAfter) read();
+  const schedule = () => timer.after(readDelay({ waiting: untracked(waiting), focused: untracked(windowFocused), waited: Date.now() - since }), () => {
+    if (untracked(waiting) || inputAge() < idleAfter) read();
     schedule();
   });
   watch(options.loading, (loading) => { if (!loading) readAt = Date.now(); });
-  const waiting = computed(options.waiting);
+  const enabled = computed(options.enabled);
+  const waiting = computed(() => enabled() && options.waiting());
   watch(waiting, () => { since = Date.now(); });
-  const visible = computed(() => lifecycle() !== "background" && windowFocused());
-  watch(visible, (shown) => {
+  const visible = computed(() => enabled() && lifecycle() !== "background");
+  watch(computed(() => visible() && windowFocused()), (shown) => {
     if (shown && Date.now() - readAt >= (untracked(waiting) ? checkDelay(0) : minute)) read();
   });
-  watch(computed(() => waiting() && visible()), (active) => {
+  watch(computed(() => visible() && [waiting(), windowFocused()].join(" ")), (active) => {
     if (!active) return;
     schedule();
     return timer.cancel;

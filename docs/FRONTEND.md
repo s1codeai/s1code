@@ -81,6 +81,8 @@ The main chat of a project is messages plus one status line, drawn by `app/src/f
 - `s1-client-core` decides what can be merged and what comes next. TSX does not.
 - Confirming replaces the button in place, at the same height. Destructive work never runs on a double press.
 - Refreshing is silent. It does not disable buttons, clear content or insert a row.
+- What the user opened stays open through refreshes, recycled rows, tabs and chats (`keptOpen`). Long text folds only when it is longer than the page it sits in.
+- A running check turns and counts up. The time comes from the check itself, not from when it was read.
 
 ## Status
 

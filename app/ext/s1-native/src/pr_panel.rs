@@ -50,9 +50,11 @@ pub struct PanelCheckView {
     pub required: Option<bool>,
     pub placeholder: Option<bool>,
     pub run_id: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
 }
 
-view_from!(PullRequestCheck => PanelCheckView { name, status, description, url, required, placeholder, run_id });
+view_from!(PullRequestCheck => PanelCheckView { name, status, description, url, required, placeholder, run_id, started_at, completed_at });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PanelCommitView {

@@ -88,7 +88,7 @@ const CORE_QUERY: &str = reaction_document!("query PullRequestCore($owner: Strin
         nodes { commit { oid statusCheckRollup { contexts(first: 100) {
           pageInfo { hasNextPage endCursor }
           nodes { __typename
-            ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+            ... on CheckRun { id name status conclusion startedAt completedAt detailsUrl isRequired(pullRequestNumber: $number) }
             ... on StatusContext { id context state targetUrl description isRequired(pullRequestNumber: $number) }
           }
         } } } }
@@ -462,6 +462,8 @@ enum Check {
         name: String,
         status: CheckState,
         conclusion: Option<CheckState>,
+        started_at: Option<String>,
+        completed_at: Option<String>,
         details_url: Option<String>,
         is_required: Option<bool>,
     },
@@ -475,24 +477,36 @@ enum Check {
     },
 }
 
+fn placeholder(state: &CheckState) -> Option<bool> {
+    matches!(state, CheckState::Expected).then_some(true)
+}
+
 impl From<Check> for PullRequestCheck {
     fn from(value: Check) -> Self {
-        let (run_id, name, status, url, description, required) = match value {
+        match value {
             Check::CheckRun {
                 id,
                 name,
                 status,
                 conclusion,
+                started_at,
+                completed_at,
                 details_url,
                 is_required,
-            } => (
-                id,
-                name,
-                conclusion.unwrap_or(status),
-                details_url,
-                None,
-                is_required,
-            ),
+            } => {
+                let state = conclusion.unwrap_or(status);
+                Self {
+                    name,
+                    placeholder: placeholder(&state),
+                    status: state.into(),
+                    description: None,
+                    url: details_url,
+                    required: is_required,
+                    run_id: id,
+                    started_at,
+                    completed_at,
+                }
+            }
             Check::StatusContext {
                 id,
                 context,
@@ -500,19 +514,30 @@ impl From<Check> for PullRequestCheck {
                 target_url,
                 description,
                 is_required,
-            } => (id, context, state, target_url, description, is_required),
-        };
-        let placeholder = matches!(status, CheckState::Expected).then_some(true);
-        Self {
-            name,
-            status: status.into(),
-            url,
-            description,
-            required,
-            placeholder,
-            run_id,
+            } => Self {
+                name: context,
+                placeholder: placeholder(&state),
+                status: state.into(),
+                description,
+                url: target_url,
+                required: is_required,
+                run_id: id,
+                started_at: None,
+                completed_at: None,
+            },
         }
     }
+}
+
+fn untimed(checks: &[PullRequestCheck]) -> Vec<PullRequestCheck> {
+    checks
+        .iter()
+        .map(|check| PullRequestCheck {
+            started_at: None,
+            completed_at: None,
+            ..check.clone()
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -934,7 +959,7 @@ impl Forge {
             unresolved_threads,
             unresolved_threads_truncated: unresolved_threads_truncated.then_some(true),
             body,
-            check_runs: sections.contains("checks").then_some(runs),
+            check_runs: sections.contains("checks").then(|| untimed(&runs)),
             conversation,
             diff,
         })

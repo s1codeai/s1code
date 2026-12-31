@@ -1,5 +1,6 @@
-import { computed, View, signal, type JSX } from "nsh";
+import { computed, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { keptOpen } from "../../lib/kept";
 import { task } from "../../lib/reactive";
 import { pullRequestReplyToThread } from "../../store/forge";
 import { tn } from "../../i18n/format";
@@ -32,7 +33,7 @@ function ReviewComment(props: { item: ReviewCommentView; review: PullRequestRevi
 }
 
 export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequestReview; canResolve: boolean; inline?: boolean }) {
-  const expanded = signal(false);
+  const expanded = keptOpen(() => `thread ${props.thread.id}`);
   const location = () => props.thread.line ? `${props.thread.path}:${props.thread.line}` : props.thread.path;
   const reply = props.review.replyFor(props.thread.id);
   const send = task(async () => {
@@ -124,7 +125,10 @@ function groupCommits(rows: Row[]): Row[] {
   const grouped: Row[] = [];
   for (const row of rows) {
     const last = grouped.at(-1);
-    if (row.kind === "commits" && last?.kind === "commits") last.items.push(...row.items);
+    if (row.kind === "commits" && last?.kind === "commits") {
+      last.items.push(...row.items);
+      last.id = row.id;
+    }
     else grouped.push(row.kind === "commits" ? { ...row, items: [...row.items] } : row);
   }
   return grouped;
@@ -136,7 +140,8 @@ function requestLabel(item: ReviewRequestEventView) {
   return item.requested ? t("review.requestedFrom", { actor, reviewer }) : t("review.requestRemoved", { actor, reviewer });
 }
 
-function Commits(props: { items: ReviewCommitView[]; time: string; open: boolean; toggle: () => void }) {
+function Commits(props: { id: string; items: ReviewCommitView[]; time: string }) {
+  const open = keptOpen(() => `commits ${props.id}`);
   const line = (commit: ReviewCommitView) => <View class="h-6 min-w-0 flex-row items-center gap-2">
     <Txt size="small" tone="2" grow shrink lines={1}>{commit.title}</Txt>
     <Txt tone="4" size="code">{commit.sha.slice(0, 7)}</Txt>
@@ -151,17 +156,17 @@ function Commits(props: { items: ReviewCommitView[]; time: string; open: boolean
   }>
     <View class="group">
       <View class="h-8 flex-row items-center">
-        <Pressable shape="fill" label={tn("pr.commitCount", props.items.length)} expanded={props.open} testID="pr-commits-toggle" onPress={props.toggle}>
+        <Pressable shape="fill" label={tn("pr.commitCount", props.items.length)} expanded={open()} testID="pr-commits-toggle" onPress={() => open.update((value) => !value)}>
           <View class={`${headingFill} gap-2`}>
             <Txt size="small" tone="2">{tn("pr.commitCount", props.items.length)}</Txt>
             <Txt size="small" tone="3" tabular>{ageOf(props.time, "ago")}</Txt>
-            <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" classList={{ "opacity-100": props.open }}>
-              <Chevron open={props.open} size={12} />
+            <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" classList={{ "opacity-100": open() }}>
+              <Chevron open={open()} size={12} />
             </View>
           </View>
         </Pressable>
       </View>
-      <Reveal open={props.open} animate content={<View class="pb-1.5">
+      <Reveal open={open()} animate content={<View class="pb-1.5">
         <Each of={props.items} key={(commit) => commit.sha}>{(commit) => line(commit())}</Each>
       </View>} />
     </View>
@@ -173,12 +178,6 @@ export const usePullRequestActivityFilter = () => useActivityFilter<Filter, Row[
 export function ReviewTimeline(props: {
   review: PullRequestReview; panel?: PullRequestPanelView; canResolve?: boolean; shows: ReturnType<typeof usePullRequestActivityFilter>["shows"];
 }) {
-  const open = signal<ReadonlySet<string>>(new Set());
-  const toggle = (id: string) => open.update((ids) => {
-    const next = new Set(ids);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
   const rows = computed(() => {
     const value = props.review.activityValue();
     const all: Row[] = [
@@ -202,7 +201,7 @@ export function ReviewTimeline(props: {
   };
   const bodies: Table = {
     checks: (row) => <EventLine label={row().label} time={row().time} testID="pr-check-run" />,
-    commits: (row) => <Commits items={row().items} time={row().time} open={open().has(row().id)} toggle={() => toggle(row().id)} />,
+    commits: (row) => <Commits id={row().id} items={row().items} time={row().time} />,
     comment: (row) => <View class="py-1.5"><ReviewComment item={row().item} review={props.review} /></View>,
     thread: (row) => <View class="py-1"><ReviewThread thread={row().item} review={props.review} canResolve={props.canResolve === true} /></View>,
     request: (row) => <EventLine label={requestLabel(row().item)} time={row().time} />,

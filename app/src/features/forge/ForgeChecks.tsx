@@ -11,6 +11,7 @@ import { Txt } from "../../ui/Txt";
 import { failureMessage } from "./failures";
 import { repairPullRequest } from "./handoff";
 import { CheckRows, checksSummary } from "./PullRequestContent";
+import { awaitsChecks, usePanelPolling } from "./pullRequestReads";
 
 const checksLabel: Record<PullRequestChecksState, () => string> = {
   passing: () => t("forge.checksPassed"), failing: () => t("forge.checksFailed"), pending: () => t("forge.checksPending"),
@@ -30,6 +31,8 @@ function RowChecks(props: { row: ForgeEntryView; label: string; first: Parameter
   const online = () => isOnline(props.row.target.envId);
   const source = computed(() => online() ? JSON.stringify([props.row.target, "checks", props.row.headSha, props.row.updatedAt]) : null);
   const data = snapshotResource(source, recentPullRequest, (key) => loadForgePullRequest(props.row.target, "checks", undefined, key));
+  usePanelPolling({ enabled: () => online() && props.row.pullRequestState === "open", waiting: () => awaitsChecks(data()?.panel ?? undefined), loading: data.loading,
+    read: () => data.refetch() });
   const summary = () => {
     const checks = data()?.panel?.checks;
     if (!checks) return props.label;

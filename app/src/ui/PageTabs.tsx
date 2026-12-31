@@ -58,7 +58,7 @@ export function PageTabs<V extends string>(props: Pick<SegmentedProps<V>, "value
           <If when={option().icon}>{(icon) => <Icon name={icon()} size={14} tone={active() ? "1" : "2"} />}</If>
           <Txt size="small" lines={1} shrink tone={active() ? "1" : "2"} weight={active() ? "medium" : "normal"}>{option().label}</Txt>
           {props.trailing?.[option().value]}
-          <If when={active() && props.variant !== "pill"}><View class="absolute -bottom-0.5 left-2 h-0.5 w-4 rounded-full bg-ink" /></If>
+          <If when={active() && props.variant !== "pill"}><View class="absolute -bottom-0.5 inset-x-2 h-0.5 rounded-full bg-ink" /></If>
         </BaseButton>;
       }}
     </Each>

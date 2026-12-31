@@ -485,10 +485,12 @@ test("job repair only includes the selected failure", async ({ page, baseURL }) 
 test("the list checks card repairs just the selected job", async ({ page, baseURL }) => {
   const { id, state } = await fixture(page, baseURL!);
   await id("nav-review").click();
+  await expect(id("forge-caught-up")).toBeVisible();
   await id("forge-row-checks").hover();
   const card = id("forge-checks-popover");
   await expect(card).toContainText("2 of 3 checks failed");
-  await card.getByTestId("pr-fix-check").first().click();
+  await card.getByText("marker", { exact: true }).hover();
+  await card.getByTestId("pr-fix-check").click();
   await expect(id("new-input")).toContainText("no marker found");
   await expect(id("new-input")).not.toContainText("lint");
   expect(state.logs).toMatchObject([{ name: "marker", url: job, expected_head_sha: sha }]);

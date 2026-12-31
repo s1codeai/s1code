@@ -1,5 +1,6 @@
 import { computed, keymap, openUrl, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { keptOpen } from "../../lib/kept";
 import { watch } from "../../lib/reactive";
 import { snapshotResource } from "../../lib/snapshot";
 import { copyText } from "../../shared/feedback";
@@ -18,7 +19,7 @@ import { Txt } from "../../ui/Txt";
 import { issueError } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
 import { CommentField } from "./CommentField";
-import { DetailBar, DetailScroll, HideListItem, roomFor } from "./DetailLayout";
+import { DetailBar, DetailScroll, foldFor, HideListItem, roomFor } from "./DetailLayout";
 import { pausedUntil } from "./failures";
 import { ForgeReference } from "./ForgeReference";
 import { IssueActivity, useIssueActivityFilter } from "./IssueActivity";
@@ -26,6 +27,7 @@ import { IssueCard, type IssueCardSection } from "./IssueCard";
 import { issueStateName, issueStatus } from "./IssueStatus";
 import { useIssueWrites, type IssueWrites } from "./IssueWrites";
 import { ageOf } from "./PullRequestContent";
+import { usePanelPolling } from "./pullRequestReads";
 import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
 import { ReviewChat, useReviewChat } from "./ReviewChat";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
@@ -154,19 +156,24 @@ export function IssueDetail(props: {
   const asked = signal(false);
   const loading = () => data.loading() || writes.timelineLoading();
   watch(loading, (active) => { if (!active) asked.set(false); });
+  usePanelPolling({ enabled: () => online() && detail()?.state.category === "open", waiting: () => false, loading, read: () => writes.refresh() });
   const refresh = () => {
     asked.set(true);
     writes.refresh();
   };
   const width = signal(0);
+  const height = signal(0);
   const wide = () => roomFor(width()).wide;
   type Section = IssueCardSection | "description" | "activity";
-  const choices = signal<Partial<Record<Section, boolean>>>({});
   const openByDefault: Record<Section, () => boolean> = {
     assignees: wide, pullRequests: () => true, labels: wide, description: () => true, activity: () => true,
   };
-  const isOpen = (section: Section) => choices()[section] ?? openByDefault[section]();
-  const toggle = (section: Section) => choices.update((saved) => ({ ...saved, [section]: !isOpen(section) }));
+  const kept = (section: Section) => keptOpen(() => `${scope()} ${section}`, openByDefault[section]);
+  const opens: Record<Section, ReturnType<typeof keptOpen>> = {
+    assignees: kept("assignees"), pullRequests: kept("pullRequests"), labels: kept("labels"), description: kept("description"), activity: kept("activity"),
+  };
+  const isOpen = (section: Section) => opens[section]();
+  const toggle = (section: Section) => opens[section].update((open) => !open);
   const filter = useIssueActivityFilter();
   const unavailable = () => {
     if (!online()) return t("issue.offline");
@@ -186,7 +193,7 @@ export function IssueDetail(props: {
       allowed={writes.can("canEdit")} save={(body) => writes.update({ body })}>
       <View class="group relative gap-1">
         <If when={value().body} else={<Txt size="small" tone="3">{t("pr.noDescription")}</Txt>}>
-          {(body) => <Clamp limit={280} testID="pr-read-more" identity={props.url}><Markdown size="small" text={body()} onLinkPress={openWebLink} testID="issue-description" /></Clamp>}
+          {(body) => <Clamp {...foldFor(height())} testID="pr-read-more" identity={props.url}><Markdown size="small" text={body()} onLinkPress={openWebLink} testID="issue-description" /></Clamp>}
         </If>
         <If when={writes.timeline()}>
           {(timeline) => <ReviewReactions values={writes.reactionsOf(timeline().reactions)} allowed={writes.can("canComment")}
@@ -206,7 +213,7 @@ export function IssueDetail(props: {
     </ReviewSection>
   </>;
   return (
-    <View class="@container relative min-h-0 min-w-0 flex-1" testID="issue-panel" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View class="@container relative min-h-0 min-w-0 flex-1" testID="issue-panel" onLayout={({ bounds }) => { width.set(bounds.size.width); height.set(bounds.size.height); }}>
       <DetailBar width={width()} title={<>
         <If when={state()}>{(value) => <StatePill state={value()} states={detail()?.states ?? []} writes={writes} />}</If>
         <ForgeReference url={props.url} repository={props.target.repository} number={number()} testID="issue-open-web" />
