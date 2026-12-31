@@ -4,6 +4,7 @@ use super::*;
 use crate::workbench::files::{self, ImageBytes};
 
 use s1_protocol::git_action::{GitActionProgressEvent, GitActionProgressKind};
+use s1_protocol::item::COMPACTION_TOOL;
 use s1_protocol::ops::HistoryWindow;
 
 const REPLAY_BYTES: usize = 512 * 1024;
@@ -130,16 +131,19 @@ fn lead_items(
 ) -> StoreResult<(Vec<Item>, bool)> {
     let open = recovery::open_turn(conn, thread)?.map(|turn| turn.id);
     let mut statement = conn.prepare_cached(
-        "SELECT payload_json, turn_id, first_seq FROM thread_items
-         WHERE thread_id = ?1 AND first_seq < ?2 AND (turn_id = ?3
-             OR kind NOT IN ('thought', 'plan', 'read_search', 'edit_diff', 'exec_command', 'generic')
-             OR (kind = 'generic' AND payload_json LIKE '%\"tool\":\"%s1_thread_send\"%'))
-         ORDER BY first_seq DESC",
+        "SELECT turn_id, first_seq,
+             CASE WHEN turn_id = ?3
+                 OR kind NOT IN ('thought', 'plan', 'read_search', 'edit_diff', 'exec_command', 'generic')
+                 OR (kind = 'generic' AND payload_json LIKE '%\"tool\":\"%s1_thread_send\"%')
+             THEN payload_json END,
+             kind NOT IN ('thought', 'plan') AND payload_json NOT LIKE '%\"tool\":\"' || ?4 || '\"%'
+         FROM thread_items WHERE thread_id = ?1 AND first_seq < ?2 ORDER BY first_seq DESC",
     )?;
     let mut rows = statement.query(params![
         thread.as_str(),
         before.map_or(i64::MAX, |anchor| anchor.seq),
         open.as_ref().map(TurnId::as_str),
+        COMPACTION_TOOL,
     ])?;
     let mut told: HashSet<TurnId> = before
         .and_then(|anchor| anchor.turn.clone())
@@ -148,9 +152,15 @@ fn lead_items(
     let window = HistoryWindow::LEAD;
     let mut items = Vec::new();
     let mut bytes = 0;
+    let mut omitted = None;
     while let Some(row) = rows.next()? {
-        let turn: TurnId = row.id(1)?;
-        let json: String = row.get(0)?;
+        let turn: TurnId = row.id(0)?;
+        let Some(json) = row.get::<_, Option<String>>(2)? else {
+            if row.get(3)? {
+                omitted = Some(turn);
+            }
+            continue;
+        };
         let mut item: Item = serde_json::from_str(&json)?;
         let wake =
             matches!(&item.body, ItemBody::UserMsg { client_msg_id: Some(id), .. } if id.is_wake());
@@ -161,7 +171,8 @@ fn lead_items(
         if items.len() == window.items as usize || (!items.is_empty() && bytes > window.bytes) {
             return Ok((items, true));
         }
-        item.ordinal = Some(row.unsigned(2)?);
+        item.ordinal = Some(row.unsigned(1)?);
+        item.omits_steps = omitted.take().as_ref() == Some(&turn);
         tool_images::project_item(&mut item);
         item.compact_command();
         told.insert(turn);
@@ -1028,6 +1039,87 @@ mod tests {
             }
         }
         (thread, turns)
+    }
+
+    #[test]
+    fn a_lead_page_marks_where_it_leaves_steps_out() {
+        let store = Store::open_in_memory().unwrap();
+        let (thread, _) = busy_lead(&store, 0);
+        let mut at = 10;
+        let mut play = |kinds: &[&str]| {
+            let turn = TurnId::new();
+            for kind in kinds {
+                at += 1;
+                let text = String::from(*kind);
+                let body = match *kind {
+                    "ask" => ItemBody::UserMsg {
+                        text,
+                        client_msg_id: Some(ClientMsgId::new()),
+                        delegated_from: None,
+                        moved_from: None,
+                        attachments: Vec::new(),
+                        context: None,
+                        selection: None,
+                    },
+                    "thought" => ItemBody::Thought {
+                        text,
+                        duration_ms: None,
+                    },
+                    "plan" => ItemBody::Plan { entries: vec![] },
+                    "compaction" => ItemBody::compaction(),
+                    "call" => ItemBody::generic(ActionCode::Call, "lookup", None, None),
+                    "send" => ItemBody::generic(
+                        ActionCode::Call,
+                        "mcp__s1code__s1_thread_send",
+                        None,
+                        None,
+                    ),
+                    "run" => serde_json::from_value(
+                        serde_json::json!({"kind": "exec_command", "command": "ls"}),
+                    )
+                    .unwrap(),
+                    _ => ItemBody::AgentMsg { text },
+                };
+                let item = Item::new(turn.clone(), ItemStatus::Completed, body, at);
+                store
+                    .append(&thread, &ThreadEvent::for_item(item), at)
+                    .unwrap();
+            }
+        };
+        play(&["ask", "one", "thought", "plan", "compaction", "two"]);
+        play(&[
+            "ask", "one", "run", "thought", "two", "send", "three", "call",
+        ]);
+        play(&["ask", "call", "one"]);
+        let (_, items, _) = store
+            .read_timeline(|reader| reader.lead_snapshot(&thread))
+            .unwrap();
+        let told: Vec<_> = items
+            .iter()
+            .map(|item| {
+                let name = match &item.body {
+                    ItemBody::UserMsg { .. } => "ask",
+                    ItemBody::AgentMsg { text } => text.as_str(),
+                    _ => "send",
+                };
+                (name, item.omits_steps)
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("ask", false),
+                ("one", false),
+                ("two", false),
+                ("ask", false),
+                ("one", true),
+                ("two", false),
+                ("send", false),
+                ("three", true),
+                ("ask", true),
+                ("one", false),
+            ]
+        );
     }
 
     #[test]

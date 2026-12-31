@@ -16,7 +16,7 @@ use crate::diff::change_body;
 mod body;
 
 pub use body::user_text;
-use body::{item_status, other_body, plan_entries, subagent_name};
+use body::{item_status, message_phase, other_body, plan_entries, subagent_name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Stream {
@@ -320,11 +320,21 @@ impl Items {
             return;
         };
         match str_of(item, "type") {
-            Some("agentMessage") if completed => out.push(DriverEvent::TextDone {
-                key: item_id.to_owned(),
-                channel: DeltaChannel::Message,
-                text: Some(str_of(item, "text").unwrap_or_default().to_owned()),
-            }),
+            Some("agentMessage") => {
+                if let Some(phase) = message_phase(item) {
+                    out.push(DriverEvent::Phase {
+                        key: item_id.to_owned(),
+                        phase,
+                    });
+                }
+                if completed {
+                    out.push(DriverEvent::TextDone {
+                        key: item_id.to_owned(),
+                        channel: DeltaChannel::Message,
+                        text: Some(str_of(item, "text").unwrap_or_default().to_owned()),
+                    });
+                }
+            }
             Some("reasoning") if completed => self.complete_reasoning(item, out),
             Some("commandExecution") => self.command_item(turn_id, item_id, item, out),
             Some("fileChange") => self.file_item(turn_id, item_id, item, out),
@@ -686,6 +696,7 @@ fn file_keys(item_id: &str, count: usize) -> Vec<String> {
 mod tests {
     use super::*;
     use s1_protocol::item::{CommandOutput, PlanEntry, PlanEntryStatus};
+    use s1_protocol::message::MessagePhase;
     use serde_json::json;
 
     fn run(items: &mut Items, method: &str, params: Value) -> Vec<DriverEvent> {
@@ -790,12 +801,48 @@ mod tests {
         );
         assert_eq!(
             out,
-            vec![DriverEvent::TextDone {
-                key: "msg_1".into(),
-                channel: DeltaChannel::Message,
-                text: Some("I’ll write it.".into())
-            }]
+            vec![
+                phase("msg_1", MessagePhase::Commentary),
+                DriverEvent::TextDone {
+                    key: "msg_1".into(),
+                    channel: DeltaChannel::Message,
+                    text: Some("I’ll write it.".into())
+                }
+            ]
         );
+    }
+
+    fn phase(key: &str, phase: MessagePhase) -> DriverEvent {
+        DriverEvent::Phase {
+            key: key.into(),
+            phase,
+        }
+    }
+
+    #[test]
+    fn a_message_tells_its_phase_before_its_first_word() {
+        let mut items = Items::new(PathBuf::from("/w"));
+        let mut start = |told: Value| {
+            run(
+                &mut items,
+                "item/started",
+                json!({ "threadId": "t", "turnId": "u", "item": { "type": "agentMessage", "id": "msg_1", "text": "", "phase": told } }),
+            )
+        };
+        assert_eq!(
+            start(json!("commentary")),
+            [phase("msg_1", MessagePhase::Commentary)]
+        );
+        assert_eq!(
+            start(json!("partial_answer")),
+            [phase("msg_1", MessagePhase::Answer)]
+        );
+        assert_eq!(
+            start(json!("final_answer")),
+            [phase("msg_1", MessagePhase::Answer)]
+        );
+        assert_eq!(start(Value::Null), []);
+        assert_eq!(start(json!("epilogue")), []);
     }
 
     #[test]

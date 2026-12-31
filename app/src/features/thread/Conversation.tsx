@@ -18,26 +18,11 @@ import { rootOf, threadKey } from "../../store/session";
 import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, shiftWithinRow } from "./reading";
 import { expandedKeys, lastToggled } from "./expanded";
 import { glance } from "./glance";
-import { AgentText } from "./AgentText";
-import { Bubble, QueuedBubble } from "./Bubble";
-import { MessageSlot } from "./MessageStatus";
-import { WorktreeSetup } from "./WorktreeSetup";
-import { PlanCard } from "./PlanCard";
-import { MoveDivider } from "./MoveDivider";
-import { HandoffCard } from "./Handoff";
-import { LinkCard } from "./LinkCard";
-import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
-import { subagentActive } from "./describe";
-import { createLeadProjector } from "./leadRows";
-import { Said, SentChats, StepsOnDemand, TimeRule } from "./Lead";
-import { createRowProjector, queuedRows, type Gap, type Row } from "./rows";
+import type { Display, RowPlace, ShellRow } from "./display";
+import type { Gap } from "./rows";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
-import { SubagentGroup, SubagentRow } from "./Subagents";
-import { ContextRule, ExploredStep, ItemStep, MediaStep, ThinkingStep, WorkedStep, WorkingStep } from "./Steps";
-
-type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
 type RowViews = Map<string, () => ViewRef | undefined>;
 type Reading = { key: string; index: number; offset: number; event?: ScrollEvent; height?: number };
@@ -63,69 +48,12 @@ function historyLabel(history: NonNullable<ReturnType<ThreadScope["history"]>>) 
   return history.failed() ? t("thread.retryEarlier") : t("thread.loadEarlier");
 }
 
-function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (key: string) => boolean, bound: () => boolean) {
-  let last = untracked(row);
-  const as = <K extends Row["kind"]>() => {
-    const value = row();
-    if (value && value.kind === kind) last = value;
-    return last as RowOf<K>;
-  };
-  switch (kind) {
-    case "worktreeSetup":
-      return <MessageSlot><WorktreeSetup /></MessageSlot>;
-    case "arrival":
-      return <MoveDivider from={as<"arrival">().from} destination={scope.envId() ?? undefined} testID={scopedTestId(scope, "move-divider")} />;
-    case "bubble":
-      return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} setup={as<"bubble">().setup === true} fresh={fresh} bound={bound} />;
-    case "queued":
-      return <QueuedBubble itemId={as<"queued">().itemId} />;
-    case "worked":
-      return <WorkedStep rowKey={as<"worked">().key} itemIds={as<"worked">().itemIds} durationMs={as<"worked">().durationMs} stopped={as<"worked">().stopped} open={as<"worked">().open} />;
-    case "delegation":
-      return <SubagentRow value={scope.item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
-    case "delegates":
-      return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
-    case "step":
-      return <ItemStep itemId={as<"step">().itemId} tail={as<"step">().tail === true} names={as<"step">().names} />;
-    case "explored":
-      return <ExploredStep rowKey={as<"explored">().groupKey} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
-    case "text":
-      return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} bound={bound} />;
-    case "plan":
-      return <PlanCard itemId={as<"plan">().itemId} />;
-    case "handoff":
-      return <HandoffCard itemId={as<"handoff">().itemId} />;
-    case "link":
-      return <LinkCard itemId={as<"link">().itemId} />;
-    case "render":
-      return <HtmlRenderBlock itemId={as<"render">().itemId} />;
-    case "renderGap":
-      return null;
-    case "media":
-      return <MediaStep rowKey={as<"media">().key} itemIds={as<"media">().itemIds} />;
-    case "working":
-      return <WorkingStep startedAt={as<"working">().startedAt} />;
-    case "thinking":
-    case "compacting":
-      return <ThinkingStep compacting={kind === "compacting"} />;
-    case "rule":
-      return <ContextRule itemId={as<"rule">().itemId} />;
-    case "time":
-      return <TimeRule at={as<"time">().at} />;
-    case "said":
-      return <Said itemId={as<"said">().itemId} from={as<"said">().from} ended={as<"said">().ended} bound={bound} />;
-    case "sent":
-      return <SentChats chats={as<"sent">().chats} />;
-    case "process":
-      return <StepsOnDemand turnId={as<"process">().turnId} />;
-  }
-}
-
 function RowView(props: {
+  display: Display;
   scope: ThreadScope;
-  row: () => Row;
+  row: () => ShellRow;
   views: RowViews;
-  next?: Row;
+  next?: ShellRow;
   fresh: (key: string) => boolean;
   navigation: ReturnType<typeof resultNavigation>;
   bound: boolean;
@@ -139,11 +67,9 @@ function RowView(props: {
     views.set(key, ref);
     return () => { if (views.get(key) === ref) views.delete(key); };
   });
-  const source = () => {
-    const row = props.row();
-    return row && "itemId" in row ? row.itemId : "";
-  };
-  const kind = computed<Row["kind"]>((previous: Row["kind"] | undefined) => props.row()?.kind ?? previous ?? "working");
+  const source = () => props.row()?.itemId ?? "";
+  const kind = computed<string>((previous: string | undefined) => props.row()?.kind ?? previous ?? "");
+  const place: RowPlace = { scope: props.scope, fresh: (key) => props.fresh(key), bound: () => props.bound };
   const locator = computed((): ResultPosition | undefined => {
     const target = props.navigation.current();
     if (!target || target.itemId !== source() || !props.visible) return undefined;
@@ -164,7 +90,7 @@ function RowView(props: {
       <ResultSource.Provider value={source}>
         <ResultLocator.Provider value={locator}>
           <View classList={{ "border-l border-line-2 pl-3": inset() }} style={{ paddingBottom: spaceAfter(true) }}>
-            {() => rowBody(props.scope, kind(), props.row, props.fresh, () => props.bound)}
+            {() => props.display.draw(kind(), props.row, place)}
           </View>
         </ResultLocator.Provider>
       </ResultSource.Provider>
@@ -172,37 +98,31 @@ function RowView(props: {
   );
 }
 
-export function Conversation(props: { inset?: number; topInset?: number }) {
+export function Conversation(props: { display: Display; inset?: number; topInset?: number }) {
   const scope = ThreadScopeContext();
   const root = computed(() => rootOf(scope.thread()));
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
-  const leads = computed(() => !!scope.thread()?.workstream);
-  const project = computed(() => leads() ? createLeadProjector() : createRowProjector());
+  const display = computed(() => props.display);
+  const project = computed(() => display().projector());
   const expanded = computed(() => expandedKeys(scope.threadId()));
   const timeline = computed(() => {
     const open = expanded();
-    const rows = project()({
+    return project()({
       ...scope.rowItems(),
       turns: scope.turns(),
       root: root(),
+      setup: hasSetup(),
       isToggled: (key) => open?.has(key) ?? false,
-      delegationActive: subagentActive,
     });
-    if (hasSetup()) {
-      const index = rows.findIndex((row) => row.kind === "bubble");
-      const bubble = rows[index];
-      if (bubble?.kind === "bubble") rows[index] = { ...bubble, setup: true };
-      else rows.push({ kind: "worktreeSetup", key: "worktree-setup", gap: 0 });
-    }
-    return rows;
   });
   const rows = computed(() => {
     const history = timeline();
     const pending = scope.queued();
-    return pending.length ? history.concat(queuedRows(pending, history.length > 0)) : history;
+    return pending.length ? history.concat(display().queued(pending, history.length > 0)) : history;
   });
-  const anchors = computed<Anchor[]>((previous: Anchor[] | undefined) => anchorsOf(timeline(), previous));
-  const bubbleKeys = () => untracked(rows).filter((row) => row.kind === "bubble").map((row) => row.key);
+  const byUser = (row: ShellRow) => display().speaker(row) === "user";
+  const anchors = computed<Anchor[]>((previous: Anchor[] | undefined) => anchorsOf(timeline(), (row) => display().speaker(row), previous));
+  const bubbleKeys = () => untracked(rows).filter(byUser).map((row) => row.key);
   let sent = { thread: untracked(scope.selection), loaded: untracked(rows).length > 0, keys: new Set(bubbleKeys()) };
   watch(() => [scope.selection(), rows()] as const, ([thread, list]) => {
     if (thread !== sent.thread || !sent.loaded) sent = { thread, loaded: list.length > 0, keys: new Set(bubbleKeys()) };
@@ -210,7 +130,7 @@ export function Conversation(props: { inset?: number; topInset?: number }) {
   const fresh = (key: string) => {
     if (untracked(scope.selection) !== sent.thread || !sent.loaded || sent.keys.has(key)) return false;
     sent.keys.add(key);
-    const last = untracked(rows).findLast((row) => row.kind === "bubble");
+    const last = untracked(rows).findLast(byUser);
     return last?.key === key && last.itemId === untracked(scope.itemIds).at(-1);
   };
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
@@ -282,9 +202,9 @@ export function Conversation(props: { inset?: number; topInset?: number }) {
     const history = scope.history();
     if (history?.canPrefetch()) void history.load(true);
   };
-  const remember = (row: Row, next: Reading) => {
+  const remember = (row: ShellRow, next: Reading) => {
     reading = next;
-    atMessageStart.set(row.kind === "bubble" && Math.abs(next.offset) <= endSlack);
+    atMessageStart.set(byUser(row) && Math.abs(next.offset) <= endSlack);
     if (current && !untracked(follow)) rememberRecent(positions, current, next, 50);
   };
   const track = (scrolling = false) => {
@@ -317,6 +237,7 @@ export function Conversation(props: { inset?: number; topInset?: number }) {
     });
   };
   const place = (index: number, offset: number) => list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
+  const spokenText = (row: ShellRow) => (row.itemId && display().speaker(row) === "agent" ? scope.item(row.itemId)?.text : undefined);
   let lastSent = untracked(scope.localSends);
   const rowSize = signal(estimatedRow);
   let lastCount = 0;
@@ -340,7 +261,7 @@ export function Conversation(props: { inset?: number; topInset?: number }) {
       picked.set(null);
       pin(!restore);
     }
-    if (changed || !lastCount) rowSize.set(openingRowSize(items, (key) => scope.item(key)?.text));
+    if (changed || !lastCount) rowSize.set(openingRowSize(items, spokenText));
     const sentHere = sends !== lastSent;
     lastSent = sends;
     if (sentHere) {
@@ -404,7 +325,8 @@ export function Conversation(props: { inset?: number; topInset?: number }) {
     picked.set(null);
     pin(false);
   };
-  const navigation = resultNavigation(scope, rows, () => list, beginJump);
+  const unfold = (itemId: string, open: (key: string) => void) => display().unfold(rows, itemId, open, scope.layout(itemId));
+  const navigation = resultNavigation(scope, rows, unfold, () => list, beginJump);
   const jump = (anchor: Anchor) => {
     if (!list) return;
     navigation.cancel();
@@ -530,7 +452,7 @@ export function Conversation(props: { inset?: number; topInset?: number }) {
           class="flex-1"
         >
           {(row, index) => (
-            <RowView scope={scope} views={views} row={row} next={rows()[index() + 1]} fresh={fresh}
+            <RowView display={display()} scope={scope} views={views} row={row} next={rows()[index() + 1]} fresh={fresh}
               navigation={navigation} bound={index() < rows().length} visible={index() >= visible().first && index() <= visible().last} />
           )}
         </List>

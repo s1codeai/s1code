@@ -784,8 +784,12 @@ pub struct TimelineParams<T> {
     pub compact_commands: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub coalesce_events: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub lead_messages: bool,
+    #[serde(
+        default,
+        alias = "lead_messages",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub lead_outline: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -18,6 +18,7 @@ pub mod ids;
 pub mod issue;
 pub mod item;
 mod macros;
+pub mod message;
 pub mod model;
 pub mod model_selection;
 pub mod onboarding;

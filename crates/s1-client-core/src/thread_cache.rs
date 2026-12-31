@@ -8,7 +8,7 @@ use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::item::Item;
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -411,6 +411,8 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         }
     }
 

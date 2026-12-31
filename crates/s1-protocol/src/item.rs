@@ -65,6 +65,10 @@ pub struct Item {
     pub updated_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ordinal: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<crate::message::MessagePhase>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omits_steps: bool,
 }
 
 impl Item {
@@ -78,6 +82,8 @@ impl Item {
             created_at: at,
             updated_at: at,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         }
     }
 
@@ -590,6 +596,8 @@ mod tests {
             created_at: 10,
             updated_at: 11,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         };
         let value = serde_json::to_value(&item).unwrap();
         assert_eq!(value["kind"], "edit_diff");

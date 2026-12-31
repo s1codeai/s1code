@@ -27,7 +27,7 @@ export type MarkdownProps = {
   transformText?: (text: string) => string;
   streaming?: boolean;
   windowed?: boolean;
-  size?: "body" | "small";
+  size?: "body" | "step" | "small";
   testID?: string;
   onLinkPress?: (url: string, modifiers: Modifiers) => void;
   hostLinks?: MessageLinks;
@@ -237,6 +237,11 @@ export function markdownSections(document: TextViewDocument): MarkdownSection[] 
 export function Markdown(props: MarkdownProps) {
   const results = ResultContext();
   const small = () => props.size === "small";
+  const font = () => {
+    if (small()) return "text-[12px] leading-[18px]";
+    return props.size === "step" ? "text-[14px] leading-[22px]" : bodyText();
+  };
+  const looks = () => (props.size === "step" ? { ...markdownParts(), root: "text-fg-2" } : markdownParts(small()));
   const streaming = computed(() => props.streaming === true);
   const options = computed(() => ({ streaming: streaming() }));
   const extensions = computed(() => [
@@ -308,11 +313,11 @@ export function Markdown(props: MarkdownProps) {
       renderCustom={renderCustom()}
       renderImage={renderImage()}
       onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)}
-      class={`text-prose ${small() ? "text-[12px] leading-[18px]" : bodyText()}`}
+      class={`text-prose ${font()}`}
       codeBlockActions={results ? [] : actions()}
       renderCodeBlock={results && !streaming() ? code : undefined}
       renderTableActions={results && !streaming() ? table : undefined}
-      classes={markdownParts(small())}
+      classes={looks()}
       streamingCaret={
         streaming() ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
       }

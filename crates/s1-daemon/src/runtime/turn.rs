@@ -135,7 +135,7 @@ impl Runtime {
                 }]
             }
             Next::Queued(entry) => {
-                self.may_stay_quiet = self.reports_to_a_project(&entry);
+                self.may_stay_quiet = self.reports_to_a_project(&entry).then_some(at);
                 if !self.deliver_message(&entry, &turn_id, at) {
                     self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
                     return false;
@@ -803,10 +803,13 @@ impl Runtime {
             return false;
         }
         let prompt = self.prompt_for(&entry);
-        if !self.deliver_message(&entry, turn_id, now_ms()) {
+        let at = now_ms();
+        if !self.deliver_message(&entry, turn_id, at) {
             return false;
         }
-        self.may_stay_quiet |= self.reports_to_a_project(&entry);
+        if self.reports_to_a_project(&entry) {
+            self.may_stay_quiet = Some(at);
+        }
         self.shared.mcp.notices.status_changed();
         if entry.is_user_authored() {
             self.cancel_secrets();
@@ -837,7 +840,7 @@ impl Runtime {
 
     pub(super) fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
-        self.may_stay_quiet = false;
+        self.may_stay_quiet = None;
         if matches!(stop, StopReason::Failed | StopReason::Cancelled)
             && let Some(conn) = &mut self.conn
         {
@@ -907,6 +910,7 @@ impl Runtime {
         }
         self.tools.retain(|_, tool| tool.background);
         self.ended_text.clear();
+        self.next_phase = None;
         self.dirty_tools.clear();
         self.approved_tools.clear();
         if std::mem::take(&mut self.reload_pending) {

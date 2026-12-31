@@ -1,5 +1,4 @@
 import { computed, type ListRef, type ScrollEvent } from "nsh";
-import type { Row } from "./rows";
 
 export const endSlack = 1;
 export const estimatedRow = 80;
@@ -9,16 +8,14 @@ export function rowText(bound: () => boolean, read: () => string | undefined) {
   return computed<string>((previous: string | undefined) => bound() ? read() ?? "" : previous ?? "");
 }
 
-export function openingRowSize(rows: readonly Row[], text: (id: string) => string | undefined) {
+export function openingRowSize<R>(rows: readonly R[], text: (row: R) => string | undefined) {
   const charsPerLine = 60;
   const lineHeight = 20;
   const maxLinesPerReply = 36;
   const tail = rows.slice(-12);
   if (!tail.length) return estimatedRow;
   let lines = 0;
-  for (const row of tail) {
-    if (row.kind === "text" || row.kind === "said") lines += Math.min(maxLinesPerReply, Math.floor((text(row.itemId)?.length ?? 0) / charsPerLine));
-  }
+  for (const row of tail) lines += Math.min(maxLinesPerReply, Math.floor((text(row)?.length ?? 0) / charsPerLine));
   return Math.max(estimatedRow, Math.min(240, Math.round(lines * lineHeight / tail.length)));
 }
 

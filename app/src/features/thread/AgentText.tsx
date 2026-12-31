@@ -70,7 +70,7 @@ export function messageReferences(scope: ThreadScope): MessageReferences {
   };
 }
 
-export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: () => boolean }) {
+export function AgentText(props: { itemId: string; footer?: TurnFooter; size?: "body" | "step"; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const host = ResultContext();
   const value = () => scope.item(props.itemId);
@@ -84,6 +84,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: (
         <QuotableText>
           <Markdown
             windowed
+            size={props.size}
             text={text()}
             transformText={(text) => tagInternalLinks(text, root(), streaming())}
             streaming={streaming()}

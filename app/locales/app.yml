@@ -14926,6 +14926,33 @@ workstream.lead.loadingSteps:
 workstream.lead.noSteps:
   en: "No other steps"
   zh-CN: "没有其他步骤"
+workstream.lead.doing.thinking:
+  en: "Thinking"
+  zh-CN: "正在整理思路"
+workstream.lead.doing.reading:
+  en: "Reading the code"
+  zh-CN: "正在看代码"
+workstream.lead.doing.editing:
+  en: "Editing files"
+  zh-CN: "正在改文件"
+workstream.lead.doing.running:
+  en: "Running a command"
+  zh-CN: "正在跑命令"
+workstream.lead.doing.researching:
+  en: "Looking things up"
+  zh-CN: "正在查资料"
+workstream.lead.doing.looking:
+  en: "Looking at an image"
+  zh-CN: "正在看图"
+workstream.lead.doing.delegating:
+  en: "Handing out work"
+  zh-CN: "正在派活"
+workstream.lead.doing.writing:
+  en: "Writing a reply"
+  zh-CN: "正在写回复"
+workstream.lead.doing.using:
+  en: "Using a tool"
+  zh-CN: "正在用工具"
 workstream.awaitingSlot:
   en: "Starts when another chat finishes"
   zh-CN: "前面的对话做完一条就开始"

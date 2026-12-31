@@ -1,6 +1,6 @@
 # Interface
 
-What the interface should do and why. Values live in code and `cargo xtask lint` guards the mechanical rules, so neither is repeated here. The bridge to Rust is in [ARCHITECTURE.md](./ARCHITECTURE.md#client).
+What the interface should do and why. Values are in code and mechanical rules in `cargo xtask lint`. The bridge to Rust is in [ARCHITECTURE.md](./ARCHITECTURE.md#client).
 
 ## Principles
 
@@ -47,6 +47,16 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 - Only the user's own scrolling stops following the end. Growing content does not.
 - Loading older messages keeps the line being read in place.
 
+### Project chat
+
+The main chat of a project is messages plus one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
+
+- One rule (`messages.ts`) says what is a message, while a turn runs and after it. When in doubt, show it.
+- Believe the phase an agent reports. Until the kind is known, the status line says a reply is being written.
+- The status line names the kind of step, never a command, file, count or time. The answer takes its place.
+- Only what is visible takes space. Controls float in the gap under a message.
+- A new row goes into `LeadRow`, `gapAbove` and `leadDisplay`.
+
 ### Composer
 
 - Above it: requests that need an answer now, then one row of small chips. No full-width banners.
@@ -70,7 +80,7 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 - The panel shows one next action, under the row it belongs to: answer an approval, fix a conflict or check, git, merge, clean up.
 - `s1-client-core` decides what can be merged and what comes next. TSX does not.
 - Confirming replaces the button in place, at the same height. Destructive work never runs on a double press.
-- Refreshing is silent. It does not disable buttons, clear content or insert a row.
+- Refreshing is silent and disables nothing.
 
 ## Status
 
@@ -88,8 +98,8 @@ A short reconnect has a grace period. Afterwards check that data is fresh and co
 - Success shows where it happened. A failure shows on the control that was pressed (`app/src/ui/failure.tsx`) and the value goes back.
 - The top notice is for something the user just did that left no trace: a copy from a menu, an undo, a failure whose control is gone. One at a time.
 - What can be undone runs at once and offers undo. What cannot asks first. Never both.
-- Status text replaces the row's description. It never adds a row.
-- A control whose text changes is as wide as its longest text (`labels`). Free text shortens in the middle (`cut`).
+- Status text replaces the row's description.
+- A control whose text changes is as wide as its longest text (`labels`).
 - Loading shows a skeleton of the same height, once. After that keep the last content.
 
 ### Closing
@@ -129,8 +139,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Text
 
 - Render text with `Txt`. Every size has one baseline in every language, so never move a label or icon by a pixel.
-- Center a one-line row with `items-center`. Beside text that wraps, use `LineMark`.
-- Long labels truncate and show in full on hover. Paths and branches truncate in the middle.
+- Long labels truncate and show in full on hover. Paths, branches and names in controls truncate in the middle (`cut`).
 
 ### Press and pointer
 
@@ -141,13 +150,13 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 - `focusRing` is drawn inside the control. A focused text field gets a darker border. The chat composer shows no ring.
 - Move focus to a button only when the keyboard opened the surface, and give it back on close.
-- `Tab` order is the order of the view tree, so what comes first on screen comes first in code.
+- `Tab` follows the view tree, so what comes first on screen comes first in code.
 
 ### Popups
 
 - Menus fit their content between 160 and 320 px. Other popups take `small`, `medium` or `large` from `panelWidths`.
 - An open menu keeps its place, width and row count. Pass `wide` if rows arrive later, `values` or `labels` if a text changes.
-- Each menu level lights one row, for pointer and keys alike. Gaps, separators and labels keep it lit. Only a pointer heading into an open submenu or card may cross other rows.
+- Each menu level lights one row, for pointer and keys alike. Gaps, separators and labels keep it lit.
 - A row stays lit while its menu is open. A context menu around a whole panel takes `area`.
 - In one menu every row has an icon or none does.
 - A tooltip has two lines at most. A trigger with a hover card gets no tooltip.
@@ -156,7 +165,6 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Settings
 
 - A page covers one topic in a column of 760 px. A row is one title and one control on one line.
-- Every list uses `SettingRow` inside `SettingCard` or `SettingRows`, so separators, hover and corners match.
 - The machine picker sits beside the title, only where there is a choice.
 
 ### Motion
@@ -174,15 +182,13 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 ## NSH traps
 
-Component names follow the pinned NSH version. The website documents unreleased `main`, so read the installed crate.
+The NSH website documents unreleased `main`. Read the installed crate.
 
 - On macOS the first style a view gets is not animated. Browsers do animate it, so the preview hides this. Keep a zero-length transition at rest.
 - `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size.
 - A menu, popover or tooltip is its own window on desktop. A size change is visible at once, and `margin` counts from the screen edge.
-- `List` recycles rows. Read row data without a dependency (`rowBody`), or streaming rebuilds the row and restarts its animations.
-- A helper function that returns JSX runs again and rebuilds its subtree whenever something it reads changes. Write a component.
+- `List` recycles rows. Read row data without a dependency (`heldRow`), or streaming rebuilds the row and restarts its animations.
 - An effect runs again when a dependency changes, even if the derived value did not. Wrap the source in `computed`.
-- Fade the ends of a `Scroll` with `fadingEdgeLength`, not `maskImage`. A mask also fades the scroll bar.
 - Set `bounces` only when the content is longer than the view. macOS bounces it otherwise.
 - A right click outside an open popover only closes it.
 

@@ -1,4 +1,4 @@
-import { View, type JSX, type ViewRef } from "nsh";
+import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -6,7 +6,8 @@ import { isWide } from "./layout";
 import { StatusLine, type Status } from "./Status";
 import type { RowHeight } from "./control";
 import { ControlRow } from "./ControlRow";
-import { focusRing, panel, settingCell, softCard, targetFocus } from "./styles";
+import { PopoverAnchor } from "./Popover";
+import { classes, focusRing, panel, settingCell, softCard, targetFocus } from "./styles";
 import { Txt } from "./Txt";
 
 export function SettingsHeader(props: { title?: string; description?: string; lead?: JSX.Element; editor?: JSX.Element; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
@@ -72,6 +73,7 @@ export type SettingRowProps = {
   nested?: boolean;
   top?: boolean;
   dense?: boolean;
+  reserve?: boolean;
   selected?: boolean;
   editor?: JSX.Element;
   body?: JSX.Element;
@@ -86,6 +88,7 @@ export type SettingRowProps = {
 };
 
 export function SettingRow(props: SettingRowProps) {
+  const controls = signal<ViewRef | null>(null);
   const content = () => (
     <>
       <View
@@ -109,7 +112,9 @@ export function SettingRow(props: SettingRowProps) {
           {props.detail}
         </View>
         <If when={props.children}>
-          <ControlRow height={28} spacing="buttons" class={!isWide() ? "ml-auto" : undefined}>{props.children}</ControlRow>
+          <PopoverAnchor.Provider value={controls}>
+            <ControlRow ref={controls.set} height={28} spacing="buttons" class={isWide() ? undefined : classes("ml-auto", props.reserve && "min-w-67 justify-end")}>{props.children}</ControlRow>
+          </PopoverAnchor.Provider>
         </If>
       </View>
       <If when={props.body}>

@@ -19,6 +19,24 @@ const PARSER_BEFORE: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str
 const PARSER_AFTER: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k.trim(), v.trim()))\n}\n";
 const TEST_OUTPUT: &str = "running 3 tests\ntest parses_plain_pair ... ok\ntest trims_key_and_value ... ok\ntest rejects_missing_equals ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
 
+const NOTES: [(&str, &str, &str); 3] = [
+    (
+        "ls src/startup",
+        "cold.rs\nwarm.rs",
+        "Both paths load the same files.",
+    ),
+    (
+        "cargo bench startup",
+        "cold  1120 ms\nwarm   410 ms",
+        "The cold one reads the index twice.",
+    ),
+    (
+        "git log --oneline -3 src/startup",
+        "a1b2c3d Load the index early",
+        "That came in with the last change.",
+    ),
+];
+
 const PARSER_PLAN: [&str; 3] = ["Read the parser", "Fix parse_line", "Run the tests"];
 const REVIEWED: &str = "Reviewed all three cases.";
 
@@ -48,6 +66,7 @@ enum Step {
     BackgroundSubagent,
     BackgroundLogin,
     Stress,
+    Notes,
     Steer,
     Withdraw,
     Reset,
@@ -374,6 +393,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Stress],
     ),
     scenario(
+        "notes",
+        "Say short notes between commands, wait for an approval and end with the answer",
+        &[Notes],
+    ),
+    scenario(
         "withdraw",
         "Watch pending approval and question withdrawals",
         &[Withdraw],
@@ -635,6 +659,7 @@ impl Turn<'_> {
             BackgroundSubagent => self.background_subagent().await,
             BackgroundLogin => self.background_login().await,
             Stress => self.stress().await,
+            Notes => self.notes().await,
             Withdraw => self.withdraw().await,
             Reset => {
                 self.emit(DriverEvent::ResumeFailed {
@@ -848,6 +873,28 @@ impl Turn<'_> {
                 _ => {}
             }
         }
+    }
+
+    async fn notes(&mut self) -> Result<(), Stop> {
+        let cwd = self.cwd.display().to_string();
+        self.message("I will compare the two ways the app starts.")
+            .await?;
+        for (command, output, note) in NOTES {
+            self.command(&cwd, command, output, 0).await?;
+            self.message(note).await?;
+        }
+        let check = "cargo bench startup --save-baseline main";
+        let key = self.key("command");
+        let body = |done| self.exec(check, done, CommandOutput::default());
+        let (pending, finished) = (body(None), body(Some((0, 640))));
+        if self
+            .gate(&key, ActionCode::Execute, check, pending, Consent::Always)
+            .await?
+        {
+            self.tool(&key, ItemStatus::Completed, finished);
+        }
+        self.message("The cold start takes 1,120 ms because it reads the index twice.")
+            .await
     }
 
     async fn stress(&mut self) -> Result<(), Stop> {

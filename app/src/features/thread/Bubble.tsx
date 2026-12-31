@@ -10,15 +10,15 @@ import { contextThread } from "./links";
 import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
-import { agentOf, isOnline, threadOf } from "../../store/session";
+import { agentOf, isOnline } from "../../store/session";
 import { modelName } from "../../store/models";
 import { failureText } from "../../shared/failures";
-import { report, reportAsync } from "../../shared/feedback";
+import { copyText as putInClipboard, report, reportAsync } from "../../shared/feedback";
 import { offerUndo } from "../../shared/notices";
 import { pressedSlot } from "../../ui/failure";
 import { sideQuestion } from "../composer/mentions";
 import { isClearCommand } from "../composer/fresh";
-import type { AttachmentView, ItemView, PreviewKind, QueueAction, SelectionContextView, ThreadView } from "../../store/types";
+import type { AttachmentView, ItemView, PreviewKind, QueueAction, SelectionContextView } from "../../store/types";
 import { attachmentKind } from "../../store/assets";
 import { Button } from "../../ui/Button";
 import { Clamp } from "../../ui/Clamp";
@@ -35,8 +35,7 @@ import type { DraftReferences } from "../composer/ComposerBar";
 import type { AttachmentSubject } from "./openFile";
 import { itemMentions } from "../composer/MentionPanel";
 import { ResultChip } from "../composer/ResultChip";
-import { openProjectItem, projectOfThread } from "../workstream/openItem";
-import { agentName, threadTitle } from "../../shared/names";
+import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
@@ -44,9 +43,8 @@ import { messageReferences } from "./AgentText";
 import { BrowserReference, webLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { EditComposer, QueuedComposer } from "../composer/EditComposer";
-import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuHeader, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { isCompactCommand } from "../workbench/compact";
-import { waitsFor } from "../workstream/chatLine";
 import { CopyIconButton } from "../../shared/CopyButton";
 import { formatStamp } from "../../i18n/format";
 import { prefs } from "../settings/prefs";
@@ -54,6 +52,7 @@ import { sidebarNow } from "../sidebar/view";
 import { draftsChanged } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
+import { ChatHostContext, type ChatHost } from "./host";
 import { MessageSlot } from "./MessageStatus";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -116,7 +115,7 @@ function selectionLabel(segment: Extract<MessageSegment, { kind: "context" }>) {
   return segment.label;
 }
 
-function part(segment: MessageSegment, records: SelectionContextView[], envId: string, gallery: AttachmentSubject[], threadId: string | null): MessagePart {
+function part(segment: MessageSegment, records: SelectionContextView[], envId: string, gallery: AttachmentSubject[], threadId: string | null, host?: ChatHost): MessagePart {
   if (segment.kind === "attachment") {
     const id = records.find(record => record.contextId === segment.contextId)?.attachmentId;
     const subject = gallery.find(({ attachment }) => segment.contextId ? attachment.id === id : attachment.name === segment.label);
@@ -135,8 +134,7 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
     }
     if (record?.projectItem) {
       return { kind: "mention", mention: itemMentions[record.projectItem], label: segment.label, copyText: segment.label, hint: { label: record.excerpt.slice(0, 240) || segment.label }, onPress: () => {
-        const project = projectOfThread(threadId, envId);
-        if (project) openProjectItem(project, record);
+        if (threadId) host?.openItem({ envId, threadId }, record);
       } };
     }
     if (record) return { kind: "custom", copyText: selectionLabel(segment), render: () => <SelectionChip segment={segment} record={record} /> };
@@ -176,12 +174,12 @@ function browserNote(records: SelectionContextView[] = []) {
 }
 
 export function messageParts(text: string, envId: string, records: SelectionContextView[] = [], tokens?: Invocations,
-  attachments: AttachmentView[] = [], threadId: string | null = null): MessagePart[] {
+  attachments: AttachmentView[] = [], threadId: string | null = null, host?: ChatHost): MessagePart[] {
   const offsets = new Set(records.flatMap((record) => record.offsets));
   const content = browserNote(records) && text.endsWith("\n") ? text.slice(0, -1) : text;
   const gallery: AttachmentSubject[] = attachments.map(attachment => ({ kind: "attachment", attachment, envId, threadId }));
   const names = new Set(attachments.map(file => file.name));
-  return messageSegments(content, offsets, 0, tokens, names).map((segment) => part(segment, records, envId, gallery, threadId));
+  return messageSegments(content, offsets, 0, tokens, names).map((segment) => part(segment, records, envId, gallery, threadId, host));
 }
 
 const staysInRow: Record<PreviewKind, boolean> = {
@@ -193,11 +191,13 @@ export function rowAttachments(parts: MessagePart[], attachments: AttachmentView
   return attachments.filter(file => staysInRow[attachmentKind(file)] || !inline.has(file.id));
 }
 
-function BubbleActions(props: { testID?: string; hidden?: boolean; children: JSX.Element }) {
+const afloat = "absolute right-0 top-full -mt-0.5 h-6";
+
+function BubbleActions(props: { testID?: string; hidden?: boolean; floating?: boolean; children: JSX.Element }) {
   return (
-    <View testID={props.testID} class="mt-1 min-h-6 flex-row items-center justify-end focus-within:opacity-100"
-      classList={{ "opacity-0 group-hover:opacity-100": props.hidden === true && !isNarrow() }}>
-      <ControlRow height={24} place="messageEnd">{props.children}</ControlRow>
+    <View testID={props.testID} class="flex-row items-center justify-end focus-within:opacity-100"
+      classList={{ "mt-1 min-h-6": !props.floating, [afloat]: props.floating === true, "opacity-60": props.floating === true && isNarrow(), "opacity-0 group-hover:opacity-100": props.hidden === true && !isNarrow() }}>
+      <ControlRow height={24} place={props.floating ? "end" : "messageEnd"}>{props.children}</ControlRow>
     </View>
   );
 }
@@ -206,19 +206,13 @@ const bubbleTint = "bg-bubble dark:bg-surface-1";
 
 const editingMessage = signal<string | null>(null);
 
-function projectOf(thread: ThreadView | undefined): ThreadView | undefined {
-  const parent = thread?.parentThreadId ? threadOf(thread.parentThreadId, thread.envId) : undefined;
-  return parent?.workstream ? parent : undefined;
-}
-
-const briefedBy = (project: ThreadView | undefined) => project && t("workstream.chat.brief", { project: threadTitle(project) });
-
 function Brief(props: { identity: string; children: JSX.Element }) {
   return <Clamp limit={64} slack={24} identity={props.identity} testID="brief-more">{props.children}</Clamp>;
 }
 
-export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; fresh: (key: string) => boolean; bound: () => boolean }) {
+export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; floating?: (at: number) => string; fresh: (key: string) => boolean; bound: () => boolean }) {
   const scope = ThreadScopeContext();
+  const host = ChatHostContext();
   const enter = () => arrival(props.fresh(props.rowKey));
   const motion = createMotion({ enter: untracked(enter) });
   let shown = untracked(() => props.rowKey);
@@ -232,7 +226,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
   const value = () => scope.item(props.itemId);
   const text = rowText(props.bound, () => value()?.text);
   const catalog = ThreadCatalog();
-  const parts = computed(() => messageParts(text(), scope.envId() ?? "", value()?.selectionContext, catalog?.invocations(), value()?.attachments, scope.threadId()));
+  const parts = computed(() => messageParts(text(), scope.envId() ?? "", value()?.selectionContext, catalog?.invocations(), value()?.attachments, scope.threadId(), host));
   const media = computed(() => rowAttachments(parts(), value()?.attachments));
   const pending = () => value()?.status === "pending";
   const undelivered = () => {
@@ -256,7 +250,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
     draftsChanged();
     editingMessage.set(editKey());
   };
-  const project = () => projectOf(scope.thread());
+  const brief = () => host.briefedBy(scope.thread());
   const words = () => (
     <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
   );
@@ -273,40 +267,59 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
       </If>
       <If when={text().length > 0}>
         <View ref={surface} testID={scopedTestId(scope, `bubble-${props.itemId}`)} class={bubbleFrame}>
-          <If when={value()?.delegatedBy && project()} else={words()}><Brief identity={props.itemId}>{words()}</Brief></If>
+          <If when={value()?.delegatedBy && brief()} else={words()}><Brief identity={props.itemId}>{words()}</Brief></If>
         </View>
       </If>
     </View>
   );
+  const time = () => {
+    const at = value()?.createdAt ?? 0;
+    return props.floating ? props.floating(at) : formatStamp(at, prefs().timeFormat, sidebarNow());
+  };
+  const slot = () => (
+    <>
+      <If when={props.setup}><WorktreeSetup /></If>
+      <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
+    </>
+  );
   return (
-    <View class="group w-full items-end gap-1" style={motion.style}>
+    <View class="group w-full items-end gap-1" classList={{ "-mb-6 pb-6": props.floating !== undefined }} style={motion.style}>
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">
-            {briefedBy(project()) ?? t("thread.delegatedBy", { agent: agentName(agent(), scope.thread()?.envId ?? "") })}
+            {brief() ?? t("thread.delegatedBy", { agent: agentName(agent(), scope.thread()?.envId ?? "") })}
           </Txt>
         )}
       </If>
       <Morph class="w-full" tint={bubbleTint} open={editing()} identity={editKey()} rest={(surface) => (
-        <View class="w-full items-end" classList={{ "pb-4": isNarrow() && !pending() }}>
+        <View class="relative w-full items-end" classList={{ "pb-4": isNarrow() && !pending() && !props.floating }}>
           <ContextMenu area trigger={bubble(surface)} open={rewindable() ? undefined : false}>
             <MenuItem label={t("rewind.menu")} disabled={!rewindable() || scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
               testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
           </ContextMenu>
           <If when={!pending() && !props.setup} else={
-            <MessageSlot>
-              <If when={props.setup}><WorktreeSetup /></If>
-              <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
-            </MessageSlot>
+            <If when={props.floating && !props.setup} else={<MessageSlot>{slot()}</MessageSlot>}>
+              <View class="absolute inset-x-0 top-full items-end">{slot()}</View>
+            </If>
           }>
-            <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
-              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat, sidebarNow())}</Txt>
-              <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
-                testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
-              <If when={editable()}>
-                <IconButton icon="rename" label={t("edit.message")}
-                  tooltip={<Tip label={t("edit.message")} placement="bottom" />}
-                  onPress={startEdit} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} />
+            <BubbleActions hidden floating={props.floating !== undefined} testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
+              <If when={props.floating && isNarrow()} else={
+                <>
+                  <Txt size="small" tone="4" tabular>{time()}</Txt>
+                  <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
+                    testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
+                  <If when={editable()}>
+                    <IconButton icon="rename" label={t("edit.message")}
+                      tooltip={<Tip label={t("edit.message")} placement="bottom" />}
+                      onPress={startEdit} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} />
+                  </If>
+                </>
+              }>
+                <Menu label={t("thread.more")} align="end" trigger={<MenuIconTrigger icon="more" testID={scopedTestId(scope, `bubble-more-${props.itemId}`)} />}>
+                  <MenuHeader label={time()} />
+                  <MenuItem icon="copy" label={t("thread.copy")} testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} onSelect={() => putInClipboard(copyText(), "message")} />
+                  <If when={editable()}><MenuItem icon="rename" label={t("edit.message")} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} onSelect={startEdit} /></If>
+                </Menu>
               </If>
             </BubbleActions>
           </If>
@@ -324,9 +337,10 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
 
 export function QueuedBubble(props: { itemId: string }) {
   const scope = ThreadScopeContext();
+  const host = ChatHostContext();
   const value = computed<ItemView | undefined>((previous: ItemView | undefined) => scope.queued().find((item) => item.itemId === props.itemId) ?? previous);
   const catalog = ThreadCatalog();
-  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations(), value()?.attachments, scope.threadId()));
+  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations(), value()?.attachments, scope.threadId(), host));
   const media = computed(() => rowAttachments(parts(), value()?.attachments));
   const edit = signal<string>();
   const references = computed<DraftReferences>(() => {
@@ -354,7 +368,7 @@ export function QueuedBubble(props: { itemId: string }) {
   );
   const state = () => {
     const waiting = slotted();
-    if (waiting) return waitsFor(waiting);
+    if (waiting) return host.waitsFor(waiting);
     const text = busy() ? t("delegation.queued") : t("queue.pending");
     const next = target();
     return next ? `${text} · ${next.name}` : text;
@@ -385,7 +399,7 @@ export function QueuedBubble(props: { itemId: string }) {
     <View testID={scopedTestId(scope, "queued-message")} class="group w-full">
       <Morph class="w-full" tint={bubbleTint} open={edit() !== undefined} identity={props.itemId} rest={(surface) => (
         <View class="w-full items-end">
-          <If when={briefedBy(briefed() ? projectOf(thread()) : undefined)}>{(text) => <View class="pb-1"><Txt size="small" tone="4">{text()}</Txt></View>}</If>
+          <If when={briefed() ? host.briefedBy(thread()) : undefined}>{(text) => <View class="pb-1"><Txt size="small" tone="4">{text()}</Txt></View>}</If>
           <View class="min-w-0 max-w-[86%] items-end gap-1 opacity-60">
             <If when={media().length > 0}>
               <MessageAttachments

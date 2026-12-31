@@ -349,7 +349,7 @@ export function Composer(props: { floating?: boolean }) {
   const placed = () => (scope === mainScope && !plain()) || (status() !== undefined && !status()?.update);
   const docked = () => requests.mainApproval() !== undefined || requests.open() || requests.secret() !== undefined;
   const waiting = waitingChip(scope.thread, docked);
-  const background = scope === mainScope ? createBackgroundWork(waiting.threadId) : undefined;
+  const background = scope === mainScope ? createBackgroundWork(waiting.threadId, () => !scope.thread()?.workstream) : undefined;
   const questionChip = (): NoticeChip | undefined => {
     const base = { id: "question", testID: id("question-chip") };
     if (!requests.question() || requests.open()) return undefined;

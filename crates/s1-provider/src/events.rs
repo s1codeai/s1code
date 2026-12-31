@@ -1,5 +1,6 @@
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ItemBody, ItemStatus};
+use s1_protocol::message::MessagePhase;
 use tokio::sync::mpsc;
 
 use crate::driver::{ApprovalRequest, DriverEvent, Prompt};
@@ -51,6 +52,13 @@ impl EventSink {
             key: key.into(),
             channel,
             text,
+        });
+    }
+
+    pub fn phase(&self, key: impl Into<String>, phase: MessagePhase) {
+        self.emit(DriverEvent::Phase {
+            key: key.into(),
+            phase,
         });
     }
 

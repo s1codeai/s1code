@@ -545,6 +545,8 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         };
         let project = DelegatedFrom {
             parent_thread_id: ThreadId::from_raw("thr_1"),

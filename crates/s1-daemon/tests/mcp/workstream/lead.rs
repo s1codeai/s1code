@@ -1,5 +1,6 @@
 use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
+use s1_protocol::message::MessagePhase;
 use s1_protocol::model::{AgentKind, Capabilities};
 use s1_protocol::ops::{QueueAction, QueueUpdateParams};
 use s1_provider::{
@@ -92,6 +93,30 @@ impl Session {
             }],
         };
         self.events.send(asked).unwrap();
+    }
+
+    fn streams(&self, key: &str, text: &str) {
+        let delta = DriverEvent::Text {
+            key: key.into(),
+            channel: DeltaChannel::Message,
+            delta: text.into(),
+        };
+        self.events.send(delta).unwrap();
+    }
+
+    fn says(&self, key: &str, text: &str) {
+        self.streams(key, text);
+        let done = DriverEvent::TextDone {
+            key: key.into(),
+            channel: DeltaChannel::Message,
+            text: None,
+        };
+        self.events.send(done).unwrap();
+    }
+
+    fn phase(&self, key: &str, phase: MessagePhase) {
+        let key = key.into();
+        self.events.send(DriverEvent::Phase { key, phase }).unwrap();
     }
 
     fn end(&self, stop: StopReason, reply: Option<&str>) {
@@ -220,18 +245,24 @@ impl Led {
         .await;
     }
 
-    fn replies(&self) -> Vec<String> {
-        let store = self.h.engine.store();
-        store
-            .timeline(&self.h.thread.thread_id)
-            .unwrap()
-            .into_iter()
-            .filter_map(|item| match item.body {
-                ItemBody::AgentMsg { text } => Some(text),
-                _ => None,
-            })
-            .collect()
+    fn said(&self) -> Vec<(String, Option<MessagePhase>)> {
+        said_in(self.h.engine.store(), &self.h.thread.thread_id)
     }
+
+    fn replies(&self) -> Vec<String> {
+        self.said().into_iter().map(|(text, _)| text).collect()
+    }
+}
+
+fn said_in(store: &Store, thread: &ThreadId) -> Vec<(String, Option<MessagePhase>)> {
+    let items = store.timeline(thread).unwrap();
+    items
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::AgentMsg { text } => Some((text, item.phase)),
+            _ => None,
+        })
+        .collect()
 }
 
 async fn say(h: &Harness, text: &str) {
@@ -280,6 +311,77 @@ async fn a_wake_with_nothing_new_leaves_no_reply() {
     p.lead.end(StopReason::EndTurn, Some("NO_REPLY"));
     until_run_ended(&p.h, &p.h.thread.thread_id).await;
     assert_eq!(p.replies().last().unwrap(), "NO_REPLY");
+}
+
+#[tokio::test]
+async fn a_quiet_wake_sets_aside_what_it_said_on_the_way() {
+    let mut p = Led::new().await;
+    let first = p.send_out("Measure startup").await;
+    p.lead.end(StopReason::EndTurn, Some("On it."));
+    first.end(StopReason::EndTurn, Some("250 ms"));
+    p.lead.prompted().await;
+    p.lead.says("look", "Reading the numbers.");
+    p.lead
+        .says("found", "Two causes:\n- the cache\n- the fonts");
+    p.lead.says("known", "Told already.");
+    p.lead.phase("known", MessagePhase::Answer);
+    p.lead.end(StopReason::EndTurn, Some("NO_REPLY"));
+    until_run_ended(&p.h, &p.h.thread.thread_id).await;
+    let said = p.said();
+    let said: Vec<_> = said
+        .iter()
+        .map(|(text, phase)| (text.lines().next().unwrap(), *phase))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("On it.", None),
+            ("Reading the numbers.", Some(MessagePhase::Commentary)),
+            ("Two causes:", None),
+            ("Told already.", Some(MessagePhase::Answer)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_phase_of_a_message_travels_with_its_first_words() {
+    let p = Led::new().await;
+    let id = p.h.thread.thread_id.clone();
+    let mut changes = p.h.engine.hub().subscribe_thread(&id);
+    let mut next = async || {
+        loop {
+            let event = changes.recv().await.unwrap().event;
+            if matches!(event["type"].as_str(), Some("agent_msg" | "agent_delta")) {
+                let item = &event["item"];
+                let text = event["text"].as_str().or(item["text"].as_str()).unwrap();
+                return (
+                    text.to_owned(),
+                    item["status"].as_str().map(str::to_owned),
+                    item["phase"].as_str().map(str::to_owned),
+                );
+            }
+        }
+    };
+    let whole = |text: &str, status: &str, phase: &str| {
+        (text.to_owned(), Some(status.into()), Some(phase.into()))
+    };
+    p.lead.phase("done", MessagePhase::Answer);
+    p.lead.streams("done", "It is");
+    assert_eq!(next().await, whole("It is", "running", "answer"));
+    p.lead.streams("done", " faster.");
+    assert_eq!(next().await, (" faster.".into(), None, None));
+    p.lead.phase("done", MessagePhase::Commentary);
+    assert_eq!(
+        next().await,
+        whole("It is faster.", "running", "commentary")
+    );
+    p.lead.says("done", "");
+    assert_eq!(
+        next().await,
+        whole("It is faster.", "completed", "commentary")
+    );
+    p.lead.phase("done", MessagePhase::Answer);
+    assert_eq!(next().await, whole("It is faster.", "completed", "answer"));
 }
 
 #[tokio::test]

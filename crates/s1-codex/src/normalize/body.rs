@@ -1,4 +1,5 @@
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
+use s1_protocol::message::MessagePhase;
 use s1_provider::json::{non_blank, owned_text_of, str_of};
 use serde_json::{Value, json};
 
@@ -27,6 +28,17 @@ pub fn item_status(status: Option<&str>) -> ItemStatus {
         Some("failed") => ItemStatus::Failed,
         Some("declined" | "interrupted") => ItemStatus::Cancelled,
         _ => ItemStatus::Running,
+    }
+}
+
+pub(super) fn message_phase(item: &Value) -> Option<MessagePhase> {
+    match str_of(item, "phase")? {
+        "commentary" => Some(MessagePhase::Commentary),
+        "partial_answer" | "final_answer" => Some(MessagePhase::Answer),
+        phase => {
+            tracing::warn!(phase, "unknown phase of a message");
+            None
+        }
     }
 }
 

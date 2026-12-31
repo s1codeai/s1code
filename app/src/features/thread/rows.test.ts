@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
-import { buildRows, createRowProjector, queuedRows, runsCompactCommand } from "./rows";
+import { buildRows, createRowProjector, queuedRows, runsCompactCommand, speaker, type Row } from "./rows";
 import { activeAnchor, anchorsOf, markOf, messageAt, railMarks } from "./NavRail";
 
 test("updating the live turn retains settled rows and recomputes their boundary gaps only when needed", () => {
@@ -65,19 +65,19 @@ test("a reused turn honors prepends, disclosure state, changed child status and 
 });
 
 test("navigation preserves unchanged targets and rebinds the active reply and shifted indices", () => {
-  const rows = [
+  const rows: Row[] = [
     { kind: "bubble", key: "a", itemId: "a", gap: 0 },
     { kind: "text", key: "b", itemId: "b", gap: 4 },
     { kind: "bubble", key: "c", itemId: "c", gap: 4 },
-  ] as const;
-  const first = anchorsOf([...rows]);
-  const update = anchorsOf([...rows, { kind: "thinking", key: "progress", gap: 4 }], first);
+  ];
+  const first = anchorsOf(rows, speaker);
+  const update = anchorsOf([...rows, { kind: "thinking", key: "progress", gap: 4 }], speaker, first);
   expect(first === update).toBe(true);
-  const next = anchorsOf([...rows, { kind: "text", key: "d", itemId: "d", gap: 4 }], update);
+  const next = anchorsOf([...rows, { kind: "text", key: "d", itemId: "d", gap: 4 }], speaker, update);
   expect(first[0] === next[0]).toBe(true);
   expect(first[1]?.replyId).toBe(null);
   expect(next[1]?.replyId).toBe("d");
-  const older = anchorsOf([{ kind: "rule", key: "start", itemId: "start", gap: 0 }, ...rows], next);
+  const older = anchorsOf([{ kind: "rule", key: "start", itemId: "start", gap: 0 }, ...rows], speaker, next);
   expect(older[0]?.index).toBe(1);
 });
 
@@ -729,5 +729,5 @@ test("the continuation appears as the same move divider in the queue and timelin
   const rows = buildRows({ ids: [item.itemId], item: () => item, turns: [], isToggled: () => false });
   expect(rows.map(row => row.kind)).toEqual(["arrival"]);
   expect(rows[0]?.key).toBe(queuedRows([item], false)[0]?.key);
-  expect(anchorsOf(rows)).toEqual([]);
+  expect(anchorsOf(rows, speaker)).toEqual([]);
 });

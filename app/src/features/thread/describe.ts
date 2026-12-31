@@ -308,7 +308,7 @@ const secretTrailers: Record<SecretStatus, () => string | undefined> = {
   cancelled: () => t("secret.ended"),
 };
 
-type Category = Exclude<ActionCode, "create" | "move" | "delete"> | "web" | "thought" | "plan" | "question" | "secret" | "system" | "userMsg";
+export type Category = Exclude<ActionCode, "create" | "move" | "delete"> | "web" | "thought" | "plan" | "question" | "secret" | "system" | "userMsg";
 
 const categories: Record<Category, { priority: number; label: (count: number) => string }> = {
   edit: { priority: 0, label: count => tn("explore.edits", count) },
@@ -328,7 +328,7 @@ const categories: Record<Category, { priority: number; label: (count: number) =>
   userMsg: { priority: 2, label: count => tn("explore.messages", count) },
 };
 
-function category(item: ItemLayout): Category {
+export function category(item: ItemLayout): Category {
   switch (item.kind) {
     case "thought": case "plan": case "question": case "system": case "userMsg": return item.kind;
     case "secretRequest": return "secret";

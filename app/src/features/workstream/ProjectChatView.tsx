@@ -16,6 +16,7 @@ import { PanelBar } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
 import { ThreadPicker } from "../composer/Composer";
 import { createPickerPanel, SidePickerPanel } from "../composer/ModelPicker";
+import { chatDisplay } from "../thread/chatDisplay";
 import { Conversation } from "../thread/Conversation";
 import { finishThreadRename } from "../sidebar/actions";
 import { threadFailure } from "../sidebar/view";
@@ -76,7 +77,7 @@ export function ProjectChatView(props: { project: ThreadView; chat: ThreadView; 
         </PanelBar>
         <If when={ready()}>
           <ThreadResults>
-            <Conversation />
+            <Conversation display={chatDisplay} />
             <View class={`w-full shrink-0 self-center gap-1 pb-3 ${composerGutter}`} style={{ maxWidth: chatColumn() }}>
               <ChatPullRequests project={props.project} chat={props.chat} />
               <View class="flex-row items-center gap-2 pt-1">
