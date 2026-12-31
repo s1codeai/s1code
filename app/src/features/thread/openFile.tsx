@@ -1,11 +1,11 @@
-import { Image, openUrl, resource, signal, View, type JSX, type ViewRef } from "nsh";
+import { Image, openUrl, resource, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { task, watch } from "../../lib/reactive";
 import { copyFeedback, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, workbenchPanes } from "../../shared/panes";
-import { assetResource, fileAction, fileKey, fileKind, filePath, type FileSubject } from "../../store/assets";
+import { assetResource, fileAction, fileKey, fileKind, filePath, fileText, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import { threadOf } from "../../store/session";
@@ -17,7 +17,6 @@ import { FileIcon } from "../../ui/FileIcon";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { LargeImage } from "../../ui/ImagePreview";
 import { steadyImage } from "../../ui/steadyImage";
-import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { MermaidBlock } from "../../ui/Mermaid";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { AssetFrame } from "../../ui/RenderFrame";
@@ -28,6 +27,7 @@ import { VideoPlayer } from "../../ui/VideoPlayer";
 import { type FailureSlot } from "../../ui/failure";
 import { formatBytes } from "../workbench/fileTree";
 import { isMarkdown, markdownRendered } from "../workbench/files";
+import { TextItems } from "../workbench/SelectionMenu";
 import { DocumentScroll, FileMarkdown, MarkdownToggle } from "./FileMarkdown";
 import { baseName } from "./paths";
 
@@ -68,18 +68,6 @@ export function DownloadButton(props: { subject: FileSubject; testID: string; co
   );
 }
 
-export function FileMenu(props: { subject: FileSubject; trigger: JSX.Element; failure: FailureSlot; open: () => void }) {
-  return (
-    <ContextMenu trigger={props.trigger} failure={props.failure}>
-      <MenuItem icon="external" label={t("files.open")} testID="asset-open" onSelect={props.open} />
-      <If when={fileKind(props.subject) === "html"}>
-        <MenuItem icon="code" testID="asset-source" label={t("files.showSource")} onSelect={() => openAssetPanel(props.subject, true)} />
-      </If>
-      <MenuItem icon="download" label={t("files.download")} testID="asset-download" onSelect={() => void downloadFile(props.subject)} />
-    </ContextMenu>
-  );
-}
-
 function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
   const name = () => fileName(props.subject);
   const save = task(() => downloadFile(props.subject));
@@ -112,9 +100,12 @@ function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boo
   });
   const name = () => fileName(props.subject);
   const place = () => JSON.stringify(props.subject);
+  const cut = () => props.asset.sizeBytes > TEXT_LIMIT;
+  const whole = async () => (cut() ? fileText(props.subject) : { text: text() ?? "" });
+  const items = (selected: () => string) => <TextItems selected={selected} whole={whole} testID="file-text" />;
   const plain = () => (
     <If when={!props.source && isMarkdown(name()) && markdownRendered()} else={
-      <CodeView path={name()} testID="file-text" line={props.subject.kind === "workspace" ? props.subject.line : undefined} place={place()} text={text() ?? ""} wrap={false} />
+      <CodeView path={name()} testID="file-text" line={props.subject.kind === "workspace" ? props.subject.line : undefined} place={place()} text={text() ?? ""} wrap={false} menu={items} />
     }>
       <FileMarkdown text={text() ?? ""} place={place()} envId={props.subject.envId} threadId={props.subject.threadId} path={filePath(props.subject)} />
     </If>
@@ -126,10 +117,10 @@ function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boo
           <If when={props.mermaid} else={plain()}>
             <DocumentScroll place={`preview:${place()}`} testID="file-mermaid">
               <MermaidBlock code={text() ?? ""} streaming={false}
-                codeView={(value) => <CodeView path={name()} text={value} wrap inline="body" />} />
+                codeView={(value) => <CodeView path={name()} text={value} wrap inline="body" menu={items} />} />
             </DocumentScroll>
           </If>
-          <If when={props.asset.sizeBytes > TEXT_LIMIT}><PanelNote text={t("files.truncated")} /></If>
+          <If when={cut()}><PanelNote text={t("files.truncated")} /></If>
         </If>
       }>
         <PanelNote centered text={t("files.readFailed")}><Button label={t("files.retry")} onPress={text.refetch} /></PanelNote>

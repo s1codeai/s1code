@@ -1,52 +1,61 @@
-import { computed, View } from "nsh";
+import { computed, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { currentEnvId, currentThread, currentThreadId } from "../../store/selection";
-import { fileKind, type WorkspaceSubject } from "../../store/assets";
+import { fileKind, fileText, type WorkspaceSubject } from "../../store/assets";
 import { CloudOnly, DownloadButton, FilePreview } from "../thread/openFile";
 import { FileMarkdown, MarkdownToggle } from "../thread/FileMarkdown";
-import { absolutePath, isHostPath, rootOf } from "../../store/session";
+import { rootOf } from "../../store/session";
 import type { FailureCode, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
 import { ResultPane } from "../../ui/Result";
 import { FileIcon } from "../../ui/FileIcon";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { PanelNote } from "../../ui/PanelBar";
 import { SkeletonBar } from "../../ui/Skeleton";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { copyFeedback, copyText } from "../../shared/feedback";
+import { CopyMenu } from "../../shared/CopyMenu";
+import { copyFeedback } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { clearFileLine, fileLineTarget, recentFiles } from "../../shared/panes";
 import { compactPaths } from "../thread/paths";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { fileLineNumbers, fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
-import { SelectionMenu } from "./SelectionMenu";
+import { FileMenu, FilePlaceItems, FileUseItems } from "./FileItems";
+import { recordActions, TextItems } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
 
 export function workspaceFile(path: string): WorkspaceSubject {
   return { kind: "workspace", envId: currentEnvId() ?? "", threadId: currentThreadId(), path };
 }
 
-export function FileCrumbs(props: { path: string }) {
+export function FileCrumbs(props: { path: string; doc: FileDoc }) {
   const crumbs = () => props.path.replace(/^\//, "").split("/");
+  const size = () => {
+    const file = props.doc.view();
+    return file && !file.error ? formatBytes(file.sizeBytes) : undefined;
+  };
   return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-1" testID="file-viewer-path">
-      <Each of={crumbs()}>
-        {(part, index) => (
-          <>
-            <If when={index() > 0}>
-              <Icon name="chevron-right" size={12} tone="4" />
-            </If>
-            <Txt size="small" tone={index() === crumbs().length - 1 ? "1" : "3"} lines={1} shrink={index() < crumbs().length - 1}>
-              {part()}
-            </Txt>
-          </>
-        )}
-      </Each>
-    </View>
+    <FileMenu class="min-w-0 shrink" subject={workspaceFile(props.path)} trigger={
+      <View class="min-w-0 flex-row items-center gap-1" testID="file-viewer-path" tooltip={<Tip label={props.path} detail={size()} />}>
+        <Each of={crumbs()}>
+          {(part, index) => (
+            <>
+              <If when={index() > 0}>
+                <Icon name="chevron-right" size={12} tone="4" />
+              </If>
+              <Txt size="small" tone={index() === crumbs().length - 1 ? "1" : "3"} lines={1} shrink={index() < crumbs().length - 1}>
+                {part()}
+              </Txt>
+            </>
+          )}
+        </Each>
+      </View>
+    } />
   );
 }
 
@@ -61,36 +70,31 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
   );
 }
 
-function CopyItems(props: { path: string; doc: FileDoc }) {
-  const readable = () => {
-    const value = props.doc.view();
-    return value && !value.binary && !value.error ? value : null;
-  };
+function RecentItems(props: { path: string | null; onOpen: (path: string) => void }) {
+  const recents = untracked(() => recentFiles().filter((path) => path !== props.path));
+  const names = compactPaths(recents);
   return (
-    <>
-      <If when={readable()}>
-        {(value) => <MenuItem label={formatBytes(value().sizeBytes)} disabled />}
-      </If>
-      <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "", "contents")} />
-      <If when={!isHostPath(props.path)}>
-        <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path, "relativePath")} />
-      </If>
-    </>
+    <If when={recents.length > 0}>
+      <SubMenu icon="history" label={t("files.recents")} testID="file-recents">
+        <Each of={recents}>
+          {(path) => <ChoiceItem leading={<FileIcon path={path()} />} label={names.get(path()) ?? path()} testID={`file-recent-${path()}`} onSelect={() => props.onOpen(path())} />}
+        </Each>
+      </SubMenu>
+    </If>
   );
 }
 
-function RecentItems(props: { path: string | null; onOpen: (path: string) => void }) {
-  const recents = () => recentFiles().filter((path) => path !== props.path);
-  const names = computed(() => compactPaths(recents()));
+function RootItems(props: { thread: ThreadView }) {
+  const { editor, manager } = untracked(() => ({ editor: canOpenEditor(props.thread), manager: hasFileManager(props.thread) }));
   return (
-    <If when={recents().length > 0}>
-      <SubMenu label={t("files.recents")} testID="file-recents">
-        <Each of={recents()}>
-          {(path) => <MenuItem leading={<FileIcon path={path()} />} label={names().get(path()) ?? path()} testID={`file-recent-${path()}`} onSelect={() => props.onOpen(path())} />}
-        </Each>
-      </SubMenu>
-      <MenuSeparator />
-    </If>
+    <>
+      <If when={editor}>
+        <MenuItem icon="code" label={t("files.openInEditor")} testID="file-open-editor" onSelect={() => openInEditor(props.thread)} />
+      </If>
+      <If when={manager}>
+        <MenuItem icon="folder-open" label={desktopText("files.revealInFinder")} testID="file-reveal" onSelect={() => openInEditor(props.thread, "finder")} />
+      </If>
+    </>
   );
 }
 
@@ -102,36 +106,35 @@ export function FileMoreMenu(props: { thread: ThreadView; path: string | null; d
     const end = range.end + 1;
     return start === end ? t("files.selectedLine", { start }) : t("files.selectedLines", { start, end });
   };
-  const target = () => props.path ?? undefined;
   return (
     <Menu
       label={t("files.more")}
       align="end"
       trigger={<MenuIconTrigger icon="more" size="small" label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
     >
-      <RecentItems path={props.path} onOpen={props.onOpen} />
-      <If when={props.path}>{(path) => <CopyItems path={path()} doc={props.doc} />}</If>
-      <MenuItem label={t("files.copyPath")} testID="file-copy-path"
-        onSelect={() => copyText(props.path === null ? rootOf(props.thread) ?? "" : absolutePath(props.thread, props.path), "path")} />
-      <MenuSeparator />
-      <MenuItem label={t("result.lineNumbers")} checkable="multiple" checkSlot checked={fileLineNumbers()} closeOnSelect={false} testID="file-line-numbers"
-        onSelect={() => fileLineNumbers.set(!fileLineNumbers())} />
-      <MenuItem label={t("files.wrap")} checkable="multiple" checkSlot checked={fileWrap()} closeOnSelect={false} testID="file-wrap"
-        onSelect={() => fileWrap.set(!fileWrap())} />
-      <If when={props.path}>
+      <If when={props.path} else={
+        <>
+          <RootItems thread={props.thread} />
+          <RecentItems path={null} onOpen={props.onOpen} />
+          <MenuSeparator />
+          <CopyMenu entries={[{ what: "path", text: () => rootOf(props.thread) ?? "" }]} />
+        </>
+      }>
         {(path) => (
           <>
+            <FilePlaceItems subject={workspaceFile(path())} />
+            <RecentItems path={path()} onOpen={props.onOpen} />
             <MenuSeparator />
-            <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(path())} testID="file" />
+            <FileUseItems subject={workspaceFile(path())} record={props.doc.selection} />
+            <MenuSeparator />
+            <SubMenu icon="preferences" label={t("menu.show")} testID="file-show">
+              <ChoiceItem label={t("menu.lineNumbers")} many checked={fileLineNumbers()} testID="file-line-numbers"
+                onSelect={() => fileLineNumbers.set(!fileLineNumbers())} />
+              <ChoiceItem label={t("files.wrap")} many checked={fileWrap()} testID="file-wrap"
+                onSelect={() => fileWrap.set(!fileWrap())} />
+            </SubMenu>
           </>
         )}
-      </If>
-      <If when={canOpenEditor(props.thread)}>
-        <MenuSeparator />
-        <MenuItem label={t("files.openInEditor")} testID="file-open-editor" onSelect={() => openInEditor(props.thread, undefined, target())} />
-        <If when={hasFileManager(props.thread)}>
-          <MenuItem label={desktopText("files.revealInFinder")} onSelect={() => openInEditor(props.thread, "finder", target())} />
-        </If>
       </If>
     </Menu>
   );
@@ -237,6 +240,9 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
                       line={fileLineTarget(props.path)}
                       onLineShown={() => clearFileLine(props.path)}
                       onLinePress={(line) => props.doc.select(line, line)}
+                      menu={(selected) => (
+                        <TextItems selected={selected} whole={async () => (value().truncated ? fileText(workspaceFile(props.path)) : { text: value().text })} {...recordActions(() => props.doc.selection() ?? mentionRecord(props.path))} testID="file-text" />
+                      )}
                       onSelectionChange={(selection) => {
                         if (!selection) return props.doc.clearSelection();
                         const { anchor, head } = selection;

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { markDone, pickScenario, startScenario } from "./scenarios";
 
-test("a draft replaces Stop, survives queueing and can steer past the queue", async ({ page }) => {
+test("a draft replaces Stop, survives queueing and can steer past the queue", async ({ page, context }) => {
   const prompt = "Wait here";
   await startScenario(page, "steer", prompt);
   const stop = page.getByTestId("stop");
@@ -18,6 +18,10 @@ test("a draft replaces Stop, survives queueing and can steer past the queue", as
   await expect(queue).toHaveCount(1);
   await expect(queue).toContainText("Later please");
   await expect(stop).toBeVisible();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await queue.getByText("Later please").click({ button: "right" });
+  await page.getByTestId("queue-menu-copy").click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Later please");
   await page.reload();
   await expect(queue).toHaveCount(1);
   await expect(queue).toContainText("Later please");

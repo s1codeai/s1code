@@ -5,7 +5,7 @@ import { PickerRow } from "./src/features/composer/PickerParts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restoreTheme } from "./src/ui/appearance";
 import { ListItem } from "./src/ui/ListItem";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger, SubMenu, menuSheetShown } from "./src/ui/Menu";
+import { ChoiceItem, ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger, SubMenu, menuSheetShown } from "./src/ui/Menu";
 import { Pressable } from "./src/ui/Pressable";
 import { Select } from "./src/ui/Select";
 import { Txt } from "./src/ui/Txt";
@@ -76,77 +76,77 @@ mount(() => (
     <View class="h-full w-full gap-3 bg-background p-4">
       <View class="flex-row flex-wrap gap-2">
         <Menu label={copy.separators} trigger={<Trigger label={copy.separators} testID="rules-menu" />}>
-          <If when={false}><MenuItem label={copy.never} /></If>
+          <If when={false}><ChoiceItem label={copy.never} /></If>
           <MenuSeparator testID="rule-lead" />
-          <MenuItem label={copy.close} testID="rules-first" />
+          <ChoiceItem label={copy.close} testID="rules-first" />
           <MenuSeparator testID="rule-keep" />
           <MenuSeparator testID="rule-double" />
-          <MenuItem label={copy.closeAll} testID="rules-last" />
+          <ChoiceItem label={copy.closeAll} testID="rules-last" />
           <MenuSeparator testID="rule-trail" />
         </Menu>
         <Menu label={copy.linked} trigger={<Trigger label={copy.linked} testID="icons-menu" />}>
           <MenuItem label={copy.openOnGithub} icon="external" testID="icons-open" />
           <MenuItem label={copy.copyPrLink} icon="copy" testID="icons-copy" />
           <MenuSeparator />
-          <MenuItem label={copy.unlink} testID="icons-unlink" />
+          <ChoiceItem label={copy.unlink} testID="icons-unlink" />
         </Menu>
         <Menu label={copy.plain} trigger={<Trigger label={copy.plain} testID="plain-menu" />}>
-          <MenuItem label={copy.first} testID="plain-first" />
-          <MenuItem label={copy.second} testID="plain-second" />
+          <ChoiceItem label={copy.first} testID="plain-first" />
+          <ChoiceItem label={copy.second} testID="plain-second" />
         </Menu>
         <Menu label={copy.workspace} trigger={<Trigger label={copy.workspace} testID="value-menu" />}>
           <SubMenu label={copy.defaultAgent} icon="agent" value={copy.longValue} testID="value-long">
-            <MenuItem label={copy.fake} />
+            <ChoiceItem label={copy.fake} />
           </SubMenu>
           <SubMenu label={copy.defaultAgent} icon="agent" value={copy.fake} testID="value-short">
-            <MenuItem label={copy.fake} />
+            <ChoiceItem label={copy.fake} />
           </SubMenu>
         </Menu>
         <Menu label={copy.rules} trigger={<Trigger label={copy.rules} testID="steady-menu" />}>
-          <SubMenu label={copy.grouping} value={copy.fake} testID="steady-grouping">
-            <MenuItem label={copy.fake} testID="steady-fake" />
+          <SubMenu icon={null} label={copy.grouping} value={copy.fake} testID="steady-grouping">
+            <ChoiceItem label={copy.fake} testID="steady-fake" />
           </SubMenu>
-          <SubMenu label={copy.done} value={rule() === "off" ? copy.none : copy.defaultMergeCommit} values={[copy.none]} testID="steady-done">
-            <MenuItem label={copy.useDefault} testID="steady-longer" closeOnSelect={false} onSelect={() => rule.set("on")} />
+          <SubMenu icon={null} label={copy.done} value={rule() === "off" ? copy.none : copy.defaultMergeCommit} values={[copy.none]} testID="steady-done">
+            <ChoiceItem label={copy.useDefault} testID="steady-longer" closeOnSelect={false} onSelect={() => rule.set("on")} />
           </SubMenu>
           <MenuSeparator testID="steady-rule" />
-          <MenuItem label={copy.markAllAsRead} testID="steady-read" />
-          <MenuItem label={copy.unlink} disabled testID="steady-off" />
+          <ChoiceItem label={copy.markAllAsRead} testID="steady-read" />
+          <ChoiceItem label={copy.unlink} disabled testID="steady-off" />
         </Menu>
         <Menu label={copy.reserved} trigger={<Trigger label={copy.reserved} testID="reserved-menu" />}>
-          <SubMenu label={copy.grouping} value={copy.fake} values={[copy.fake, copy.defaultMergeCommit]} testID="reserved-grouping">
-            <MenuItem label={copy.fake} />
+          <SubMenu icon={null} label={copy.grouping} value={copy.fake} values={[copy.fake, copy.defaultMergeCommit]} testID="reserved-grouping">
+            <ChoiceItem label={copy.fake} />
           </SubMenu>
         </Menu>
         <Menu label={copy.long} trigger={<Trigger label={copy.long} testID="long-menu" />}>
-          <MenuItem label={copy.longLabel} testID="long-item" />
-          <MenuItem label={copy.first} testID="long-short" />
-          <MenuItem label={copy.unlink} hint={copy.manageLinkedPullRequests} testID="long-hint" />
+          <ChoiceItem label={copy.longLabel} testID="long-item" />
+          <ChoiceItem label={copy.first} testID="long-short" />
+          <ChoiceItem label={copy.unlink} hint={copy.manageLinkedPullRequests} testID="long-hint" />
         </Menu>
         <Menu label={copy.chinese} trigger={<Trigger label={copy.chinese} testID="chinese-menu" />}>
-          <MenuItem label={copy.chineseClose} testID="chinese-close" />
-          <MenuItem label={copy.chineseCloseAll} testID="chinese-close-all" />
+          <ChoiceItem label={copy.chineseClose} testID="chinese-close" />
+          <ChoiceItem label={copy.chineseCloseAll} testID="chinese-close-all" />
         </Menu>
         <Menu label={copy.chinese} trigger={<Trigger label={copy.chinese} testID="chinese-long-menu" />}>
-          <MenuItem label={copy.chineseLong} testID="chinese-long" />
+          <ChoiceItem label={copy.chineseLong} testID="chinese-long" />
         </Menu>
         <ContextMenu trigger={<View testID="context-target" class="h-7 px-2"><Txt>{copy.context}</Txt></View>}>
-          <MenuItem label={copy.manageLinkedPullRequests} testID="context-manage" />
+          <ChoiceItem label={copy.manageLinkedPullRequests} testID="context-manage" />
         </ContextMenu>
         <View class="w-[200px]">
           <ContextMenu trigger={
             <ListItem testID="held-row" label={copy.first} onPress={() => {}} actions={
               <Menu label={copy.options} trigger={<MenuIconTrigger icon="more" variant="row" testID="held-more" />}>
-                <MenuItem label={copy.second} testID="held-more-item" />
+                <ChoiceItem label={copy.second} testID="held-more-item" />
               </Menu>
             } />
           }>
-            <MenuItem label={copy.second} testID="held-item" />
+            <ChoiceItem label={copy.second} testID="held-item" />
           </ContextMenu>
           <ContextMenu trigger={
             <Pressable shape="row" label={copy.second} testID="held-press" onPress={() => {}}><Txt>{copy.second}</Txt></Pressable>
           }>
-            <MenuItem label={copy.first} testID="held-press-item" />
+            <ChoiceItem label={copy.first} testID="held-press-item" />
           </ContextMenu>
         </View>
         <Select
@@ -173,13 +173,13 @@ mount(() => (
       <View class="flex-row">
         <View class="w-[134px]" />
         <Menu label={copy.options} trigger={<Trigger label={copy.options} testID="drill-menu" />}>
-          <MenuItem label={copy.grouping} testID="drill-grouping" />
-          <SubMenu label={copy.status} testID="drill-status">
-            <MenuItem label={copy.needsAttention} testID="drill-attention" closeOnSelect={false} />
-            <MenuItem label={copy.done} testID="drill-done" closeOnSelect={false} />
+          <ChoiceItem label={copy.grouping} testID="drill-grouping" />
+          <SubMenu icon={null} label={copy.status} testID="drill-status">
+            <ChoiceItem label={copy.needsAttention} testID="drill-attention" closeOnSelect={false} />
+            <ChoiceItem label={copy.done} testID="drill-done" closeOnSelect={false} />
           </SubMenu>
           <MenuSeparator />
-          <MenuItem label={copy.markAllAsRead} testID="drill-read" />
+          <ChoiceItem label={copy.markAllAsRead} testID="drill-read" />
         </Menu>
       </View>
       <View testID="sheet-state"><Txt>{menuSheetShown() ? copy.sheet : copy.none}</Txt></View>

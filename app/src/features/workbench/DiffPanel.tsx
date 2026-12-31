@@ -8,7 +8,7 @@ import { currentThread, currentTurns } from "../../store/selection";
 import type { FailureCode, GitDiffView, GitFileStatus, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
-import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { RefreshButton } from "../../ui/RefreshButton";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -30,6 +30,8 @@ import { GitActions } from "./GitActions";
 import { DiffFileList, DiffSkeleton, fileSelectionRecord, keepUnchanged, patchFiles, startsClosed, useDiffFiles, type FileSelection, type PaneFile } from "./DiffFiles";
 import { diffPrefs } from "../../shared/diffPrefs";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "./DiffOptions";
+import { ChangedFileItems } from "./FileItems";
+import { workspaceFile } from "./FileView";
 import { patchesByPath } from "./patch";
 import { SelectionMenu } from "./SelectionMenu";
 import { trackSelection } from "./selectionState";
@@ -44,19 +46,18 @@ function ScopeMenu(props: { retry: () => void }) {
   };
   return (
     <Menu label={t("diff.scope.label")} onOpenChange={(open) => { if (open) void loadMenus("commits"); }} trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} labels={scopeLabels()} cut testID="diff-scope-trigger" />}>
-      <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
-      <MenuItem label={t("diff.scope.uncommitted")} checkable checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
-      <MenuItem label={t("diff.scope.latestTurn")} checkable checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
+      <ChoiceItem label={t("diff.scope.base")} checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
+      <ChoiceItem label={t("diff.scope.uncommitted")} checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
+      <ChoiceItem label={t("diff.scope.latestTurn")} checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
       <If when={hasCheckpoints()}>
-        <MenuItem label={t("diff.scope.thread")} checkable checked={scope() === "thread"} testID="diff-scope-thread" onSelect={() => requestDiffScope("thread")} />
+        <ChoiceItem label={t("diff.scope.thread")} checked={scope() === "thread"} testID="diff-scope-thread" onSelect={() => requestDiffScope("thread")} />
       </If>
       <If when={turns().some((id) => id !== currentTurns().at(-1)?.turnId)}>
-        <SubMenu label={t("diff.scope.turns")}>
+        <SubMenu icon={null} label={t("diff.scope.turns")}>
           <Each of={[...turns()].reverse()}>
             {(id) => (
-              <MenuItem
+              <ChoiceItem
                 label={t("diff.scope.turnNumber", { n: String(turnNumbers().get(id())) })}
-                checkable
                 checked={scope() === "turn" && turnId() === id()}
                 onSelect={() => requestDiffScope("turn", id())}
               />
@@ -65,13 +66,12 @@ function ScopeMenu(props: { retry: () => void }) {
         </SubMenu>
       </If>
       <If when={commits().length > 0}>
-        <SubMenu wide label={t("diff.scope.commits")}>
+        <SubMenu wide icon={null} label={t("diff.scope.commits")}>
           <Each of={commits()} key={(entry) => entry.sha}>
             {(entry) => (
-              <MenuItem
+              <ChoiceItem
                 label={entry().subject}
                 description={entry().short}
-                checkable
                 checked={scope() === "commit" && commit()?.sha === entry().sha}
                 onSelect={() => {
                   commit.set(entry());
@@ -84,7 +84,7 @@ function ScopeMenu(props: { retry: () => void }) {
       </If>
       <If when={!commits().length}>
         <If when={history()?.error} else={<MenuNote text={commitsNote()} />}>
-          <MenuItem label={t("diff.retryHistory")} onSelect={props.retry} />
+          <ChoiceItem label={t("diff.retryHistory")} onSelect={props.retry} />
         </If>
       </If>
     </Menu>
@@ -100,13 +100,13 @@ function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
   return (
     <View class="min-w-0 shrink flex-row items-center">
       <Menu wide label={t("diff.base")} onOpenChange={(open) => { if (open) void loadMenus("refs"); }} trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} cut testID="diff-base-trigger" />}>
-        <MenuItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checkable checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
+        <ChoiceItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
         <If when={refs()?.error}>
-          <MenuItem label={t("diff.retryRefs")} onSelect={props.retry} />
+          <ChoiceItem label={t("diff.retryRefs")} onSelect={props.retry} />
         </If>
         <MenuSeparator />
         <Each of={(refs()?.branches ?? []).slice(0, 40)} key={(entry) => entry.name}>
-          {(entry) => <MenuItem label={entry().name} checkable checked={baseFor(props.thread) === entry().name} onSelect={() => choose(entry().name)} />}
+          {(entry) => <ChoiceItem label={entry().name} checked={baseFor(props.thread) === entry().name} onSelect={() => choose(entry().name)} />}
         </Each>
       </Menu>
     </View>
@@ -329,6 +329,8 @@ export function DiffPanel(props: { width: number }) {
           <If when={loaded()?.truncated}><PanelNote text={t("diff.truncated")} /></If>
           <DiffFileList testID="workbench-diff" state={view} split={layoutMode() === "split"} wrap={diffPrefs().wrapLines} colorScheme={diffPrefs().colorScheme}
             tree={treePanel()} selection={range()} onSelection={select}
+            fileItems={(file) => <ChangedFileItems path={file.path} deleted={file.status === "deleted"} subject={workspaceFile(file.path)} open={() => openFileInWorkbench(file.path)} />}
+            lineItems={(record) => <SelectionMenu record={() => record} testID="diff-line" />}
             onOpen={(path) => openFileInWorkbench(path)} large={(file) => <LargeFileRow file={file} />} />
         </If>
       </If>

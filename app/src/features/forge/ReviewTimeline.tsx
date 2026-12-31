@@ -1,7 +1,9 @@
-import { computed, View, type JSX } from "nsh";
+import { computed, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { keptOpen } from "../../lib/kept";
 import { task } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
+import { copyText } from "../../shared/feedback";
 import { pullRequestReplyToThread } from "../../store/forge";
 import { tn } from "../../i18n/format";
 import type { PullRequestCheckStatus, PullRequestPanelView, ReviewCheckEventView, ReviewCommentView, ReviewCommitView, ReviewRequestEventView, ReviewThreadView } from "../../store/types";
@@ -13,14 +15,19 @@ import { Input } from "../../ui/Input";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { Chevron, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
+import { SelectionArea } from "../../ui/Result";
 import { fieldFocus, headingFill, insetCard, noteField } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
+import { CommitMenu } from "../workbench/CommitMenu";
 import { discussionContext } from "./handoff";
 import { ageOf, CheckMark, checksState, checksSummary, reviewStatus } from "./PullRequestContent";
 import { sendingComment, type PullRequestReview } from "./PullRequestReview";
 import { CommentBody, EventLine, TimelineRow, useActivityFilter } from "./Timeline";
+
+const discussionText = ({ comments }: ReviewThreadView) => comments.length === 1
+  ? comments[0]?.body ?? "" : comments.map(({ author, body }) => (author ? `${author}: ${body}` : body)).join("\n\n");
 
 const meaningful = (item: ReviewCommentView) =>
   Boolean(item.body.trim() || item.reactions.length || (item.reviewState && item.reviewState !== "COMMENTED"));
@@ -43,6 +50,26 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   const resolve = task(() => props.review.resolve({ threadId: props.thread.id, resolved: !props.thread.resolved }));
   const open = () => !props.thread.resolved || expanded();
   const writing = () => (reply() ?? "").length > 0;
+  let field: ViewRef | undefined;
+  const shown = pending();
+  const answer = () => {
+    expanded.set(true);
+    shown.frame(() => field?.focus());
+  };
+  const items = (selected: () => string) => {
+    const [answers, resolves] = untracked(() => [props.review.permission(), props.canResolve]);
+    return <>
+      <If when={answers}><MenuItem icon="reply" label={t("review.reply")} testID="review-thread-reply" onSelect={answer} /></If>
+      <If when={resolves}>
+        <MenuItem icon="check-circle" label={props.thread.resolved ? t("review.unresolve") : t("review.resolve")} testID="review-thread-resolve"
+          disabled={!props.review.writable() || resolve.busy()} onSelect={() => void resolve()} />
+      </If>
+      <If when={props.review.ask}>
+        {(ask) => <MenuItem icon="mention" label={t("files.addToChat")} testID="review-thread-ask" onSelect={() => ask()(discussionContext(props.thread))} />}
+      </If>
+      <MenuItem icon="copy" label={t("thread.copy")} testID="review-thread-copy" onSelect={() => copyText(selected() || discussionText(props.thread), "message")} />
+    </>;
+  };
   const body = () => <View class={`min-w-0 ${insetCard}`} testID="pr-review-thread">
     <View class="group h-8 min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-1">
       <If when={props.thread.resolved}><Icon name="check-circle" size={14} tone="success" /></If>
@@ -51,7 +78,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
       </View>
       <If when={props.review.ask}>
         {(ask) => <View class="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-          <IconButton size="small" icon="chat" label={t("review.addToChat")} testID="pr-thread-ask" onPress={() => ask()(discussionContext(props.thread))} />
+          <IconButton size="small" icon="mention" label={t("files.addToChat")} testID="pr-thread-ask" onPress={() => ask()(discussionContext(props.thread))} />
         </View>}
       </If>
       <If when={props.thread.outdated}><Txt size="small" tone="warning">{t("review.outdated")}</Txt></If>
@@ -67,7 +94,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
         <View class="min-h-7 flex-row items-end gap-1">
           <If when={props.review.permission() || reply() !== null} else={<View class="flex-1" />}>
             <View class={`min-w-0 flex-1 flex-row ${noteField} ${fieldFocus}`}>
-              <Input small variant="line" value={reply() ?? ""} placeholder={t("review.reply")} testID="pr-thread-reply" onChange={reply.set}
+              <Input small variant="line" value={reply() ?? ""} placeholder={t("review.reply")} testID="pr-thread-reply" inputRef={(view) => { field = view; }} onChange={reply.set}
                 disabled={send.busy()} onShortcutSubmit={() => void send()} />
             </View>
           </If>
@@ -88,11 +115,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
       </View>
     } />
   </View>;
-  return <If when={props.review.ask} else={body()}>
-    <ContextMenu area trigger={body()}>
-      <MenuItem label={t("review.addToChat")} onSelect={() => props.review.ask?.(discussionContext(props.thread))} />
-    </ContextMenu>
-  </If>;
+  return <SelectionArea>{(selected) => <ContextMenu area trigger={body()}>{items(selected)}</ContextMenu>}</SelectionArea>;
 }
 
 type Row =
@@ -142,17 +165,21 @@ function requestLabel(item: ReviewRequestEventView) {
 
 function Commits(props: { id: string; items: ReviewCommitView[]; time: string }) {
   const open = keptOpen(() => `commits ${props.id}`);
-  const line = (commit: ReviewCommitView) => <View class="h-6 min-w-0 flex-row items-center gap-2">
-    <Txt size="small" tone="2" grow shrink lines={1}>{commit.title}</Txt>
-    <Txt tone="4" size="code">{commit.sha.slice(0, 7)}</Txt>
-  </View>;
-  return <If when={props.items.length > 1} else={
-    <View class="h-8 min-w-0 flex-row items-center gap-2">
-      <Txt size="small" tone="2" shrink lines={1}>{props.items[0]?.title}</Txt>
-      <Txt size="small" tone="3" tabular>{ageOf(props.time, "ago")}</Txt>
-      <View class="flex-1" />
-      <Txt tone="4" size="code">{props.items[0]?.sha.slice(0, 7)}</Txt>
+  const line = (commit: ReviewCommitView) => <CommitMenu sha={commit.sha} title={commit.title} trigger={
+    <View class="h-6 min-w-0 flex-row items-center gap-2">
+      <Txt size="small" tone="2" grow shrink lines={1}>{commit.title}</Txt>
+      <Txt tone="4" size="code">{commit.sha.slice(0, 7)}</Txt>
     </View>
+  } />;
+  return <If when={props.items.length > 1} else={
+    <CommitMenu sha={props.items[0]?.sha ?? ""} title={props.items[0]?.title ?? ""} trigger={
+      <View class="h-8 min-w-0 flex-row items-center gap-2">
+        <Txt size="small" tone="2" shrink lines={1}>{props.items[0]?.title}</Txt>
+        <Txt size="small" tone="3" tabular>{ageOf(props.time, "ago")}</Txt>
+        <View class="flex-1" />
+        <Txt tone="4" size="code">{props.items[0]?.sha.slice(0, 7)}</Txt>
+      </View>
+    } />
   }>
     <View class="group">
       <View class="h-8 flex-row items-center">

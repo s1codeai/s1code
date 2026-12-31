@@ -8,6 +8,7 @@ import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
 import { corner } from "../../ui/control";
 import { ControlRow } from "../../ui/ControlRow";
+import { ContextMenu } from "../../ui/Menu";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { AssetFrame } from "../../ui/RenderFrame";
@@ -16,9 +17,12 @@ import { SkeletonBar } from "../../ui/Skeleton";
 import { steadyImage } from "../../ui/steadyImage";
 import { Txt } from "../../ui/Txt";
 import { VideoPlayer } from "../../ui/VideoPlayer";
+import { LinkMenu, pullThing } from "../forge/LinkItems";
 import { openLink } from "../thread/open";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
+import { WebLinkItems } from "../thread/WebLinks";
+import { FileMenu } from "../workbench/FileItems";
 import { pullRequestStatus } from "../workbench/pullRequestStatus";
 import { pullStep, type PullAction } from "../workbench/pullStep";
 import { linkNumber } from "./feed";
@@ -80,7 +84,7 @@ export function PostFile(props: { project: ThreadView; post: PostView; file: Pos
   const kind = () => fileKind(subject());
   const open = () => showProjectFile(props.project, props.file.file, props.post.threadId);
   const label = () => baseName(props.file.path);
-  return (
+  const face = () => (
     <If when={!props.file.missing && (kind() === "html" || kind() === "image" || kind() === "video")} else={
       <FileCard project={props.project} file={props.file} onOpen={open} />
     }>
@@ -95,6 +99,11 @@ export function PostFile(props: { project: ThreadView; post: PostView; file: Pos
       }>
         <Clip subject={subject()} label={label()} />
       </If>
+    </If>
+  );
+  return (
+    <If when={!props.file.missing} else={face()}>
+      <FileMenu subject={subject()} open={open} trigger={<View>{face()}</View>} />
     </If>
   );
 }
@@ -123,7 +132,7 @@ function PullStep(props: Pull) {
           </If>
         }>
           <Button label={t("common.cancel")} testID="feed-pr-cancel" onPress={step.decisions.confirm.clear} />
-          <Button variant="solid" label={t("pr.confirmMerge")} disabled={!step.settled()} testID="feed-pr-confirm" onPress={() => step.decisions.merge("primary")} />
+          <Button variant="solid" label={t("pr.confirmMerge")} disabled={!step.settled()} testID="feed-pr-confirm" onPress={step.decisions.merge} />
         </If>
       </ControlRow>
     </If>
@@ -151,8 +160,9 @@ function PostRow(props: { icon: JSX.Element; title: string; detail: JSX.Element;
 
 export function PostPull(props: Pull) {
   const title = () => props.pr.title ?? t("pr.number", { number: props.pr.number });
-  return (
-    <PostRow testID={`feed-pr-${props.pr.number}`} label={title()} title={title()} onPress={() => showProjectPull(props.project, props.chat, props.pr)}
+  const open = () => showProjectPull(props.project, props.chat, props.pr);
+  const row = () => (
+    <PostRow testID={`feed-pr-${props.pr.number}`} label={title()} title={title()} onPress={open}
       icon={<Icon name={pullRequestIcon(props.pr)} tone={pullRequestTone(props.pr)} />}
       detail={
         <View class="min-w-0 flex-row items-center gap-1.5">
@@ -162,14 +172,16 @@ export function PostPull(props: Pull) {
       }
       end={<PullStep {...props} />} />
   );
+  return <LinkMenu thing={pullThing(props.pr)} thread={props.chat} open={open} trigger={row()} />;
 }
 
 export function PostLink(props: { project: ThreadView; link: PostLinkView; name: string }) {
-  return (
+  const row = () => (
     <PostRow testID="feed-link" label={props.link.title} title={props.link.title} opensUrl onPress={() => openLink(props.link.url, undefined, props.project)}
       icon={<GitHubLogo tone="2" />}
       detail={<Txt size="small" tone="3" lines={1}>{joinDots([props.name, linkNumber(props.link.url) ?? t("feed.release")])}</Txt>} />
   );
+  return <ContextMenu trigger={row()}><WebLinkItems thread={props.project} url={props.link.url} /></ContextMenu>;
 }
 
 export function PostAround(props: { around: SurroundingsView }) {

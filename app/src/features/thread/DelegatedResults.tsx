@@ -11,6 +11,7 @@ import { delegationStatus, outcomeTitle } from "./describe";
 import { threadImageResolver } from "./images";
 import { openLink } from "./open";
 import { ThreadScopeContext } from "./scope";
+import { SubagentMenu } from "./SubagentMenu";
 import { DetailFrame, ToolResult } from "./ToolDetail";
 import { webLinks } from "./WebLinks";
 
@@ -35,9 +36,11 @@ function DelegatedResult(props: { outcome: ChatOutcomeView }) {
       <View class="min-w-0 flex-row items-center gap-2">
         <If when={child()} else={<Txt size="small" weight="medium" tone="2" lines={1} shrink>{title()}</Txt>}>
           {(thread) => (
-            <Pressable shape="reference" label={title()} testID="delegated-result-open" onPress={() => openSideChat(thread().threadId, thread().envId)}>
-              <Txt size="small" weight="medium" tone="reference" lines={1} shrink>{title()}</Txt>
-            </Pressable>
+            <SubagentMenu class="min-w-0 shrink" thread={thread()} result={text} trigger={
+              <Pressable shape="reference" label={title()} testID="delegated-result-open" onPress={() => openSideChat(thread().threadId, thread().envId)}>
+                <Txt size="small" weight="medium" tone="reference" lines={1} shrink>{title()}</Txt>
+              </Pressable>
+            } />
           )}
         </If>
         <If when={props.outcome.status === "completed" ? undefined : status()}>

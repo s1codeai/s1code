@@ -653,7 +653,7 @@ test("terminal text opens the app context menu and the floating trigger keeps th
 
   await output.click({ button: "right" });
   await expect(page.getByTestId("terminal-copy")).toBeVisible();
-  await expect(page.getByTestId("terminal-add-to-chat")).toBeDisabled();
+  await expect(page.getByTestId("terminal-add-to-chat")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("terminal-copy")).toBeHidden();
 
@@ -661,19 +661,20 @@ test("terminal text opens the app context menu and the floating trigger keeps th
   if (!box) throw new Error("Missing terminal bounds");
   for (const y of [Math.round(box.height / 2), Math.round(box.height - 8)]) {
     await terminal.click({ button: "right", position: { x: 32, y } });
-    const copy = page.getByTestId("terminal-copy");
-    await expect(copy).toBeVisible();
+    const paste = page.getByTestId("terminal-paste");
+    await expect(paste).toBeVisible();
     await expect(page.getByTestId("terminal-clear")).toBeInViewport({ ratio: 1 });
-    const copyBox = await copy.boundingBox();
-    expect(Math.abs(copyBox!.y - (box.y + y))).toBeLessThan(160);
+    const pasteBox = await paste.boundingBox();
+    expect(Math.abs(pasteBox!.y - (box.y + y))).toBeLessThan(160);
     await page.keyboard.press("Escape");
-    await expect(copy).toBeHidden();
+    await expect(paste).toBeHidden();
   }
 
   await selectTerminalOutput(output);
   const actions = page.getByRole("button", { name: "Selection actions", exact: true });
   await expect(actions).toBeVisible();
   await output.click({ button: "right" });
+  await expect(page.getByTestId("terminal-copy-selection")).toBeVisible();
   await expect(page.getByTestId("terminal-add-to-chat")).toBeEnabled();
   await page.keyboard.press("Escape");
   await actions.click();
@@ -683,7 +684,7 @@ test("terminal text opens the app context menu and the floating trigger keeps th
 });
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`clearing terminal selection disables adding context in ${locale}`, async ({ page }, testInfo) => {
+  test(`clearing terminal selection takes away adding context in ${locale}`, async ({ page }, testInfo) => {
     await page.addInitScript((lang) => {
       localStorage.setItem("nsh:dev.s1code.app:locale", lang);
       localStorage.setItem("nsh:dev.s1code.app:theme", "light");
@@ -706,8 +707,9 @@ for (const locale of ["en", "zh-CN"]) {
       await page.screenshot({ path: testInfo.outputPath("terminal-deselected.png") });
     }
     await output.click({ button: "right" });
-    await expect(page.getByTestId("terminal-add-to-chat")).toBeDisabled();
-    await expect(page.getByTestId("terminal-add-to-side-chat")).toBeDisabled();
+    await expect(page.getByTestId("terminal-copy")).toBeVisible();
+    await expect(page.getByTestId("terminal-add-to-chat")).toHaveCount(0);
+    await expect(page.getByTestId("terminal-add-to-side-chat")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     await selectTerminalOutput(output);

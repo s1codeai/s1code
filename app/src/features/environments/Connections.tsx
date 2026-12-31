@@ -1,4 +1,4 @@
-import { computed, signal, View, type JSX } from "nsh";
+import { computed, signal, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { joinDots } from "../../i18n/format";
 import { sustained, watch } from "../../lib/reactive";
@@ -13,7 +13,8 @@ import type { EnvironmentView, HostAccessView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { isNarrow } from "../../ui/layout";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import type { IconName } from "../../ui/icons";
+import { ChoiceItem, ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { SettingGroup } from "../../ui/Setting";
 import { Sortable } from "../../ui/Sortable";
 import { StatusLine, warningStatus } from "../../ui/Status";
@@ -67,7 +68,8 @@ const address = (origin: string) => origin.replace(/^[a-z]+:\/\//, "");
 
 function WayRow(props: { entry: SettingEntry; title: string; line: Line; testID: string; menu?: () => JSX.Element; end?: JSX.Element; children?: JSX.Element }) {
   const open = signal(false);
-  return (
+  const items = () => <If when={props.menu}>{(menu) => menu()()}</If>;
+  const row = () => (
     <Target entry={props.entry} testID={props.testID} class={classes(flatRow, isNarrow() ? "min-h-11 py-1.5" : "min-h-9")}>
       <Glyph kind={props.line.glyph} testID={`${props.testID}-${props.line.glyph}`} />
       <View class="min-w-0 flex-1 flex-row items-center gap-x-2" classList={{ "flex-wrap": isNarrow() }}>
@@ -78,63 +80,71 @@ function WayRow(props: { entry: SettingEntry; title: string; line: Line; testID:
       </View>
       {props.children}
       <If when={props.menu}>
-        {(menu) => (
-          <View class="shrink-0 transition-opacity duration-100 ease-out"
-            classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !open() && !isNarrow() }}>
-            <Menu label={t("remote.route.menu")} align="end" onOpenChange={open.set}
-              trigger={<MenuIconTrigger icon="more" variant="row" label={t("remote.route.menu")} testID={`${props.testID}-menu`} />}>
-              {menu()()}
-            </Menu>
-          </View>
-        )}
+        <View class="shrink-0 transition-opacity duration-100 ease-out"
+          classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !open() && !isNarrow() }}>
+          <Menu label={t("remote.route.menu")} align="end" onOpenChange={open.set}
+            trigger={<MenuIconTrigger icon="more" variant="row" label={t("remote.route.menu")} testID={`${props.testID}-menu`} />}>
+            {items()}
+          </Menu>
+        </View>
       </If>
       {props.end}
     </Target>
   );
+  return <ContextMenu disabled={!props.menu} trigger={row()}>{items()}</ContextMenu>;
 }
 
 const canTurnOff = (control: WaySwitch | undefined) => control?.canSet() === true && control.on() && !control.busy();
 
 function WayMenu(props: { env: EnvironmentView; way: Way; ways: Way[]; testID: string; control?: WaySwitch }) {
-  const last = () => isOnly(props.env, props.way);
-  const first = () => props.ways[0]?.key === props.way.key;
   const known = () => props.ways.filter((way) => way.routes.length);
   const others = () => known().filter((way) => way.key !== props.way.key);
   const stopped = () => known().filter(isStopped);
-  const alone = () => !isStopped(props.way) && others().every(isStopped);
+  const shown = untracked(() => {
+    const only = isOnly(props.env, props.way);
+    const saved = !only && props.way.routes.length > 0;
+    const off = isStopped(props.way);
+    const alone = !off && others().every(isStopped);
+    return {
+      first: saved && !off && props.ways[0]?.key !== props.way.key,
+      only: saved && !alone, auto: saved && alone, resume: saved && off, stop: saved && !off && !alone,
+      address: props.way.kind === "connect" ? undefined : leadOf(props.way)?.origin,
+      turnOff: canTurnOff(props.control) && !only,
+      remove: removable(props.env, props.way),
+      giveUp: props.control?.giveUp?.(),
+    };
+  });
+  const id = (name: string) => `${props.testID}-${name}`;
   return (
     <>
-      <If when={!last() && props.way.routes.length}>
-        <MenuItem checkable label={t("ways.useFirst")} checked={first()} disabled={isStopped(props.way)} onSelect={() => { if (!first()) preferWay(props.env, props.way); }} testID={`${props.testID}-first`} />
-        <If when={alone()} else={
-          <MenuItem label={t("ways.only")} description={t("ways.onlyHint")} onSelect={() => stopWays(props.env, others())} testID={`${props.testID}-only`} />
-        }>
-          <MenuItem label={t("ways.auto")} description={t("ways.autoHint")} onSelect={() => stopWays(props.env, [])} testID={`${props.testID}-auto`} />
-        </If>
-        <If when={isStopped(props.way)} else={
-          <MenuItem label={t("ways.stop")} description={alone() ? t("ways.onlyOne") : t("ways.stopHint")} disabled={alone()}
-            onSelect={() => stopWays(props.env, [...stopped(), props.way])} testID={`${props.testID}-stop`} />
-        }>
-          <MenuItem label={t("ways.resume")} onSelect={() => stopWays(props.env, stopped().filter((way) => way.key !== props.way.key))} testID={`${props.testID}-resume`} />
-        </If>
-        <MenuSeparator />
+      <If when={shown.first}><MenuItem icon="arrow-up" label={t("ways.useFirst")} onSelect={() => preferWay(props.env, props.way)} testID={id("first")} /></If>
+      <If when={shown.only}><MenuItem icon="check-circle" label={t("ways.only")} description={t("ways.onlyHint")} onSelect={() => stopWays(props.env, others())} testID={id("only")} /></If>
+      <If when={shown.auto}><MenuItem icon="refresh" label={t("ways.auto")} description={t("ways.autoHint")} onSelect={() => stopWays(props.env, [])} testID={id("auto")} /></If>
+      <If when={shown.address}>
+        {(origin) => <MenuItem icon="copy" label={t("remote.route.copy")} description={address(origin())} onSelect={() => copyText(origin(), "address")} testID={id("copy")} />}
       </If>
-      <If when={props.way.kind === "connect" ? undefined : leadOf(props.way)}>
-        {(route) => <MenuItem label={t("remote.route.copy")} description={address(route().origin)} onSelect={() => copyText(route().origin, "address")} testID={`${props.testID}-copy`} />}
+      <MenuSeparator />
+      <If when={shown.resume}>
+        <MenuItem icon="play" label={t("ways.resume")} onSelect={() => stopWays(props.env, stopped().filter((way) => way.key !== props.way.key))} testID={id("resume")} />
       </If>
-      <If when={canTurnOff(props.control)}>
-        <MenuItem label={t("ways.turnOffWay", { way: wayName(props.way.kind) })} description={last() ? t("ways.onlyOne") : t("ways.turnOffHint")} disabled={last()}
-          onSelect={() => void props.control?.set(false)} testID={`${props.testID}-off`} />
+      <If when={shown.stop}>
+        <MenuItem icon="pause" label={t("ways.stop")} description={t("ways.stopHint")} onSelect={() => stopWays(props.env, [...stopped(), props.way])} testID={id("stop")} />
       </If>
-      <If when={removable(props.env, props.way)}>
-        <MenuItem label={t("ways.remove")} onSelect={() => void removeWay(props.env, props.way)} testID={`${props.testID}-remove`} />
+      <If when={shown.turnOff}>
+        <MenuItem icon="turn-off" label={t("ways.turnOffWay", { way: wayName(props.way.kind) })} asks description={t("ways.turnOffHint")}
+          onSelect={() => void props.control?.set(false)} testID={id("off")} />
       </If>
-      <If when={props.control?.giveUp?.()}>
-        {(giveUp) => <MenuItem label={t("ways.giveUp")} onSelect={() => giveUp()()} testID={`${props.testID}-give-up`} />}
+      <If when={shown.giveUp}>
+        {(giveUp) => <MenuItem icon="close" label={t("ways.giveUp")} onSelect={() => giveUp()()} testID={id("give-up")} />}
+      </If>
+      <If when={shown.remove}>
+        <MenuItem icon="trash" label={t("ways.remove")} asks destructive onSelect={() => void removeWay(props.env, props.way)} testID={id("remove")} />
       </If>
     </>
   );
 }
+
+const wayMarks = { connect: "cloud", tailnet: "shield", ssh: "terminal", link: "link" } as const satisfies Record<string, IconName>;
 
 function WayButtons(props: { control?: WaySwitch }) {
   return (
@@ -157,13 +167,13 @@ function AddWayMenu(props: { env: EnvironmentView; connect: WaySwitch; tailnet: 
       <Menu label={t("ways.add")} align="start" trigger={<MenuTrigger variant="add" icon="plus" label={t("ways.add")} testID="ways-add" />}>
         <Each of={offers()} key={(offer) => offer.kind}>
           {(offer) => (
-            <MenuItem label={wayName(offer().kind)} description={offer().hint} disabled={offer().blocked} onSelect={() => void offer().control.set(true)} testID={`ways-add-${offer().kind}`} />
+            <ChoiceItem icon={wayMarks[offer().kind]} label={wayName(offer().kind)} description={offer().hint} disabled={offer().blocked} onSelect={() => void offer().control.set(true)} testID={`ways-add-${offer().kind}`} />
           )}
         </Each>
         <If when={sshAvailable()}>
-          <MenuItem label={wayName("ssh")} description={t("ways.sshHint")} onSelect={() => openAddWay(props.env.envId, "ssh")} testID="ways-add-ssh" />
+          <ChoiceItem icon={wayMarks.ssh} label={wayName("ssh")} description={t("ways.sshHint")} onSelect={() => openAddWay(props.env.envId, "ssh")} testID="ways-add-ssh" />
         </If>
-        <MenuItem label={t("add.way.link")} description={t("ways.linkHint")} onSelect={() => openAddWay(props.env.envId, "link")} testID="ways-add-link" />
+        <ChoiceItem icon={wayMarks.link} label={t("add.way.link")} description={t("ways.linkHint")} onSelect={() => openAddWay(props.env.envId, "link")} testID="ways-add-link" />
       </Menu>
     </Target>
   );
@@ -261,10 +271,10 @@ function HereWays(props: { env: EnvironmentView; access: HostAccessView | undefi
           menu={endpoint() || props.access?.canConfigureServe ? () => (
             <>
               <If when={endpoint()}>
-                {(entry) => <MenuItem label={t("remote.route.copy")} description={address(entry().origin)} onSelect={() => copyText(entry().origin, "address")} testID="way-tailnet-copy" />}
+                {(entry) => <MenuItem icon="copy" label={t("remote.route.copy")} description={address(entry().origin)} onSelect={() => copyText(entry().origin, "address")} testID="way-tailnet-copy" />}
               </If>
               <If when={props.access?.canConfigureServe}>
-                <MenuItem checkable="multiple" checked={served()} label={t("sharing.tailscale")} description={t("sharing.tailscaleHint")} onSelect={() => void serve(!served())} testID="sharing-tailscale" />
+                <MenuItem icon="shield" on={served()} label={t("sharing.tailscale")} description={t("sharing.tailscaleHint")} onSelect={() => void serve(!served())} testID="sharing-tailscale" />
               </If>
             </>
           ) : undefined}
@@ -304,7 +314,7 @@ function NetworkRow(props: { env: EnvironmentView; access: HostAccessView }) {
     <HereRow entry={rows.network} title={rows.network.label()} line={line()} testID="way-lan"
       menu={endpoint() ? () => (
         <If when={endpoint()}>
-          {(entry) => <MenuItem label={t("remote.route.copy")} description={address(entry().origin)} onSelect={() => copyText(entry().origin, "address")} testID="way-lan-copy" />}
+          {(entry) => <MenuItem icon="copy" label={t("remote.route.copy")} description={address(entry().origin)} onSelect={() => copyText(entry().origin, "address")} testID="way-lan-copy" />}
         </If>
       ) : undefined}
       end={

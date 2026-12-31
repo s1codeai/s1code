@@ -10,15 +10,18 @@ import { AgentLogo } from "../../../ui/AgentLogo";
 import { corner } from "../../../ui/control";
 import { Icon } from "../../../ui/Icon";
 import { isNarrow } from "../../../ui/layout";
+import { ContextMenu } from "../../../ui/Menu";
 import { focusRing, rowHover } from "../../../ui/styles";
 import { HoverCard } from "../../../ui/Tip";
 import { Txt } from "../../../ui/Txt";
 import { WorkingDots } from "../../../ui/WorkingDots";
+import { threadFailure } from "../../sidebar/view";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
 import { membersOf } from "../../workbench/AgentCrew";
 import type { CrewMember } from "../../workbench/crew";
 import { asksInChat } from "../asks";
 import { chatLine, outcomeLine, type ChatLine } from "../chatLine";
+import { ChatMenu } from "../ChatMenu";
 import { openPullRequestOf } from "../groups";
 import type { MessageTools, SentChat } from "./rows";
 import { openChat, Tools, toolsHover, toolsRoom } from "./Said";
@@ -64,12 +67,13 @@ function SentRow(props: { project: ThreadView; sent: SentChat; member?: CrewMemb
       <If when={pr()}>{(link) => <Txt size="step" tone="4" tabular>{t("pr.number", { number: link().number })}</Txt>}</If>
     </View>
   );
-  return (
+  const hinted = () => (
     <If when={!isNarrow()} else={row()}>
       <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open && pointed)} trigger={row()}
         content={() => <SentHint chat={props.chat} line={line()} since={line().live ? props.member?.thread.latestUserMessageAt ?? props.chat.createdAt : undefined} />} />
     </If>
   );
+  return <ContextMenu failure={threadFailure(props.chat)} trigger={hinted()}><ChatMenu project={props.project} thread={props.chat} /></ContextMenu>;
 }
 
 function Elbows(props: { count: number }) {

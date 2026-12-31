@@ -48,6 +48,12 @@ function sharedRead(target: ImageTarget, key: string) {
   return read;
 }
 
+export async function imageData(target: ImageTarget): Promise<string> {
+  const src = await sharedRead(target, imageKey(target));
+  if (!src) throw new Error("Image unavailable");
+  return src;
+}
+
 const onScreen = new Map<string, { url: string; views: number }>();
 
 function keepOnScreen(key: string, url: string) {

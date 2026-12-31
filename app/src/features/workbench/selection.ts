@@ -28,6 +28,15 @@ function truncate(text: string, limit: number) {
   return text.slice(0, tail >= 0xd800 && tail <= 0xdbff ? limit - 1 : limit);
 }
 
+export function recordText(record: SelectionRecord): string {
+  switch (record.kind) {
+    case "mention": return record.path;
+    case "terminal": return record.text;
+    case "review-comment":
+      return record.fenceLanguage === "diff" ? record.diff.split("\n").slice(1).map((line) => line.slice(1)).join("\n") : record.diff;
+  }
+}
+
 export function mentionRecord(path: string): SelectionRecord {
   return { kind: "mention", path, label: baseName(path) || path };
 }

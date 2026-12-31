@@ -11,6 +11,7 @@ import { saveChatRetention, supportsChatRetention } from "../../../store/setting
 import { putBack } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
 import { IconButton } from "../../../ui/IconButton";
+import { ContextMenu, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingRows, SettingsHeader } from "../../../ui/Setting";
 import { softCard } from "../../../ui/styles";
@@ -21,6 +22,7 @@ import { VirtualRows } from "../../../ui/VirtualRows";
 import { ruleForEveryMachine } from "../../environments/everyMachine";
 import { revealThread } from "../../shell/navigation";
 import { deleteWithConfirm } from "../../sidebar/actions";
+import { CopyTitleItem, DeleteItem } from "../../sidebar/threadItems";
 import { RemoteMark } from "../../sidebar/ThreadRow";
 import { archivedAt, doneListing } from "../../sidebar/view";
 import { DaysRow, settingText, Target } from "../rows";
@@ -73,7 +75,7 @@ function ArchivedRow(props: { thread: ThreadView; now: number }) {
     return [left > 0 ? tn("settings.archive.deletes", left) : t("settings.archive.deletesSoon")];
   };
   const when = () => t("settings.archive.at", { time: formatAge(archivedAt(props.thread), props.now, "ago") });
-  return (
+  const row = () => (
     <SettingRow testID={`archived-${id()}`} title={threadTitle(props.thread)}
       description={joinDots([groupName(projectOf(props.thread)), when(), ...deletion()])} onPress={() => open(props.thread)}>
       <If when={props.thread.envId !== LOCAL}>
@@ -86,6 +88,14 @@ function ArchivedRow(props: { thread: ThreadView; now: number }) {
       <IconButton icon="trash" label={t("thread.delete")} testID={`archived-delete-${id()}`} disabled={!operable()}
         onPress={() => void deleteWithConfirm(props.thread)} />
     </SettingRow>
+  );
+  return (
+    <ContextMenu trigger={row()}>
+      <MenuItem icon="reply" label={t("thread.putBack")} testID="archived-menu-restore" disabled={!operable()} onSelect={() => reportAsync(putBack(props.thread))} />
+      <CopyTitleItem thread={props.thread} />
+      <MenuSeparator />
+      <DeleteItem thread={props.thread} />
+    </ContextMenu>
   );
 }
 

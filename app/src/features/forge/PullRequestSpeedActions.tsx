@@ -1,4 +1,4 @@
-import { computed, keymap, signal, View, type KeyEvent, type MouseEvent, type Point } from "nsh";
+import { computed, keymap, signal, untracked, View, type KeyEvent, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -8,27 +8,35 @@ import type { ForgeEntryView, RunActionView } from "../../store/types";
 import { Tip } from "../../ui/Tip";
 import { Button } from "../../ui/Button";
 import { pressedSlot } from "../../ui/failure";
+import type { IconName } from "../../ui/icons";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { CopyMenu } from "../../shared/CopyMenu";
 import { report } from "../../shared/feedback";
 import { dropRowOverride, forgeRowIdentity, matchesState, overlayRow, overrideSettled, rowOverrides, setRowOverride } from "./listState";
+import { askToClose, askToMerge } from "./askPullRequest";
+import { OpenOnHostItem, thingEntries, type ForgeThing } from "./LinkItems";
 import { reviewMergeMethod } from "./PullRequestActions";
 import type { ReviewFilter } from "./preferences";
 import { forgeWritable, reviewWrite } from "./writes";
 import { logShownFailure } from "../../lib/problems";
 
-type Action = Extract<RunActionView["action"], "close" | "merge" | "ready" | "reopen">;
+type Action = Extract<RunActionView["action"], "close" | "draft" | "merge" | "ready" | "reopen">;
 type Sweep = { origin: string; group: string; point: Point; keys: Set<string>; active: boolean };
 const labels: Record<Action, () => string> = {
   close: () => t("review.close"),
+  draft: () => t("review.convertToDraft"),
   merge: () => t("pr.merge"),
   ready: () => t("pr.readyForReview"),
   reopen: () => t("review.reopen"),
 };
 
-export function speedActions(row: ForgeEntryView): Action[] {
+function rowActions(row: ForgeEntryView): Action[] {
   if (row.pullRequestState === "closed") return ["reopen"];
   if (row.pullRequestState !== "open") return [];
-  return row.draft ? ["close", "ready"] : ["close", "merge"];
+  return row.draft ? ["ready", "close"] : ["merge", "draft", "close"];
 }
+
+export const speedActions = (row: ForgeEntryView) => rowActions(row).filter((action) => action !== "draft").reverse();
 
 const working = signal(new Set<string>());
 const keyOf = (row: ForgeEntryView) => forgeRowIdentity(row.url);
@@ -152,6 +160,30 @@ export function usePullRequestSpeedActions(
 }
 
 type Speed = ReturnType<typeof usePullRequestSpeedActions>;
+const rowIcons: Record<Action, IconName> = { close: "close", draft: "pending", merge: "merged", ready: "check-circle", reopen: "refresh" };
+const rowAsks: Partial<Record<Action, (row: ForgeEntryView) => Promise<boolean>>> = {
+  close: (row) => askToClose(row.target.number, row.title),
+  merge: (row) => askToMerge(row.target.number, row.title, row.baseBranch),
+};
+
+export function ReviewRowItems(props: { row: ForgeEntryView; speed: Speed }) {
+  const row = untracked(() => props.row);
+  const thing: ForgeThing = { kind: row.pullRequestState ? "pullRequest" : "issue", url: row.url, number: t("pr.number", { number: row.target.number }) };
+  const run = async (action: Action) => {
+    if ((await rowAsks[action]?.(row)) !== false) await props.speed.single(row, action);
+  };
+  return <>
+    <OpenOnHostItem url={row.url} />
+    <CopyMenu entries={thingEntries(thing)} />
+    <MenuSeparator />
+    <Each of={rowActions(row)} key={(action) => action}>
+      {(action) => <MenuItem icon={rowIcons[action()]} label={labels[action()]()} asks={rowAsks[action()] !== undefined} testID={`review-row-${action()}`}
+        hint={action() === "merge" ? mergeBlocker(row) : undefined} onSelect={() => void run(action())}
+        disabled={working().has(keyOf(row)) || !forgeWritable(row.target.envId) || (action() === "merge" && mergeBlocker(row) !== undefined)} />}
+    </Each>
+  </>;
+}
+
 export function PullRequestSpeedActions(props: { row: ForgeEntryView; speed: Speed; group: string }) {
   const key = () => keyOf(props.row);
   const busy = computed(() => working().has(key()));

@@ -412,7 +412,7 @@ test("a recycled file row opens the right file and adds its path to the draft", 
   await expect(parser).toBeInViewport();
   await expect(first).toBeHidden();
   await parser.click({ button: "right" });
-  await page.getByTestId("file-tree-add-to-chat").click();
+  await page.getByTestId("file-add-to-chat").click();
   await expect(page.getByTestId("composer-input")).toContainText("parser.rs");
   await parser.click();
   await expect(page.getByTestId("tab-file-src/parser.rs")).toBeVisible();

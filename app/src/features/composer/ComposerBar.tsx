@@ -50,11 +50,11 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
         placement="top"
         trigger={<MenuIconTrigger icon="plus" variant="round" hitSlop={isNarrow() ? 8 : 0} testID={props.testID} />}
       >
-        <If when={props.onPickFiles}>{(pick) => <MenuItem label={t("composer.addFiles")} onSelect={() => pick()()} />}</If>
-        <MenuItem label={t("composer.addImages")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
-        <MenuItem label={t("composer.referenceFile")} onSelect={props.onReference} />
+        <If when={props.onPickFiles}>{(pick) => <MenuItem icon="file" label={t("composer.addFiles")} asks onSelect={() => pick()()} />}</If>
+        <MenuItem icon="image" label={t("composer.addImages")} asks disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
+        <MenuItem icon="mention" label={t("composer.referenceFile")} onSelect={props.onReference} />
         <If when={props.onDelegate}>
-          {(start) => <MenuItem label={t("composer.delegate")} testID="composer-delegate" onSelect={() => start()()} />}
+          {(start) => <MenuItem icon="subagents" label={t("composer.delegate")} asks testID="composer-delegate" onSelect={() => start()()} />}
         </If>
       </Menu>
     </View>

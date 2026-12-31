@@ -1,7 +1,7 @@
 import { View, type JSX } from "nsh";
 import { FailureMark, failureSlot, pressing } from "./failure";
 import { Icon } from "./Icon";
-import { fitMenuToTrigger, Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
+import { ChoiceItem, fitMenuToTrigger, Menu, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
 import { Widest } from "./Widest";
 import { control } from "./control";
@@ -73,9 +73,8 @@ export function Select<V extends string>(props: SelectProps<V>) {
       >
         <Each of={props.options} key={(option) => option.value}>
           {(option) => (
-            <MenuItem
+            <ChoiceItem
               testID={props.testID ? `${props.testID}-${option().value || "default"}` : undefined}
-              checkable
               checked={!props.mixed && option().value === props.value}
               disabled={option().disabled}
               label={option().label}

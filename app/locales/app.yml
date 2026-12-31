@@ -928,8 +928,8 @@ composer.referenceFile:
   zh-CN: "引用工作区文件"
 
 composer.delegate:
-  en: "Delegate a task…"
-  zh-CN: "委派子任务…"
+  en: "Delegate a task"
+  zh-CN: "委派子任务"
 
 composer.delegateDraft:
   en: "Delegate this task to"
@@ -1091,6 +1091,14 @@ notice.draft.many:
   en: "Discarded %{count} drafts"
   zh-CN: "已丢弃 %{count} 份草稿"
 
+notice.view.one:
+  en: "Deleted the view “%{title}”"
+  zh-CN: "已删除视图「%{title}」"
+
+notice.view.many:
+  en: "Deleted %{count} views"
+  zh-CN: "已删除 %{count} 个视图"
+
 notice.queue.one:
   en: "Queued message removed"
   zh-CN: "已移除待发消息"
@@ -1146,6 +1154,10 @@ notice.copied.output:
   en: "Terminal output copied"
   zh-CN: "已复制终端输出"
 
+notice.copied.part:
+  en: "Only the first part was copied"
+  zh-CN: "文件太长，只复制了前一部分"
+
 notice.copied.path:
   en: "Path copied"
   zh-CN: "已复制路径"
@@ -1157,6 +1169,102 @@ notice.copied.relativePath:
 notice.copied.title:
   en: "Title copied"
   zh-CN: "已复制标题"
+
+notice.copied.hash:
+  en: "SHA copied"
+  zh-CN: "已复制提交号"
+
+notice.copied.image:
+  en: "Image copied"
+  zh-CN: "已复制图片"
+
+menu.path:
+  en: "Path"
+  zh-CN: "路径"
+
+menu.relativePath:
+  en: "Relative path"
+  zh-CN: "相对路径"
+
+menu.contents:
+  en: "Contents"
+  zh-CN: "内容"
+
+menu.image:
+  en: "Image"
+  zh-CN: "图片"
+
+menu.link:
+  en: "Link"
+  zh-CN: "链接"
+
+menu.number:
+  en: "Number"
+  zh-CN: "编号"
+
+menu.checkout:
+  en: "Checkout command"
+  zh-CN: "检出命令"
+
+menu.viewChanges:
+  en: "View changes"
+  zh-CN: "查看改动"
+
+menu.hash:
+  en: "SHA"
+  zh-CN: "提交号"
+
+menu.title:
+  en: "Title"
+  zh-CN: "标题"
+
+menu.branch:
+  en: "Branch name"
+  zh-CN: "分支名"
+
+menu.show:
+  en: "Display"
+  zh-CN: "显示"
+
+menu.lineNumbers:
+  en: "Line numbers"
+  zh-CN: "行号"
+
+menu.copyImage:
+  en: "Copy image"
+  zh-CN: "复制图片"
+
+menu.copyResult:
+  en: "Copy result"
+  zh-CN: "复制结果"
+
+menu.remove:
+  en: "Remove"
+  zh-CN: "移除"
+
+menu.linkHere:
+  en: "Link to this chat"
+  zh-CN: "关联到这个对话"
+
+menu.moveTo:
+  en: "Move to"
+  zh-CN: "移到"
+
+menu.otherBranch:
+  en: "Another branch"
+  zh-CN: "其他分支"
+
+menu.newWorktree:
+  en: "New worktree"
+  zh-CN: "新 Worktree"
+
+menu.otherMachine:
+  en: "Another machine"
+  zh-CN: "其他机器"
+
+menu.showWorktree:
+  en: "Show worktree in settings"
+  zh-CN: "在设置中显示 Worktree"
 
 failure.permissionNotPending:
   en: "This approval was already answered"
@@ -2561,10 +2669,6 @@ settings.autoPullHint:
   en: "Pull the default branch when the checkout has no local changes"
   zh-CN: "检出目录没有本地改动时，自动拉取默认分支"
 
-settings.autoPullDefault:
-  en: "Use default (%{state})"
-  zh-CN: "使用默认值（%{state}）"
-
 settings.autoPullOn:
   en: "On"
   zh-CN: "开启"
@@ -2577,13 +2681,9 @@ settings.workspace.agent:
   en: "Default agent"
   zh-CN: "默认智能体"
 
-settings.workspace.agentDefault:
-  en: "Default agent"
-  zh-CN: "默认智能体"
-
-settings.workspace.agentDefaultNamed:
-  en: "Default · %{agent}"
-  zh-CN: "默认 · %{agent}"
+settings.workspace.followsDefault:
+  en: "Default · %{value}"
+  zh-CN: "默认 · %{value}"
 
 settings.workspace.more:
   en: "More"
@@ -2620,10 +2720,6 @@ settings.workspace.sparsePatternsPlaceholder:
 settings.workspace.rename:
   en: "Rename"
   zh-CN: "重命名"
-
-settings.workspace.reveal:
-  en: "Show in Finder"
-  zh-CN: "在访达中显示"
 
 speed.fast:
   en: "Fast"
@@ -3565,17 +3661,21 @@ workbench.close:
   en: "Close"
   zh-CN: "关闭"
 
-workbench.closeOthers:
-  en: "Close others"
-  zh-CN: "关闭其他"
+workbench.closeMany:
+  en: "Close several"
+  zh-CN: "关闭多个"
 
-workbench.closeRight:
-  en: "Close to the right"
-  zh-CN: "关闭右侧"
+workbench.otherTabs:
+  en: "Other tabs"
+  zh-CN: "其他标签"
 
-workbench.closeAll:
-  en: "Close all"
-  zh-CN: "全部关闭"
+workbench.rightTabs:
+  en: "Tabs to the right"
+  zh-CN: "右侧的标签"
+
+workbench.allTabs:
+  en: "All tabs"
+  zh-CN: "全部标签"
 
 workbench.reopenClosed:
   en: "Reopen closed tab"
@@ -3959,12 +4059,12 @@ pull.confirmApprove:
   zh-CN: "确认批准"
 
 pull.requestChanges:
-  en: "Request changes…"
-  zh-CN: "要求修改…"
+  en: "Request changes"
+  zh-CN: "要求修改"
 
 pull.comment:
-  en: "Comment only…"
-  zh-CN: "只留评论…"
+  en: "Comment only"
+  zh-CN: "只留评论"
 
 pull.changesHint:
   en: "What needs to change?"
@@ -4847,7 +4947,7 @@ files.openInEditor:
   zh-CN: "在编辑器中打开"
 
 files.revealInFinder:
-  en: "Reveal in Finder"
+  en: "Show in Finder"
   zh-CN: "在访达中显示"
 
 files.revealInExplorer:
@@ -7428,8 +7528,8 @@ map.mcpHint:
   zh-CN: "S1 Connect 让应用连到机器。箭头表示起点的智能体获准访问另一台机器。无需另配 MCP。"
 
 map.batch:
-  en: "Set up several…"
-  zh-CN: "批量设置互通…"
+  en: "Set up several"
+  zh-CN: "批量设置互通"
 
 map.from:
   en: "From %{name}"
@@ -7636,8 +7736,8 @@ peer.neverHint:
   zh-CN: "%{target} 不允许"
 
 peer.addOut:
-  en: "Let agents on %{source} use another computer…"
-  zh-CN: "让 %{source} 的智能体使用另一台电脑…"
+  en: "Let agents on %{source} use another computer"
+  zh-CN: "让 %{source} 的智能体使用另一台电脑"
 
 peer.addHere:
   en: "Add to this app"
@@ -8535,10 +8635,6 @@ connect.hostRequest.reject:
   en: "Reject"
   zh-CN: "拒绝"
 
-remote.forget.menu:
-  en: "Remove…"
-  zh-CN: "移除…"
-
 remote.forget.relayBody:
   en: "It stays on your S1 Connect account until you turn that off."
   zh-CN: "它仍保留在你的 S1 Connect 账号里，关闭后才会移除。"
@@ -8612,8 +8708,8 @@ env.unpin:
   zh-CN: "取消置顶"
 
 env.rename.action:
-  en: "Rename…"
-  zh-CN: "重命名…"
+  en: "Rename"
+  zh-CN: "重命名"
 
 env.rename.title:
   en: "Rename machine"
@@ -9784,10 +9880,6 @@ pr.watch:
   en: "Watch for changes"
   zh-CN: "监听变更"
 
-pr.stopWatch:
-  en: "Stop watching"
-  zh-CN: "停止监听"
-
 pr.checksIncomplete:
   en: "Some check results are missing"
   zh-CN: "检查结果不完整"
@@ -10143,10 +10235,6 @@ pr.reviews:
   en: "Reviews"
   zh-CN: "评审"
 
-pr.copyLink:
-  en: "Copy PR link"
-  zh-CN: "复制拉取请求链接"
-
 pr.refresh:
   en: "Refresh pull request"
   zh-CN: "刷新拉取请求"
@@ -10411,10 +10499,6 @@ issue.refresh:
   en: "Refresh issue"
   zh-CN: "刷新议题"
 
-issue.copyLink:
-  en: "Copy issue link"
-  zh-CN: "复制议题链接"
-
 issue.options:
   en: "Issue options"
   zh-CN: "议题选项"
@@ -10530,14 +10614,6 @@ forge.pullRequests:
 forge.issues:
   en: "Issues"
   zh-CN: "议题"
-
-forge.viewAllPullRequests:
-  en: "View all pull requests"
-  zh-CN: "查看全部拉取请求"
-
-forge.viewAllIssues:
-  en: "View all issues"
-  zh-CN: "查看全部议题"
 
 forge.sort:
   en: "Sort"
@@ -11676,6 +11752,22 @@ review.closePullRequest:
   en: "Close pull request"
   zh-CN: "关闭拉取请求"
 
+review.closeHint:
+  en: "It will not be merged. You can reopen it later."
+  zh-CN: "不会合并，之后还能重新打开。"
+
+review.mergePullRequest:
+  en: "Merge pull request"
+  zh-CN: "合并拉取请求"
+
+review.mergeHint:
+  en: "Merges into %{base} on GitHub. This cannot be undone."
+  zh-CN: "在 GitHub 上合入 %{base}，不能撤销。"
+
+review.mergeHintPlain:
+  en: "Merges on GitHub. This cannot be undone."
+  zh-CN: "在 GitHub 上合并，不能撤销。"
+
 review.confirmClose:
   en: "Confirm close?"
   zh-CN: "确认关闭？"
@@ -11768,10 +11860,6 @@ review.resolve:
   en: "Resolve"
   zh-CN: "标为已解决"
 
-review.addToChat:
-  en: "Add to chat"
-  zh-CN: "添加到对话"
-
 review.pendingComment:
   en: "Pending review comment"
   zh-CN: "待提交的审阅评论"
@@ -11841,8 +11929,8 @@ review.dismissedStack:
   zh-CN: "已隐藏"
 
 review.linkToThread:
-  en: "Link to chat…"
-  zh-CN: "关联到对话…"
+  en: "Link to chat"
+  zh-CN: "关联到对话"
 
 review.repairSource:
   en: "Pull request “%{title}” — head %{head}, base %{base}."
@@ -12011,14 +12099,6 @@ forge.loadedFromRows.other:
 forge.projectCount:
   en: "%{count} selected"
   zh-CN: "已选 %{count} 项"
-
-forge.copyPrNumber:
-  en: "Copy PR number"
-  zh-CN: "复制 PR 编号"
-
-forge.copyCheckout:
-  en: "Copy checkout command"
-  zh-CN: "复制检出命令"
 
 forge.checkoutWorktree:
   en: "In a separate worktree"
@@ -12387,9 +12467,6 @@ result.table:
   en: Table
   zh-CN: 表格
 
-result.quote:
-  en: Add to follow-up
-  zh-CN: 引用到追问
 result.remove:
   en: Remove reference
   zh-CN: 移除引用
@@ -12572,8 +12649,8 @@ browser.portForwarding:
   zh-CN: "端口转发"
 
 browser.capture:
-  en: "Attach screenshot"
-  zh-CN: "将截图添加到草稿"
+  en: "Add screenshot to chat"
+  zh-CN: "截图加入对话"
 
 browser.hardReload:
   en: "Reload from origin"
@@ -12716,8 +12793,8 @@ browser.viewport:
   zh-CN: "默认视口"
 
 browser.zoom:
-  en: "Default zoom"
-  zh-CN: "默认缩放比例"
+  en: "Zoom"
+  zh-CN: "缩放"
 
 browser.appearance:
   en: "Page appearance"
@@ -13835,10 +13912,6 @@ issue.chatPlaceholder:
   en: "Ask about this issue"
   zh-CN: "就此议题提问"
 
-issue.copyNumber:
-  en: "Copy issue number"
-  zh-CN: "复制议题编号"
-
 issue.changeTo:
   en: "Change to"
   zh-CN: "更改为"
@@ -14391,10 +14464,6 @@ ways.inUse:
   en: "In use"
   zh-CN: "使用中"
 
-ways.onlyOne:
-  en: "The only way to reach it so far"
-  zh-CN: "目前只有这一条能连上"
-
 ways.ready:
   en: "Ready"
   zh-CN: "可用"
@@ -14882,10 +14951,6 @@ workstream.changeModel:
   en: "Change model"
   zh-CN: "换模型"
 
-workstream.openPullRequest:
-  en: "Open PR #%{number}"
-  zh-CN: "打开 PR #%{number}"
-
 workstream.chat.after:
   en: "After %{chats}"
   zh-CN: "等「%{chats}」做完"
@@ -15023,6 +15088,14 @@ feed.copyText:
 feed.remove:
   en: "Delete post"
   zh-CN: "删除动态"
+
+feed.removeTitle:
+  en: "Delete this post?"
+  zh-CN: "删除这条动态？"
+
+feed.removeBody:
+  en: "It’s deleted for good. Its chat and files stay."
+  zh-CN: "会永久删除。相关的对话和文件还在。"
 
 feed.start:
   en: "Start"
@@ -15675,6 +15748,14 @@ routine.runNow:
 routine.remove:
   en: "Delete routine"
   zh-CN: "删除例行"
+
+routine.removeTitle:
+  en: "Delete this routine?"
+  zh-CN: "删除这个例行？"
+
+routine.removeBody:
+  en: "It stops running and is deleted for good. Its chats stay."
+  zh-CN: "不再运行，并会永久删除。它的对话还在。"
 
 routine.runs:
   en: "Past runs"

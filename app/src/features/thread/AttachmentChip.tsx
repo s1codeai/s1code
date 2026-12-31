@@ -8,8 +8,9 @@ import { Pressable } from "../../ui/Pressable";
 import { ResultContext } from "../../ui/Result";
 import { HoverCardTip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { failureSlot } from "../../ui/failure";
-import { FileMenu, openFile, typeSize, type AttachmentSubject } from "./openFile";
+import { FailureMark, failureSlot } from "../../ui/failure";
+import { FileMenu } from "../workbench/FileItems";
+import { openFile, typeSize, type AttachmentSubject } from "./openFile";
 
 export function AttachmentChip(props: { subject: AttachmentSubject; gallery: AttachmentSubject[] }) {
   const host = ResultContext();
@@ -43,7 +44,7 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
           leading={<If when={src()} else={<FileIcon path={file().name} />}>
             {(url) => <Image src={url()} testID="sent-attachment-thumbnail" accessibilityElementsHidden class={`size-4 object-cover ${corner.glyph}`} />}
           </If>}
-        />
+        ><FailureMark slot={failure} /></Mention>
       </Pressable>
     } />
   );

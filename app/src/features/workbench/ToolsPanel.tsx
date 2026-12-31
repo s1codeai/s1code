@@ -11,12 +11,15 @@ import { ActionDrawer } from "../../ui/ActionDrawer";
 import { AgentLogo, CloudMark } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Chevron, foldList, FoldRow, Reveal } from "../../ui/motion";
+import { AroundMenu } from "../../ui/RowHold";
 import { FADE, scrollEdges } from "../../ui/scrollEdges";
-import { focusRing, rowHover } from "../../ui/styles";
+import { focusRing, rowHeld, rowHover } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentKind } from "../../shared/models";
+import { issueThing, LinkMenu, pullThing } from "../forge/LinkItems";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
+import { SubagentMenu } from "../thread/SubagentMenu";
 import { membersOf, openCrew, openMember, statusOf, titleOf } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
 import { byUrgency, crewLooks, type CrewMember } from "./crew";
@@ -93,10 +96,11 @@ function PullLeadSource(props: { thread: ThreadView; pr: PullRequestView; next: 
 function Row(props: {
   testID: string; label: string; number?: string; icon: JSX.Element; note?: JSX.Element; quiet?: boolean; hint?: string; tip?: string; onPress: () => void;
 }) {
+  const around = AroundMenu();
   return (
     <View role="button" testID={props.testID} accessibilityLabel={[props.number, props.label].filter(Boolean).join(" ")} accessibilityHint={props.hint}
       tooltip={props.tip ? <Tip label={props.tip} placement="left" /> : undefined}
-      class={`group ${toolRow} px-2 ${rowHover} ${focusRing}`}
+      class={`group ${toolRow} px-2 ${rowHover} ${focusRing}`} classList={{ [rowHeld]: around?.() === true }}
       onPress={props.onPress}>
       <View class="w-4 shrink-0 items-center">{props.icon}</View>
       <If when={props.number}>{(number) => <View class="-mr-1 shrink-0"><Txt tabular>{number()}</Txt></View>}</If>
@@ -122,21 +126,25 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; next: NextSte
   const lead = () => props.next.lead()?.url === props.pr.url ? props.next.lead() ?? undefined : undefined;
   const shown = () => lead()?.step.current() ?? props.pr;
   const note = () => pullRowNote(props.pr, lead());
-  return (
+  const open = () => openPullRequest(props.thread, props.pr);
+  const row = () => (
     <Row testID={`tools-pr-${props.pr.number}`} number={t("pr.number", { number: props.pr.number })} label={props.pr.title ?? ""} tip={note().detail}
       icon={<Icon name={pullRequestIcon(shown())} size={16} tone={pullRequestTone(shown())} />}
-      note={<Note note={note()} />} onPress={() => openPullRequest(props.thread, props.pr)} />
+      note={<Note note={note()} />} onPress={open} />
   );
+  return <LinkMenu thing={pullThing(props.pr)} thread={props.thread} open={open} trigger={row()} />;
 }
 
 function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   const look = issueLook(props);
-  return (
+  const open = () => openIssue(props.thread, props.issue);
+  const row = () => (
     <Row testID={`tools-issue-${props.issue.displayKey}`} number={props.issue.displayKey} label={look.title() ?? ""}
       icon={<Icon name={look.icon()} size={16} tone={look.tone()} />}
       note={<Note note={{ text: look.note() ?? "", tone: look.failure() ? "warning" : "3" }} />}
-      onPress={() => openIssue(props.thread, props.issue)} />
+      onPress={open} />
   );
+  return <LinkMenu thing={issueThing(props.issue)} thread={props.thread} open={open} trigger={row()} />;
 }
 
 function LinkRows(props: { state: ToolsState; next: NextStep }) {
@@ -172,7 +180,7 @@ function LinkRows(props: { state: ToolsState; next: NextStep }) {
 
 function CrewRow(props: { member: CrewMember }) {
   const thread = () => props.member.thread;
-  return (
+  const row = () => (
     <Row testID={`details-session-${thread().threadId}`} label={titleOf(thread())}
       icon={<AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} />}
       note={
@@ -183,6 +191,7 @@ function CrewRow(props: { member: CrewMember }) {
       }
       onPress={() => openMember(props.member)} />
   );
+  return <SubagentMenu thread={thread()} trigger={row()} />;
 }
 
 function CrewRows(props: { state: ToolsState; next: NextStep }) {

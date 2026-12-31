@@ -7,7 +7,7 @@ import { persist } from "../../shared/feedback";
 import { shortcuts } from "../../shared/shortcuts";
 import type { DiffLayout } from "../../store/types";
 import { Kbd } from "../../ui/Kbd";
-import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { tree } from "./diff";
 
 export type DiffCommand = {
@@ -104,11 +104,11 @@ export function bindDiffCommands(commands: Pick<DiffCommand, "shortcut" | "disab
   ]] : [])), { when: "notEditing" });
 }
 
-function DiffMenuItems(props: { items: DiffCommand[] }) {
+function DiffMenuItems(props: { items: DiffCommand[]; many?: boolean }) {
   return (
     <Each of={props.items} key={(item) => item.id}>
-      {(item) => <MenuItem label={item().menuLabel?.() ?? item().label()} checkable={item().selected !== undefined} checked={item().selected?.()}
-        disabled={item().disabled?.()} trailing={<If when={item().shortcut}>{(keys) => <Kbd keys={keys()} />}</If>} checkSlot closeOnSelect={item().selected === undefined}
+      {(item) => <ChoiceItem label={item().menuLabel?.() ?? item().label()} checked={item().selected?.()} many={props.many}
+        disabled={item().disabled?.()} trailing={<If when={item().shortcut}>{(keys) => <Kbd keys={keys()} />}</If>} closeOnSelect={item().selected === undefined}
         onSelect={item().run} testID={item().id} />}
     </Each>
   );
@@ -121,7 +121,7 @@ export function DiffOptionsMenu(props: { layout: DiffCommand[]; items: DiffComma
       <MenuNote text={t("diff.layout")} />
       <DiffMenuItems items={props.layout} />
       <MenuSeparator />
-      <DiffMenuItems items={props.items} />
+      <DiffMenuItems items={props.items} many />
     </Menu>
   );
 }

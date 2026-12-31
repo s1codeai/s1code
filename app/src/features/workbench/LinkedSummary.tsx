@@ -12,6 +12,7 @@ import { useIssueDetail } from "./IssuePanel";
 import { pullRequestFocus } from "./pullRequestStatus";
 import { pausedUntil } from "../forge/failures";
 import { issueStateName, issueStatus } from "../forge/IssueStatus";
+import { issueThing, LinkMenu } from "../forge/LinkItems";
 import { refreshGitState } from "./git";
 import { SummaryBody, SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 import { PullCard, PullLine } from "./PullCard";
@@ -58,7 +59,7 @@ export function issueLook(props: { thread: ThreadView; issue: ThreadIssueView })
 
 function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   const look = issueLook(props);
-  return (
+  const row = () => (
     <SummaryItem label={t("issue.open")} testID="details-issue-row" onPress={() => openIssue(props.thread, props.issue)}>
       <SummaryIcon><Icon name={look.icon()} size={16} tone={look.tone()} /></SummaryIcon>
       <Txt size="small" tone="3" tabular>{props.issue.displayKey}</Txt>
@@ -68,6 +69,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
       </If>
     </SummaryItem>
   );
+  return <LinkMenu thing={issueThing(props.issue)} thread={props.thread} open={() => openIssue(props.thread, props.issue)} trigger={row()} />;
 }
 
 const SHOWN_LINKS = 3;
@@ -102,7 +104,7 @@ export function LinkedSummary(props: { thread: ThreadView }) {
       </Each>
       <If when={featured() !== null && others().length + issues().length + hidden() > 0}><SummaryDivider /></If>
       <Each of={others()} key={(pr) => pr.url}>
-        {(pr) => <PullLine number={pr().number} title={pr().title || t("pr.number", { number: pr().number })} look={pr()} testID={`details-pr-${pr().number}`}
+        {(pr) => <PullLine thread={props.thread} url={pr().url} number={pr().number} title={pr().title || t("pr.number", { number: pr().number })} look={pr()} testID={`details-pr-${pr().number}`}
           status={pullRequestFocus(pr()).label} tone={pullRequestFocus(pr()).tone} open={() => openPullRequest(props.thread, pr())} />}
       </Each>
       <Each of={issues()} key={(issue) => issue.url}>

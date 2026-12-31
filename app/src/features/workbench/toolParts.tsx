@@ -8,7 +8,7 @@ import { MeterGlyph } from "../../ui/ContextBar";
 import { control } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ChoiceItem, MenuSeparator } from "../../ui/Menu";
 import { focusRing, pressScale, type Tone, rowHeld, rowHover } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -94,13 +94,13 @@ export function RowsMenu() {
   return (
     <>
       <Each of={Object.keys(rowLabels) as DetailsRow[]}>
-        {(row) => <MenuItem label={rowLabels[row()]()} checkable checked={detailsRowVisible(row())} closeOnSelect={false}
+        {(row) => <ChoiceItem label={rowLabels[row()]()} many checked={detailsRowVisible(row())}
           testID={`details-row-${row()}`}
           onSelect={() => { toolPanel.set(null); setDetailsRowVisible(row(), !detailsRowVisible(row())); }} />}
       </Each>
       <MenuSeparator />
-      <MenuItem label={t("details.resetRows")} onSelect={resetDetailsRows} />
-      <MenuItem label={t("details.hide")} testID="details-hide" onSelect={toggleDetails} />
+      <ChoiceItem label={t("details.resetRows")} onSelect={resetDetailsRows} />
+      <ChoiceItem label={t("details.hide")} testID="details-hide" onSelect={toggleDetails} />
     </>
   );
 }

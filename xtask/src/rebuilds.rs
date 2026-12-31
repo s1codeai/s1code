@@ -5,8 +5,9 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    BindingPattern, Expression, JSXExpressionContainer, LogicalOperator, ObjectExpression,
-    ObjectPropertyKind, UnaryOperator, VariableDeclarator,
+    ArrowFunctionBody, BindingPattern, Expression, FunctionBody, JSXExpressionContainer,
+    LogicalOperator, ObjectExpression, ObjectPropertyKind, Statement, UnaryOperator,
+    VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -15,7 +16,7 @@ use oxc_span::{GetSpan, SourceType};
 use crate::source::{LineIndex, files, relative};
 
 const SOURCES: [&str; 3] = ["computed", "linkedSignal", "signal"];
-const SETTLED: [&str; 1] = ["isNarrow"];
+const SETTLED: [&str; 2] = ["isNarrow", "isWide"];
 const PLAIN: [&str; 10] = [
     "AgentLogo",
     "FileIcon",
@@ -39,18 +40,59 @@ struct Finding {
 #[derive(Default)]
 struct Values {
     names: HashSet<String>,
+    helpers: HashSet<String>,
 }
 
 impl<'a> Visit<'a> for Values {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        if let BindingPattern::BindingIdentifier(name) = &declarator.id
-            && let Some(Expression::CallExpression(call)) = &declarator.init
-            && let Expression::Identifier(source) = &call.callee
-            && SOURCES.contains(&source.name.as_str())
-        {
-            self.names.insert(name.name.to_string());
+        if let BindingPattern::BindingIdentifier(name) = &declarator.id {
+            match &declarator.init {
+                Some(Expression::CallExpression(call)) => {
+                    if let Expression::Identifier(source) = &call.callee
+                        && SOURCES.contains(&source.name.as_str())
+                    {
+                        self.names.insert(name.name.to_string());
+                    }
+                }
+                Some(Expression::ArrowFunctionExpression(helper)) => {
+                    let answers = match &helper.body {
+                        ArrowFunctionBody::FunctionBody(body) => returns_element(body),
+                        value => value.as_expression().is_some_and(element),
+                    };
+                    if answers {
+                        self.helpers.insert(name.name.to_string());
+                    }
+                }
+                _ => {}
+            }
         }
         walk::walk_variable_declarator(self, declarator);
+    }
+
+    fn visit_statement(&mut self, statement: &Statement<'a>) {
+        if let Statement::FunctionDeclaration(function) = statement
+            && let (Some(name), Some(body)) = (&function.id, &function.body)
+            && returns_element(body)
+        {
+            self.helpers.insert(name.name.to_string());
+        }
+        walk::walk_statement(self, statement);
+    }
+}
+
+fn returns_element(body: &FunctionBody<'_>) -> bool {
+    body.statements.iter().any(|statement| {
+        matches!(statement, Statement::ReturnStatement(value) if value.argument.as_ref().is_some_and(element))
+    })
+}
+
+fn element(expression: &Expression<'_>) -> bool {
+    match expression.get_inner_expression() {
+        Expression::JSXElement(element) => {
+            !PLAIN.contains(&element.opening_element.name.to_string().as_str())
+        }
+        Expression::JSXFragment(_) => true,
+        _ => false,
     }
 }
 
@@ -68,22 +110,50 @@ impl Values {
             _ => false,
         }
     }
-}
 
-fn builds(expression: &Expression<'_>) -> bool {
-    match expression.get_inner_expression() {
-        Expression::JSXElement(element) => {
-            !PLAIN.contains(&element.opening_element.name.to_string().as_str())
+    fn build(&self, expression: &Expression<'_>) -> bool {
+        match expression.get_inner_expression() {
+            Expression::CallExpression(call) => {
+                matches!(&call.callee, Expression::Identifier(name)
+                    if self.helpers.contains(name.name.as_str()))
+            }
+            Expression::ConditionalExpression(choice) => {
+                self.build(&choice.consequent) || self.build(&choice.alternate)
+            }
+            Expression::LogicalExpression(both) => {
+                both.operator == LogicalOperator::And && self.build(&both.right)
+            }
+            Expression::ObjectExpression(object) => parts(object).any(|part| self.build(part)),
+            _ => element(expression),
         }
-        Expression::JSXFragment(_) => true,
-        Expression::ConditionalExpression(choice) => {
-            builds(&choice.consequent) || builds(&choice.alternate)
+    }
+
+    fn conditions<'e, 'a>(
+        &self,
+        expression: &'e Expression<'a>,
+        found: &mut Vec<&'e Expression<'a>>,
+    ) {
+        match expression.get_inner_expression() {
+            Expression::ConditionalExpression(choice) => {
+                if self.build(expression) {
+                    found.push(&choice.test);
+                }
+                self.conditions(&choice.consequent, found);
+                self.conditions(&choice.alternate, found);
+            }
+            Expression::LogicalExpression(both) if both.operator == LogicalOperator::And => {
+                if self.build(expression) {
+                    found.push(&both.left);
+                }
+                self.conditions(&both.right, found);
+            }
+            Expression::ObjectExpression(object) => {
+                for part in parts(object) {
+                    self.conditions(part, found);
+                }
+            }
+            _ => {}
         }
-        Expression::LogicalExpression(both) => {
-            both.operator == LogicalOperator::And && builds(&both.right)
-        }
-        Expression::ObjectExpression(object) => parts(object).any(builds),
-        _ => false,
     }
 }
 
@@ -97,30 +167,6 @@ fn parts<'e, 'a>(object: &'e ObjectExpression<'a>) -> impl Iterator<Item = &'e E
     })
 }
 
-fn conditions<'e, 'a>(expression: &'e Expression<'a>, found: &mut Vec<&'e Expression<'a>>) {
-    match expression.get_inner_expression() {
-        Expression::ConditionalExpression(choice) => {
-            if builds(expression) {
-                found.push(&choice.test);
-            }
-            conditions(&choice.consequent, found);
-            conditions(&choice.alternate, found);
-        }
-        Expression::LogicalExpression(both) if both.operator == LogicalOperator::And => {
-            if builds(expression) {
-                found.push(&both.left);
-            }
-            conditions(&both.right, found);
-        }
-        Expression::ObjectExpression(object) => {
-            for part in parts(object) {
-                conditions(part, found);
-            }
-        }
-        _ => {}
-    }
-}
-
 struct Scanner<'s> {
     source: &'s str,
     index: LineIndex<'s>,
@@ -132,7 +178,7 @@ impl<'a> Visit<'a> for Scanner<'_> {
     fn visit_jsx_expression_container(&mut self, container: &JSXExpressionContainer<'a>) {
         let mut decides = Vec::new();
         if let Some(expression) = container.expression.as_expression() {
-            conditions(expression, &mut decides);
+            self.values.conditions(expression, &mut decides);
         }
         for condition in decides {
             if self.values.settle(condition) {
@@ -241,6 +287,14 @@ mod tests {
                 "<Row mark={{ rest: size(), action: pinned() ? <Button /> : undefined }} />",
                 "pinned()",
             ),
+            (
+                "function Row() { const more = () => (<Menu />); return <Item actions={props.id ? more() : undefined} />; }",
+                "props.id",
+            ),
+            (
+                "const Row = () => { function more(name) { if (!name) return null; return <Menu />; } return <Item actions={wide() && more(name)} />; };",
+                "wide()",
+            ),
         ] {
             assert_eq!(conditions(source), [condition], "{source}");
         }
@@ -272,6 +326,7 @@ mod tests {
             "<Row tooltip={props.tip ? <Tip label={props.tip} /> : undefined} />",
             "<Row trailing={pinned(row()) ? <Icon name=\"pin\" /> : undefined} />",
             "<Row trailing={wide() ? size() : undefined} />",
+            "function Row() { const mark = () => <Icon name=\"pin\" />; return <Item leading={wide() ? mark() : undefined} />; }",
         ] {
             assert!(conditions(source).is_empty(), "{source}");
         }

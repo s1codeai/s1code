@@ -1,4 +1,4 @@
-import { computed, List, signal, View, type JSX, type ListRef, type Point } from "nsh";
+import { cleanup, computed, List, signal, View, type JSX, type ListRef, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
@@ -12,11 +12,13 @@ import { FileIcon } from "../../ui/FileIcon";
 import { foldAtRest, FoldMark, foldOnHover, foldRow } from "../../ui/FoldMark";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
+import { ContextMenu, OwnItems } from "../../ui/Menu";
 import { numberColumn, patchLine, PatchRuler, PatchView, wrapColumns, type DiffAnnotation, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
+import { AroundMenu } from "../../ui/RowHold";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { SkeletonBar } from "../../ui/Skeleton";
-import { rowHover } from "../../ui/styles";
+import { rowHeld, rowHover } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import type { DiffColorScheme } from "../../store/types";
@@ -194,11 +196,12 @@ function FileName(props: { file: PaneFile; onOpen?: () => void }) {
 function FileHeader(props: {
   file: PaneFile; closed: boolean; countWidth: number; onToggle: () => void; onOpen?: () => void; trailing?: JSX.Element;
 }) {
+  const around = AroundMenu();
   const toggle = () => { if (hasBody(props.file)) props.onToggle(); };
   const copy = () => <CopyIconButton size="small" label={t("files.copyPath")} testID={`diff-file-copy-${props.file.path}`} text={() => props.file.path} />;
   return (
     <View class="bg-background" testID={`diff-file-${props.file.path}`}>
-      <View class={`${foldRow} ${row} ${rowHover}`} focusable={false} onPress={toggle}>
+      <View class={`${foldRow} ${row} ${rowHover}`} classList={{ [rowHeld]: around?.() === true }} focusable={false} onPress={toggle}>
         <FileMark file={props.file} closed={props.closed} onToggle={toggle} />
         <View class="min-w-0 flex-1 flex-row"><FileName file={props.file} onOpen={props.onOpen} /></View>
         <If when={isNarrow()}>{copy()}</If>
@@ -250,7 +253,15 @@ type CodeMarks = {
   addLabel?: string;
 };
 
-type CodeProps = CodeLook & CodeMarks & { file: PaneFile; state: DiffFilesState };
+type DiffMenus = { fileItems: (file: PaneFile) => JSX.Element; lineItems: (record: SelectionRecord) => JSX.Element };
+type CodeProps = CodeLook & CodeMarks & DiffMenus & { file: PaneFile; state: DiffFilesState };
+
+function PointedLine(props: { range: DiffLineRange; ranges: Set<DiffLineRange>; children: JSX.Element }) {
+  const { range, ranges } = props;
+  ranges.add(range);
+  cleanup(() => ranges.delete(range));
+  return <>{props.children}</>;
+}
 
 function DiffBody(props: CodeProps) {
   const ready = props.state.mounts.claim();
@@ -289,6 +300,15 @@ function DiffCode(props: CodeProps) {
   watch(computed(() => props.selection?.path), (path) => {
     if (path !== props.file.path) ref()?.setSelectedLines(null);
   });
+  const pointed = new Set<DiffLineRange>();
+  const pointedRecord = () => {
+    const range = [...pointed].at(-1);
+    const position = range && lines().range(range);
+    if (range && position) {
+      return fileSelectionRecord(props.file, { path: props.file.path, side: range.side, start: position.startLine ?? position.line, end: position.line });
+    }
+    return props.selection?.path === props.file.path ? fileSelectionRecord(props.file, props.selection) : null;
+  };
   let held = false;
   let dragged: DiffLineRange | undefined;
   const select = (range: DiffLineRange) => {
@@ -321,7 +341,7 @@ function DiffCode(props: CodeProps) {
     }
     return { annotations, content };
   });
-  return (
+  const code = () => (
     <View class="relative shrink-0 overflow-hidden" style={{ height: bodyHeight(props, measured()) }}
       onTouchStartCapture={() => { held = true; }} onTouchEndCapture={release} onTouchCancelCapture={release}>
       <View class="absolute inset-y-0 right-0" style={{ left: -hiddenGutter(props.file) }}>
@@ -339,10 +359,14 @@ function DiffCode(props: CodeProps) {
           onLineSelectionChange={({ range }) => { if (range) select(range); }}
           annotations={notes()?.annotations}
           renderAnnotation={props.notes ? (annotation) => <View class="font-[family-name:system-ui]">{notes()?.content.get(annotation.id)?.()}</View> : undefined}
-          renderAddAnnotation={props.addLabel ? (range) => <View class={`bg-ink ${corner.glyph}`}>
-            <MicroButton icon="plus" tone="on-ink" tip={false} label={props.addLabel ?? ""} testID="diff-add-comment"
-              onPress={() => { ref()?.setSelectedLines(range); select(range); }} />
-          </View> : undefined}
+          renderAddAnnotation={(range) => <PointedLine range={range} ranges={pointed}>
+            <If when={props.addLabel}>
+              {(label) => <View class={`bg-ink ${corner.glyph}`}>
+                <MicroButton icon="plus" tone="on-ink" tip={false} label={label()} testID="diff-add-comment"
+                  onPress={() => { ref()?.setSelectedLines(range); select(range); }} />
+              </View>}
+            </If>
+          </PointedLine>}
           renderSeparator={(separator) => <View class="h-5 min-w-0 flex-row items-center gap-2 bg-background pl-14 pr-3">
             <If when={gaps()[separator.gap] || separator.header}>
               <Txt size="small" tone="4">{t("diff.hunkSeparator")}</Txt>
@@ -358,9 +382,17 @@ function DiffCode(props: CodeProps) {
       </View>
     </View>
   );
+  return (
+    <ContextMenu area trigger={code()}>
+      <OwnItems of={props.file} items={(file) => {
+        const record = pointedRecord();
+        return record ? props.lineItems(record) : props.fileItems(file);
+      }} />
+    </ContextMenu>
+  );
 }
 
-export function DiffFileList(props: CodeLook & CodeMarks & {
+export function DiffFileList(props: CodeLook & CodeMarks & DiffMenus & {
   state: DiffFilesState;
   testID: string;
   tree: DiffTree;
@@ -390,7 +422,7 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
               <IconButton icon="close" size="small" label={t("common.close")} onPress={props.tree.toggle} />
             </View>
           </If>
-          <DiffFileTree files={state.files()} onPick={pickTree} accessory={props.trailing} place={`tree:${state.place()}`} />
+          <DiffFileTree files={state.files()} onPick={pickTree} accessory={props.trailing} items={props.fileItems} place={`tree:${state.place()}`} />
         </View>
       </If>
       <List ref={state.list.set} testID={props.testID} each={state.rows()} keyExtractor={rowKey} onScroll={state.scrolled}
@@ -404,13 +436,18 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
           <If when={entry().file.patch} else={props.large?.(entry().file)}>
             <Each of={[entry().file]} key={(file) => file.path}>
               {(file) => <DiffBody state={state} file={file()} split={props.split} wrap={props.wrap} ignoreWhitespace={props.ignoreWhitespace} colorScheme={props.colorScheme}
-                selection={props.selection} onSelection={props.onSelection} notes={props.notes} addLabel={props.addLabel} />}
+                selection={props.selection} onSelection={props.onSelection} notes={props.notes} addLabel={props.addLabel}
+                fileItems={props.fileItems} lineItems={props.lineItems} />}
             </Each>
           </If>
         }>
-          <FileHeader file={entry().file} closed={state.closed(entry().file.path)} countWidth={state.countWidth()}
-            onToggle={() => state.toggle(entry().file.path)} onOpen={props.onOpen && (() => props.onOpen?.(entry().file.path))}
-            trailing={props.trailing?.(entry().file)} />
+          <ContextMenu trigger={
+            <FileHeader file={entry().file} closed={state.closed(entry().file.path)} countWidth={state.countWidth()}
+              onToggle={() => state.toggle(entry().file.path)} onOpen={props.onOpen && (() => props.onOpen?.(entry().file.path))}
+              trailing={props.trailing?.(entry().file)} />
+          }>
+            <OwnItems of={entry().file} items={props.fileItems} />
+          </ContextMenu>
         </If>}
       </List>
       <If when={overCode()}>

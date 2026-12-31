@@ -1,4 +1,4 @@
-import { computed, View } from "nsh";
+import { computed, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
 import { currentThread, openThread, startNewThreadFromIssue } from "../../store/selection";
@@ -8,8 +8,9 @@ import type { ForgeTargetView, IssueStateView, PullRequestCheckoutMode } from ".
 import { task } from "../../lib/reactive";
 import { addToComposer, openReviewDraft } from "./handoff";
 import { reportAsync } from "../../shared/feedback";
+import { threadTitle } from "../../shared/names";
 import { Button } from "../../ui/Button";
-import { Menu, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuItem, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { IssueDetail } from "./IssueDetail";
 import { IssueLinkMenu, LinkedThreadsButton, OpenLinkedChat, useLinkedForgeThreads } from "./LinkedThreads";
@@ -65,7 +66,7 @@ export function ForgeDetail(props: {
     }) : t("forge.checkoutLocalDetail");
   };
   const checkoutChoices = () => <>
-    <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
+    <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="worktree" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
     <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
   </>;
   const checkout = {
@@ -76,7 +77,7 @@ export function ForgeDetail(props: {
       </Menu>
     </If>,
     menu: () => <If when={canOpenPullRequestThread(project())}>
-      <SubMenu label={t("forge.checkout")} testID="forge-start-thread">{checkoutChoices()}</SubMenu>
+      <SubMenu icon="branch" label={t("forge.checkout")} testID="forge-start-thread">{checkoutChoices()}</SubMenu>
     </If>,
   };
 
@@ -107,10 +108,10 @@ export function ForgeDetail(props: {
       }, state))}
       slots={{
         actions: threadCount, checkout,
-        linkMenu: () => <If when={!editablePR() && linkable().length}>
-          <SubMenu label={t("review.linkToThread")} icon="pull-request" testID="pr-link-thread">
+        linkItem: () => <If when={untracked(() => !editablePR() && linkable().length > 0)}>
+          <SubMenu label={t("review.linkToThread")} icon="link" testID="pr-link-thread">
             <Each of={linkable()} key={(thread) => thread.threadId}>
-              {(thread) => <MenuItem label={thread().title} disabled={link.busy()} onSelect={() => void link(thread())} />}
+              {(thread) => <ChoiceItem label={threadTitle(thread())} disabled={link.busy()} onSelect={() => void link(thread())} />}
             </Each>
           </SubMenu>
         </If>,
@@ -138,13 +139,10 @@ export function ForgeDetail(props: {
             <OpenLinkedChat linked={chats()} url={props.entry.url} quiet={!open(detail?.state ?? props.entry.row?.issueState)} />
           </If>
         </View>,
-        menu: () => <>
-          <If when={canStart() && chats().length || candidates().length}><MenuSeparator /></If>
-          <If when={canStart() && chats().length}>
-            <MenuItem label={t("review.startAnother")} testID="forge-start-another" onSelect={startWork} />
-          </If>
-          <IssueLinkMenu url={props.entry.url} candidates={candidates()} />
-        </>,
+        startItem: () => <If when={untracked(() => canStart() && chats().length > 0)}>
+          <MenuItem icon="new-chat" label={t("review.startAnother")} testID="forge-start-another" onSelect={startWork} />
+        </If>,
+        linkItem: () => <IssueLinkMenu url={props.entry.url} candidates={candidates()} />,
       }} />;
   };
 

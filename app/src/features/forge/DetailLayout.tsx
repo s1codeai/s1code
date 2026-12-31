@@ -1,10 +1,10 @@
-import { context, Scroll, View, type JSX, type ScrollRef } from "nsh";
+import { context, Scroll, untracked, View, type JSX, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import { shortcuts } from "../../shared/shortcuts";
 import { ControlRow } from "../../ui/ControlRow";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
-import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { MenuItem } from "../../ui/Menu";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 const wideDetail = 880;
@@ -54,11 +54,8 @@ export function DetailBar(props: { joined?: boolean; title?: JSX.Element; width?
 
 export function HideListItem() {
   const chrome = DetailChrome();
-  return <If when={chrome?.hideList}>
-    {(hide) => <>
-      <MenuSeparator />
-      <MenuItem label={t("review.hideList")} testID="review-hide-list" trailing={<Kbd keys={shortcuts.maximize} />} onSelect={() => hide()()} />
-    </>}
+  return <If when={untracked(() => chrome?.hideList)}>
+    {(hide) => <MenuItem icon="maximize" label={t("review.hideList")} testID="review-hide-list" trailing={<Kbd keys={shortcuts.maximize} />} onSelect={() => hide()()} />}
   </If>;
 }
 

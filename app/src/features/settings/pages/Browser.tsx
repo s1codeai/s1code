@@ -12,7 +12,7 @@ import type { BrowserProfileView, BrowserSearch } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Dialog, DialogField, DialogNotice } from "../../../ui/Dialog";
 import { Icon } from "../../../ui/Icon";
-import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 import { RowEnd, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -113,7 +113,13 @@ function ProfilesPage() {
           {(profile) => {
             const selected = () => profile().id === current().defaultProfile;
             const canEdit = () => current().profiles.some((p) => p.id === profile().id);
-            return (
+            const items = () => (
+              <>
+                <MenuItem icon="rename" label={t("more.rename")} asks testID="browser-profile-rename" disabled={disabled()} onSelect={() => edit.set({ kind: "name", profile: profile() })} />
+                <MenuItem icon="trash" label={t("menu.remove")} asks testID="browser-profile-remove" disabled={disabled()} destructive onSelect={() => void removeProfile(profile())} />
+              </>
+            );
+            const row = () => (
               <SettingRow title={profile().name} leading={<Icon name={profile().id === "incognito" ? "shield" : "web"} tone="3" size={16} />}>
                 <If when={selected()} else={
                   <Button label={t("settings.browser.useProfile")} variant="outline" disabled={disabled()} testID={`browser-profile-use-${profile().id}`}
@@ -124,12 +130,12 @@ function ProfilesPage() {
                 <If when={canEdit()}>
                   <RowEnd><Menu label={t("browser.profileMenu", { name: profile().name })} align="end"
                     trigger={<MenuIconTrigger icon="more" testID={`browser-profile-${profile().id}`} />}>
-                    <MenuItem label={t("more.rename")} testID="browser-profile-rename" disabled={disabled()} onSelect={() => edit.set({ kind: "name", profile: profile() })} />
-                    <MenuItem label={t("browser.removeProfile")} testID="browser-profile-remove" disabled={disabled()} destructive onSelect={() => void removeProfile(profile())} />
+                    {items()}
                   </Menu></RowEnd>
                 </If>
               </SettingRow>
             );
+            return <ContextMenu disabled={!canEdit()} trigger={row()}>{items()}</ContextMenu>;
           }}
         </Each>
       </SettingGroup>

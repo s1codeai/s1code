@@ -472,3 +472,75 @@ name = "thumb-down-on"
 meaning = "marked as not useful"
 family = "status"
 micro = false
+
+[[icon]]
+name = "unread"
+meaning = "mark as unread"
+family = "action"
+micro = false
+
+[[icon]]
+name = "move"
+meaning = "move to another place"
+family = "action"
+micro = false
+
+[[icon]]
+name = "link"
+meaning = "link to a chat"
+family = "action"
+micro = false
+
+[[icon]]
+name = "unlink"
+meaning = "remove the link"
+family = "action"
+micro = false
+
+[[icon]]
+name = "mention"
+meaning = "add to the chat"
+family = "action"
+micro = false
+
+[[icon]]
+name = "image"
+meaning = "image"
+family = "object"
+micro = false
+
+[[icon]]
+name = "zoom"
+meaning = "enlarge or zoom"
+family = "action"
+micro = false
+
+[[icon]]
+name = "screenshot"
+meaning = "take a screenshot"
+family = "action"
+micro = false
+
+[[icon]]
+name = "close-many"
+meaning = "close several tabs"
+family = "action"
+micro = false
+
+[[icon]]
+name = "paste"
+meaning = "paste"
+family = "action"
+micro = false
+
+[[icon]]
+name = "clear"
+meaning = "clear the screen"
+family = "action"
+micro = false
+
+[[icon]]
+name = "turn-off"
+meaning = "turn off"
+family = "action"
+micro = false

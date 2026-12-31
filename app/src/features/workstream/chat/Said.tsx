@@ -17,9 +17,9 @@ import { focusRing } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
 import { AgentText } from "../../thread/AgentText";
 import { toggleExpanded } from "../../thread/expanded";
+import { selectionTitle } from "../../thread/quote";
 import { turnKey } from "../../thread/rows";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
-import { selectionTitle } from "../../thread/ThreadResults";
 import type { MessageTools, Steps } from "./rows";
 import { clock } from "./TimeMark";
 

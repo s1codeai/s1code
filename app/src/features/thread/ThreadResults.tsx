@@ -1,45 +1,22 @@
 import { signal, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { appendDraftContext, draftPlace, requestDraftFocus, type DraftPlace } from "../../shared/drafts";
+import { draftPlace } from "../../shared/drafts";
 import { copyFeedback, report } from "../../shared/feedback";
-import { isOnline, projectOf, threadKey } from "../../store/session";
-import { composerDrafts } from "../../store/threads";
+import { projectOf, threadKey } from "../../store/session";
+import { currentThread } from "../../store/selection";
 import { pressedSlot } from "../../ui/failure";
 import { ResultPane, type ResultQuote } from "../../ui/Result";
 import { composerCatalog, ThreadCatalog } from "../composer/catalog";
-import { quoteImage } from "./quoteImage";
+import { isSideChat, launcherBlocked, sideChatTarget } from "../workbench/actions";
+import { appendQuote } from "./quote";
+import { attachImage, quoteImage } from "./quoteImage";
 import { ThreadScopeContext } from "./scope";
 import { ResultJump, type Destination } from "./resultNavigation";
 
-const MAX_SNAPSHOT = 16_000;
-
-export function resultExcerpt(value: string, format: ResultQuote["format"]) {
-  if (value.length <= MAX_SNAPSHOT) return value;
-  const marker = t("result.truncated");
-  const keep = MAX_SNAPSHOT - marker.length - 1;
-  if (format === "output") {
-    const tail = value.slice(-keep).replace(/^[\uDC00-\uDFFF]/, "");
-    return marker + "\n" + tail.replace(/^[^\n]{0,256}\n/, "");
-  }
-  const head = value.slice(0, keep).replace(/[\uD800-\uDBFF]$/, "");
-  return head.replace(/\n[^\n]{0,256}$/, "") + "\n" + marker;
-}
-
-export function selectionTitle(value: string) {
-  const line = value.replace(/\s+/g, " ").trim();
-  return line.length > 48 ? line.slice(0, 47).replace(/[\uD800-\uDBFF]$/, "") + "…" : line;
-}
-
-export function appendQuote({ envId, draftKey }: DraftPlace, { itemId, threadId, title, value, format }: ResultQuote) {
-  if (isOnline(envId) && !composerDrafts.supportsResult(envId)) {
-    return report({ ok: false, code: "resultContextUnsupported" });
-  }
-  const text = resultExcerpt(value, format);
-  const titleLine = title.replace(/\s+/g, " ").trim();
-  const label = titleLine.length > 80 ? "…" + titleLine.slice(-79).replace(/^[\uDC00-\uDFFF]/, "") : titleLine;
-  const added = appendDraftContext(draftKey, { kind: "result", version: 1, contextId: "", label, threadId, itemId, format, text });
-  if (!added) return report({ ok: false, code: "invalidParams" });
-  requestDraftFocus(draftKey);
+function withImage({ value, materialize }: ResultQuote, attach: (src: string) => void) {
+  if (!materialize) return attach(value);
+  const slot = pressedSlot();
+  void materialize().then(attach, () => report({ ok: false }, () => t("files.readFailed"), slot));
 }
 
 export function ThreadResults(props: { hidden?: boolean; children: JSX.Element }) {
@@ -58,24 +35,25 @@ export function ThreadResults(props: { hidden?: boolean; children: JSX.Element }
     const thread = scope.thread();
     return thread !== undefined && !thread.archived && thread.pendingRequest !== "question";
   };
-  const quote = ({ itemId, title, value, format, materialize }: ResultQuote) => {
+  const quote = (result: ResultQuote) => {
+    const { itemId, title, value, format } = result;
     const target = scope.selection();
     if (!target || !value.trim()) return report({ ok: false, code: "invalidParams" });
     if (itemId && !scope.item(itemId)) return report({ ok: false, code: "unknownThread" });
     if (!quotable()) return;
-    if (format === "image") {
-      if (!materialize) return quoteImage(target, title, value);
-      const slot = pressedSlot();
-      void materialize().then(
-        (src) => quoteImage(target, title, src),
-        () => slot?.show(() => t("files.readFailed")),
-      );
-      return;
-    }
+    if (format === "image") return withImage(result, (src) => quoteImage(target, title, src));
     appendQuote(draftPlace(target), { itemId, title, value, format });
   };
+  const besides = () => scope.role === "main" && !isSideChat(currentThread()) && launcherBlocked("side") === null;
+  const aside = (result: ResultQuote) => {
+    const threadId = scope.threadId() ?? undefined;
+    const place = sideChatTarget();
+    if (!place) return;
+    if (result.format === "image") return withImage(result, (src) => attachImage(place, place.agentId, result.title, src));
+    appendQuote(place, { ...result, threadId });
+  };
   return (
-    <ResultPane scope={props.hidden ? "" : key()} copier={copyFeedback} quote={quotable() ? quote : undefined}>
+    <ResultPane scope={props.hidden ? "" : key()} copier={copyFeedback} quote={quotable() ? quote : undefined} aside={besides() ? aside : undefined}>
       <ResultJump.Provider value={destination}>
         <ThreadCatalog.Provider value={catalog}>{props.children}</ThreadCatalog.Provider>
       </ResultJump.Provider>

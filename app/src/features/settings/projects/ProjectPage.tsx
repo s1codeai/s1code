@@ -12,7 +12,7 @@ import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { InlineInput } from "../../../ui/InlineInput";
-import { Menu, MenuItem } from "../../../ui/Menu";
+import { ChoiceItem, Menu } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { AddRow, RowEnd, SettingGroup } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
@@ -44,7 +44,7 @@ const folders = {
 const settingsOf = (project: ProjectView) => settingText("settings.project.settings", {
   scope: projectKey(project),
   label: project.name,
-  aliases: ["settings.workspace.rename", "settings.workspace.remove", (locale) => desktopText("settings.workspace.reveal", locale)],
+  aliases: ["settings.workspace.rename", "settings.workspace.remove", (locale) => desktopText("files.revealInFinder", locale)],
   subpage: { kind: "project", envId: project.envId, projectId: project.projectId },
 });
 
@@ -115,7 +115,7 @@ function MoreSettings(props: { project: ProjectView }) {
       <Menu label={t("settings.project.more")} trigger={<AddRow label={t("settings.project.more")} testID="project-setting-add" />}>
         <Each of={rest()} key={(key) => key}>
           {(key) => (
-            <MenuItem label={projectOverrides[key()].entry.label()} testID={`project-setting-add-${key()}`}
+            <ChoiceItem label={projectOverrides[key()].entry.label()} testID={`project-setting-add-${key()}`}
               disabled={!overrideWritable(key(), props.project.envId)}
               onSelect={() => persist(projectOverrides[key()].save(props.project, projectOverrides[key()].machine(props.project.envId)))} />
           )}
@@ -188,7 +188,7 @@ export function ProjectPage(props: { project: ProjectView }) {
               <Button variant="outline" label={t("settings.workspace.rename")} disabled={!operable()} testID="project-rename"
                 onPress={() => startRename(projectKey(project()), "settings")} />
               <If when={project().envId === LOCAL}>
-                <Button variant="outline" label={desktopText("settings.workspace.reveal")} testID="project-reveal" onPress={() => reveal(project().workspaceRoot)} />
+                <Button variant="outline" label={desktopText("files.revealInFinder")} testID="project-reveal" onPress={() => reveal(project().workspaceRoot)} />
               </If>
             </>
           }

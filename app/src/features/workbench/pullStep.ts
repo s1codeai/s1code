@@ -113,7 +113,7 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
     update: () => decisions.update("merge"),
     review: () => openPullRequestAt(props.thread, props.pr, "changes"),
     wait: decisions.wait,
-    merge: () => decisions.merge("primary"),
+    merge: decisions.merge,
   };
   const disabled = (action: PullAction) => {
     if (action === "review") return false;
@@ -122,7 +122,7 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
     return !repairable();
   };
   const tip = () => {
-    const target = decisions.armed("primary") ? decisions.confirm.value()?.target : undefined;
+    const target = decisions.confirm.value();
     return target ? mergeTargetText({ ...target, base: decisions.base() }) : undefined;
   };
   const problem = () => {
@@ -135,7 +135,7 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
     loading: data.loading,
     reload: () => data.refetch(),
     handed: () => handed.value() === true,
-    armed: () => decisions.armed("primary"),
+    armed: decisions.armed,
     settled: () => decisions.confirm.settled(),
     number: () => props.pr.number,
     label: (action: PullAction) => labels[action](),

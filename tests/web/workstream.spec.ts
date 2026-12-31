@@ -49,6 +49,9 @@ test("a thumb on a post teaches the project one line that can be forgotten", asy
 
   await post.getByTestId(/-more$/).click();
   await page.getByTestId("feed-menu-remove").click();
+  await expect(page.getByTestId("confirm-dialog")).toContainText("deleted for good");
+  await expect(post).toBeVisible();
+  await page.getByTestId("confirm-accept").click();
   await expect(post).toHaveCount(0);
 });
 
@@ -102,7 +105,7 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   await expect(tidy).toHaveCount(0);
   await page.getByTestId("project-chats-done").click();
   await tidy.click({ button: "right" });
-  await page.getByTestId("project-chat-delete").click();
+  await page.getByTestId("thread-menu-delete").click();
   await expect(page.getByTestId("confirm-dialog")).toContainText("The chat and its posts are deleted.");
   await page.getByTestId("confirm-accept").click();
   await expect(tidy).toHaveCount(0);
@@ -136,10 +139,10 @@ test("an open menu and a half-typed name outlast changes to the project", async 
   const chat = id("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" });
   const thread_id = ((await chat.getAttribute("data-testid")) ?? "").replace("project-chat-", "");
   await chat.click({ button: "right" });
-  await expect(id("project-chat-delete")).toBeVisible();
+  await expect(id("thread-menu-delete")).toBeVisible();
   await rename("Steadier");
-  await expect(id("project-chat-delete")).toBeVisible();
-  await id("project-chat-rename").click();
+  await expect(id("thread-menu-delete")).toBeVisible();
+  await id("thread-menu-rename").click();
   await keepsTyping("project-chat-name", async () => {
     await update(thread_id, { pinned: true });
     await rename("Steadiest");
@@ -319,6 +322,43 @@ test("one line says what a project does, and the reply takes its place", async (
   await page.getByTestId("queue-send").click();
   await expect(said.filter({ hasText: "Following the updated request: Use the warm path" })).toBeVisible();
   await expect(status).toHaveCount(0);
+});
+
+test("files, posts and routines of a project offer their list on a right click", async ({ page, baseURL }) => {
+  await createProject(page, baseURL!, "Lists", "Open in under a second");
+  const names = async () => {
+    const menu = page.getByRole("menu");
+    await expect(menu).toHaveCount(1);
+    const found = await menu.getByRole("menuitem").evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")));
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    return found;
+  };
+  const post = inFeed(page, "Opening the app now takes 250 ms");
+  await post.getByTestId(/-title$/).click({ button: "right" });
+  const said = await names();
+  expect(said).toContain("Copy text");
+  await post.getByTestId(/^feed-post-pst_.*-more$/).click();
+  await expect.poll(names).toEqual(said);
+
+  await tab(page, "files");
+  const file = page.getByTestId("project-page-open-Startup time.html");
+  await file.click({ button: "right" });
+  const asked = await names();
+  expect(asked).toEqual(["Pin", "Rename", "Show in File Manager", "Add to chat", "Download", "Delete…"]);
+  await file.hover();
+  await page.getByTestId("project-file-more-Startup time.html").click();
+  await expect.poll(names).toEqual(asked);
+
+  await tab(page, "feed");
+  await page.getByTestId("feed-watch").click();
+  const routine = page.getByTestId("project-watch").getByTestId(/^routine-.*-open$/).filter({ hasText: "Measure startup" });
+  await routine.click({ button: "right" });
+  await page.getByTestId("routine-rename").click();
+  const name = page.getByTestId("routine-name-input").locator("input");
+  await name.fill("Measure every morning");
+  await name.press("Enter");
+  await expect(page.getByTestId("project-watch")).toContainText("Measure every morning");
 });
 
 test("what a project watches, its instructions and memory are kept", async ({ page, baseURL }) => {

@@ -13,7 +13,7 @@ import { BrowserAddress } from "../../../ui/BrowserControls";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { isNarrow } from "../../../ui/layout";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../../ui/Menu";
 import { PanelBar } from "../../../ui/PanelBar";
 import { DownloadButton } from "../../thread/openFile";
 import { openAssetPanel } from "../../../shared/panes";
@@ -33,6 +33,27 @@ type Props = {
   focused: boolean;
   toggleDebug: () => void;
 };
+
+function PlaceItems(props: { feed: BrowserFeed; page: BrowserPage }) {
+  const { feed } = props;
+  const url = () => props.page.url;
+  const file = () => props.page.file;
+  const openOutside = () => {
+    const address = feed.external();
+    if (!file()) void openExternal(url(), { envId: feed.machine(), threadId: feed.pane.threadId });
+    else if (address) void openUrl(address);
+  };
+  const copyPlace = () => {
+    const path = file();
+    copyText(path || url(), path ? "path" : "link");
+  };
+  return (
+    <>
+      <MenuItem label={t("browser.externalOpen")} icon="external" disabled={!feed.online() || !feed.external()} testID="browser-external" onSelect={openOutside} />
+      <MenuItem label={file() ? t("files.copyPath") : t("browser.copy")} icon="copy" disabled={!url() && !file()} testID="browser-copy-url" onSelect={copyPlace} />
+    </>
+  );
+}
 
 export function Toolbar(props: Props) {
   const { feed } = props;
@@ -58,15 +79,6 @@ export function Toolbar(props: Props) {
   const machine = () => {
     if (local() && (environments().length > 1 || feed.machine() !== LOCAL)) return "choice";
     return file() && feed.machine() !== LOCAL ? "label" : undefined;
-  };
-  const openOutside = () => {
-    const address = feed.external();
-    if (!file()) void openExternal(url(), { envId: feed.machine(), threadId: feed.pane.threadId });
-    else if (address) void openUrl(address);
-  };
-  const copyPlace = () => {
-    const path = file();
-    copyText(path || url(), path ? "path" : "link");
   };
   const compact = () => props.width < 450 || isNarrow();
   const tiny = () => props.width < 410 || isNarrow();
@@ -103,7 +115,7 @@ export function Toolbar(props: Props) {
   });
   const viewports = () => (
     <Each of={viewportOptions()} key={(option) => option.value}>
-      {(option) => <MenuItem label={option().label} description={option().detail} checkable checked={viewport() === option().value}
+      {(option) => <ChoiceItem label={option().label} description={option().detail} checked={viewport() === option().value}
         testID={`browser-viewport-${option().value}`} disabled={editing()} onSelect={() => resize(option().value, level())} />}
     </Each>
   );
@@ -119,7 +131,7 @@ export function Toolbar(props: Props) {
         <IconButton label={page().loading ? t("browser.stop") : t("browser.refresh")} icon={page().loading ? "close" : "refresh"}
           testID="browser-refresh" disabled={editing() || empty()} onPress={refresh} />
         <BrowserAddress url={url()} file={file()} disabled={editing()} focus={(activate) => { location = activate; }}
-          navigate={feed.navigate} machine={<>
+          navigate={feed.navigate} items={<PlaceItems feed={feed} page={page()} />} machine={<>
             <If when={machine() === "choice"}>
               <MachineMenu {...place()} machines={environments()} mapped={mapped()} choose={feed.switchMachine} />
             </If>
@@ -154,32 +166,34 @@ export function Toolbar(props: Props) {
       </If>
       <Menu label={t("browser.more")} align="end" trigger={<MenuIconTrigger icon="more" testID="browser-more" />}>
         <If when={feed.activeAsset()}>
-          {(asset) => <MenuItem icon="code" label={t("files.showSource")} onSelect={() => openAssetPanel(asset(), true)} />}
+          {(asset) => <MenuItem icon="file" label={t("files.showSource")} onSelect={() => openAssetPanel(asset(), true)} />}
         </If>
-        <MenuItem label={t("browser.externalOpen")} icon="external" disabled={!feed.online() || !feed.external()} testID="browser-external" onSelect={openOutside} />
-        <MenuItem label={file() ? t("files.copyPath") : t("browser.copy")} icon="copy" disabled={empty()} testID="browser-copy-url" onSelect={copyPlace} />
+        <PlaceItems feed={feed} page={page()} />
+        <If when={nativeSnapshots}>
+          <MenuItem label={t("browser.capture")} icon="screenshot" disabled={!feed.ready() || !props.notes.supportsImages() || capture.busy() || props.notes.busy()}
+            testID="browser-screenshot" onSelect={() => void capture()} />
+        </If>
         <MenuSeparator />
         <If when={nativeSnapshots}>
           <MenuItem label={t("browser.hardReload")} icon="refresh" disabled={editing() || empty()}
             onSelect={() => file() ? feed.refresh() : void feed.configure(level(), page().appearance, true)} />
-          <MenuItem label={t("browser.capture")} disabled={!feed.ready() || !props.notes.supportsImages() || capture.busy() || props.notes.busy()}
-            testID="browser-screenshot" onSelect={() => void capture()} />
         </If>
         <MenuItem label={t("browser.private")} icon="web" testID="browser-open-incognito" onSelect={() => newBrowser(feed.pane, "", true)} />
         <If when={tiny() || (pending() && !picking())}>
           <SubMenu label={t("browser.devices")} icon="laptop" testID="browser-devices-more">{viewports()}</SubMenu>
           <MenuItem icon="terminal" label={t("browser.tools")} testID="browser-devtools-more" disabled={empty()} onSelect={props.toggleDebug} />
         </If>
-        <SubMenu label={t("browser.appearance")}>
+        <SubMenu label={t("browser.appearance")} icon="appearance" value={appearanceOptions().find((option) => option.value === page().appearance)?.label}
+          values={appearanceOptions().map((option) => option.label)} testID="browser-appearance">
           <Each of={appearanceOptions()} key={(option) => option.value}>
-            {(option) => <MenuItem label={option().label} checkable checked={page().appearance === option().value} disabled={editing()}
+            {(option) => <ChoiceItem label={option().label} checked={page().appearance === option().value} disabled={editing()}
               onSelect={() => feed.patch({ appearance: option().value })} />}
           </Each>
         </SubMenu>
-        <SubMenu label={t("browser.zoom")} value={`${level()}%`} values={zoomLevels.map((zoomed) => `${zoomed}%`)} testID="browser-zoom">
-          <MenuItem label={t("browser.zoomIn")} disabled={editing() || level() === zoomLevels.at(-1)} closeOnSelect={false} onSelect={() => zoom(1)} />
-          <MenuItem label={t("browser.zoomOut")} disabled={editing() || level() === zoomLevels[0]} closeOnSelect={false} onSelect={() => zoom(-1)} />
-          <MenuItem label={t("browser.resetZoom")} disabled={editing() || level() === 100} onSelect={() => resize(viewport(), 100)} />
+        <SubMenu label={t("browser.zoom")} icon="zoom" value={`${level()}%`} values={zoomLevels.map((zoomed) => `${zoomed}%`)} testID="browser-zoom">
+          <ChoiceItem label={t("browser.zoomIn")} disabled={editing() || level() === zoomLevels.at(-1)} closeOnSelect={false} onSelect={() => zoom(1)} />
+          <ChoiceItem label={t("browser.zoomOut")} disabled={editing() || level() === zoomLevels[0]} closeOnSelect={false} onSelect={() => zoom(-1)} />
+          <ChoiceItem label={t("browser.resetZoom")} disabled={editing() || level() === 100} onSelect={() => resize(viewport(), 100)} />
         </SubMenu>
         <MenuSeparator />
         <MenuItem label={t("browser.settings")} icon="settings" testID="browser-settings" onSelect={() => browserSettings(envId)} />

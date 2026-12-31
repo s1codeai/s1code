@@ -1,16 +1,14 @@
 import { computed, Scroll, signal, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 import { ControlRow } from "../../ui/ControlRow";
-import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
-import { absolutePath, isOnline, projectOf, threadKey } from "../../store/session";
+import { isOnline, projectOf, threadKey } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
 import { FileIcon } from "../../ui/FileIcon";
 import { FoldMark, foldRow } from "../../ui/FoldMark";
 import { Icon } from "../../ui/Icon";
 import { IconButton, MicroButton } from "../../ui/IconButton";
-import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
@@ -19,47 +17,17 @@ import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { ScrollRows, VirtualRows } from "../../ui/VirtualRows";
 import { failureText } from "../../shared/failures";
-import { copyText } from "../../shared/feedback";
 import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
-import { canFileBack, canFileForward, fileGoBack, fileGoForward, openAssetPanel, openFileInWorkbench } from "../../shared/panes";
+import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkbench } from "../../shared/panes";
 import { baseName } from "../thread/paths";
-import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { flattenTree, gitLetter } from "./fileTree";
 import { collapseAll, dirs, fileCheckout, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch } from "./files";
 import { fileKind } from "../../store/assets";
-import { downloadFile, openFile } from "../thread/openFile";
+import { openFile } from "../thread/openFile";
+import { FileMenu } from "./FileItems";
 import { FileActions, FileBody, FileCrumbs, FileMoreMenu, workspaceFile } from "./FileView";
 import { availableCheckout, gitRevision, refreshGitState } from "./git";
-import { SelectionMenu } from "./SelectionMenu";
-import { mentionRecord } from "./selection";
 import { scrollbarTheme } from "../../ui/scrollbar";
-
-function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
-  return (
-    <>
-      <If when={!props.dir}>
-        <MenuItem label={t("files.open")} onSelect={() => openFileInWorkbench(props.path, undefined, true)} />
-        <If when={fileKind(workspaceFile(props.path)) === "html"}>
-          <MenuItem label={t("files.showSource")} testID="file-tree-source" onSelect={() => openAssetPanel(workspaceFile(props.path), true)} />
-        </If>
-        <MenuItem label={t("files.download")} onSelect={() => void downloadFile(workspaceFile(props.path))} />
-      </If>
-      <If when={canOpenEditor(props.thread)}>
-        <MenuItem label={t("files.openInEditor")} onSelect={() => openInEditor(props.thread, undefined, props.path)} />
-      </If>
-      <If when={hasFileManager(props.thread)}>
-        <MenuItem label={desktopText("files.revealInFinder")} onSelect={() => openInEditor(props.thread, "finder", props.path)} />
-      </If>
-      <If when={canOpenEditor(props.thread)}>
-        <MenuSeparator />
-      </If>
-      <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(props.thread, props.path), "path")} />
-      <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path, "relativePath")} />
-      <MenuSeparator />
-      <SelectionMenu record={() => mentionRecord(props.path)} testID="file-tree" />
-    </>
-  );
-}
 
 function letterTone(letter: string): Tone {
   if (letter === "A" || letter === "U") return "success";
@@ -73,7 +41,10 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
   const isDir = () => props.entry.kind === "dir";
   const letter = () => gitLetter(props.entry.git ?? null);
   return (
-    <ContextMenu
+    <FileMenu
+      subject={workspaceFile(props.entry.path)}
+      dir={isDir()}
+      open={isDir() ? undefined : () => openFileInWorkbench(props.entry.path, undefined, true)}
       trigger={
         <Pressable
           shape="row"
@@ -106,9 +77,7 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
           </View>
         </Pressable>
       }
-    >
-      <FileMenu thread={props.thread} path={props.entry.path} dir={isDir()} />
-    </ContextMenu>
+    />
   );
 }
 
@@ -148,7 +117,10 @@ function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void })
       <If when={(treeSearch.hits() ?? []).length > 0} else={<PanelNote centered text={t("files.noMatch")} testID="files-no-match" />}>
         <VirtualRows each={treeSearch.hits() ?? []} keyExtractor={(hit) => hit.path} estimatedItemSize={28}>
           {(hit) => (
-            <ContextMenu
+            <FileMenu
+              subject={workspaceFile(hit().path)}
+              dir={hit().kind === "dir"}
+              open={hit().kind === "dir" ? undefined : () => openFileInWorkbench(hit().path, undefined, true)}
               trigger={
                 <Pressable
                   shape="row"
@@ -174,9 +146,7 @@ function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void })
                   </View>
                 </Pressable>
               }
-            >
-              <FileMenu thread={props.thread} path={hit().path} dir={hit().kind === "dir"} />
-            </ContextMenu>
+            />
           )}
         </VirtualRows>
       </If>
@@ -276,7 +246,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             />
             <View class="min-w-0 flex-1 flex-row pl-1">
               <If when={props.path} else={<Txt size="small" lines={1}>{projectOf(thread())?.name ?? t("workbench.files")}</Txt>}>
-                {(path) => <FileCrumbs path={path()} />}
+                {(path) => <FileCrumbs path={path()} doc={doc} />}
               </If>
             </View>
             <If when={props.path}>{(path) => <FileActions path={path()} doc={doc} />}</If>

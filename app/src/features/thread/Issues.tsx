@@ -16,6 +16,7 @@ import { rowShell } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { issueThing, LinkMenu } from "../forge/LinkItems";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -44,7 +45,7 @@ export function issueError(error: IssueFailure) {
 export function IssueChip(props: { thread: ThreadView }) {
   return (
     <If when={props.thread.issues[0]}>
-      {(issue) => (
+      {(issue) => <LinkMenu disabled={props.thread.issues.length > 1} thing={issueThing(issue())} thread={props.thread} open={() => openIssue(props.thread, issue())} trigger={
         <Pressable shape="chip" testID="thread-issue-chip" label={t("workbench.linked")}
           onPress={() => openWorkbench("linked")}>
           <View class="flex-row items-center gap-1.5">
@@ -53,7 +54,7 @@ export function IssueChip(props: { thread: ThreadView }) {
               ? issue().displayKey : t("issue.count", { count: props.thread.issues.length })}</Txt>
           </View>
         </Pressable>
-      )}
+      } />}
     </If>
   );
 }

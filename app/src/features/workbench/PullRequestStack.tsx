@@ -11,6 +11,8 @@ import type {
 } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
+import { LinkItems, pullThing } from "../forge/LinkItems";
+import { pullRequestUrl } from "../forge/targets";
 import { prState } from "../thread/PullRequests";
 import { LinkRow, PullRequestRest, pullRequestLook, type PullRequestMarks } from "./LinkRow";
 
@@ -44,8 +46,11 @@ const rebaseError: Record<StackRebaseError, (result: StackRebaseResult) => strin
   failed: () => t("pr.actionFailed"),
 };
 
-export function StackRow(props: { layer: PullRequestStackLayerView; active: boolean; first: boolean; marks?: PullRequestMarks; open: () => void }) {
+export function StackRow(props: {
+  layer: PullRequestStackLayerView; place: Pick<PullRequestView, "host" | "repository">; thread?: ThreadView; active: boolean; first: boolean; marks?: PullRequestMarks; open: () => void;
+}) {
   const look = () => pullRequestLook(props.layer);
+  const thing = () => pullThing({ url: pullRequestUrl(props.place, props.layer.number), number: props.layer.number });
   return (
     <LinkRow
       edge="content"
@@ -58,6 +63,8 @@ export function StackRow(props: { layer: PullRequestStackLayerView; active: bool
       rail={!props.first}
       current={props.active}
       rest={<PullRequestRest pr={{ ...props.layer, ...props.marks }} />}
+      items={<LinkItems thing={thing()} thread={props.thread} open={props.active ? undefined : props.open} closed={props.layer.state !== "open"} />}
+      menuID={`pr-stack-menu-${props.layer.number}`}
       onPress={props.open}
     />
   );
@@ -93,7 +100,7 @@ export function openStackLayer(props: { thread: ThreadView; pr: PullRequestView;
     const anchor = props.thread.pullRequests.find((link) =>
       inRepository(link) && props.stack.layers.some((layer) => layer.number === link.number));
     if (anchor) {
-      openPullRequest(props.thread, { number, url: `https://${anchor.host}/${anchor.repository}/pull/${number}` }, anchor.url);
+      openPullRequest(props.thread, { number, url: pullRequestUrl(anchor, number) }, anchor.url);
     }
     return;
   }
@@ -157,7 +164,7 @@ export function PullRequestStack(props: {
         </If>
       )} />
       <Each of={props.stack.layers} key={(layer) => layer.number}>
-        {(layer) => <StackRow layer={layer()} first={layer().number === props.stack.layers[0]?.number}
+        {(layer) => <StackRow layer={layer()} place={props.pr} thread={props.thread} first={layer().number === props.stack.layers[0]?.number}
           active={layer().number === props.pr.number} marks={linkedMarks(props.thread, props.pr, layer().number)}
           open={() => openStackLayer(props, layer().number)} />}
       </Each>

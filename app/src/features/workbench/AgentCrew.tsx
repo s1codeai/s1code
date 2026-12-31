@@ -18,6 +18,7 @@ import { agentName } from "../../shared/names";
 import { openSideChat, openWorkbench, workbenchOwner } from "../../shared/panes";
 import { approvalSubject } from "../composer/approvalText";
 import { resultPreview } from "../thread/preview";
+import { SubagentMenu } from "../thread/SubagentMenu";
 import { SummaryBody, SummaryIcon, SummaryItem } from "./DetailsParts";
 import { crewCounts, crewDuration, crewLooks, crewMembers, crewRows, crewSummary, featuredMember, showCrewGraph, type CrewMember } from "./crew";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -108,16 +109,18 @@ function CrewGraph(props: { members: CrewMember[] }) {
         <Each of={props.members} key={(member) => threadKey(member.thread)}>
           {(member) => (
             <View class="min-w-0 flex-1">
-              <Pressable shape="row" label={accessibleName(member())} testID={`crew-node-${member().thread.threadId}`}
-                onPress={() => openMember(member())}>
-                <View class="w-full items-center gap-0.5 px-1 py-1">
-                  <Face member={member()} />
-                  <View class="max-w-full pt-1">
-                    <Txt weight="medium" size="small" lines={1}>{titleOf(member().thread)}</Txt>
+              <SubagentMenu thread={member().thread} trigger={
+                <Pressable shape="row" label={accessibleName(member())} testID={`crew-node-${member().thread.threadId}`}
+                  onPress={() => openMember(member())}>
+                  <View class="w-full items-center gap-0.5 px-1 py-1">
+                    <Face member={member()} />
+                    <View class="max-w-full pt-1">
+                      <Txt weight="medium" size="small" lines={1}>{titleOf(member().thread)}</Txt>
+                    </View>
+                    <Txt tone={crewLooks[member().state].tone} size="kbd" lines={1}>{statusOf(member())}</Txt>
                   </View>
-                  <Txt tone={crewLooks[member().state].tone} size="kbd" lines={1}>{statusOf(member())}</Txt>
-                </View>
-              </Pressable>
+                </Pressable>
+              } />
             </View>
           )}
         </Each>
@@ -149,7 +152,7 @@ function ProgressRow(props: { member: CrewMember; nested?: boolean }) {
     const duration = crewDuration(thread());
     return duration === undefined ? formatAge(thread().updatedAt, Date.now(), "short") : t("crew.took", { duration: formatDuration(duration) });
   };
-  return (
+  const row = () => (
     <Pressable shape="row" label={accessibleName(props.member)}
       testID={`details-session-${thread().threadId}`} onPress={() => openMember(props.member)}>
       <View class="w-full min-w-0 flex-row items-center px-2">
@@ -176,6 +179,7 @@ function ProgressRow(props: { member: CrewMember; nested?: boolean }) {
       </View>
     </Pressable>
   );
+  return <SubagentMenu thread={thread()} trigger={row()} />;
 }
 
 function Counts(props: { members: CrewMember[] }) {
@@ -198,7 +202,7 @@ function FeaturedTask(props: { member: CrewMember; single: boolean }) {
     if (!waiting()) return t("crew.open");
     return props.member.approval || thread().pendingRequest === "approval" ? t("tools.review") : t("tools.answer");
   };
-  return (
+  const row = () => (
     <Pressable shape="row" label={accessibleName(props.member)} onPress={() => openMember(props.member)}
       testID={waiting() ? "crew-answer" : `details-session-${thread().threadId}`}
       tooltip={<Tip placement="left" label={joinParts([action(), threadModelLabel(thread())])} detail={detail()} />}>
@@ -220,6 +224,7 @@ function FeaturedTask(props: { member: CrewMember; single: boolean }) {
       </View>
     </Pressable>
   );
+  return <SubagentMenu thread={thread()} trigger={row()} />;
 }
 
 export function CrewSummary(props: { thread: ThreadView }) {

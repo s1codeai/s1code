@@ -7,7 +7,7 @@ import { Button } from "../../../ui/Button";
 import { corner } from "../../../ui/control";
 import { IconButton } from "../../../ui/IconButton";
 import { Markdown } from "../../../ui/Markdown";
-import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
+import { ChoiceItem, Menu, MenuTrigger } from "../../../ui/Menu";
 import { diffTones } from "../../../shared/diffPrefs";
 import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
@@ -27,16 +27,6 @@ type TourProps = {
 
 function writeLabel(writer: GuideWriter) {
   return writer.guide() ? t("guide.rewrite") : t("guide.write");
-}
-
-export function GuideMenuItem(props: { writer: GuideWriter; onWrite: () => void }) {
-  const writer = props.writer;
-  return (
-    <If when={writer.allowed()}>
-      <MenuItem label={writer.running() ? t("guide.writing") : writeLabel(writer)}
-        disabled={writer.disabled()} testID="pr-guide-menu" onSelect={() => { props.onWrite(); void writer.write(); }} />
-    </If>
-  );
 }
 
 function WriteButton(props: { writer: GuideWriter }) {
@@ -119,7 +109,7 @@ function Tour(props: TourProps & { guide: ReviewGuideView; active: boolean }) {
           <Menu label={t("guide.stop", { current: position() + 1, total: steps().length })}
             trigger={<MenuTrigger variant="control" label={t("guide.stop", { current: position() + 1, total: steps().length })} testID="pr-guide-stops" />}>
             <Each of={steps()} key="index">
-              {(stop, index) => <MenuItem label={stopTitle(stop())} checkable checked={position() === index()}
+              {(stop, index) => <ChoiceItem label={stopTitle(stop())} checked={position() === index()}
                 description={[stop().attention && t("guide.lookClosely"), fileCount(stop())].filter(Boolean).join(" · ")} onSelect={() => go(index())} />}
             </Each>
           </Menu>

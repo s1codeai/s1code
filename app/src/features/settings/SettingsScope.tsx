@@ -7,7 +7,7 @@ import { environmentName } from "../../shared/names";
 import { environmentOf, environments, isInterrupted, LOCAL } from "../../store/session";
 import type { EnvironmentView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { setEveryMachineTarget, setSettingsTarget, settingsTarget, targetsEveryMachine } from "../environments/target";
 
 const machinesByName = computed(() => groupBy(environments(), env => environmentName(env)));
@@ -55,9 +55,8 @@ export function SettingsScope(props: {
           <If when={environments().length > 1 ? props.everyMachine : undefined}>
             {(option) => (
               <>
-                <MenuItem
+                <ChoiceItem
                   testID={`${machineID()}-all`}
-                  checkable
                   checked={every()}
                   leading={<EveryMachineIcon />}
                   label={t("usage.machine.all")}
@@ -70,9 +69,8 @@ export function SettingsScope(props: {
           </If>
           <Each of={environments()} key={(machine) => machine.envId}>
             {(machine) => (
-              <MenuItem
+              <ChoiceItem
                 testID={`${machineID()}-${machine().envId}`}
-                checkable
                 checked={!every() && machine().envId === settingsTarget()}
                 leading={<EnvIndicator size={16} envId={machine().envId} />}
                 label={machineLabel(machine())}

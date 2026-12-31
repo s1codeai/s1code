@@ -197,6 +197,11 @@ pub async fn view(input: AssetInput, purpose: AssetPurpose, renew: bool) -> Opti
     Some(input.asset(purpose, renew).await.ok()?.into())
 }
 
+pub async fn path(input: AssetInput) -> Option<String> {
+    let asset = input.asset(AssetPurpose::Download, false).await;
+    asset.ok()?.location.local_path
+}
+
 pub async fn action(input: AssetInput, action: AssetAction) -> ActionResult {
     #[cfg(not(target_arch = "wasm32"))]
     match native::run(input, action).await {

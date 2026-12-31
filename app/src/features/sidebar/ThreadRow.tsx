@@ -74,7 +74,7 @@ const urgentStates: Record<RowState, boolean> = {
   done: false,
 };
 
-function RowActions(props: { thread: ThreadView; foldable: boolean; gate: PressGate }) {
+function RowActions(props: { thread: ThreadView; gate: PressGate }) {
   return (
     <If when={isNarrow()} else={
       <RowAction thread={props.thread} action={doneAction(props.thread)} gate={props.gate} testID={`thread-archive-${props.thread.threadId}`} />
@@ -84,7 +84,7 @@ function RowActions(props: { thread: ThreadView; foldable: boolean; gate: PressG
         failure={threadFailure(props.thread)}
         trigger={<MenuIconTrigger icon="more" variant="row" testID={`thread-more-${props.thread.threadId}`} />}
       >
-        <ThreadMenu thread={props.thread} renameIn="row" foldable={props.foldable} />
+        <ThreadMenu thread={props.thread} renameIn="row" />
       </Menu>
     </If>
   );
@@ -212,7 +212,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
             }
           : undefined
       }
-      actions={actionable() ? <RowActions thread={props.thread} foldable={foldable()} gate={gate} /> : undefined}
+      actions={actionable() ? <RowActions thread={props.thread} gate={gate} /> : undefined}
       actionsOverlay
       holdHover={leaving()}
       mark={marked() ? {
@@ -274,7 +274,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           />
         }
       >
-        <ThreadMenu thread={props.thread} renameIn="row" foldable={foldable()} />
+        <ThreadMenu thread={props.thread} renameIn="row" />
       </ContextMenu>
     </If>
     </View>

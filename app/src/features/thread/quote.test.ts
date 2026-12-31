@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { resultExcerpt } from "./ThreadResults";
+import { resultExcerpt } from "./quote";
 
 test("the visible result snapshot keeps complete lines at either edge of a long excerpt", () => {
   const lines = "one test\n".repeat(2500);

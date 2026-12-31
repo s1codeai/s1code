@@ -230,7 +230,9 @@ test("the checkout command is available before PR details arrive", async ({ page
   await open();
   await started;
   await id("pr-panel-options").click();
-  await expect(id("pr-copy-checkout")).toBeVisible();
+  await id("menu-copy").click();
+  await expect(id("menu-copy-command")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(id("pr-merge")).toHaveCount(0);
   release();
@@ -604,8 +606,8 @@ test("close, reopen and merge update the open tab and the available actions", as
   await open();
   await id("pr-panel-options").click();
   await id("pr-action-close").click();
-  await expect(id("pr-action-close")).toContainText("Confirm close?");
-  await id("pr-action-close").click();
+  await expect(id("confirm-dialog")).toContainText("#9");
+  await id("confirm-accept").click();
   await expect(id("pr-state")).toHaveText("Closed");
   await expect(id("pr-merge")).toHaveCount(0);
   await id("pr-action-reopen").click();
@@ -707,7 +709,7 @@ test("refresh preserves an armed merge and its button width", async ({ page, bas
   expect(actions).toEqual([]);
 });
 
-test("merge and close confirmations expire without submitting", async ({ page, baseURL }) => {
+test("a merge confirmation expires and a cancelled close submits nothing", async ({ page, baseURL }) => {
   await page.clock.install();
   const { id, open, actions } = await fixture(page, baseURL!);
   await open();
@@ -717,9 +719,9 @@ test("merge and close confirmations expire without submitting", async ({ page, b
   await expect(id("pr-merge")).toHaveAccessibleName("Merge");
   await id("pr-panel-options").click();
   await id("pr-action-close").click();
-  await expect(id("pr-action-close")).toContainText("Confirm close?");
-  await page.clock.fastForward(3100);
-  await expect(id("pr-action-close")).toContainText("Close pull request");
+  await id("confirm-cancel").click();
+  await expect(id("confirm-dialog")).toHaveCount(0);
+  await expect(id("pr-state")).toHaveText("Open");
   expect(actions).toEqual([]);
 });
 

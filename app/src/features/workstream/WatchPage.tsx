@@ -1,4 +1,4 @@
-import { signal, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, joinDots, tn } from "../../i18n/format";
 import { reportAsync } from "../../shared/feedback";
@@ -11,6 +11,7 @@ import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
+import { ContextMenu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Switch } from "../../ui/Switch";
 import { Txt } from "../../ui/Txt";
@@ -19,6 +20,7 @@ import { openLink } from "../thread/open";
 import { watchItem } from "./items";
 import { PageBar, PaneScroll, Waiting } from "./parts";
 import { nextText, scheduleText } from "./routine";
+import { renamingRoutine, RoutineItems, RoutineName } from "./RoutineItems";
 import { startTalk, talkAbout } from "./talk";
 import { watchTitle } from "./watch";
 
@@ -71,12 +73,14 @@ function Group(props: { label: string; note?: string; end?: JSX.Element; childre
   );
 }
 
-function Row(props: { icon: JSX.Element; title: string; text: string; warned?: boolean; off?: boolean; expanded?: boolean; end?: JSX.Element; testID: string; onPress?: () => void }) {
+function Row(props: { icon: JSX.Element; title: string; editor?: JSX.Element; text: string; warned?: boolean; off?: boolean; expanded?: boolean; end?: JSX.Element; testID: string; onPress?: () => void }) {
   const face = () => (
     <View class="min-h-11.5 min-w-0 flex-1 flex-row items-center gap-3 px-2 py-1">
       <View class="size-4 shrink-0 items-center justify-center">{props.icon}</View>
       <View class="min-w-0 flex-1">
-        <Txt lines={1} tone={props.off ? "3" : "1"}>{props.title}</Txt>
+        <If when={props.editor} else={<Txt lines={1} tone={props.off ? "3" : "1"}>{props.title}</Txt>}>
+          {(editor) => <View class="flex-row">{editor()}</View>}
+        </If>
         <Txt size="small" tone={props.warned ? "warning" : "3"} lines={1}>{props.text}</Txt>
       </View>
     </View>
@@ -155,13 +159,15 @@ function WatchRow(props: { project: ThreadView; watch: WatchView; open: boolean;
 }
 
 function RoutineRow(props: { project: ThreadView; routine: RoutineView }) {
-  return (
-    <Row testID={`routine-${props.routine.routineId}`} icon={<Icon name="play" tone="3" />} title={props.routine.name} off={!props.routine.enabled}
+  const renaming = computed(() => renamingRoutine(props.routine));
+  const row = () => (
+    <Row testID={`routine-${props.routine.routineId}`} icon={<Icon name="play" tone="3" />} title={props.routine.name} editor={renaming() ? <RoutineName project={props.project} routine={props.routine} /> : undefined} off={!props.routine.enabled}
       text={joinDots([scheduleText(props.routine.schedule), nextText(props.routine, sidebarNow())].filter(Boolean))}
-      onPress={() => showProjectPage(props.project, { kind: "routine", routineId: props.routine.routineId })}
+      onPress={renaming() ? undefined : () => showProjectPage(props.project, { kind: "routine", routineId: props.routine.routineId })}
       end={<Switch checked={props.routine.enabled} label={props.routine.name} disabled={!isOnline(props.project.envId)} testID={`routine-switch-${props.routine.routineId}`}
         onChange={(enabled) => void reportAsync(saveRoutine(props.project, props.routine.routineId, { enabled }))} />} />
   );
+  return <ContextMenu trigger={row()}><RoutineItems project={props.project} routine={props.routine} /></ContextMenu>;
 }
 
 export function WatchPage(props: { project: ThreadView; watchId?: string }) {

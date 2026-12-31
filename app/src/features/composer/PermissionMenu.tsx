@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import type { PermissionMode } from "../../store/types";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
@@ -44,9 +44,8 @@ export function PermissionMenu(props: PermissionMenuProps) {
       >
         <Each of={props.modes}>
           {(option) => (
-            <MenuItem
+            <ChoiceItem
               testID={`permission-${option()}`}
-              checkable
               checked={shown() === option()}
               disabled={!within(option())}
               icon={permissionIcons[option()]}

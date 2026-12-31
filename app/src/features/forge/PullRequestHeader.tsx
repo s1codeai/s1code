@@ -5,6 +5,7 @@ import type { ForgeTargetView, PullRequestPanelView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
+import { ContextMenu } from "../../ui/Menu";
 import { Pop } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
@@ -12,6 +13,7 @@ import { StatusPill } from "../../ui/StatusPill";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
+import { BranchItems } from "../workbench/BranchItems";
 import { ForgeReference } from "./ForgeReference";
 import { ageOf } from "./PullRequestContent";
 import type { DetailProps } from "./PullRequestDetail";
@@ -20,7 +22,7 @@ import { ReviewEdit } from "./ReviewFields";
 
 function BranchName(props: { name: string; testID: string }) {
   const feedback = copyFeedback();
-  return (
+  const button = () => (
     <Pressable shape="branch" label={t("pr.copyBranch", { branch: props.name })} testID={props.testID}
       tooltip={<Tip label={t("pr.copyBranchHint")} detail={props.name} />}
       onPress={() => feedback.copy(props.name)}>
@@ -37,6 +39,7 @@ function BranchName(props: { name: string; testID: string }) {
       </View>
     </Pressable>
   );
+  return <ContextMenu class="min-w-0 max-w-full shrink" trigger={button()}><BranchItems name={props.name} /></ContextMenu>;
 }
 
 export function PullRequestHeader(props: {

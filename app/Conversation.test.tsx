@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { started } from "./LiveTestKit";
 
 const short = { width: 1000, height: 520 };
 const tall = { width: 1000, height: 300 };
@@ -180,7 +181,7 @@ test("an image staged on the new chat page can be removed, picked again and trav
   await app.waitFor("id:new-input >> text:shot.png", { state: "gone" });
   app.onPick(() => [{ name: "picked.png", type: "image/png", data: pixel }]);
   await app.press("id:new-plus-menu");
-  await app.press("text:Add images");
+  await app.press("text:Add images…");
   await app.waitFor(`${strip} >> label:Preview picked.png`);
   await app.type("id:new-input", "What does this show?");
   await app.press("id:new-send");
@@ -211,7 +212,7 @@ test("an image staged on the new chat page can be removed, picked again and trav
 
 test("a mixed file selection keeps inline chips in the sent Markdown and only media in the row", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.type("id:new-input", "Review **these** ");
@@ -221,7 +222,7 @@ test("a mixed file selection keeps inline chips in the sent Markdown and only me
     { name: "clip.mov", type: "video/quicktime", data: new Uint8Array([66]) },
   ]);
   await app.press("id:new-plus-menu");
-  await app.press("text:Add files");
+  await app.press("text:Add files…");
   await app.waitFor("id:new-input >> text:notes.md");
   await app.waitFor("id:new-input >> text:shot.png");
   await app.waitFor("id:new-input >> text:clip.mov");
@@ -244,8 +245,8 @@ test("a mixed file selection keeps inline chips in the sent Markdown and only me
   await app.hover(`${chat} >> role:button[Open notes.md]`);
   await app.waitFor("id:sent-attachment-card >> text:MD · 1 B");
   await app.rightClick(photo);
-  await app.waitFor("id:asset-download");
-  await app.press("id:asset-open");
+  await app.waitFor("id:sent-image-menu-download");
+  await app.press("id:sent-image-menu-enlarge");
   await app.waitFor("id:sent-attachment-preview >> text:shot.png");
   await app.waitFor("id:sent-attachment-preview >> text:2 / 3");
   await app.press("id:dialog-close");
@@ -258,7 +259,7 @@ test("a mixed file selection keeps inline chips in the sent Markdown and only me
 
 test("editing and resending keeps the original attachment and its inline position", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.type("id:new-input", "Inspect ");
@@ -281,7 +282,7 @@ test("editing and resending keeps the original attachment and its inline positio
 
 test("only exact inline code names belonging to this message regain attachment chips", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: { locale: "zh-CN" } });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.type("id:new-input", "查看 `diagram.svg` 和 `diagram.SVG`，再看 ");
@@ -295,7 +296,7 @@ test("only exact inline code names belonging to this message regain attachment c
 
 test("a message gallery pages from a screenshot to video and audio with a download action", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   app.onPick(() => [
@@ -304,7 +305,7 @@ test("a message gallery pages from a screenshot to video and audio with a downlo
     { name: "sound.mp3", type: "audio/mpeg", data: new Uint8Array([1, 2, 3]) },
   ]);
   await app.press("id:new-plus-menu");
-  await app.press("text:Add files");
+  await app.press("text:Add files…");
   await app.waitFor("id:new-input >> text:sound.mp3");
   await app.press("id:new-send");
   const tile = "id:conversation >> label:Preview still.png";
@@ -314,9 +315,9 @@ test("a message gallery pages from a screenshot to video and audio with a downlo
   expect(app.layout(tile)?.width).toBe(120);
   expect(app.layout(tile)?.height).toBe(90);
   await app.rightClick(tile);
-  await app.waitFor("id:asset-download");
+  await app.waitFor("id:sent-image-menu-copy-image");
   await app.keyboard.press("escape");
-  await app.waitFor("id:asset-download", { state: "gone" });
+  await app.waitFor("id:sent-image-menu-copy-image", { state: "gone" });
   await app.press(tile);
   await app.waitFor("id:result-download");
   await app.waitFor("id:result-subject >> role:image[still.png]");
@@ -332,7 +333,7 @@ test("a message gallery pages from a screenshot to video and audio with a downlo
 
 test("a new chat with only an image gets a generated title", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
   await app.paste("id:new-input", { files: [shot] });

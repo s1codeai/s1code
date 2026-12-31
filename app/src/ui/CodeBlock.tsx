@@ -1,5 +1,6 @@
 import { TextView, type TextViewClasses } from "nsh/base";
 import { codeText } from "./appearance";
+import { SelectedText } from "./Result";
 
 function parts(framed: boolean): TextViewClasses {
   return {
@@ -10,10 +11,11 @@ function parts(framed: boolean): TextViewClasses {
 }
 
 export function CodeBlock(props: { code: string; language?: string; framed?: boolean; testID?: string }) {
+  const around = SelectedText();
   return (
     <TextView
       testID={props.testID}
-      selectable
+      selectable={!around}
       document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code, wrap: true }] }}
       class={`w-full ${codeText(12, 19)}`}
       classes={parts(props.framed === true)}

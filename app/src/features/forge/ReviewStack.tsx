@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { StackHead, StackRow } from "../workbench/PullRequestStack";
 import type { DetailProps } from "./PullRequestDetail";
+import { pullRequestUrl } from "./targets";
 
 export function useReviewStack(props: DetailProps, online: () => string | null, panel: () => PullRequestPanelView | undefined) {
   const stackKey = computed(() => !props.useActions && online() && panel()?.state === "open" && panel()?.headSha
@@ -23,9 +24,7 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
     || stack()?.fresh === false || (props.stackMerge && !stack()));
   const blockMerge = () => Boolean(props.stackMerge || (stackKey() && (stackData.loading() || stackFailed() || stack())));
   const openLayer = (number: number, title: string) => {
-    const { host, repository } = props.target;
-    const url = `https://${host}/${repository}/pull/${number}`;
-    props.onOpenLayer?.(url, title, props.target);
+    props.onOpenLayer?.(pullRequestUrl(props.target, number), title, props.target);
   };
   return {
     blockMerge,
@@ -42,7 +41,7 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
         {(value) => <View class="shrink-0" testID="pr-stack">
           <StackHead stack={value()} />
           <Each of={value().layers} key={(layer) => layer.number}>
-            {(layer) => <StackRow layer={layer()} first={layer().number === value().layers[0]?.number}
+            {(layer) => <StackRow layer={layer()} place={props.target} first={layer().number === value().layers[0]?.number}
               active={layer().number === props.target.number} open={() => openLayer(layer().number, layer().title ?? layer().headBranch)} />}
           </Each>
           <View class="px-4 pt-1"><Txt size="small" tone="3">{t("review.mergeRange", {

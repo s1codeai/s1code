@@ -1,8 +1,8 @@
-import { cleanup, computed, resource, signal, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, resource, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { firstBy } from "../../lib/collections";
 import { latest, task, watch } from "../../lib/reactive";
-import { copyText, report } from "../../shared/feedback";
+import { report } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { canWriteSourceControl, gitWorktreeOf, isOnline, projectOf, threadKey, threadOf } from "../../store/session";
 import type { BranchActionView, BranchEntryView, BranchFailure, BranchPickerView, ProjectView, ThreadRef, ThreadView } from "../../store/types";
@@ -11,7 +11,7 @@ import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Popover, popoverMargin, popoverRoom, type PopoverSide } from "../../ui/Popover";
-import { ContextMenu, contextTriggerFrame, MenuItem } from "../../ui/Menu";
+import { ContextMenu, contextTriggerFrame } from "../../ui/Menu";
 import { CapsuleControls, contextFill, tag } from "../../ui/styles";
 import { Spinner } from "../../ui/motion";
 import { failureSlot, pressedSlot, pressing, type FailureSlot } from "../../ui/failure";
@@ -19,6 +19,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { BranchSlot } from "../composer/PlaceLabel";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
+import { BranchItems } from "./BranchItems";
 
 type PickerTarget = ThreadRef & { anchor: symbol | null };
 const target = signal<PickerTarget | null>(null);
@@ -73,7 +74,7 @@ export const switchBranch = (thread: ThreadRef, name: string) => branchProblem((
 
 const choose = (thread: ThreadRef, name: string, create: boolean) => applyBranch(() => pickBranch(thread, name, create));
 
-function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: boolean }) {
+function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: boolean; thread?: ThreadView; pick: () => void }) {
   const badge = () => {
     const { current, otherWorktree, remote, defaultBranch } = props.entry;
     if (current) return t("branchPicker.current");
@@ -94,7 +95,8 @@ function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: 
         <If when={props.selected}><Icon name="check" size={14} tone="2" /></If>
       </View>}
     >
-      <MenuItem testID="branch-picker-copy" icon="copy" label={t("details.copyBranch")} onSelect={() => copyText(props.entry.name, "branch")} />
+      <BranchItems name={props.entry.name} current={props.entry.current} worktree={props.entry.worktreePath} thread={props.thread}
+        pick={props.thread && !props.entry.current ? { asks: false, run: props.pick } : undefined} />
     </ContextMenu>
   );
 }
@@ -117,6 +119,7 @@ export type RefPaletteProps = {
   locked: boolean;
   creatable: boolean;
   project?: ProjectView;
+  thread?: ThreadView;
   selected?: (entry: BranchEntryView) => boolean;
   footer?: JSX.Element;
   anchored?: boolean;
@@ -223,7 +226,8 @@ export function RefPalette(props: RefPaletteProps) {
       }}
       renderItem={(item) => (
         <If when={match(item.id)} else={actionRow(item.id)}>
-          {(entry) => <BranchRow entry={entry()} selected={props.selected?.(entry()) === true} pending={selection() === item.id} />}
+          {(entry) => <BranchRow entry={entry()} selected={props.selected?.(entry()) === true} pending={selection() === item.id} thread={props.thread}
+            pick={() => pressing(refusal, () => void selecting(item.id, entry().name, entry().remote, entry()))} />}
         </If>
       )}
       onSelect={(id) => {
@@ -269,6 +273,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; maxHeight?: nu
       locked={!enabled()}
       creatable
       project={projectOf(thread())}
+      thread={thread()}
       anchored={props.anchored}
       maxHeight={props.maxHeight}
       testID={props.anchored ? "branch-picker-popover" : "branch-picker-dialog"}
@@ -318,7 +323,8 @@ export function BranchPopover(props: { thread: ThreadView; trigger: (ref: (view:
 
 export function BranchStatus(props: { thread: ThreadView; testID: string; slotted?: boolean }) {
   const capsule = CapsuleControls();
-  const trigger = () => (
+  const branch = () => props.thread.gitStatus?.branch ?? props.thread.branch;
+  const button = () => (
     <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
       <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
         class={contextTriggerFrame(capsule)}
@@ -327,6 +333,12 @@ export function BranchStatus(props: { thread: ThreadView; testID: string; slotte
         <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
       </View>
     } />
+  );
+  const trigger = () => (
+    <ContextMenu class="min-w-0 shrink" trigger={<View>{button()}</View>}>
+      <BranchItems name={untracked(branch)} current worktree={gitWorktreeOf(props.thread)} thread={props.thread}
+        pick={canOpenBranchPicker(props.thread) ? { asks: true, run: () => requestAnchoredBranchPicker(props.thread) } : undefined} />
+    </ContextMenu>
   );
   return (
     <If when={props.thread.branchPickerAvailable}>

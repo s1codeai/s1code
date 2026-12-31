@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { launchOf } from "../../store/launches";
 import { threadModel } from "../../store/models";
-import { absolutePath, isOnline, LOCAL, projectOf, threadKey } from "../../store/session";
+import { isOnline, LOCAL, projectOf, threadKey } from "../../store/session";
 import { loadForgePullRequest } from "../../store/forge";
 import type { ThreadView } from "../../store/types";
 import { currentThread, openThread } from "../../store/selection";
@@ -14,7 +14,7 @@ import { FloatingIconButton, IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { chatColumn } from "../../ui/appearance";
 import { composerGutter, isNarrow, readingPane } from "../../ui/layout";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { ChoiceItem, ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { PanelTab } from "../../ui/PanelTab";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
@@ -22,7 +22,6 @@ import { SortableTabs } from "../../ui/SortableTabs";
 import { pillBarHeight, TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { Composer } from "../composer/Composer";
-import { copyText } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
   canReopenPane,
@@ -58,8 +57,10 @@ import { SideChatState } from "./SideChats";
 import { HistoryPanel } from "./HistoryPanel";
 import { HtmlRenderPanel } from "../thread/HtmlRenderBlock";
 import { browserEscape, browserPage, paneFor } from "./browser/state";
-import { AssetPanel, downloadFile } from "../thread/openFile";
+import { AssetPanel } from "../thread/openFile";
+import { FileUseItems } from "./FileItems";
 import { FilesPanel } from "./FilesPanel";
+import { workspaceFile } from "./FileView";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
 import { PullRequestPanel } from "./PullRequestPanel";
@@ -74,9 +75,9 @@ import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
 import { cancelReviewConfirmation } from "../forge/confirmation";
 import { addToComposer } from "../forge/handoff";
+import { issueThing, LinkHereItem, LinkItems, pullThing } from "../forge/LinkItems";
 import { PullRequestDetail } from "../forge/PullRequestDetail";
 import { pullRequestTarget, reviewEntryKey } from "../forge/targets";
-import { openForgePage } from "../shell/navigation";
 import { shortcuts } from "../../shared/shortcuts";
 import { workbenchWidthValue } from "../../shared/layout";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -142,9 +143,7 @@ function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
               handoff={props.thread.archived ? undefined : (message) => addToComposer(props.thread, pane.url, pane.number, message)}
               url={pane.url} scopeKey={reviewEntryKey({ kind: "pullRequests", target: target(), url: pane.url })}
               readKey={() => JSON.stringify(target())} read={(section, cursor, key) => loadForgePullRequest(target(), section, cursor, key)}
-              slots={{ closingMenu: () =>
-                <MenuItem label={t("forge.viewAllPullRequests")} icon="arrow-right" testID="pr-view-all" onSelect={() => openForgePage("pullRequests")} />,
-              }} />}
+              slots={{ linkItem: () => <LinkHereItem thread={props.thread} thing={pullThing(pane)} /> }} />}
           </If>
         }>
           {(link) => <PullRequestPanel thread={owner()} pr={link()} />}
@@ -176,38 +175,47 @@ function blockedTip(kind: LauncherKind) {
   return reason ? <Tip label={reason} placement="bottom" /> : undefined;
 }
 
+function TabItems(props: { pane: WorkbenchPane }) {
+  const { pane, thread } = untracked(() => ({ pane: props.pane, thread: currentThread() }));
+  switch (pane.kind) {
+    case "chat":
+      return <MenuItem icon="maximize" label={t("workbench.openInMain")} testID="tab-menu-main" disabled={!pane.threadId} onSelect={() => openChatInMain(pane)} />;
+    case "file":
+      return (
+        <>
+          <If when={untracked(() => pane.preview)}>
+            <MenuItem icon="pin" label={t("workbench.keepOpen")} testID="tab-menu-pin" onSelect={() => pinPane(pane.id)} />
+          </If>
+          <FileUseItems subject={pane.asset ?? workspaceFile(pane.path)} aside={false} />
+        </>
+      );
+    case "pr":
+      return <LinkItems thing={pullThing(pane)} thread={thread && linkOwner(thread, pane.url)} />;
+    case "issue":
+      return <LinkItems thing={issueThing(pane)} thread={thread} />;
+    case "changes": case "history": case "files": case "crew": case "workstream": case "linked": case "render": case "browser": case "terminal":
+      return undefined;
+  }
+}
+
 function TabMenu(props: { pane: WorkbenchPane }) {
+  const { several, last } = untracked(() => {
+    const panes = workbenchPanes();
+    return { several: panes.length > 1, last: panes.at(-1)?.id === props.pane.id };
+  });
+  const close = (which: "others" | "right" | "all") => () => void closePaneGroup(which, props.pane.id);
   return (
     <>
-      <If when={chatPane(props.pane)}>
-        {(pane) => <MenuItem label={t("workbench.openInMain")} disabled={!pane().threadId} onSelect={() => openChatInMain(pane())} />}
+      <TabItems pane={props.pane} />
+      <MenuSeparator />
+      <MenuItem icon="close" label={t("workbench.close")} testID="tab-menu-close" onSelect={() => void closePane(props.pane)} />
+      <If when={several}>
+        <SubMenu icon="close-many" label={t("workbench.closeMany")} testID="tab-menu-close-many">
+          <ChoiceItem label={t("workbench.otherTabs")} testID="tab-menu-close-others" onSelect={close("others")} />
+          <If when={!last}><ChoiceItem label={t("workbench.rightTabs")} testID="tab-menu-close-right" onSelect={close("right")} /></If>
+          <ChoiceItem label={t("workbench.allTabs")} testID="tab-menu-close-all" onSelect={close("all")} />
+        </SubMenu>
       </If>
-      <If when={filePane(props.pane)}>
-        {(pane) => (
-          <>
-            <If when={pane().preview}>
-              <MenuItem label={t("workbench.keepOpen")} onSelect={() => pinPane(pane().id)} />
-            </If>
-            <If when={pane().asset} else={<>
-              <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), pane().path), "path")} />
-              <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(pane().path, "relativePath")} />
-            </>}>
-              {(file) => <MenuItem label={t("files.download")} onSelect={() => void downloadFile(file())} />}
-            </If>
-          </>
-        )}
-      </If>
-      <If when={props.pane.kind !== "changes" && props.pane.kind !== "files"}>
-        <MenuSeparator />
-      </If>
-      <MenuItem label={t("workbench.close")} testID="tab-menu-close" onSelect={() => void closePane(props.pane)} />
-      <MenuItem label={t("workbench.closeOthers")} disabled={workbenchPanes().length < 2} onSelect={() => void closePaneGroup("others", props.pane.id)} />
-      <MenuItem
-        label={t("workbench.closeRight")}
-        disabled={workbenchPanes().findIndex((pane) => pane.id === props.pane.id) === workbenchPanes().length - 1}
-        onSelect={() => void closePaneGroup("right", props.pane.id)}
-      />
-      <MenuItem label={t("workbench.closeAll")} onSelect={() => void closePaneGroup("all", props.pane.id)} />
     </>
   );
 }
@@ -228,7 +236,9 @@ function LaunchItems(props: { testPrefix: string }) {
         )}
       </Each>
       <MenuSeparator />
-      <MenuItem label={t("workbench.reopenClosed")} disabled={!canReopenPane()} trailing={<Kbd keys={shortcuts.reopenPane} />} onSelect={reopenClosedPane} />
+      <If when={untracked(canReopenPane)}>
+        <MenuItem icon="history" label={t("workbench.reopenClosed")} trailing={<Kbd keys={shortcuts.reopenPane} />} testID={`${props.testPrefix}-reopen`} onSelect={reopenClosedPane} />
+      </If>
     </>
   );
 }
@@ -384,14 +394,14 @@ function SideChatTitle(props: { pane: ChatPane }) {
           <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-65">
             <Each of={chats()} key={threadKey}>
               {(chat) => (
-                <MenuItem label={chat().title || t("sideChat.untitled")} checkable checked={chat().threadId === props.pane.threadId}
+                <ChoiceItem label={chat().title || t("sideChat.untitled")} checked={chat().threadId === props.pane.threadId}
                   trailing={<SideChatState thread={chat()} />}
                   testID={`side-chat-choice-${chat().threadId}`} onSelect={() => openSideChat(chat().threadId, chat().envId)} />
               )}
             </Each>
           </Scroll>
           <MenuSeparator />
-          <MenuItem icon="plus" label={t("sideChat.new")} testID="side-chat-new" disabled={launcherBlocked("side") !== null} onSelect={newSideChat} />
+          <ChoiceItem label={t("sideChat.new")} testID="side-chat-new" disabled={launcherBlocked("side") !== null} onSelect={newSideChat} />
         </Menu>
       </View>
     </If>

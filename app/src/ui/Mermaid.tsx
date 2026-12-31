@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { rememberRecent } from "../lib/collections";
 import { nearView } from "../lib/near";
 import mermaidUrl from "../../assets/mermaid/mermaid.min.txt?url";
-import { dismissResult, framePointer, ResultActions } from "./Result";
+import { dismissResult, framePointer, ResultFrame } from "./Result";
 import { IconButton } from "./IconButton";
 import { RenderFrame } from "./RenderFrame";
 import { mermaidDocument } from "./renderPage";
@@ -64,35 +64,35 @@ export function MermaidBlock(props: { code: string; streaming: boolean; codeView
     </If>
   );
   return (
-    <View testID="mermaid-block" class="group relative my-1 w-full" ref={ref} onLayout={onLayout}>
-      <If when={diagram() && loaded.error() === undefined} else={<View testID="mermaid-code">{code()}</View>}>
-        <View class={`w-full overflow-hidden ${well}`}>
-          <If when={page(false)} else={<View testID="mermaid-loading" style={{ height: height() }} />}>
-            {(document) => (
-              <RenderFrame
-                testID="mermaid-diagram"
-                onHoverChange={pointer.change}
-                document={document()}
-                label={t("render.diagram")}
-                height={height()}
-                onHeight={(value) => rememberRecent(heights, props.code, value, 200)}
-                fallback={<View testID="mermaid-code">{code()}</View>}
-                onEmpty={fail}
-              />
-            )}
-          </If>
-        </View>
-      </If>
-      <If when={!props.streaming}>
-        <ResultActions testID="mermaid" title={t("render.diagram")} format="mermaid" text={() => props.code} pinned={pointer.hovered()}
-          preview={diagram() && source() ? enlarged : code}>
-          <If when={ready() && loaded.error() === undefined}>
-            <IconButton size="small" icon={showCode() ? "file-tree" : "code"}
-              label={showCode() ? t("render.showDiagram") : t("render.showCode")}
-              testID="mermaid-toggle" onPress={() => showCode.update(shown => !shown)} />
-          </If>
-        </ResultActions>
-      </If>
-    </View>
+    <ResultFrame testID="mermaid" frameID="mermaid-block" class="my-1 w-full" title={t("render.diagram")} format="mermaid" text={() => props.code}
+      pinned={pointer.hovered()} shown={!props.streaming} preview={diagram() && source() ? enlarged : code}
+      buttons={
+        <If when={ready() && loaded.error() === undefined}>
+          <IconButton size="small" icon={showCode() ? "file-tree" : "code"}
+            label={showCode() ? t("render.showDiagram") : t("render.showCode")}
+            testID="mermaid-toggle" onPress={() => showCode.update(shown => !shown)} />
+        </If>
+      }>
+      <View class="w-full" ref={ref} onLayout={onLayout}>
+        <If when={diagram() && loaded.error() === undefined} else={<View testID="mermaid-code">{code()}</View>}>
+          <View class={`w-full overflow-hidden ${well}`}>
+            <If when={page(false)} else={<View testID="mermaid-loading" style={{ height: height() }} />}>
+              {(document) => (
+                <RenderFrame
+                  testID="mermaid-diagram"
+                  onHoverChange={pointer.change}
+                  document={document()}
+                  label={t("render.diagram")}
+                  height={height()}
+                  onHeight={(value) => rememberRecent(heights, props.code, value, 200)}
+                  fallback={<View testID="mermaid-code">{code()}</View>}
+                  onEmpty={fail}
+                />
+              )}
+            </If>
+          </View>
+        </If>
+      </View>
+    </ResultFrame>
   );
 }

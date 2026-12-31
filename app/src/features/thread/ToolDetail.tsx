@@ -2,12 +2,13 @@ import { computed, Scroll, signal, View, type JSX, type ScrollEvent, type Scroll
 import { t } from "nsh/i18n";
 import { pending } from "../../lib/timers";
 import { corner } from "../../ui/control";
-import { openFile } from "./openFile";
+import { FileMenu } from "../workbench/FileItems";
+import { openFile, type WorkspaceSubject } from "./openFile";
 import { ThreadScopeContext } from "./scope";
 import { CodeBlock } from "../../ui/CodeBlock";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
-import { ResultActions, ResultContext, type ResultFormat } from "../../ui/Result";
+import { ResultContext, ResultFrame, type ResultFormat } from "../../ui/Result";
 import { Txt } from "../../ui/Txt";
 import { well } from "../../ui/styles";
 import { outputFloor } from "./reading";
@@ -37,13 +38,9 @@ export function ToolResult(props: {
   children: () => JSX.Element;
 }) {
   return (
-    <View class="group relative w-full">
-      <View class="sticky top-0 z-10 h-0 w-full">
-        <ResultActions testID={props.testID} title={props.title} format={props.format}
-          text={props.text} preview={props.children} />
-      </View>
+    <ResultFrame sticky class="w-full" testID={props.testID} title={props.title} format={props.format} text={props.text} preview={props.children}>
       {props.children()}
-    </View>
+    </ResultFrame>
   );
 }
 
@@ -98,20 +95,17 @@ export function ShellCommand(props: { command: string }) {
 export function FileHeader(props: { path: string; label: string; canOpen: boolean; line?: number; children?: JSX.Element }) {
   const host = ResultContext();
   const scope = ThreadScopeContext();
+  const subject = (): WorkspaceSubject => ({ kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: props.path, line: props.line });
+  const open = () => openFile({ host, testID: "tool-file", subject: subject() });
   return (
     <View class="min-w-0 flex-row items-center gap-1.5 border-b border-line-1 px-3 py-1.5">
       <Icon name="file" size={14} tone={props.canOpen ? "reference" : "3"} />
       <If when={props.canOpen} else={<Txt size="small" tone="2" lines={1} shrink middle>{props.label}</Txt>}>
-        <Pressable
-          shape="reference"
-          label={t("detail.openFile", { path: props.label })}
-          testID="tool-file-open"
-          onPress={() => openFile({ host, testID: "tool-file", subject: {
-            kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: props.path, line: props.line,
-          } })}
-        >
-          <Txt size="small" tone="reference" lines={1} shrink middle>{props.label}</Txt>
-        </Pressable>
+        <FileMenu class="min-w-0 shrink" subject={subject()} open={open} trigger={
+          <Pressable shape="reference" label={t("detail.openFile", { path: props.label })} testID="tool-file-open" onPress={open}>
+            <Txt size="small" tone="reference" lines={1} shrink middle>{props.label}</Txt>
+          </Pressable>
+        } />
       </If>
       <View class="min-w-0 flex-1" />
       {props.children}

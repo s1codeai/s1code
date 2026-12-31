@@ -1,20 +1,18 @@
-import { computed, signal, View, type JSX } from "nsh";
+import { computed, signal, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { noteInput } from "../../lib/input";
 import { json, persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
-import { reportAsync } from "../../shared/feedback";
 import { control, rowSlot } from "../../ui/control";
 import { addToComposer, repairPullRequest } from "./handoff";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
-import { canManageLinks, canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
-import { unlinkPullWithUndo } from "../thread/unlink";
+import { canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
 import { pullRequestRunAction } from "../../store/forge";
 import {
   cancelPullRequestMergeWait, markPullRequestReady, mergePullRequest, mergePullRequestWhenReady, preferredMergeMethod, rerunPullRequestChecks,
-  updatePullRequestBranch, watchPullRequest,
+  updatePullRequestBranch,
 } from "../../store/threads";
 import type {
   ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestMergeStop, PullRequestPanelStackView, PullRequestPanelView,
@@ -23,12 +21,11 @@ import type {
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Tip } from "../../ui/Tip";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { openForgePage } from "../shell/navigation";
-import { showPullRequests } from "../thread/PullRequests";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { PullRequestStack, stackPin, usePullRequestStack } from "../workbench/PullRequestStack";
 import { mergeReasons, pullRequestKey, pullRequestReasons } from "../workbench/pullRequestStatus";
 import { reviewConfirmation } from "./confirmation";
+import { UnlinkItem, WatchItem } from "./LinkItems";
 import type { PullRequestDetailSlots, PullRequestDetailState } from "./PullRequestDetail";
 import { runReviewWrite, type ReviewOutcome } from "./writes";
 
@@ -68,7 +65,7 @@ export function MergeMethodMenu(props: {
         <Menu label={t("pr.mergeMethod")} align="end"
           trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} testID="pr-merge-method" />}>
           <Each of={props.methods} key={(method) => method}>
-            {(method) => <MenuItem label={mergeLabel[method()]()} checked={props.value === method()} checkable onSelect={() => props.choose(method())} />}
+            {(method) => <ChoiceItem label={mergeLabel[method()]()} checked={props.value === method()} onSelect={() => props.choose(method())} />}
           </Each>
         </Menu>
       </If>
@@ -199,24 +196,6 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
   return { state, busyKind, target, landed, blocked, writable, run, verified, forget, text };
 }
 
-export function PullRequestWatchItem(props: Target & { closed: boolean }) {
-  const available = () => environmentOf(props.thread.envId)?.watchPullRequests === true
-    && (props.pr.watching || (!props.closed && props.thread.canWatchPullRequests));
-  const enabled = () => available() && canManageLinks(props.thread);
-  const toggle = task(async () => {
-    if (enabled()) await reportAsync(watchPullRequest(props.thread, props.pr, !props.pr.watching));
-  });
-  return (
-    <If when={available()}>
-      <MenuItem label={props.pr.watching ? t("pr.stopWatch") : t("pr.watch")}
-        disabled={!enabled() || toggle.busy()} onSelect={() => void toggle()}
-        testID={`pr-${props.pr.watching ? "unwatch" : "watch"}-${props.pr.repository}-${props.pr.number}`} />
-    </If>
-  );
-}
-
-type Confirmation = { control: "primary" | "menu"; target: MergeTarget };
-
 export type PullRequestDecisions = ReturnType<typeof usePullRequestDecisions>;
 export type Automatic = { by: "daemon" | "host"; method: PullRequestMergeMethod | null; head: string | null };
 
@@ -261,8 +240,8 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     return { version: value.version, method: chosen, head: value.headSha, pin: pin() };
   });
   const key = () => pullRequestKey(props.thread, props.pr);
-  const confirm = reviewConfirmation<Confirmation>(computed(() => JSON.stringify([key(), selected()])), props.patient);
-  const armed = (control: Confirmation["control"]) => confirm.value()?.control === control;
+  const confirm = reviewConfirmation<MergeTarget>(computed(() => JSON.stringify([key(), selected()])), props.patient);
+  const armed = () => confirm.value() !== undefined;
   const canMerge = () => panel()?.canMerge === true && !!stackData() && methods().length > 0;
   const canReady = () => panel()?.state === "open" && panel()?.focus !== "conflicts"
     && panel()?.isDraft && panel()?.canMarkReady && Boolean(panel()?.version) && action.writable();
@@ -275,20 +254,17 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
     send: () => mergePullRequest(props.thread, props.pr,
       { method: target.method, headSha: target.head, deleteBranch: offersDelete() && deleteMergedBranch() }, target.version, target.pin),
   });
-  const merge = (control: Confirmation["control"]) => {
+  const merge = () => {
     const target = mergeTarget();
     if (!target) return;
     const saved = confirm.value();
-    if (armed(control)) {
-      if (props.patient && !confirm.settled()) return;
-      confirm.clear();
-      void send(saved?.target ?? target);
-    } else {
-      confirm.arm({ control, target }, control === "primary");
-    }
+    if (!saved) return confirm.arm(target);
+    if (props.patient && !confirm.settled()) return;
+    confirm.clear();
+    void send(saved);
   };
   const mergeText = () => {
-    if (armed("primary")) return confirmText();
+    if (armed()) return confirmText();
     if (pin()) return t("pr.mergeStack");
     const chosen = selected();
     return chosen ? mergeLabel[chosen]() : t("pr.merge");
@@ -392,9 +368,6 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     }
     addToComposer(props.thread, props.pr.url, props.pr.number, message);
   };
-  const unlink = task(async () => {
-    if (linked() && canManageLinks(props.thread)) await unlinkPullWithUndo(props.thread, props.pr);
-  });
   const daemonWaits = () => canWait() && panel()?.permissions?.canEnableAutoMerge !== true;
   type Held = { kind: WriteKind; label: string; testID: string; press: () => void };
   const held = (): Held | undefined => {
@@ -411,7 +384,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     return undefined;
   };
   const targetTip = () => {
-    const target = confirm.value()?.target ?? mergeTarget();
+    const target = confirm.value() ?? mergeTarget();
     return target ? <Tip label={mergeTargetText({ ...target, base: base() })} placement="bottom" /> : undefined;
   };
   const waitStatus = () => {
@@ -435,7 +408,6 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
       if (action.state() === "verify" || action.state() === "changed" || (!action.state() && !automatic() && stopped())) return "warning";
       return undefined;
     },
-    onMenuClose: () => { if (armed("menu")) confirm.clear(); },
     get handoff() { return props.thread.archived ? undefined : useThread; },
     primary: () => <If when={props.thread.archived || environmentOf(props.thread.envId)?.sourceControlWrite === false} else={
       <If when={action.state() === "verify" || action.state() === "changed"} else={
@@ -457,14 +429,14 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
         }>
           <MergeSplit split tooltip={targetTip()}>
             <View onTouchStart={(event) => {
-              if (!armed("primary")) return;
+              if (!armed()) return;
               noteInput();
               event.stopPropagation();
             }}>
               <Button variant="solid" icon="merged" label={action.state() === "busy" ? t("review.merging") : mergeText()}
                 labels={[t("pr.mergeStack"), confirmText(), t("review.merging"), ...methods().map((method) => mergeLabel[method]())]}
                 testID="pr-merge" busy={action.state() === "busy"} disabled={!mergeTarget() || action.state() === "busy"}
-                onPress={() => merge("primary")} />
+                onPress={merge} />
             </View>
             <MergeMethodMenu methods={methods()} value={selected()} disabled={!enabled()} choose={chooseMethod} />
           </MergeSplit>
@@ -475,24 +447,16 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
         disabled={!isOnline(props.thread.envId) || detail.refreshing()} busy={detail.refreshing()} onPress={() => refresh()} />
       </If>
     }><If when={panel()?.state === "open"}><BlockedMerge panel={panel()} method={selected()} readOnly /></If></If>,
-    linkMenu: () => (
-      <If when={linked()}>
-        <MenuItem label={t("pr.unlink")} disabled={!canManageLinks(props.thread) || unlink.busy()}
-          onSelect={() => void unlink()} />
-      </If>
-    ),
-    closingMenu: () => (
-      <If when={props.context === "thread"}>
-        <MenuSeparator />
-        <If when={daemonWaits() && canMerge()}>
-          <MenuItem label={waitLabel(panel())} testID="pr-merge-when-ready" disabled={!enabled()} onSelect={wait} />
+    changeItems: () => {
+      const [watches, waits] = untracked(() => [props.context === "thread" && linked(), props.context === "thread" && daemonWaits() && canMerge()]);
+      return <>
+        <If when={watches}><WatchItem thread={props.thread} pr={props.pr} closed={(panel()?.state ?? props.pr.state) !== "open"} /></If>
+        <If when={waits}>
+          <MenuItem icon="zap" label={waitLabel(panel())} testID="pr-merge-when-ready" disabled={!enabled()} onSelect={wait} />
         </If>
-        <If when={linked()}><PullRequestWatchItem thread={props.thread} pr={props.pr} closed={(panel()?.state ?? props.pr.state) !== "open"} /></If>
-        <MenuItem label={t("forge.viewAllPullRequests")} testID="pr-view-all"
-          onSelect={() => openForgePage("pullRequests")} />
-        <MenuItem label={t("pr.manage")} testID="pr-panel-manage" onSelect={() => showPullRequests(props.thread)} />
-      </If>
-    ),
+      </>;
+    },
+    linkItem: () => <If when={untracked(linked)}><UnlinkItem thread={props.thread} link={props.pr} /></If>,
     stack: () => (
       <>
       <If when={!stackData.loading() && (stackData.error() || stackData()?.error || stack()?.fresh === false)}>

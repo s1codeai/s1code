@@ -1,4 +1,4 @@
-import { horizontalSizeClass, signal, windowSize, type Bounds, type Signal } from "nsh";
+import { computed, horizontalSizeClass, signal, windowSize, type Bounds, type Signal } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { chatColumn } from "./appearance";
 
@@ -14,7 +14,7 @@ export const panelWidth = (size: PanelSize) => hoverWidth(panelWidths[size]);
 export const menuWidths = { min: 160, max: panelWidths.large };
 
 export const isNarrow = () => horizontalSizeClass() === "compact";
-export const isWide = () => windowSize().width >= 900;
+export const isWide = computed(() => windowSize().width >= 900);
 export const isCompact = () => !isNarrow() && !isWide();
 
 export const settingsColumnWidth = 760;

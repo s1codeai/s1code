@@ -3301,6 +3301,10 @@ impl Client {
         crate::assets::action(input, action).await
     }
 
+    pub async fn asset_path(input: AssetInput) -> Option<String> {
+        crate::assets::path(input).await
+    }
+
     pub fn recent_file(key: String) -> Option<FileTextView> {
         reads::file(key)
     }

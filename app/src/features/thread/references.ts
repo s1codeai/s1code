@@ -4,7 +4,8 @@ import { projectOf, agentOf, threadOf } from "../../store/session";
 import { modelFamilyName, modelOf } from "../../store/models";
 import type { PullRequestState, ThreadRef, ThreadView } from "../../store/types";
 import type { MentionHint, MentionState } from "../../ui/Mention";
-import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
+import type { ForgeThing } from "../forge/LinkItems";
+import { issueFromUrl, pullRequestFromUrl, sameLink } from "../forge/targets";
 import { agentName, workspaceName } from "../../shared/names";
 
 export function modelReference(agentId: string, modelId: string, envId: string): { label: string; agentKind: string; hint: MentionHint } | undefined {
@@ -32,8 +33,6 @@ export function fileHint(path: string, line?: number): MentionHint {
   };
 }
 
-const sameLink = (a: string, b: string) => a.replace(/\/+$/, "").toLowerCase() === b.replace(/\/+$/, "").toLowerCase();
-
 const stateLabels: Record<MentionState, () => string> = {
   open: () => t("pr.open"),
   draft: () => t("pr.draft"),
@@ -45,16 +44,18 @@ function mentionState(state: PullRequestState, draft: boolean): MentionState {
   return state === "open" && draft ? "draft" : state;
 }
 
-export function forgeReference(url: string, thread: ThreadView | undefined): { kind: "pullRequest" | "issue"; hint: MentionHint; state?: MentionState } | undefined {
+export function forgeReference(url: string, thread: ThreadView | undefined): ForgeThing & { hint: MentionHint; state?: MentionState } | undefined {
   const pull = pullRequestFromUrl(url);
   const reference = pull ?? issueFromUrl(url);
   if (!reference) return undefined;
   const key = `${reference.repository}#${reference.number}`;
+  const place = { url, number: t("pr.number", { number: reference.number }) };
   if (pull) {
     const linked = thread?.pullRequests.find((pr) => sameLink(pr.url, url));
     const state = linked?.state ? mentionState(linked.state, linked.isDraft) : undefined;
     const detail = state ? stateLabels[state]() : t("link.openPullRequest");
     return {
+      ...place,
       kind: "pullRequest",
       state,
       hint: linked?.title ? { label: linked.title, detail: joinParts([key, detail]) } : { label: key, detail },
@@ -62,5 +63,5 @@ export function forgeReference(url: string, thread: ThreadView | undefined): { k
   }
   const issue = thread?.issues.find((entry) => sameLink(entry.url, url));
   const detail = t("link.openIssue");
-  return { kind: "issue", hint: issue?.title ? { label: issue.title, detail: joinParts([key, detail]) } : { label: key, detail } };
+  return { ...place, kind: "issue", hint: issue?.title ? { label: issue.title, detail: joinParts([key, detail]) } : { label: key, detail } };
 }

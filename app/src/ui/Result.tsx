@@ -1,11 +1,13 @@
 import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { copiesPictures } from "../lib/pictures";
 import { nextFrame, pending } from "../lib/timers";
 import { sustained, watch } from "../lib/reactive";
 import { ControlRow } from "./ControlRow";
 import { IconButton } from "./IconButton";
+import { ContextMenu, MenuItem, MenuSeparator } from "./Menu";
 import { Pressable } from "./Pressable";
-import { toolbarFrame } from "./styles";
+import { classes, toolbarFrame } from "./styles";
 import { Txt } from "./Txt";
 import { scrollbarTheme } from "./scrollbar";
 
@@ -22,10 +24,16 @@ export const ResultSource = context<() => string>(() => "");
 export type ResultPosition = (format: ResultFormat, text: () => string, view: ViewRef) => Promise<boolean>;
 export const ResultLocator = context<() => ResultPosition | undefined>(() => undefined);
 
-export type ResultCopier = { copied: () => boolean; copy: (text: string) => void };
+export type ResultCopier = {
+  copied: () => boolean;
+  copy: (text: string) => void;
+  copyImage: (read: () => Promise<string>) => void;
+  fromMenu: { text: (text: string) => void; image: (read: () => Promise<string>) => void };
+};
 export type ResultHost = {
   reading: () => boolean;
   quote?: (quote: ResultQuote) => void;
+  aside?: (quote: ResultQuote) => void;
   open: (reader: Opening) => void;
   copier: () => ResultCopier;
 };
@@ -161,7 +169,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
   );
 }
 
-export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; copier: ResultHost["copier"]; children: JSX.Element }) {
+export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; aside?: ResultHost["aside"]; copier: ResultHost["copier"]; children: JSX.Element }) {
   const reader = signal<Reader | null>(null);
   const clear = () => {
     if (dismiss === clear) dismiss = undefined;
@@ -185,7 +193,9 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
   watch(() => props.scope, clear);
   cleanup(clear);
   return (
-    <ResultContext.Provider value={{ open, reading: () => !!reader(), get quote() { return props.quote; }, copier: props.copier }}>
+    <ResultContext.Provider value={{
+      open, reading: () => !!reader(), get quote() { return props.quote; }, get aside() { return props.aside; }, copier: props.copier,
+    }}>
       {props.children}
       <If when={reader()}>
         {(current) => (
@@ -196,25 +206,131 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
   );
 }
 
-type ActionProps = {
+export type ResultProps = {
   title: string;
   format: ResultFormat;
   testID: string;
   text?: () => string;
   quoteText?: () => string;
   materialize?: () => Promise<string>;
+  image?: () => Promise<string>;
+  copyPath?: () => void;
+  reveal?: { label: string; run: () => void };
   download?: () => void;
   preview?: Preview;
-  children?: JSX.Element;
+  enlarge?: () => void;
+  buttons?: JSX.Element;
+  items?: JSX.Element;
   pinned?: boolean;
   raised?: boolean;
 };
 
-export function ResultActions(props: ActionProps) {
+export const SelectedText = context<(() => string) | null>(null);
+
+export function SelectionArea(props: { class?: string; children: (selected: () => string) => JSX.Element }) {
+  const around = SelectedText();
+  const own = signal("");
+  const selected = around ?? (() => own());
+  return (
+    <View class={classes("w-full", props.class)} selectable onSelectionChange={({ text, dragging }) => own.set(dragging ? "" : text)}>
+      <SelectedText.Provider value={selected}>{untracked(() => props.children(selected))}</SelectedText.Provider>
+    </View>
+  );
+}
+
+function useResult(props: ResultProps) {
   const host = ResultContext();
-  const copier = host?.copier();
   const source = ResultSource();
-  const quote = () => props.quoteText ?? props.text;
+  const text = () => props.quoteText ?? props.text;
+  const quotable = () => !!text() && (props.format === "image" || source().length > 0);
+  return {
+    host,
+    text,
+    image: () => copiesPictures ? props.image : undefined,
+    canQuote: () => !!host?.quote && quotable(),
+    canAside: () => !!host?.aside && quotable(),
+    quoted: (selected?: string): ResultQuote => ({
+      itemId: source(), title: props.title, format: props.format, value: selected || (text()?.() ?? ""), materialize: props.materialize,
+    }),
+    enlarge(trigger?: ViewRef) {
+      const render = props.preview;
+      if (render) host?.open({ title: props.title, testID: `${props.testID}-preview`, render, trigger, image: props.format === "image", download: props.download });
+    },
+  };
+}
+
+export function ResultItems(props: ResultProps & { selected: () => string }) {
+  const { host, image, canQuote, canAside, quoted, enlarge } = useResult(props);
+  const copier = host?.copier();
+  const id = (name: string) => `${props.testID}-menu-${name}`;
+  return (
+    <>
+      <If when={props.format === "image" && (props.enlarge ?? props.preview)}>
+        <MenuItem icon="zoom" label={t("result.enlarge")} testID={id("enlarge")} onSelect={() => (props.enlarge ?? enlarge)()} />
+      </If>
+      <If when={image()}>
+        {(read) => <MenuItem icon="image" label={t("menu.copyImage")} testID={id("copy-image")} onSelect={() => copier?.fromMenu.image(read())} />}
+      </If>
+      <If when={props.copyPath}>
+        {(copy) => <MenuItem icon="copy" label={t("files.copyPath")} testID={id("copy-path")} onSelect={() => copy()()} />}
+      </If>
+      <If when={props.text}>
+        {(text) => <MenuItem icon="copy" label={t("thread.copy")} testID={id("copy")} onSelect={() => copier?.fromMenu.text(props.selected() || text()())} />}
+      </If>
+      {props.items}
+      <If when={props.format === "image"}><MenuSeparator /></If>
+      <If when={canQuote()}>
+        <MenuItem icon="mention" label={t("files.addToChat")} testID={id("quote")} onSelect={() => host?.quote?.(quoted(props.selected()))} />
+      </If>
+      <If when={canAside()}>
+        <MenuItem icon="chat" label={t("context.addToSideChat")} testID={id("aside")} onSelect={() => host?.aside?.(quoted(props.selected()))} />
+      </If>
+      <If when={props.format === "image"}><MenuSeparator /></If>
+      <If when={props.download}>
+        {(download) => <MenuItem icon="download" label={t("files.download")} testID={id("download")} onSelect={() => download()()} />}
+      </If>
+      <If when={props.reveal}>
+        {(reveal) => <MenuItem icon="folder-open" label={reveal().label} testID={id("reveal")} onSelect={() => reveal().run()} />}
+      </If>
+    </>
+  );
+}
+
+export function ResultFrame(props: ResultProps & { class: string; frameID?: string; sticky?: boolean; shown?: boolean; children: JSX.Element }) {
+  const host = ResultContext();
+  const bar = () => (
+    <If when={props.shown !== false}>
+      <If when={props.sticky} else={<ResultActions {...props} />}>
+        <View class="sticky top-0 z-10 h-0 w-full"><ResultActions {...props} /></View>
+      </If>
+    </If>
+  );
+  const frame = () => (
+    <View testID={props.frameID} class={`group relative ${props.class}`}>
+      <If when={props.sticky}>{bar()}</If>
+      {props.children}
+      <If when={!props.sticky}>{bar()}</If>
+    </View>
+  );
+  const around = SelectedText();
+  const inside = (selected: () => string) => () => (around && props.text?.().includes(selected()) === false ? "" : selected());
+  const menu = (selected: () => string) => (
+    <ContextMenu area open={props.shown === false ? false : undefined} trigger={frame()}>
+      <ResultItems {...props} selected={inside(selected)} />
+    </ContextMenu>
+  );
+  return (
+    <If when={host} else={frame()}>
+      <If when={props.format !== "image"} else={menu(() => "")}>
+        <SelectionArea>{menu}</SelectionArea>
+      </If>
+    </If>
+  );
+}
+
+export function ResultActions(props: ResultProps) {
+  const { host, text: quote, image, canQuote, quoted, enlarge } = useResult(props);
+  const copier = host?.copier();
   const focus = framePointer();
   const locate = ResultLocator();
   const located = signal(false);
@@ -232,14 +348,11 @@ export function ResultActions(props: ActionProps) {
       });
     });
   });
-  const canQuote = () => !!host?.quote && !!quote() && (props.format === "image" || source().length > 0);
   let trigger: ViewRef | undefined;
-  const insert = () => host?.quote?.({
-    itemId: source(), title: props.title, format: props.format, value: quote()?.() ?? "", materialize: props.materialize,
-  });
-  const enlarge = () => {
-    const render = props.preview;
-    if (render) host?.open({ title: props.title, testID: `${props.testID}-preview`, render, trigger, image: props.format === "image", download: props.download });
+  const copy = () => {
+    const read = image();
+    if (read) copier?.copyImage(read);
+    else if (props.text) copier?.copy(props.text());
   };
   return (
     <If when={host}>
@@ -259,15 +372,13 @@ export function ResultActions(props: ActionProps) {
         testID={`${props.testID}-actions`}>
         <ControlRow height={24}>
         <If when={canQuote()}>
-          <IconButton icon="reply" label={t("result.quote")}
+          <IconButton icon="mention" label={t("files.addToChat")}
             testID={`${props.testID}-quote`}
-            onPress={insert} />
+            onPress={() => host?.quote?.(quoted())} />
         </If>
-        <If when={props.text}>
-          {(text) => (
-            <IconButton icon={copier?.copied() ? "check" : "copy"} label={copier?.copied() ? t("toast.copied") : t("thread.copy")}
-              testID={`${props.testID}-copy`} onPress={() => copier?.copy(text()())} />
-          )}
+        <If when={image() ?? props.text}>
+          <IconButton icon={copier?.copied() ? "check" : "copy"} label={copyLabel(copier?.copied() === true, !!image())}
+            testID={`${props.testID}-copy`} onPress={copy} />
         </If>
         <If when={props.download}>
           {(download) => <IconButton icon="download" label={t("files.download")}
@@ -275,11 +386,16 @@ export function ResultActions(props: ActionProps) {
         </If>
         <If when={props.preview}>
           <IconButton icon="maximize" label={t("result.enlarge")}
-            testID={`${props.testID}-enlarge`} buttonRef={button => { trigger = button; }} onPress={enlarge} />
+            testID={`${props.testID}-enlarge`} buttonRef={button => { trigger = button; }} onPress={() => enlarge(trigger)} />
         </If>
-        {props.children}
+        {props.buttons}
         </ControlRow>
       </View>
     </If>
   );
+}
+
+function copyLabel(copied: boolean, image: boolean) {
+  if (copied) return t("toast.copied");
+  return image ? t("menu.copyImage") : t("thread.copy");
 }

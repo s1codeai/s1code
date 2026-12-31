@@ -830,6 +830,7 @@ test("a late done receipt leaves another selected chat alone", async ({ page }) 
   await expect(page.getByTestId("conversation")).toContainText("No attachments or file mentions.");
   const sidebar = page.getByTestId("sidebar");
   const previous = sidebar.getByRole("button", { name: title, exact: true });
+  await expect(page.getByTestId("stop")).toHaveCount(0);
   await previous.click({ button: "right" });
   await page.getByTestId("thread-menu-archive").click();
   const finish = await held.promise;

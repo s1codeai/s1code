@@ -1,4 +1,4 @@
-import { computed, signal, View, type JSX } from "nsh";
+import { computed, signal, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { progressiveResource } from "../../lib/snapshot";
 import { task, watch } from "../../lib/reactive";
@@ -12,11 +12,13 @@ import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullReques
 import type { ForgeReactionView, ForgeTargetView, PullRequestActivityView, PullRequestFocus, PullRequestMergeMethod, PullRequestPanelView, ReviewWriteResult,
   RunActionView, SubmitReviewView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
+import type { IconName } from "../../ui/icons";
+import { ChoiceItem, MenuItem, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailState } from "./PullRequestDetail";
-import { BlockedMerge, chooseReviewMergeMethod, confirmMergeText, mergeLabel, MergeMethodMenu, MergeSplit, mergeTargetText, reviewMergeMethod } from "./PullRequestActions";
+import { BlockedMerge, chooseReviewMergeMethod, confirmMergeText, mergeLabel, MergeMethodMenu, MergeSplit, mergeTargetText, reviewMergeMethod, waitLabel } from "./PullRequestActions";
+import { askToClose } from "./askPullRequest";
 import { labelCandidate } from "./ReviewFields";
 import { settleDelay, settleLimit } from "./pullRequestReads";
 import { setRowOverride } from "./listState";
@@ -178,6 +180,10 @@ export function usePullRequestReview(options: {
     const change = preview();
     return change?.kind === "fields" ? change.change[name] ?? panel()?.[name] : panel()?.[name];
   };
+  const maintainersEdit = () => {
+    const change = preview();
+    return (change?.kind === "fields" ? change.change.maintainerCanModify : undefined) ?? permissions()?.maintainerCanModify === true;
+  };
   const metadata = (name: "labels" | "reviewers") => {
     const change = preview();
     return change?.kind === name ? change.values : permissions()?.[name] ?? [];
@@ -289,6 +295,11 @@ export function usePullRequestReview(options: {
     else verifyTimer.after(settleDelay(elapsed), () => detail.refresh());
     return verifyTimer.cancel;
   });
+  const close = async () => {
+    const scope = options.scope();
+    if (!writable() || !canChangeState()) return;
+    if (await askToClose(options.target().number, panel()?.title) && scope === options.scope() && panel()?.state === "open") await mutate("close");
+  };
   const deleteBranch = async () => {
     const target = options.target();
     const branch = panel()?.headBranch;
@@ -335,17 +346,16 @@ export function usePullRequestReview(options: {
     const action = primary();
     return action ? [{ action }] : [];
   };
-  const confirm = reviewConfirmation<{ action: Confirm; control: "primary" | "menu"; version?: string }>(computed(() =>
+  const confirm = reviewConfirmation<{ action: Confirm; version?: string }>(computed(() =>
     JSON.stringify([options.scope(), detail.expectedHeadSha(), method()])));
-  const armed = (action: Confirm, control: "primary" | "menu") =>
-    confirm.value()?.action === action && confirm.value()?.control === control;
-  const trigger = (action: Confirm, control: "primary" | "menu", run: (version?: string) => void) => {
+  const armed = (action: Confirm) => confirm.value()?.action === action;
+  const trigger = (action: Confirm, run: (version?: string) => void) => {
     if (!writable()) return;
-    if (!confirmLabels[action] || armed(action, control)) {
+    if (!confirmLabels[action] || armed(action)) {
       const version = confirm.value()?.version;
       confirm.clear();
       run(version);
-    } else confirm.arm({ action, control, version: panel()?.version ?? undefined }, control === "primary");
+    } else confirm.arm({ action, version: panel()?.version ?? undefined });
   };
   const sendReview = task(async (choice: Verdict, quick?: boolean, sent?: () => void) => {
     if (choice !== "comment" && !canApprove()) return;
@@ -369,8 +379,8 @@ export function usePullRequestReview(options: {
   });
   const busy = () => Boolean(actionPending()) || writing() || mutate.busy() || sendReview.busy() || sendComment.busy();
   const confirmPress = (action: Confirm, run: (version?: string) => void, build: (press: () => void) => JSX.Element) =>
-    <View onTouchStart={(event) => { if (armed(action, "primary")) event.stopPropagation(); }}>
-      {build(() => trigger(action, "primary", run))}
+    <View onTouchStart={(event) => { if (armed(action)) event.stopPropagation(); }}>
+      {build(() => trigger(action, run))}
     </View>;
 
   const primaryControl = (value: NonNullable<ReturnType<typeof primary>>) => {
@@ -379,7 +389,7 @@ export function usePullRequestReview(options: {
     if (value === "approve") {
       const label = () => {
         if (sendReview.busy()) return t("pr.approving");
-        return armed("approve", "primary") ? t("review.confirmApprove") : t("review.approve");
+        return armed("approve") ? t("review.confirmApprove") : t("review.approve");
       };
       return confirmPress("approve", () => void sendReview("approve", true), (press) =>
         <Button label={label()} labels={[t("review.approve"), t("review.confirmApprove"), t("pr.approving")]}
@@ -395,7 +405,7 @@ export function usePullRequestReview(options: {
     const confirming = () => confirmLabels[action]?.(panel()?.baseBranch) ?? idle();
     const label = () => {
       if (actionPending() === action) return busyLabel[action]();
-      return armed(action, "primary") ? confirming() : idle();
+      return armed(action) ? confirming() : idle();
     };
     const tip = () => {
       if (!detail.online?.()) return t("refresh.offline");
@@ -410,7 +420,7 @@ export function usePullRequestReview(options: {
     };
     return <MergeSplit split={action === "merge" && methods().length > 1} tooltip={<If when={tip()}>{(text) => <Tip label={text()} placement="bottom" />}</If>}>
       {confirmPress(action, run, (press) =>
-        <Button selected={armed(action, "primary")} variant={action === "disableAutoMerge" ? "outline" : "solid"}
+        <Button selected={armed(action)} variant={action === "disableAutoMerge" ? "outline" : "solid"}
           icon={action === "merge" ? "merged" : "check"} label={label()}
           labels={[idle(), busyLabel[action](), confirming(),
             ...(action === "merge" ? methods().map((choice) => mergeLabel[choice]()) : [])]}
@@ -422,17 +432,28 @@ export function usePullRequestReview(options: {
       </If>
     </MergeSplit>;
   };
-  const menuActionLabel = (action: Action) => {
-    if (actionPending() === action) return busyLabel[action]();
-    if (armed(action, "menu")) return confirmLabels[action]?.(panel()?.baseBranch) ?? actionLabels[action]();
-    if (action === "disableAutoMerge" && panel()?.inMergeQueue) return t("review.removeFromQueue");
-    return actionLabels[action]();
-  };
-  const actionItem = (action: Action, destructive = false) => <MenuItem
-    label={menuActionLabel(action)} labels={[busyLabel[action](), confirmLabels[action]?.(panel()?.baseBranch) ?? actionLabels[action]()]}
-    disabled={!writable() || busy()} destructive={destructive} testID={`pr-action-${action}`}
-    closeOnSelect={!confirmLabels[action] || armed(action, "menu")}
-    onSelect={() => trigger(action, "menu", () => void mutate(action, action === "merge" || action === "enableAutoMerge" ? method() ?? undefined : undefined))} />;
+  const actionItem = (action: Action, icon: IconName, label = actionLabels[action], asks = false) =>
+    <MenuItem icon={icon} label={label()} asks={asks} destructive={action === "deleteBranch"} disabled={!writable() || busy()} testID={`pr-action-${action}`}
+      onSelect={() => {
+        if (action === "deleteBranch") void deleteBranch();
+        else if (action === "close") void close();
+        else void mutate(action, action === "enableAutoMerge" ? method() ?? undefined : undefined);
+      }} />;
+  const menuActions = () => untracked((): Partial<Record<Action, boolean>> => {
+    const value = panel();
+    const open = allowed() && value?.state === "open";
+    const automatic = value?.permissions?.autoMergeEnabled === true;
+    const changes = canChangeState();
+    return {
+      enableAutoMerge: open && primary() !== "enableAutoMerge" && value.permissions?.canEnableAutoMerge && !value.isDraft && !value.inMergeQueue && !automatic,
+      disableAutoMerge: open && automatic && primary() === "merge",
+      draft: open && changes && !value.isDraft,
+      ready: open && changes && value.isDraft && primary() !== "ready",
+      close: permission() && changes && value?.state === "open",
+      reopen: permission() && changes && value?.state === "closed",
+      deleteBranch: permission() && permissions()?.canDeleteBranch,
+    };
+  });
   const changes = (values: string[], before: string[], apply: (target: ForgeTargetView, head: string, values: string[], add: boolean) => Promise<ReviewWriteResult>) =>
     write(async (target, head) => {
       const removed = before.filter((value) => !values.includes(value));
@@ -457,7 +478,6 @@ export function usePullRequestReview(options: {
       () => write((target, head) => pullRequestSetReaction(target, head, change), "activity")),
     resolve: (change: Parameters<typeof pullRequestSetThreadResolution>[2]) => optimistic({ kind: "resolution", change },
       () => write((target, head) => pullRequestSetThreadResolution(target, head, change), "both")),
-    menuClosed: () => { if (confirm.value()?.control === "menu") confirm.clear(); },
     repair, canRepair,
     hasPrimary: () => feedback() === "unverified" || primaryChoices().length > 0,
     fix(intent: Repair) {
@@ -487,30 +507,23 @@ export function usePullRequestReview(options: {
     },
     overridesAction: () => feedback() === "unverified",
     refreshed: () => { if (feedback() === "unverified") setFeedback(options.scope()); },
-    writeMenu: () => <If when={allowed() && panel()?.state === "open"}>
-      <MenuSeparator />
-      <If when={permissions()?.canEditMaintainers}>
-        <MenuItem label={t("review.maintainerEdits")} checkable checked={permissions()?.maintainerCanModify === true}
-          disabled={!writable()} onSelect={() => void write((target, head) =>
-            pullRequestUpdate(target, head, { maintainerCanModify: permissions()?.maintainerCanModify !== true }))} />
-      </If>
-      <If when={canChangeState() && primary() !== "ready"}>
-        <If when={panel()?.isDraft} else={actionItem("draft")}>{actionItem("ready")}</If>
-      </If>
-      <If when={primary() !== "enableAutoMerge" && panel()?.permissions?.canEnableAutoMerge && !panel()?.isDraft && !panel()?.inMergeQueue && !panel()?.permissions?.autoMergeEnabled}>
-        {actionItem("enableAutoMerge")}
-      </If>
-      <If when={panel()?.permissions?.autoMergeEnabled && primary() === "merge"}>{actionItem("disableAutoMerge")}</If>
-    </If>,
-    closingMenu: () => <If when={permission() && (canChangeState() || permissions()?.canDeleteBranch)}>
-      <MenuSeparator />
-      <If when={canChangeState() && panel()?.state === "open"}>{actionItem("close", true)}</If>
-      <If when={canChangeState() && panel()?.state === "closed"}>{actionItem("reopen")}</If>
-      <If when={permissions()?.canDeleteBranch}>
-        <MenuItem compact label={t("review.deleteBranch")} description={panel()?.headBranch} icon="trash" destructive disabled={!writable() || busy()} testID="pr-action-deleteBranch"
-          onSelect={() => void deleteBranch()} />
-      </If>
-    </If>,
+    changeItems: () => {
+      const shown = menuActions();
+      return <>
+        <If when={shown.enableAutoMerge}>{actionItem("enableAutoMerge", "zap", () => waitLabel(panel()))}</If>
+        <If when={shown.disableAutoMerge}>{actionItem("disableAutoMerge", "zap")}</If>
+        <If when={shown.draft}>{actionItem("draft", "pending")}</If>
+        <If when={shown.ready}>{actionItem("ready", "check-circle")}</If>
+      </>;
+    },
+    endItems: () => {
+      const shown = menuActions();
+      return <>
+        <If when={shown.close}>{actionItem("close", "close", undefined, true)}</If>
+        <If when={shown.reopen}>{actionItem("reopen", "refresh")}</If>
+        <If when={shown.deleteBranch}>{actionItem("deleteBranch", "trash", undefined, true)}</If>
+      </>;
+    },
     people, avatarOf,
     canRequest: () => writable() && permissions()?.canRequestReviewers === true,
     canLabel: () => writable() && permissions()?.canLabel === true,
@@ -531,6 +544,12 @@ export function usePullRequestReview(options: {
     staleDraft: () => draft().lines.some((line) => line.head !== detail.expectedHeadSha()),
     commentState, viewer: () => permissions()?.viewer ?? undefined,
     offline: () => detail.online?.() === false,
+    maintainers: {
+      offered: () => allowed() && panel()?.state === "open" && permissions()?.canEditMaintainers === true,
+      edit: maintainersEdit,
+      toggle: (allow: boolean) => optimistic({ kind: "fields", change: { maintainerCanModify: allow } },
+        () => write((target, head) => pullRequestUpdate(target, head, { maintainerCanModify: allow }))),
+    },
   };
 }
 
@@ -538,10 +557,10 @@ export type PullRequestReview = ReturnType<typeof usePullRequestReview>;
 
 export function ReviewHandoff(props: { ask?: Handoff; canRepair: boolean; onRepair: () => void }) {
   return <If when={props.ask}>
-    <SubMenu label={t("pr.askInChat")} testID="pr-ask-in-chat">
-      <MenuItem label={t("pr.askQuestion")} testID="pr-add-to-chat" onSelect={() => props.ask?.("")} />
-      <MenuItem label={t("pr.explain")} onSelect={() => props.ask?.(t("pr.explainPrompt"))} />
-      <MenuItem label={t("pr.fixFindings")} testID="pr-fix-findings" disabled={!props.canRepair} onSelect={props.onRepair} />
+    <SubMenu icon="chat" label={t("pr.askInChat")} testID="pr-ask-in-chat">
+      <ChoiceItem label={t("pr.askQuestion")} testID="pr-add-to-chat" onSelect={() => props.ask?.("")} />
+      <ChoiceItem label={t("pr.explain")} onSelect={() => props.ask?.(t("pr.explainPrompt"))} />
+      <ChoiceItem label={t("pr.fixFindings")} testID="pr-fix-findings" disabled={!props.canRepair} onSelect={props.onRepair} />
     </SubMenu>
   </If>;
 }

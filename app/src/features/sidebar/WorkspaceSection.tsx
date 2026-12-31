@@ -1,10 +1,8 @@
 import { computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
-import { desktopText } from "../../i18n/locale";
 import { groupBy, toggled } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
 import {
-  agentsIn,
   allThreads,
   allThreadsOf,
   isScratchThread,
@@ -12,10 +10,8 @@ import {
   NO_WORKSPACE,
   scratchProjectIn,
   scratchProjects,
-  settingsIn,
   source,
   workspaces,
-  agentOf,
   environmentOf,
   hasPermission,
   isLive,
@@ -30,10 +26,8 @@ import {
 import { groupMachines, machineName, shortPath } from "../../shared/names";
 import { currentThread, preferredGroupProject } from "../../store/selection";
 import { launchOrigin, unlistedLaunches, type Launch, type LaunchChoice } from "../../store/launches";
-import { saveProjectAutoPull } from "../../store/settings";
 import type { NewDraft } from "../../store/newDrafts";
-import { setProjectAgent } from "../../store/threads";
-import type { ProjectCloneView, ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
+import type { ProjectCloneView, ProjectGroupView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
@@ -41,7 +35,7 @@ import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { HintText, HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
@@ -49,15 +43,14 @@ import { glide, rowMotion, Spinner } from "../../ui/motion";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { openAddProject } from "../newthread/actions";
 import { listedDrafts } from "../newthread/drafts";
-import { copyText, reportAsync, reveal } from "../../shared/feedback";
-import { endRename, isRenaming, startRename } from "../../shared/rename";
-import { openProjectSettings } from "../settings/navigation";
-import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
+import { endRename, isRenaming } from "../../shared/rename";
+import { finishWorkspaceRename, newChat } from "./actions";
 import { DraftRow } from "./DraftRow";
 import { LaunchRow } from "./LaunchRow";
 import { OptionsMenu } from "./OptionsMenu";
 import { MAX_ANIMATED_ROWS, SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { EdgeSlot, RemoteMark, ThreadRow } from "./ThreadRow";
+import { NewItems, WorkspaceMenu } from "./WorkspaceMenu";
 import { childrenByParent, collapsedFolders, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, remoteChildren, rowKey, rowsShown, rowState, sidebarView, sortRoots, workstreamPlace, type ListRow, type PreviewStep, type ThreadPreview } from "./view";
 import { dismissRowCard, forgetRowCard, requestRowCard, rowCardOpen } from "./rowCard";
 import { rowsMayMove } from "./shiftGuard";
@@ -93,91 +86,6 @@ const unsent = computed<Unsent[]>(() => {
 const unsentByPlace = computed(() => groupBy(unsent(), unsentPlace));
 const unsentAt = (place: string | null) => unsentByPlace().get(place) ?? [];
 export const strayUnsent = computed(() => unsentAt(null));
-
-function ProjectAutoPullMenu(props: { project: ProjectView }) {
-  const envSettings = () => settingsIn(props.project.envId);
-  const override = () => envSettings().projectAutoPullOverrides.find(({ projectId }) => projectId === props.project.projectId)?.enabled;
-  const label = (enabled: boolean) => enabled ? t("settings.autoPullOn") : t("settings.autoPullOff");
-  const save = (enabled: boolean | null) => reportAsync(saveProjectAutoPull(props.project.projectId, enabled, props.project.envId));
-  return (
-    <SubMenu icon="pull" label={t("settings.autoPull")} value={label(override() ?? envSettings().defaultAutoPull)} testID="workspace-menu-auto-pull">
-      <MenuItem checkable checked={override() === undefined} label={t("settings.autoPullDefault", { state: label(envSettings().defaultAutoPull) })}
-        disabled={!isOnline(props.project.envId)} onSelect={() => void save(null)} testID="workspace-auto-pull-default" />
-      <MenuItem checkable checked={override() === true} label={t("settings.autoPullOn")}
-        disabled={!isOnline(props.project.envId)} onSelect={() => void save(true)} testID="workspace-auto-pull-on" />
-      <MenuItem checkable checked={override() === false} label={t("settings.autoPullOff")}
-        disabled={!isOnline(props.project.envId)} onSelect={() => void save(false)} testID="workspace-auto-pull-off" />
-    </SubMenu>
-  );
-}
-
-function NewProjectItem(props: { project: ProjectView }) {
-  return (
-    <If when={isOnline(props.project.envId) && canCreateIn(props.project.envId)}>
-      <MenuItem icon="project" label={t("workstream.new")} testID="workspace-menu-new-project"
-        onSelect={() => { setDrawerOpen(false); openNewWorkstream({ envId: props.project.envId, projectId: props.project.projectId }); }} />
-    </If>
-  );
-}
-
-function NewChatItem(props: { project: ProjectView }) {
-  return (
-    <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending" || !hasPermission(props.project.envId, "operate")}
-      onSelect={() => newChat(props.project)} testID="workspace-menu-new" />
-  );
-}
-
-function WorkspaceMenu(props: { project: ProjectView }) {
-  const fallbackAgent = () => agentOf(settingsIn(props.project.envId).defaultAgentId, props.project.envId)?.name ?? "";
-  const online = () => isOnline(props.project.envId);
-  return (
-    <>
-      <NewChatItem project={props.project} />
-      <NewProjectItem project={props.project} />
-      <If when={props.project.envId === LOCAL}>
-        <MenuItem icon="external" label={desktopText("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
-      </If>
-      <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot, "path")} testID="workspace-menu-copy" />
-      <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!online()} onSelect={() => startRename(projectKey(props.project), "row")} testID="workspace-menu-rename" />
-      <SubMenu
-        icon="agent"
-        label={t("settings.workspace.agent")}
-        value={agentOf(props.project.defaultAgentId, props.project.envId)?.name ?? ""}
-        testID="workspace-menu-agent"
-      >
-        <MenuItem
-          checkable
-          checked={!props.project.defaultAgentId}
-          label={fallbackAgent() ? t("settings.workspace.agentDefaultNamed", { agent: fallbackAgent() }) : t("settings.workspace.agentDefault")}
-          disabled={!online()}
-          onSelect={() => reportAsync(setProjectAgent(props.project, ""))}
-        />
-        <Each of={agentsIn(props.project.envId).filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
-          {(agent) => (
-            <MenuItem
-              checkable
-              checked={props.project.defaultAgentId === agent().agentId}
-              label={agent().name}
-              disabled={!online()}
-              onSelect={() => reportAsync(setProjectAgent(props.project, agent().agentId))}
-            />
-          )}
-        </Each>
-      </SubMenu>
-      <ProjectAutoPullMenu project={props.project} />
-      <MenuItem icon="settings" label={t("settings.project.settings")} onSelect={() => openProjectSettings(props.project.envId, props.project.projectId)} testID="workspace-menu-settings" />
-      <MenuSeparator />
-      <MenuItem
-        icon="trash"
-        destructive
-        label={t("settings.workspace.remove")}
-        disabled={!online()}
-        onSelect={() => void removeWorkspace(props.project)}
-        testID="workspace-menu-remove"
-      />
-    </>
-  );
-}
 
 function EmptyRow(props: { label: string; indent?: boolean; testID?: string }) {
   return (
@@ -318,9 +226,8 @@ function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent
 
 function GroupMenu(props: { group: ProjectGroupView }) {
   return (
-    <If when={props.group.members.length > 1} else={<WorkspaceMenu project={props.group.representative} />}>
-      <NewChatItem project={preferredGroupProject(props.group)} />
-      <NewProjectItem project={preferredGroupProject(props.group)} />
+    <If when={props.group.members.length > 1} else={<WorkspaceMenu project={props.group.representative} renameIn="row" />}>
+      <NewItems project={preferredGroupProject(props.group)} />
       <MenuSeparator />
       <Each of={props.group.members} key={projectKey}>
         {(project) => (
@@ -331,7 +238,7 @@ function GroupMenu(props: { group: ProjectGroupView }) {
             value={project().name === props.group.name ? undefined : project().name}
           >
             <MenuNote text={shortPath(project().workspaceRoot)} />
-            <WorkspaceMenu project={project()} />
+            <WorkspaceMenu project={project()} renameIn="row" />
           </SubMenu>
         )}
       </Each>
@@ -350,8 +257,7 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
         onPress={() => newChat(preferred())} testID={`workspace-new-${props.id}`} />
     }>
       <Menu label={label()} align="start" onOpenChange={props.onOpenChange} trigger={<MenuIconTrigger icon="plus" variant="row" tooltip={tip()} testID={`workspace-new-${props.id}`} />}>
-        <NewChatItem project={preferred()} />
-        <NewProjectItem project={preferred()} />
+        <NewItems project={preferred()} />
       </Menu>
     </If>
   );

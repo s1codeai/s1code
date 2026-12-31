@@ -2,6 +2,7 @@ import { computed, keymap, signal, View, type InputRef, type JSX } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { t } from "nsh/i18n";
 import { watch } from "../lib/reactive";
+import { ContextMenu } from "./Menu";
 import { Txt } from "./Txt";
 import { Tip } from "./Tip";
 import { control } from "./control";
@@ -12,6 +13,7 @@ export function BrowserAddress(props: {
   file?: string;
   disabled: boolean;
   machine?: JSX.Element;
+  items: JSX.Element;
   focus: (activate: () => void) => void;
   navigate: (url: string) => void;
 }) {
@@ -55,11 +57,13 @@ export function BrowserAddress(props: {
       <View class={`min-w-0 flex-1 flex-row items-center border border-transparent hover:bg-surface-1 ${control[28].height} ${control[28].corner}`}
         classList={{ "bg-surface-2": focused(), [fieldFocus]: editing() }}>
         <If when={editing()} else={
-          <View role="button" focusable testID="browser-location" class={`h-full min-w-0 flex-1 cursor-text flex-row items-center px-2 ${control[28].corner} ${focusRing}`}
-            accessibilityLabel={shown()} tooltip={<Tip label={shown()} />} onPress={activate}>
-            <Txt tone="2" shrink lines={1}>{parts()?.host ?? ""}</Txt>
-            <If when={parts()?.path}>{(path) => <View class="min-w-0 shrink" classList={{ "ml-2": !!props.file }}><Txt tone="4" lines={1} middle={!!props.file}>{path()}</Txt></View>}</If>
-          </View>
+          <ContextMenu class="h-full min-w-0 flex-1" trigger={
+            <View role="button" focusable testID="browser-location" class={`h-full w-full cursor-text flex-row items-center px-2 ${control[28].corner} ${focusRing}`}
+              accessibilityLabel={shown()} tooltip={<Tip label={shown()} />} onPress={activate}>
+              <Txt tone="2" shrink lines={1}>{parts()?.host ?? ""}</Txt>
+              <If when={parts()?.path}>{(path) => <View class="min-w-0 shrink" classList={{ "ml-2": !!props.file }}><Txt tone="4" lines={1} middle={!!props.file}>{path()}</Txt></View>}</If>
+            </View>
+          }>{props.items}</ContextMenu>
         }>
           <BaseInput ref={(ref) => { input = ref; }} testID="browser-address" value={draft() ?? ""} placeholder={t("browser.address")}
             accessibilityLabel={t("browser.address")} autoFocus selectTextOnFocus autoCapitalize="none" autoComplete="off"

@@ -28,6 +28,7 @@ test("a move can be declined or started again from the thread menu", async ({ pa
     await expect(card).toContainText("Conversation kept here");
     await expect(page.getByTestId("composer-input")).toBeVisible();
     await page.getByTestId("thread-title").click({ button: "right" });
+    await page.getByTestId("thread-menu-move").click();
     await page.getByTestId("thread-menu-handoff").click();
     await expect(page.getByTestId("move-submit")).toBeDisabled();
     await expect(page.getByTestId("move-dialog")).toContainText("Continue this on the build machine");
@@ -186,6 +187,7 @@ test("the user who initiates a move between two paired machines continues on the
     await id("close-workbench").click();
     await expect(id("side-chat")).toHaveCount(0);
     await id("thread-title").click({ button: "right" });
+    await id("thread-menu-move").click();
     await expect(id("thread-menu-handoff")).toBeEnabled();
     await id("thread-menu-handoff").click();
     await linkFromMove(page, source, "Office");
@@ -537,6 +539,7 @@ test("a missing project can be added without losing the move and a different rep
     await id("sidebar").getByRole("button", { name: "Move the checkout", exact: true }).click();
     await expect(id("thread-title")).toHaveAccessibleName("Move the checkout");
     await id("thread-title").click({ button: "right" });
+    await id("thread-menu-move").click();
     await id("thread-menu-handoff").click();
     await linkFromMove(page, target);
     await expect(id("move-submit")).toHaveText("Add workspace and move");

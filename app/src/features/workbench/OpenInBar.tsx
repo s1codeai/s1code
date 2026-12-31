@@ -7,7 +7,7 @@ import type { ThreadView } from "../../store/types";
 import { control, corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuSeparator } from "../../ui/Menu";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { focusRing, rowHover } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
@@ -25,19 +25,19 @@ function OpenInItems(props: { thread: ThreadView }) {
     <>
       <Each of={editors()} key={(editor) => editor.kind}>
         {(editor) => (
-          <MenuItem label={t("details.openIn", { editor: editorLabel(editor().kind) })} checkable checked={editor().kind === preferred()}
+          <ChoiceItem label={t("details.openIn", { editor: editorLabel(editor().kind) })} checked={editor().kind === preferred()}
             testID={`tools-open-${editor().kind}`} onSelect={() => openInEditor(props.thread, editor().kind, undefined, true)} />
         )}
       </Each>
       <If when={hasFileManager(props.thread)}>
-        <MenuItem label={editorLabel("finder")} testID="tools-open-finder" onSelect={() => openInEditor(props.thread, "finder")} />
+        <ChoiceItem label={editorLabel("finder")} testID="tools-open-finder" onSelect={() => openInEditor(props.thread, "finder")} />
       </If>
       <MenuSeparator />
       <If when={availableCheckout(props.thread)}>
-        {(path) => <MenuItem label={t("workspace.copyPath")} testID="tools-copy-path" onSelect={() => copyText(path(), "path")} />}
+        {(path) => <ChoiceItem label={t("workspace.copyPath")} testID="tools-copy-path" onSelect={() => copyText(path(), "path")} />}
       </If>
       <If when={branch()}>
-        {(name) => <MenuItem label={t("details.copyBranch")} testID="tools-copy-branch" onSelect={() => copyText(name(), "branch")} />}
+        {(name) => <ChoiceItem label={t("details.copyBranch")} testID="tools-copy-branch" onSelect={() => copyText(name(), "branch")} />}
       </If>
     </>
   );

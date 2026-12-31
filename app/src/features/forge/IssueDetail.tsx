@@ -1,17 +1,16 @@
-import { computed, keymap, openUrl, signal, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { keptOpen } from "../../lib/kept";
 import { watch } from "../../lib/reactive";
 import { snapshotResource } from "../../lib/snapshot";
-import { copyText } from "../../shared/feedback";
+import { CopyMenu } from "../../shared/CopyMenu";
 import { recentIssue } from "../../store/forge";
 import { isOnline } from "../../store/session";
 import type { ForgeTargetView, IssueCommentsLoad, IssueDetailView, IssueFailure, IssueLoad, IssuePullRequestView, IssueStateView, ThreadView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { Clamp } from "../../ui/Clamp";
-import { Kbd } from "../../ui/Kbd";
 import { Markdown } from "../../ui/Markdown";
-import { Menu, MenuHeader, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuHeader, MenuIconTrigger, MenuSeparator } from "../../ui/Menu";
 import { RefreshButton } from "../../ui/RefreshButton";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { StatusPill, StatusPillTrigger } from "../../ui/StatusPill";
@@ -26,6 +25,7 @@ import { IssueActivity, useIssueActivityFilter } from "./IssueActivity";
 import { IssueCard, type IssueCardSection } from "./IssueCard";
 import { issueStateName, issueStatus } from "./IssueStatus";
 import { useIssueWrites, type IssueWrites } from "./IssueWrites";
+import { bindCopyKeys, issueThing, OpenOnHostItem, thingEntries } from "./LinkItems";
 import { ageOf } from "./PullRequestContent";
 import { usePanelPolling } from "./pullRequestReads";
 import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
@@ -91,7 +91,7 @@ function StatePill(props: { state: IssueStateView; states: IssueStateView[]; wri
       <Menu label={t("issue.changeState")} trigger={<StatusPillTrigger {...pill()} />}>
         <If when={!closed()}><MenuHeader label={t("issue.changeTo")} /></If>
         <Each of={choices()} key={(state) => state.name}>
-          {(state) => <MenuItem icon={issueStatus(state()).icon} label={label(state())} testID={`issue-state-${state().name}`} onSelect={() => void props.writes.setState(state())} />}
+          {(state) => <ChoiceItem icon={issueStatus(state()).icon} label={label(state())} testID={`issue-state-${state().name}`} onSelect={() => void props.writes.setState(state())} />}
         </Each>
       </Menu>
     </If>
@@ -122,7 +122,8 @@ function IssueHeader(props: { title: string; author?: string | null; createdAt?:
 export type IssueSlots = {
   actions?: () => JSX.Element;
   primary?: (detail: IssueDetailView | undefined) => JSX.Element;
-  menu?: () => JSX.Element;
+  startItem?: () => JSX.Element;
+  linkItem?: () => JSX.Element;
 };
 
 export function IssueDetail(props: {
@@ -182,8 +183,8 @@ export function IssueDetail(props: {
   };
   const showSkeleton = delayedSkeleton(() => online() && data.loading() && !detail());
   const number = () => t("pr.number", { number: props.target.number });
-  keymap.bind("mod+shift+c", () => copyText(props.url, "link"));
-  keymap.bind("mod+shift+k", () => copyText(number(), "number"));
+  const thing = () => issueThing({ url: props.url, displayKey: number() });
+  bindCopyKeys(thing);
   const card = () => <If when={detail()}>
     {(value) => <IssueCard detail={value()} writes={writes} bare={wide()} open={isOpen} toggle={toggle} onPullRequest={props.onPullRequest} />}
   </If>;
@@ -223,11 +224,12 @@ export function IssueDetail(props: {
           staleSince={data.staleSince()} onPress={refresh} />
         <Menu label={t("issue.options")} align="end"
           trigger={<MenuIconTrigger icon="more" label={t("issue.options")} testID="issue-panel-options" />}>
-          <MenuItem label={t("pr.openOnGitHub")} onSelect={() => void openUrl(props.url)} />
-          <MenuItem label={t("issue.copyLink")} testID="issue-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
-          <MenuItem label={t("issue.copyNumber")} testID="issue-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />
-          {props.slots.menu?.()}
+          <OpenOnHostItem url={props.url} />
           <HideListItem />
+          {props.slots.startItem?.()}
+          <CopyMenu entries={thingEntries(thing(), true)} />
+          <MenuSeparator />
+          {props.slots.linkItem?.()}
         </Menu>
         {props.slots.primary?.(detail())}
       </DetailBar>

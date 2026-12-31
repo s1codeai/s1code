@@ -1,5 +1,6 @@
 import { Clipboard, signal } from "nsh";
 import { t } from "nsh/i18n";
+import { isPictureData } from "../lib/pictures";
 import { logProblem, logShownFailure, onProblem, problemText, type Problem } from "../lib/problems";
 import { pending } from "../lib/timers";
 import { PreferenceError } from "../lib/persisted";
@@ -56,21 +57,54 @@ export function copyText(text: string, what: CopiedThing | null) {
   });
 }
 
-export type CopyFeedback = { copied: () => boolean; copy: (text: string) => void };
+export type Readable = { text: string; partial?: boolean };
+
+export function copyFrom(read: () => Promise<Readable>, what: CopiedThing) {
+  void read().then(
+    ({ text, partial }) => copyText(text, partial ? "part" : what),
+    () => noticeFailed(() => t("files.readFailed")),
+  );
+}
+
+async function imageProblem(read: () => Promise<string>): Promise<(() => string) | null> {
+  const src = await read().catch(() => null);
+  if (!src) return () => t("files.readFailed");
+  const written = isPictureData(src) && await Clipboard.writeImage(src).then(() => true, () => false);
+  return written ? null : () => t("notice.copyFailed");
+}
+
+export function copyImage(read: () => Promise<string>) {
+  void imageProblem(read).then((problem) => (problem ? noticeFailed(problem) : noticeCopied("image")));
+}
+
+export type CopyFeedback = {
+  copied: () => boolean;
+  copy: (text: string) => void;
+  copyImage: (read: () => Promise<string>) => void;
+  fromMenu: { text: (text: string) => void; image: (read: () => Promise<string>) => void };
+};
 
 export function copyFeedback(): CopyFeedback {
   const copied = signal(false);
   const reset = pending();
+  const shown = () => {
+    copied.set(true);
+    reset.after(COPIED_MS, () => copied.set(false));
+  };
   return {
     copied,
     copy(text) {
       const slot = pressedSlot();
       void writeClipboard(text).then((ok) => {
         if (!ok) return report({ ok: false }, () => t("notice.copyFailed"), slot);
-        copied.set(true);
-        reset.after(COPIED_MS, () => copied.set(false));
+        shown();
       });
     },
+    copyImage(read) {
+      const slot = pressedSlot();
+      void imageProblem(read).then((problem) => (problem ? report({ ok: false }, problem, slot) : shown()));
+    },
+    fromMenu: { text: (text) => copyText(text, "text"), image: copyImage },
   };
 }
 

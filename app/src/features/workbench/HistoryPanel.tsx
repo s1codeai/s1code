@@ -310,7 +310,7 @@ export function HistoryPanel(props: { active: boolean }) {
     if (!commitFiles().has(fileKey(key, item.commit.sha))) loadFiles(key, item);
   }
 
-  function openFile(item: GitHistoryCommitView, path: string) {
+  function openFile(item: GitHistoryCommitView, path?: string) {
     commit.set(item.commit);
     requestDiffScope("commit");
     openWorkbench("changes", path);
@@ -429,7 +429,7 @@ export function HistoryPanel(props: { active: boolean }) {
                     <CommitRow item={item()} lanes={lanes()} head={page().head === item().commit.sha}
                       dirty={page().uncommitted && index() <= headIndex() ? page().uncommitted?.color ?? null : null}
                       chips={chipsOf(item())} keep={narrow() ? 1 : 2} narrow={narrow()} now={now()}
-                      expanded={open()} onPress={() => toggle(item())} />
+                      expanded={open()} onPress={() => toggle(item())} onOpen={() => openFile(item())} />
                     <If when={open()}>
                       <CommitDetail item={item()} lanes={lanes()} chips={chipsOf(item())}
                         files={commitFiles().get(id()) ?? null} failure={fileFailures().get(id()) ?? null}
