@@ -353,6 +353,7 @@ async fn workbench_merge_rechecks_same_head_after_ci_review_and_base_changes() {
         .unwrap();
     assert_eq!(approved.checks_complete, Some(true));
     assert_eq!(approved.checks[0].required, Some(true));
+    assert!(approved.checks[0].started_at.is_some() && approved.checks[0].completed_at.is_some());
     assert_eq!(panel_reasons(&approved), [PullRequestFocus::Ready]);
     let head = approved.head_sha.unwrap();
     let merge = || {
@@ -383,7 +384,17 @@ async fn workbench_merge_rechecks_same_head_after_ci_review_and_base_changes() {
     retargeted["values"]["pull"]["base"]["ref"] = json!("other");
     write(&retargeted);
     assert_eq!(merge().await, Err(Error::Invalid));
+    fixture["values"]["pull"]["created_at"] = json!("2026-07-01T00:00:00Z");
     write(&fixture);
+    let restarted = forge
+        .pull_request_panel(&repo, number, PullRequestPanelTab::Checks, None)
+        .await
+        .unwrap();
+    assert_ne!(
+        restarted.checks[0].started_at,
+        approved.checks[0].started_at
+    );
+    assert_eq!(restarted.version, approved.version);
     assert_eq!(merge().await.unwrap().state, PullRequestState::Merged);
 }
 

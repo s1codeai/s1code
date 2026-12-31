@@ -1,14 +1,13 @@
 import { signal, token, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { watch } from "../lib/reactive";
+import { keptOpen } from "../lib/kept";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { glide, turn } from "./motion";
 
 export function Clamp(props: { limit: number; slack?: number; identity: string; testID: string; children: JSX.Element }) {
   const natural = signal(0);
-  const open = signal(false);
-  watch(() => props.identity, () => open.set(false));
+  const open = keptOpen(() => `${props.testID} ${props.identity}`);
   const long = () => natural() > props.limit + (props.slack ?? 80);
   const clipped = () => long() && !open();
   const flow = glide(open, () => props.identity, 180);

@@ -8,7 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { MicroButton } from "../../ui/IconButton";
 import { Chevron, Pop, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { cardFrame, cardRow } from "../../ui/styles";
+import { cardFrame, cardRow, cardRowFlush } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { CandidatePicker, LabelDot, usePicking, type LoadCandidates } from "./ReviewFields";
 
@@ -19,7 +19,7 @@ export function CardRow(props: {
   return (
     <View testID={props.testID} ref={props.rowRef}>
       <If when={!props.first}><View class="h-px bg-line-1" classList={{ "mx-3": !props.bare }} /></If>
-      <ControlRow height={24} fit="grow" class={`group ${cardRow}`}>
+      <ControlRow height={24} fit="grow" class={`group ${cardRow} ${props.bare ? cardRowFlush : ""}`}>
         <Pressable shape={props.onPress ? "cardFill" : "cardText"} label={props.label} expanded={props.open} disabled={!props.onPress} keepDisabledOpacity
           testID={`${props.testID}-toggle`} onPress={() => props.onPress?.()}>
           <View class="min-w-0 flex-1 flex-row items-center gap-3">
@@ -39,8 +39,8 @@ export function CardRow(props: {
         <If when={props.tail}><View class="shrink-0 flex-row items-center gap-1 pr-1">{props.tail}</View></If>
       </ControlRow>
       <If when={props.open !== undefined}>
-        <Reveal open={props.open === true} animate content={
-          <View class="pb-2" classList={{ "pl-10 pr-2": !props.bare }}>{props.children}</View>
+        <Reveal open={props.open === true} animate class={props.bare ? "-mx-2" : ""} content={
+          <View class="pb-2" classList={{ "pl-10 pr-2": !props.bare, "px-2": props.bare }}>{props.children}</View>
         } />
       </If>
     </View>

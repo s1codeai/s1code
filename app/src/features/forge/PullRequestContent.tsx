@@ -2,19 +2,22 @@ import { computed, openUrl, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration } from "../../i18n/format";
 import type { PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
+import { sidebarNow } from "../sidebar/view";
 import { failingCheck } from "./handoff";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
+import { isNarrow } from "../../ui/layout";
+import { Elapsed } from "../../ui/Elapsed";
 import { ListItem } from "../../ui/ListItem";
 import { Icon } from "../../ui/Icon";
-import { Swap } from "../../ui/motion";
+import { Spinner, Swap } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 
 export function ageOf(value?: string | null, style: "long" | "ago" = "long") {
   const at = value ? Date.parse(value) : NaN;
-  return Number.isFinite(at) ? formatAge(at, Date.now(), style) : "";
+  return Number.isFinite(at) ? formatAge(at, sidebarNow(), style) : "";
 }
 
 function openWeb(url: string) {
@@ -79,26 +82,49 @@ export function checksSummary(checks: Check[]) {
   return skipped ? t("forge.checksWithSkipped", { summary: checksHeadline(checks), count: skipped }) : checksHeadline(checks);
 }
 
-export function CheckMark(props: { status: PullRequestCheckStatus; size: 14 | 16 }) {
-  return <Swap value={props.status}>
-    <Icon name={checkAppearance[props.status].icon} size={props.size} tone={checkAppearance[props.status].tone} />
+export function CheckMark(props: { status: PullRequestCheckStatus; size: 14 | 16; expected?: boolean }) {
+  const appearance = () => checkAppearance[props.status];
+  const running = () => props.status === "pending" && !props.expected;
+  return <Swap value={`${props.status}:${running()}`}>
+    <If when={running()} else={<Icon name={appearance().icon} size={props.size} tone={appearance().tone} />}>
+      <Spinner size={props.size} tone="warning" testID="pr-check-running" />
+    </If>
   </Swap>;
 }
 
-export function CheckRow(props: { check: Check; onFix?: (check: Check) => void; duration?: number }) {
-  const state = () => props.check.placeholder ? t("pr.placeholderCheck") : checkLabel[props.check.status]();
-  const detail = () => [state(), props.check.description, requirementLabel(props.check.required)].filter(Boolean).join(", ");
+const timedStatuses: readonly PullRequestCheckStatus[] = ["success", "failure", "cancelled"];
+
+export function checkTime(check: Check): { since?: number; took?: number } {
+  const start = Date.parse(check.startedAt ?? "");
+  if (check.status === "pending") return Number.isFinite(start) ? { since: start } : {};
+  const took = Date.parse(check.completedAt ?? "") - start;
+  return timedStatuses.includes(check.status) && took > 0 ? { took } : {};
+}
+
+function CheckNote(props: { check: Check }) {
+  const time = () => checkTime(props.check);
+  const text = () => {
+    const { took } = time();
+    if (took !== undefined) return formatDuration(took);
+    return props.check.status === "failure" || props.check.status === "success" ? "" : checkState(props.check);
+  };
+  return <If when={time().since} else={<Txt size="small" tone="3" tabular>{text()}</Txt>}>
+    {(since) => <Elapsed since={since()} testID="pr-check-elapsed" />}
+  </If>;
+}
+
+const checkState = (check: Check) => check.placeholder ? t("pr.placeholderCheck") : checkLabel[check.status]();
+const checkDetail = (check: Check) => [checkState(check), check.description, requirementLabel(check.required)].filter(Boolean).join(", ");
+
+export function CheckRow(props: { check: Check; onFix?: (check: Check) => void }) {
   const fix = () => failingCheck(props.check) && props.onFix;
   const actionable = computed(() => Boolean(fix() || props.check.url));
-  const rest = () => {
-    if (props.duration !== undefined) return formatDuration(props.duration);
-    return props.check.status === "failure" || props.check.status === "success" ? "" : state();
-  };
   return <ListItem label={props.check.name} focusable={actionable()}
-    leading={<CheckMark status={props.check.status} size={16} />}
-    tooltip={<Tip label={props.check.name} detail={detail()} />} actionsOverlay
+    leading={<CheckMark status={props.check.status} size={16} expected={props.check.placeholder === true} />}
+    tooltip={<Tip label={props.check.name} detail={checkDetail(props.check)} />} actionsOverlay
+    accessory={<If when={isNarrow()}><CheckNote check={props.check} /></If>}
     trailingLabel={<View class="items-end" classList={{ "min-w-16": !!fix() }}>
-      <Txt size="small" tone="3" tabular>{rest()}</Txt>
+      <CheckNote check={props.check} />
     </View>}
     actions={actionable() ? <>
       <If when={fix()}>
@@ -114,25 +140,12 @@ export function CheckRows(props: { panel: PullRequestPanelView; onFixCheck?: (ch
   return <>
     <If when={props.panel.checksComplete !== true}><Txt tone="warning" size="small">{t("pr.checksIncomplete")}</Txt></If>
     <If when={props.panel.checksComplete && !props.panel.checks.length}><Txt tone="3" size="small">{t("pr.noChecks")}</Txt></If>
-    <VirtualRows each={sortedChecks(props.panel.checks)} keyExtractor={checkKey} estimatedItemSize={26} contentClass="gap-1">
-      {(check) => <CompactCheck check={check()} onFix={props.onFixCheck} />}
-    </VirtualRows>
+    <View class="-mx-2">
+      <VirtualRows each={sortedChecks(props.panel.checks)} keyExtractor={checkKey} estimatedItemSize={28}>
+        {(check) => <CheckRow check={check()} onFix={props.onFixCheck} />}
+      </VirtualRows>
+    </View>
   </>;
-}
-
-function CompactCheck(props: { check: Check; onFix?: (check: Check) => void }) {
-  const appearance = () => checkAppearance[props.check.status];
-  const state = () => props.check.placeholder ? t("pr.placeholderCheck") : checkLabel[props.check.status]();
-  const detail = () => [state(), props.check.description, requirementLabel(props.check.required)].filter(Boolean).join(", ");
-  return <View class="min-h-6 min-w-0 flex-row items-center gap-1.5" tooltip={<Tip label={props.check.name} detail={detail()} />}>
-    <Icon name={appearance().icon} size={14} tone={appearance().tone} />
-    <Txt size="small" grow shrink lines={1}>{props.check.name}</Txt>
-    <Txt size="small" tone={appearance().tone}>{state()}</Txt>
-    <If when={failingCheck(props.check) && props.onFix}>
-      <Button size="small" icon="tool" testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
-    </If>
-    <If when={props.check.url}>{(url) => <Button size="small" label={t("forge.checkDetails")} onPress={() => openWeb(url())} />}</If>
-  </View>;
 }
 
 const reviewLabels: Partial<Record<string, () => string>> = {

@@ -1,9 +1,15 @@
 import { expect, test } from "nsh/test";
 import type { PullRequestPanelView } from "../../store/types";
-import { awaitsChecks, checkDelay, settleDelay } from "./pullRequestReads";
+import { awaitsChecks, checkDelay, readDelay, settleDelay } from "./pullRequestReads";
 
 test("running checks are read less often the longer they take", () => {
   expect([0, 59_999, 60_000, 299_999, 300_000, 3_600_000].map(checkDelay)).toEqual([15_000, 15_000, 30_000, 30_000, 60_000, 60_000]);
+});
+
+test("a window beside another app reads running checks once a minute, a settled pull request every five", () => {
+  expect(readDelay({ waiting: true, focused: true, waited: 0 })).toBe(15_000);
+  expect(readDelay({ waiting: true, focused: false, waited: 0 })).toBe(60_000);
+  expect(readDelay({ waiting: false, focused: true, waited: 0 })).toBe(300_000);
 });
 
 test("a finished action is confirmed with four reads at most", () => {

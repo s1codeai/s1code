@@ -1,13 +1,12 @@
 import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { UpdatedStrip } from "../updates/Updated";
-import { cleanup, lifecycle, signal, View, Scroll } from "nsh";
+import { cleanup, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
 import { composedKey, currentThread, forgePage } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { noteInput } from "../../lib/input";
 import { watch } from "../../lib/reactive";
-import { pending } from "../../lib/timers";
 import { ControlRow } from "../../ui/ControlRow";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
@@ -24,7 +23,7 @@ import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
 import { SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, rowKey, sidebarNow, sortThreads, workstreamPlace } from "./view";
+import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, rowKey, sortThreads, workstreamPlace } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { rowMotion } from "../../ui/motion";
 import { ChatsSection, ProjectSection, strayUnsent, UnsentRow, WorkspaceSection } from "./WorkspaceSection";
@@ -63,14 +62,6 @@ const LIST_FADE = 40;
 export function Sidebar() {
   const edges = scrollEdges("vertical", LIST_FADE);
   const sink = doneSink();
-  const clock = pending();
-  const tick = () => sidebarNow.set(Date.now());
-  watch(lifecycle, (phase) => {
-    if (phase === "background") return;
-    tick();
-    clock.every(15_000, tick);
-    return clock.cancel;
-  });
   cleanup(() => setListOrigin(null));
   watch(currentThread, (current) => {
     if (current) markSeen(current);

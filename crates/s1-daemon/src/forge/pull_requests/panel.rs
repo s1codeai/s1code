@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use super::activity::{Events, Request, Suite};
 use super::{
     ActivityCursor, Error, Forge, GraphQlRequest, Nodes, Priority, Repository, check_counts,
-    conversation,
+    conversation, untimed,
 };
 use crate::forge::issues::Connection;
 
@@ -149,7 +149,7 @@ impl Forge {
             detail.node.is_in_merge_queue,
             can_mark_ready,
             &detail.merge_methods,
-            &checks,
+            untimed(&checks),
             complete,
             snapshot.review_decision,
             snapshot.mergeability,

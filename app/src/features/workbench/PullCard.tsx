@@ -5,7 +5,7 @@ import { noteInput } from "../../lib/input";
 import { task, watch } from "../../lib/reactive";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { openPullRequest } from "../../shared/panes";
-import { isDone } from "../../store/session";
+import { isDone, isOnline } from "../../store/session";
 import { pullRequestSubmitReview } from "../../store/forge";
 import type { PullRequestChecksState, PullRequestMergeMethod, PullRequestView, SubmitReviewView, ThreadView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
@@ -13,7 +13,7 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { MenuHeader, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { FoldSwap, Spinner, Swap } from "../../ui/motion";
+import { FoldSwap, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { SplitRow, type SplitCancel } from "../../ui/SplitRow";
@@ -24,6 +24,7 @@ import { claimReviewCancel, reviewConfirmation } from "../forge/confirmation";
 import { failingCheck } from "../forge/handoff";
 import { automaticText, deleteMergedBranch, mergeLabel, mergeStopLabel, waitLabel, writeLabel } from "../forge/PullRequestActions";
 import { CheckMark, checksHeadline, checksState, skippedChecks, sortedChecks } from "../forge/PullRequestContent";
+import { awaitsChecks, usePanelPolling } from "../forge/pullRequestReads";
 import { ReviewInput } from "../forge/ReviewFields";
 import { reviewDraft, submitReviewDraft, updateReviewDraft } from "../forge/reviewDrafts";
 import { runReviewWrite } from "../forge/writes";
@@ -171,7 +172,7 @@ function checksGate(step: PullStep): Gate {
   const state = checksState(panel.checks);
   return {
     id: "checks",
-    lead: <If when={state === "pending"} else={<CheckMark status={state} size={16} />}><Spinner size={16} tone="warning" /></If>,
+    lead: <CheckMark status={state} size={16} />,
     face: state,
     label: checksHeadline(panel.checks),
     note: skipped ? t("pr.skippedChecks", { count: skipped }) : undefined,
@@ -557,6 +558,8 @@ export function PullCard(props: Props) {
   const review = useVerdict(props, step);
   const tidy = useCleanup(props, step);
   cleanup(() => step.decisions.action.forget());
+  usePanelPolling({ enabled: () => isOnline(props.thread.envId) && step.current().state === "open", waiting: () => awaitsChecks(step.panel()),
+    loading: step.loading, read: step.reload });
   const gates = computed<Gate[]>(() => {
     const state = step.current().state;
     if (state === "merged") return tidy.gates();

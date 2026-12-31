@@ -132,6 +132,7 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
   };
   return {
     panel, current, focus, closed, failing, problem, kind, guess, loaded: () => settledRead() || problem() !== undefined, busy, tip, disabled, writable, mine, repair, decisions,
+    loading: data.loading,
     reload: () => data.refetch(),
     handed: () => handed.value() === true,
     armed: () => decisions.armed("primary"),

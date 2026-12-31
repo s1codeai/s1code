@@ -24,6 +24,7 @@ export const headingFill = `-ml-2 h-7 min-w-0 shrink flex-row items-center gap-1
 export const cardFrame = `border border-line-1 bg-surface-1 ${corner.card}`;
 export const insetCard = `border border-line-1 bg-raised ${corner.box}`;
 export const cardRow = "h-9.5 min-w-0 flex-row items-center gap-1 px-[3px]";
+export const cardRowFlush = "-mx-[11px]";
 export const pressScale = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:scale-100";
 export const linkCursor = "cursor-pointer";
 export const sheetPress = "active:bg-surface-2";

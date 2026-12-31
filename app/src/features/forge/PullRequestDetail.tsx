@@ -1,5 +1,6 @@
 import { computed, keymap, openUrl, resource, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { keptOpen } from "../../lib/kept";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { copyText } from "../../shared/feedback";
@@ -34,7 +35,7 @@ import { PullRequestHeader } from "./PullRequestHeader";
 import { awaitsChecks, useChangeSignal, usePanelPolling, usePullRequestRead } from "./pullRequestReads";
 import { ReviewHandoff, usePullRequestReview, type Ask, type PullRequestReview } from "./PullRequestReview";
 import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
-import { chatRoom, DetailBar, DetailScroll, HideListItem, roomFor } from "./DetailLayout";
+import { chatRoom, DetailBar, DetailChrome, DetailScroll, foldFor, HideListItem, roomFor } from "./DetailLayout";
 import { CommentBox, ReviewSubmit } from "./ReviewCompose";
 import { ReviewEdit, ReviewReactions } from "./ReviewFields";
 import { ReviewSection } from "./ReviewSection";
@@ -212,8 +213,11 @@ function usePullRequestState(props: DetailProps, hooks: { stack: () => void; act
     again.set(false);
     data.refetch();
   });
-  usePanelPolling({ waiting: () => online() && awaitsChecks(panel()), loading: data.loading, read: () => refresh() });
-  useChangeSignal(panel, identity, () => { if (!hooks.activity?.loading()) hooks.activity?.refetch(); });
+  usePanelPolling({ enabled: () => online() && panel()?.state === "open", waiting: () => awaitsChecks(panel()), loading: data.loading, read: () => refresh() });
+  useChangeSignal(panel, identity, () => {
+    if (!hooks.activity?.loading()) hooks.activity?.refetch();
+    props.onChanged?.();
+  });
   const loadNewHead = () => {
     const latest = panel()?.headSha;
     if (latest && latest !== pinned()) {
@@ -240,8 +244,12 @@ export function PullRequestDetail(props: DetailProps) {
   const view = computed<DetailView>(() => sectionOf(props.scopeKey) === "changes" ? "changes" : "summary");
   const opened = computed<boolean>((before: boolean | undefined) => before || view() === "changes");
   const width = signal(0);
-  const wide = () => roomFor(width()).wide;
-  const tight = () => roomFor(width()).tight;
+  const height = signal(0);
+  const chrome = DetailChrome();
+  const room = () => roomFor(width(), chrome?.led);
+  const wide = () => room().wide;
+  const tight = () => room().tight;
+  const full = () => room().full;
   const jump = signal<GuideJump | undefined>(undefined);
   const openCode = (location: GuideJump) => {
     jump.set(location);
@@ -281,31 +289,20 @@ export function PullRequestDetail(props: DetailProps) {
     if (!online()) return t("pr.offline");
     return failure ? failureMessage(failure, props.target) : t("pr.loadFailed");
   };
-  const durations = computed(() => {
-    const events = review.activityValue()?.checkEvents.filter((event) => !event.headSha || event.headSha === panel()?.headSha) ?? [];
-    const starts = new Map(events.filter((event) => event.status === "pending").map((event) => [event.id, Date.parse(event.at)]));
-    const spans = new Map<string, number>();
-    for (const event of events) {
-      const start = starts.get(event.id);
-      const end = Date.parse(event.at);
-      if (event.status !== "pending" && start !== undefined && end >= start) {
-        spans.set(event.id, end - start);
-        spans.set(event.name, end - start);
-      }
-    }
-    return spans;
-  });
-
   type Section = CardSection | "description" | "guide" | "activity" | "stack";
-  const choices = signal<Partial<Record<Section, boolean>>>({});
   const requested = () => sectionOf(props.scopeKey);
   const openByDefault: Record<Section, () => boolean> = {
     checks: wide, reviews: wide, labels: wide,
     description: () => true, activity: () => true, stack: () => true, guide: () => writer.guide() !== undefined && writer.guide() !== null,
   };
-  const isOpen = (section: Section) => choices()[section] ?? openByDefault[section]();
-  const setOpen = (section: Section, open: boolean) => choices.update((saved) => ({ ...saved, [section]: open }));
-  const toggle = (section: Section) => setOpen(section, !isOpen(section));
+  const kept = (section: Section) => keptOpen(() => `${props.scopeKey} ${section}`, openByDefault[section]);
+  const opens: Record<Section, ReturnType<typeof keptOpen>> = {
+    checks: kept("checks"), reviews: kept("reviews"), labels: kept("labels"), description: kept("description"),
+    guide: kept("guide"), activity: kept("activity"), stack: kept("stack"),
+  };
+  const isOpen = (section: Section) => opens[section]();
+  const setOpen = (section: Section, open: boolean) => opens[section].set(open);
+  const toggle = (section: Section) => opens[section].update((open) => !open);
   const places: Partial<Record<Section, ViewRef>> = {};
   const targets: Partial<Record<ReturnType<typeof sectionOf>, Section>> = { checks: "checks", reviews: "reviews", commits: "activity", guide: "guide" };
   const settle = pending();
@@ -344,7 +341,7 @@ export function PullRequestDetail(props: DetailProps) {
   );
   const tightPrimary = () => tight() && Boolean(panel()) && (legacy() || review.hasPrimary());
   const card = () => <If when={panel()}>
-    {(value) => <PullRequestCard panel={value()} review={review} labels={labels()} durations={durations()} bare={wide()} notes={!wide() && !tight()}
+    {(value) => <PullRequestCard panel={value()} review={review} labels={labels()} bare={wide()} notes={!wide() && !tight()}
       open={isOpen} toggle={toggle} rowRef={(section, row) => { places[section] = row; }} />}
   </If>;
   const sections = () => <>
@@ -358,7 +355,7 @@ export function PullRequestDetail(props: DetailProps) {
         allowed={review.writable() && value().permissions?.canEdit === true} save={(next) => review.update({ body: next })}>
         <View class="group relative gap-1">
           <If when={body()} else={<Txt tone="3" size="small">{t("pr.noDescription")}</Txt>}>
-            {(text) => <Clamp limit={280} testID="pr-read-more" identity={props.url}><Markdown size="small" text={text()} onLinkPress={openWebLink} testID="pr-description" /></Clamp>}
+            {(text) => <Clamp {...foldFor(height())} testID="pr-read-more" identity={props.url}><Markdown size="small" text={text()} onLinkPress={openWebLink} testID="pr-description" /></Clamp>}
           </If>
           <If when={review.activityValue()}>
             {(current) => <ReviewReactions values={current().reactions} allowed={review.writable()}
@@ -393,7 +390,7 @@ export function PullRequestDetail(props: DetailProps) {
     </If>
   </>;
   return (
-    <View class="@container relative min-h-0 min-w-0 flex-1" testID="pr-panel" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View class="@container relative min-h-0 min-w-0 flex-1" testID="pr-panel" onLayout={({ bounds }) => { width.set(bounds.size.width); height.set(bounds.size.height); }}>
       <DetailBar joined={view() === "changes" && tightPrimary()}>
         <PageTabs<DetailView> variant="pill" label={t("nav.review")} value={view()} onChange={choose}
           options={views.map((choice) => ({ value: choice, label: viewLabel[choice](), testID: `pr-tab-${choice}` }))}
@@ -402,7 +399,7 @@ export function PullRequestDetail(props: DetailProps) {
           </If> }} />
         <View class="min-w-0 flex-1" />
         {props.slots.actions?.(detail)}
-        <If when={!tight()}>{props.slots.checkout?.button()}</If>
+        <If when={full()}>{props.slots.checkout?.button()}</If>
         <View onTouchStart={(event) => event.stopPropagation()}>
           <RefreshButton label={t("pr.refresh")} testID="pr-refresh" offline={!online()}
             refreshing={online() && state.asked()} staleSince={data.staleSince() ?? review.activityStaleSince()}
@@ -415,7 +412,7 @@ export function PullRequestDetail(props: DetailProps) {
           <MenuItem label={t("pr.copyLink")} testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
           <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />
           <MenuItem label={t("forge.copyCheckout")} testID="pr-copy-checkout" onSelect={() => copyText(`gh pr checkout ${props.target.number}`, "command")} />
-          <If when={tight()}>{props.slots.checkout?.menu()}</If>
+          <If when={!full()}>{props.slots.checkout?.menu()}</If>
           <MenuSeparator />
           <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
           <GuideMenuItem writer={writer} onWrite={() => reveal("guide")} />

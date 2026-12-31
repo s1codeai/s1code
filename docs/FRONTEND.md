@@ -9,7 +9,7 @@ What the interface should do and why. Values are in code and mechanical rules in
 3. **One ink.** Text levels, fills and lines are one color at different strengths. Hue has a meaning: amber needs you, green is added, red is removed or failed, blue is a link. A vendor's color only identifies the vendor. Brand color never marks a status.
 4. **Few containers.** Content to read sits in a `well`. Something to act on is a `panel`. Menus and popovers are `floating`. All three are in `app/src/ui/styles.ts`.
 5. **Say it once.** If an icon or a color already shows a state, do not add a word or a row for it. The reason goes into the tooltip and the accessibility label.
-6. **Nothing jumps.** Reserve the space, change values in place and keep old content while refreshing.
+6. **Nothing jumps.** Reserve the space, change values in place, and keep old content and working buttons while refreshing.
 7. **Open first, load later.** A press responds in the same frame. A late reply never reopens, overwrites or takes focus.
 8. **English first.** It is the longer language. Check `zh-CN` after it.
 
@@ -43,7 +43,7 @@ What the interface should do and why. Values are in code and mechanical rules in
 - One send and everything that follows is one turn with one `Worked for` line. Steering messages stay visible after it folds. `/compact` typed by the user is its own turn.
 - The running step's title shimmers. Nothing else moves.
 - A failed command says so only when opened. Judge failure by structured status, never by words in the output.
-- Subagents and task lists are the only rows with an icon, because they matter more than a tool call.
+- Only subagents and task lists have an icon.
 - Only the user's own scrolling stops following the end. Growing content does not.
 - Loading older messages keeps the line being read in place.
 
@@ -76,11 +76,12 @@ The main chat of a project is messages plus one status line, drawn by `app/src/f
 
 ### Workbench and tools
 
-- The tool rail opens summaries. The workbench holds the detail. One switch controls the rail and nothing else closes it.
+- The tool rail opens summaries. The workbench holds the detail.
 - The panel shows one next action, under the row it belongs to: answer an approval, fix a conflict or check, git, merge, clean up.
 - `s1-client-core` decides what can be merged and what comes next. TSX does not.
 - Confirming replaces the button in place, at the same height. Destructive work never runs on a double press.
-- Refreshing is silent and disables nothing.
+- What the user opened stays open through refreshes, recycled rows, tabs and chats (`keptOpen`). Long text folds only when it is longer than the page it sits in.
+- A running check turns and counts up. The time comes from the check itself, not from when it was read.
 
 ## Status
 
@@ -116,7 +117,6 @@ Tokens are in `app/theme.json`, each with a light and a dark value. Features cho
 
 - `fg-1` main, `fg-2` secondary, `fg-3` step verbs and group titles, `fg-4` metadata. `prose` is only for the agent's answer.
 - `warning` waits for you, `success` is done or added, `destructive` is failed or removed, `focus` is running, `fresh` is unread.
-- `material-*` belongs to the model picker, `usage-*` to usage charts, `ansi-*` to terminals.
 
 ### Controls
 
@@ -190,7 +190,6 @@ The NSH website documents unreleased `main`. Read the installed crate.
 - `List` recycles rows. Read row data without a dependency (`heldRow`), or streaming rebuilds the row and restarts its animations.
 - An effect runs again when a dependency changes, even if the derived value did not. Wrap the source in `computed`.
 - Set `bounces` only when the content is longer than the view. macOS bounces it otherwise.
-- A right click outside an open popover only closes it.
 
 ## Checking a change
 

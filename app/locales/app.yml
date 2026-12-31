@@ -12012,10 +12012,6 @@ forge.projectCount:
   en: "%{count} selected"
   zh-CN: "已选 %{count} 项"
 
-forge.checkDetails:
-  en: "Details"
-  zh-CN: "详情"
-
 forge.copyPrNumber:
   en: "Copy PR number"
   zh-CN: "复制 PR 编号"

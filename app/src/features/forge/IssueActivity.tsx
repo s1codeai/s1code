@@ -53,6 +53,12 @@ export function issueRows(comments: IssueCommentView[], events: IssueEventView[]
   return merged;
 }
 
+export function earlier(read: IssueCommentView[], next: IssueCommentView[]): IssueCommentView[] {
+  const start = Math.min(...next.map(({ createdAt }) => Date.parse(createdAt)));
+  const again = new Set(next.map(({ id }) => id));
+  return read.filter((comment) => !again.has(comment.id) && Date.parse(comment.createdAt) <= start);
+}
+
 export function eventLine(items: IssueEventView[]) {
   const [first] = items;
   return first ? eventText[first.kind].text({ actor: first.actor ?? t("pr.unknownAuthor"), detail: joinParts(items.flatMap(({ detail }) => detail ?? [])) }) : "";
@@ -67,16 +73,21 @@ export function IssueActivity(props: {
   const error = signal<IssueFailure | null>(null);
   const read = () => [...(older()?.comments ?? []), ...props.detail.comments];
   const cursor = () => older() ? older()?.nextCursor : props.detail.commentsCursor;
-  watch(() => props.detail.comments, () => {
-    older.set(null);
+  const seed = computed(() => props.detail.comments);
+  let shown = seed();
+  watch(seed, (next) => {
+    const before = shown;
+    shown = next;
+    if (before === next) return;
     error.set(null);
+    older.update((page) => page && props.detail.commentsCursor ? { ...page, comments: earlier([...page.comments, ...before], next) } : null);
   });
   const load = task(async () => {
     const before = cursor();
     if (!before || props.refreshing) return;
-    const seed = props.detail.comments;
+    const asked = seed();
     const page = await props.loadOlder(before).catch(() => null);
-    if (props.detail.comments !== seed || props.refreshing) return;
+    if (seed() !== asked || props.refreshing) return;
     if (!page || page.error) {
       error.set(page?.error ?? "failed");
       return;
