@@ -127,6 +127,26 @@ export async function topmostWorked(transcript: Locator) {
   return rows.nth(tops.indexOf(Math.min(...tops)));
 }
 
+export async function unfoldWorked(transcript: Locator) {
+  const worked = await topmostWorked(transcript);
+  if (await worked.getAttribute("aria-expanded") === "false") await worked.click();
+}
+
+export const arrivedResult = (transcript: Locator, title: string) =>
+  transcript.getByRole("button", { name: new RegExp(`^Delegated results arrived.*${title}`) }).filter({ visible: true });
+
+export async function resultsArrived(transcript: Locator, titles: string[]) {
+  const folded = transcript.locator('[data-testid="worked"][aria-expanded="false"]').filter({ visible: true });
+  const reveal = () => expect.poll(async () => {
+    if (await folded.count()) await folded.last().click();
+    const lines = await Promise.all(titles.map((title) => arrivedResult(transcript, title).count()));
+    return lines.every((count) => count > 0);
+  }, { timeout: 20000 }).toBe(true);
+  await reveal();
+  await expect(transcript.getByTestId("working")).toHaveCount(0, { timeout: 20000 });
+  await reveal();
+}
+
 export async function openSegments(transcript: Locator) {
   const folded = transcript.locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true });
   await expect(folded.first()).toBeVisible();

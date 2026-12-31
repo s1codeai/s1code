@@ -1,13 +1,8 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { hostThatLeaves } from "./outage";
-import { openSegments, scenarioTest as test, topmostWorked } from "./scenarios";
+import { arrivedResult, openSegments, resultsArrived, scenarioTest as test, unfoldWorked } from "./scenarios";
 
 const speak = (page: Page, locale: string) => page.addInitScript((lang) => localStorage.setItem("nsh:dev.s1code.app:locale", lang), locale);
-
-async function unfoldWorked(chat: Locator) {
-  const worked = await topmostWorked(chat);
-  if (await worked.getAttribute("aria-expanded") === "false") await worked.click();
-}
 
 for (const [locale, words] of [
   ["en", { found: "Searched for tools browser screenshot", none: "none found", issue: "Called acme tracker · create issue Parser keeps spaces around the separator",
@@ -70,23 +65,11 @@ test("results that subtasks send back open below their line, also after leaving 
   const host = await hostThatLeaves(page, () => {});
   await startChat("subtask-results", "Wait for both subtasks");
   const chat = page.getByTestId("conversation");
-  const line = (title: string) => chat.getByRole("button", { name: new RegExp(`^Delegated results arrived.*${title}`) }).filter({ visible: true });
-  const finished = line("Review the notes");
-  const failed = line("Check the build");
+  const finished = arrivedResult(chat, "Review the notes");
+  const failed = arrivedResult(chat, "Check the build");
   const results = chat.getByTestId("delegated-result").filter({ visible: true });
-  const settled = async () => {
-    await expect(chat.getByText("Received the delegated task update.", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 20000 });
-    await expect(chat.getByTestId("working")).toHaveCount(0, { timeout: 20000 });
-  };
-  const reveal = async () => {
-    await expect.poll(async () => {
-      const folded = chat.locator('[data-testid="worked"][aria-expanded="false"]').filter({ visible: true });
-      if (await folded.count()) await folded.last().click();
-      return await finished.count() > 0 && await failed.count() > 0;
-    }, { timeout: 20000 }).toBe(true);
-  };
-  await settled();
-  await reveal();
+  const arrived = () => resultsArrived(chat, ["Review the notes", "Check the build"]);
+  await arrived();
   await expect(results).toHaveCount(0);
   await finished.click();
   await expect(finished).toHaveAttribute("aria-expanded", "true");
@@ -118,8 +101,7 @@ test("results that subtasks send back open below their line, also after leaving 
   await expect(build.getByTestId("delegated-result-text")).toContainText("Starting the next request.");
 
   await page.reload();
-  await settled();
-  await reveal();
+  await arrived();
   await finished.click();
   await expect(notes).toContainText("Diagnostics keep the original line number");
   const name = notes.getByTestId("delegated-result-open");
