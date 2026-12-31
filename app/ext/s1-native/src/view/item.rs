@@ -552,6 +552,23 @@ pub(super) fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
     })
 }
 
+fn sent_as(view: &mut ItemView, id: &s1_protocol::ids::ClientMsgId, text: &str) {
+    view.client_msg_id = Some(id.to_string());
+    view.answers_ask = id
+        .answers()
+        .map(|post| s1_protocol::workstream::ask::card_for(post.as_str()).into_string());
+    view.wake = id.is_wake();
+    if view.wake {
+        view.woken_by = s1_protocol::wake::outcomes(text)
+            .map(|outcome| ChatOutcomeView {
+                thread_id: outcome.thread_id.to_owned(),
+                status: outcome.status.map(DelegationStatus::from),
+                text: outcome.text.to_owned(),
+            })
+            .collect();
+    }
+}
+
 fn shared_fields(i: &Item) -> ItemView {
     let mut view = ItemView {
         delivery: None,
@@ -623,22 +640,8 @@ fn shared_fields(i: &Item) -> ItemView {
             });
             view.text.clone_from(text);
             view.attachments = attachments.iter().map(attachment).collect();
-            view.client_msg_id = client_msg_id.as_ref().map(ToString::to_string);
-            view.answers_ask = client_msg_id
-                .as_ref()
-                .and_then(s1_protocol::ids::ClientMsgId::answers)
-                .map(|post| s1_protocol::workstream::ask::card_for(post.as_str()).into_string());
-            view.wake = client_msg_id
-                .as_ref()
-                .is_some_and(s1_protocol::ids::ClientMsgId::is_wake);
-            if view.wake {
-                view.woken_by = s1_protocol::wake::outcomes(text)
-                    .map(|outcome| ChatOutcomeView {
-                        thread_id: outcome.thread_id.to_owned(),
-                        status: outcome.status.map(DelegationStatus::from),
-                        text: outcome.text.to_owned(),
-                    })
-                    .collect();
+            if let Some(id) = client_msg_id {
+                sent_as(&mut view, id, text);
             }
         }
         ItemBody::ContextReset { reason, .. } => view.reset_reason = Some((*reason).into()),

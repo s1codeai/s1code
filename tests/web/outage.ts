@@ -39,3 +39,12 @@ export async function refuse(page: Page, refused: string) {
   });
   return answers;
 }
+
+export async function daemonWithout(page: Page, ability: string, param: string) {
+  const without = (data: string | Buffer) => [ability, param].reduce((text, name) => text.replaceAll(`"${name}":true`, `"${name}":false`), String(data));
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => server.send(without(data)));
+    server.onMessage((data) => route.send(without(data)));
+  });
+}

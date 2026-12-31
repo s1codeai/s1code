@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { afterFirstRun } from "./checkout";
-import { hostThatLeaves, refuse } from "./outage";
+import { daemonWithout, hostThatLeaves, refuse } from "./outage";
 import { askCard, askLine, createProject, messages, removeProjects, tab } from "./projects";
 
 test.beforeEach(({ page }) => afterFirstRun(page));
@@ -267,4 +267,19 @@ test("cards that scrolled away are one press off, the oldest first", async ({ pa
   await chip(page).click();
   await option(decision(page), "Delete it").click();
   await expect(askLine(page, "The old file cache")).toContainText("Delete it");
+});
+
+test("a daemon that keeps no cards leaves the requests above the message box", async ({ page, baseURL }) => {
+  await daemonWithout(page, "projectAsks", "project_asks");
+  await createProject(page, baseURL!, "Performance", "Open in under a second");
+  const approvals = page.getByTestId("approval-dock");
+  await expect(approvals).toContainText("Check the long tables");
+  await approvals.getByTestId("approval-once").click();
+  await expect(approvals).toHaveCount(0);
+  const questions = page.getByTestId("question-dock");
+  await expect(questions).toContainText("The old file cache still takes 1.2 GB");
+  await questions.getByTestId("question-option").filter({ hasText: "Keep it for a month" }).click();
+  await expect(questions).toContainText("Which parser cases should we investigate?");
+  await expect(page.getByTestId(/^ask-(card|line)$/)).toHaveCount(0);
+  await expect(chip(page)).toHaveCount(0);
 });
