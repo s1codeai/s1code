@@ -458,8 +458,7 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
         PostAction::Remove => {
             let id = id()?;
             feed::own(cx.engine, &project, author, &id)?;
-            cx.store().remove_post(&project, &id)?;
-            crate::workstream::folder::publish(cx.engine, &project)?;
+            feed::remove(cx.engine, &project, &id, Actor::Agent)?;
             Ok(PostView {
                 message: Some("Removed."),
                 ..Default::default()

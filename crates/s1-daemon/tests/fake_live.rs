@@ -15,7 +15,7 @@ use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{
     ActionCode, ContextResetReason, DelegationStatus, Item, ItemBody, ItemStatus,
 };
-use s1_protocol::model::{PendingRequestKind, now_ms};
+use s1_protocol::model::{Actor, PendingRequestKind, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::platform::canonicalize;
 use s1_protocol::task::{CompletionDelivery, DelegationMode, InteractionMode};
@@ -1912,7 +1912,7 @@ async fn complete_requests(h: &Harness, threads: usize) {
     loop {
         for (thread, request_id, answers) in requests(store) {
             h.engine
-                .answer_question(&thread, request_id, answers)
+                .answer_question(&thread, request_id, answers, Actor::User)
                 .await
                 .unwrap();
         }

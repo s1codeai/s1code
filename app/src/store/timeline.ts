@@ -17,6 +17,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "secretRequest":
     case "htmlRender":
     case "sentMessage":
+    case "ask":
       return false;
     case "execCommand":
       return previous.exitCode !== next.exitCode;
@@ -26,6 +27,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
       return previous.path !== next.path || previous.newPath !== next.newPath;
     case "userMsg":
       return previous.clientMsgId !== next.clientMsgId || previous.createdAt !== next.createdAt || previous.wake !== next.wake ||
+        previous.answersAsk !== next.answersAsk ||
         previous.movedFrom?.envId !== next.movedFrom?.envId || previous.movedFrom?.threadId !== next.movedFrom?.threadId ||
         previous.movedFrom?.label !== next.movedFrom?.label ||
         previous.text !== next.text || previous.attachments.length !== next.attachments.length;
@@ -42,18 +44,19 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
   }
 }
 
-type IndexedKind = Extract<ItemKind, "question" | "secretRequest" | "plan" | "editDiff">;
+type IndexedKind = Extract<ItemKind, "question" | "secretRequest" | "ask" | "plan" | "editDiff">;
 
 export function itemIndex(lookup: (id: string) => ItemLayout | undefined) {
   const lists = {
     question: signal<string[]>([]),
     secretRequest: signal<string[]>([]),
+    ask: signal<string[]>([]),
     editDiff: signal<string[]>([]),
     plan: signal<string[]>([]),
   };
   const indexed = (kind?: ItemKind): kind is IndexedKind => kind !== undefined && Object.hasOwn(lists, kind);
   const group = (ids: string[]) => {
-    const groups: Record<IndexedKind, string[]> = { question: [], secretRequest: [], editDiff: [], plan: [] };
+    const groups: Record<IndexedKind, string[]> = { question: [], secretRequest: [], ask: [], editDiff: [], plan: [] };
     for (const id of ids) {
       const kind = lookup(id)?.kind;
       if (indexed(kind)) groups[kind].push(id);

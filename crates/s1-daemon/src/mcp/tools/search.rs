@@ -506,7 +506,8 @@ fn message_hits<'a>(
                 | ItemBody::HandoffRequest { .. }
                 | ItemBody::LinkRequest { .. }
                 | ItemBody::SecretRequest { .. }
-                | ItemBody::HtmlRender { .. } => continue,
+                | ItemBody::HtmlRender { .. }
+                | ItemBody::Ask { .. } => continue,
             };
             let folded = fold(&text);
             let Some((quality, offset)) = message_quality(&folded, query, exact, &long) else {

@@ -209,6 +209,7 @@ pub async fn load_turn(env_id: &str, thread_id: String, turn_id: String) -> Acti
     let params = ThreadTurnParams {
         thread_id: ThreadId::from_raw(thread_id),
         turn_id: s1_protocol::ids::TurnId::from_raw(turn_id),
+        project_asks: true,
     };
     match session.request::<ThreadTurn>(&params).await {
         Ok(_) if with_live(env_id, |live| live.generation) != generation => {
@@ -256,6 +257,7 @@ pub async fn load_older(env_id: &str, thread_id: String) -> ActionResult {
         compact_commands: true,
         coalesce_events: false,
         lead_outline: true,
+        project_asks: true,
     };
     match session.request::<Timeline<ThreadHistory>>(&params).await {
         Ok(page) => {

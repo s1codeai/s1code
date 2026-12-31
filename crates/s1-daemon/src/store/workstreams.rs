@@ -257,22 +257,24 @@ fn claim(conn: &Connection, task: DelegatedTask, at: Timestamp) -> StoreResult<D
     })
 }
 
+pub(super) fn root_of(conn: &Connection, thread: &ThreadId) -> StoreResult<Option<ThreadId>> {
+    Ok(conn
+        .prepare_cached(
+            "WITH RECURSIVE above(thread_id, depth) AS (
+                SELECT ?1, 0
+                UNION SELECT t.parent_thread_id, above.depth + 1
+                FROM threads t JOIN above ON t.thread_id = above.thread_id
+                WHERE t.parent_thread_id IS NOT NULL AND above.depth < 32)
+             SELECT w.thread_id FROM workstreams w JOIN above USING(thread_id)
+             ORDER BY above.depth LIMIT 1",
+        )?
+        .query_row([thread.as_str()], |r| r.id(0))
+        .optional()?)
+}
+
 impl Store {
     pub(crate) fn workstream_root(&self, thread: &ThreadId) -> StoreResult<Option<ThreadId>> {
-        Ok(self
-            .conn
-            .locked()
-            .prepare_cached(
-                "WITH RECURSIVE above(thread_id, depth) AS (
-                    SELECT ?1, 0
-                    UNION SELECT t.parent_thread_id, above.depth + 1
-                    FROM threads t JOIN above ON t.thread_id = above.thread_id
-                    WHERE t.parent_thread_id IS NOT NULL AND above.depth < 32)
-                 SELECT w.thread_id FROM workstreams w JOIN above USING(thread_id)
-                 ORDER BY above.depth LIMIT 1",
-            )?
-            .query_row([thread.as_str()], |r| r.id(0))
-            .optional()?)
+        root_of(&self.conn.locked(), thread)
     }
 
     pub(crate) fn workstream_ids(&self) -> StoreResult<Vec<ThreadId>> {

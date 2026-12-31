@@ -6,7 +6,7 @@ import { currentEnvId, currentThread, currentThreadId } from "../store/selection
 import { LOCAL, threadKey, threadOf } from "../store/session";
 import type { ModelSelectionView, PermissionMode, PullRequestView, ThreadIssueView, ThreadRef, ThreadView } from "../store/types";
 import { isNarrow } from "../ui/layout";
-import { showProjectChat, watchedProjectChat } from "./projectPanel";
+import { showAsk, showProjectChat, watchedProjectChat } from "./projectPanel";
 
 type Opening = { kind: "terminal"; terminalId: null; write: (text: string) => void; born?: number };
 
@@ -427,6 +427,7 @@ export function openSideChat(threadId: string, envId: string, parentThreadId?: s
   const project = projectOver(threadId, envId, parentThreadId, parentEnvId);
   if (project) {
     showProjectChat(project, { envId, threadId });
+    showAsk(project, { from: threadId });
     openWorkbenchPane(simplePanes.workstream, threadKey(project));
     return;
   }

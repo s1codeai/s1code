@@ -57,6 +57,17 @@ export function sustained(source: () => boolean, ms: number, since: () => number
   return () => shown();
 }
 
+export function lingering<T>(source: () => T | undefined, ms: number): Accessor<T | undefined> {
+  const shown = signal<T | undefined>(untracked(source));
+  const timer = pending();
+  watch(source, (value) => {
+    timer.cancel();
+    if (value === undefined) timer.after(ms, () => shown.set(undefined));
+    else shown.set(value);
+  });
+  return () => shown();
+}
+
 export function released(covered: () => boolean, delayMs: number): Accessor<boolean> {
   const free = signal(!untracked(covered));
   const timer = pending();

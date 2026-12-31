@@ -40,6 +40,7 @@ impl Runtime {
             omits_steps: false,
         };
         self.emit(ThreadEvent::for_item(item.clone()));
+        self.asks_changed();
         self.secret_cards.insert(item_id, item);
         self.set_status(ThreadStatus::WaitingApproval);
         Ok(())
@@ -104,6 +105,7 @@ impl Runtime {
         {
             tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
         }
+        self.asks_changed();
         self.shared.mcp.secrets.settle(item_id, status);
         self.settle_status();
     }

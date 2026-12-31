@@ -15,6 +15,9 @@ export function chatOf(turnId: string, startedAt: number, stopReason?: TurnView[
     asks: (text: string) => item("userMsg", { text }),
     thinks: () => item("thought"),
     compacts: () => item("generic", { tool: "context_compaction" }),
+    posts: () => item("generic", { tool: "mcp__s1code__project_post" }),
+    wants: (extra: Partial<ItemLayout> = {}) => item("ask", { status: "pending", ...extra }),
+    answers: (card: ItemLayout, text: string) => item("userMsg", { text, answersAsk: card.itemId }),
     sends: (threadId: string) => item("delegation", { childThreadId: threadId, target: threadId }),
     follows: (threadId: string) => item("generic", { childThreadId: threadId, tool: "mcp__s1code__s1_thread_send" }),
     wakes: (...results: [threadId: string, text: string][]) =>

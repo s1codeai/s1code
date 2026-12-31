@@ -80,6 +80,10 @@ impl Store {
             ),
             [at],
         )?;
+        for project in self.workstream_ids()? {
+            let chats = self.project_chats(&project)?;
+            self.refresh_asks(&project, &chats, at)?;
+        }
         Ok(report)
     }
 
@@ -154,7 +158,10 @@ impl Store {
             |item: Item| {
                 (!item.status.is_terminal()
                     && !item.body.answered_by_message()
-                    && !matches!(item.body, ItemBody::HandoffRequest { .. }))
+                    && !matches!(
+                        item.body,
+                        ItemBody::HandoffRequest { .. } | ItemBody::Ask { .. }
+                    ))
                 .then_some(item)
             },
         )

@@ -1,7 +1,9 @@
 use s1_protocol::context::{ContextRecord, named_references, truncate_utf16};
 use s1_protocol::ids::{ClientMsgId, PostId, ThreadId};
 use s1_protocol::item::{ItemBody, SystemCode};
-use s1_protocol::model::{PendingRequestKind, ThreadStatus, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{
+    Actor, PendingRequestKind, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+};
 use s1_protocol::ops::MessageSendParams;
 use s1_protocol::workstream::feed::{
     BODY_CHARS, DETAIL_CHARS, FEED_MOST, FeedNeed, FeedParams, NeedKind, OPTION_CHARS, POST_FILES,
@@ -13,7 +15,7 @@ use s1_protocol::workstream::{WorkstreamChatParams, WorkstreamRefusal};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::folder::{Folder, publish, refused};
-use super::{clock, learn, memory, outside};
+use super::{asks, clock, learn, memory, outside};
 use crate::engine::Engine;
 use crate::store::{NewPost, PostChange, QueuedMessage, StoreResult, StoredPost};
 
@@ -112,8 +114,25 @@ pub(crate) fn add(
         },
         at,
     )?;
-    publish(engine, project)?;
+    changed(engine, project)?;
     Ok(post)
+}
+
+fn changed(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
+    let cards = engine.store().refresh_asks(project, &[], now_ms())?;
+    asks::publish(engine.hub(), project, cards);
+    publish(engine, project)
+}
+
+pub(crate) fn remove(
+    engine: &Engine,
+    project: &ThreadId,
+    post: &PostId,
+    by: Actor,
+) -> StoreResult<()> {
+    let card = engine.store().remove_post(project, post, by, now_ms())?;
+    asks::publish(engine.hub(), project, card);
+    publish(engine, project)
 }
 
 pub(crate) struct Revision {
@@ -157,7 +176,7 @@ pub(crate) fn revise(
         },
         None,
     )?;
-    Ok(publish(engine, project)?)
+    Ok(changed(engine, project)?)
 }
 
 pub(crate) fn own(
@@ -313,11 +332,9 @@ impl Engine {
         params: PostEditParams,
     ) -> Result<WorkstreamFeed, RpcError> {
         let (project, id) = (&params.thread_id, &params.post_id);
+        let _guard = self.reserve_request(id.as_str()).await;
         match params.edit {
-            PostEdit::Remove => {
-                self.store().remove_post(project, id)?;
-                publish(self, project)?;
-            }
+            PostEdit::Remove => remove(self, project, id, Actor::User)?,
             PostEdit::Vote { vote } => learn::vote(self, project, id, vote)?,
             PostEdit::Step { text } => {
                 let post = self.store().post(project, id)?.post;
@@ -341,6 +358,9 @@ impl Engine {
                     RpcError::new(ErrorCode::InvalidParams).with("reason", "text")
                 })?;
                 let post = self.store().post(project, id)?.post;
+                if post.kind == PostKind::Ask && post.answered {
+                    return Err(ErrorCode::AlreadyResolved.into());
+                }
                 self.reply_to_post(project, &post, &text).await?;
                 learn::reconsider(self, project, id)?;
             }
@@ -410,7 +430,11 @@ impl Engine {
         let message = MessageSendParams {
             follow_up: None,
             thread_id: post.thread_id.clone(),
-            client_msg_id: ClientMsgId::new(),
+            client_msg_id: if post.kind == PostKind::Ask {
+                ClientMsgId::answer_to(&post.post_id)
+            } else {
+                ClientMsgId::new()
+            },
             text: format!("> {}\n\n{text}", post.title),
             title_seed: None,
             fresh_context: false,
@@ -421,7 +445,7 @@ impl Engine {
         let at = now_ms();
         self.store()
             .add_reply(project, &post.post_id, text, &clock::day_of(at), at)?;
-        Ok(publish(self, project)?)
+        Ok(changed(self, project)?)
     }
 }
 
@@ -460,5 +484,5 @@ fn heard(
             .add_reply(project, post, text, &clock::day_of(at), at)?;
         learn::reconsider(engine, project, post)?;
     }
-    Ok(publish(engine, project)?)
+    Ok(changed(engine, project)?)
 }

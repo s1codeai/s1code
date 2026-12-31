@@ -7,12 +7,14 @@ import { approvalsFor } from "../../store/session";
 import type { PostView, ThreadView, WorkstreamBookView } from "../../store/types";
 import { seeFeed, showMorePosts } from "../../store/workstreams";
 import { distanceToEnd } from "../thread/reading";
+import { asksInChat } from "./asks";
 import { feedRows, filterPosts, heldPosts, holdPosts, type Held } from "./feed";
 
 const TOP = 24;
 const AHEAD = 600;
 
-const projectWaits = (project: ThreadView) => (project.workstream?.asking.length ?? 0) > 0 || approvalsFor(project.threadId, project.envId).length > 0;
+const projectWaits = (project: ThreadView) =>
+  !asksInChat(project) && ((project.workstream?.asking.length ?? 0) > 0 || approvalsFor(project.threadId, project.envId).length > 0);
 
 export function news(project: ThreadView): string | undefined {
   if (projectWaits(project)) return "bg-warning";

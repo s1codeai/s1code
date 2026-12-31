@@ -74,11 +74,66 @@ function SecretField(props: { input: SecretInputView; labelled: boolean; value: 
   );
 }
 
+export const secretEntries = (card: SecretRequestView, values: Readonly<Record<string, string>>): SecretValueView[] =>
+  card.inputs.map((input) => ({ key: input.key, value: values[input.key] ?? "" }));
+
+export function SecretFields(props: {
+  card: SecretRequestView;
+  values: Readonly<Record<string, string>>;
+  disabled: boolean;
+  error?: string;
+  onEdit: (key: string, value: string) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <>
+      <If when={props.card.reason}>
+        {(reason) => <Txt testID="secret-reason" size="small" tone="2">{reason()}</Txt>}
+      </If>
+      <Each of={props.card.inputs} key={(input) => input.key}>
+        {(input) => (
+          <SecretField
+            input={input()}
+            labelled={props.card.multiple}
+            value={props.values[input().key] ?? ""}
+            disabled={props.disabled}
+            onEdit={(value) => props.onEdit(input().key, value)}
+            onSubmit={props.onSubmit}
+          />
+        )}
+      </Each>
+      <StatusLine status={errorStatus(props.error, { testID: "secret-error" })} multiline />
+    </>
+  );
+}
+
+export function SecretActions(props: { card: SecretRequestView; disabled: boolean; steady?: boolean; busy: boolean; ready: boolean; onSave: () => void; onDecline: () => void }) {
+  return (
+    <>
+      <Button label={t("secret.decline")} disabled={props.disabled} steady={props.steady} onPress={props.onDecline} testID="secret-decline" />
+      <View class="min-w-0 flex-1 flex-row items-center justify-end">
+        <If when={props.card.page}>
+          {(page) => (
+            <Button
+              icon="external"
+              wrap
+              label={t("secret.open", { host: props.card.host ?? page() })}
+              onPress={() => openWebLink(page())}
+              testID="secret-open"
+            />
+          )}
+        </If>
+      </View>
+      <Button variant="solid" label={t("secret.save")} busy={props.busy} disabled={props.disabled || !props.ready} steady={props.steady && props.ready} onPress={props.onSave} testID="secret-save" />
+    </>
+  );
+}
+
 export function SecretDock(props: SecretDockProps) {
   const scope = ThreadScopeContext();
   const values = signal<Record<string, string>>({});
   const error = signal<string>();
-  const entries = computed(() => props.card.inputs.map((input) => ({ key: input.key, value: values()[input.key] ?? "" })));
+  const entries = computed(() => secretEntries(props.card, values()));
   const ready = computed(() => {
     const envId = scope.envId();
     const threadId = scope.threadId();
@@ -96,7 +151,7 @@ export function SecretDock(props: SecretDockProps) {
   const save = () => {
     if (ready()) run(() => props.onSave(entries()));
   };
-  const edit = (key: string) => (value: string) => {
+  const edit = (key: string, value: string) => {
     values.set({ ...values(), [key]: value });
     error.set(undefined);
   };
@@ -110,39 +165,10 @@ export function SecretDock(props: SecretDockProps) {
         </View>
       </View>
       <View class="min-w-0 gap-2 pb-2.5 pl-8.5 pr-3">
-        <If when={props.card.reason}>
-          {(reason) => <Txt testID="secret-reason" size="small" tone="2">{reason()}</Txt>}
-        </If>
-        <Each of={props.card.inputs} key={(input) => input.key}>
-          {(input) => (
-            <SecretField
-              input={input()}
-              labelled={props.card.multiple}
-              value={values()[input().key] ?? ""}
-              disabled={locked()}
-              onEdit={edit(input().key)}
-              onSubmit={save}
-            />
-          )}
-        </Each>
-        <StatusLine status={errorStatus(error(), { testID: "secret-error" })} multiline />
+        <SecretFields card={props.card} values={values()} disabled={locked()} error={error()} onEdit={edit} onSubmit={save} />
       </View>
       <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.75">
-        <Button label={t("secret.decline")} disabled={locked()} onPress={() => run(props.onDecline)} testID="secret-decline" />
-        <View class="min-w-0 flex-1 flex-row items-center justify-end">
-          <If when={props.card.page}>
-            {(page) => (
-              <Button
-                icon="external"
-                wrap
-                label={t("secret.open", { host: props.card.host ?? page() })}
-                onPress={() => openWebLink(page())}
-                testID="secret-open"
-              />
-            )}
-          </If>
-        </View>
-        <Button variant="solid" label={t("secret.save")} busy={answer.busy()} disabled={locked() || !ready()} onPress={save} testID="secret-save" />
+        <SecretActions card={props.card} disabled={locked()} busy={answer.busy()} ready={ready()} onSave={save} onDecline={() => run(props.onDecline)} />
       </View>
     </Frame>
   );

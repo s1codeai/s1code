@@ -45,6 +45,7 @@ pub fn watch(
     });
     READERS.with_borrow_mut(|readers| readers.insert(key.clone(), tx));
     let reader = key.clone();
+    let owner = environment.clone();
     crate::background::run(async move {
         let result = peers::reading::watch(
             host.session,
@@ -57,7 +58,11 @@ pub fn watch(
                     title: page.title.clone(),
                     label: page.label.clone(),
                     status: Some(page.status.into()),
-                    items: page.timeline.items().map(item::item).collect(),
+                    items: page
+                        .timeline
+                        .items()
+                        .map(|shown| item::item(&owner, shown))
+                        .collect(),
                     earlier: page.timeline.has_more_before,
                     error: None,
                 });

@@ -201,6 +201,7 @@ pub struct ThreadState {
     lead: bool,
     queued: Vec<Item>,
     items: HashMap<ItemId, Arc<Item>>,
+    settling: HashMap<ItemId, Arc<Item>>,
     turns: Vec<TurnState>,
     permissions: Vec<PendingPermission>,
     git_progress: VecDeque<GitActionProgressState>,
@@ -358,6 +359,7 @@ impl ThreadState {
     pub fn cached(&self) -> Option<CachedThread> {
         let thread_id = self.thread_id.clone()?;
         let busy = self.running_turn().is_some()
+            || !self.settling.is_empty()
             || !self.permissions.is_empty()
             || !self.queued.is_empty()
             || self.git_progress.iter().any(|action| action.running);
@@ -412,6 +414,7 @@ impl ThreadState {
                 self.hidden = 0;
                 self.windowed = false;
                 self.order = items.iter().map(|i| i.item_id.clone()).collect();
+                self.settling.clear();
                 self.items = items
                     .into_iter()
                     .map(|i| (i.item_id.clone(), Arc::new(i)))
@@ -667,6 +670,7 @@ impl ThreadState {
             None => !turn_ids.contains(id),
         };
         self.items.retain(|_, item| keep(&item.turn_id));
+        self.settling.retain(|_, item| keep(&item.turn_id));
         let items = &self.items;
         self.hidden = self.order[..self.hidden]
             .iter()
@@ -700,6 +704,20 @@ impl ThreadState {
             turns_from: Some(index),
             ..ThreadChange::default()
         }
+    }
+
+    pub(crate) fn settle(&mut self, item: Item) -> Option<ThreadChange> {
+        let id = item.item_id.clone();
+        let known = self.items.get_mut(&id)?;
+        let asked = std::mem::replace(known, Arc::new(item));
+        self.settling.entry(id.clone()).or_insert(asked);
+        Some(ThreadChange::item(&id, false))
+    }
+
+    pub(crate) fn take_back(&mut self, id: &ItemId) -> Option<ThreadChange> {
+        let asked = self.settling.remove(id)?;
+        *self.items.get_mut(id)? = asked;
+        Some(ThreadChange::item(id, false))
     }
 
     fn dequeue(&mut self, id: &ItemId) -> bool {
@@ -743,6 +761,13 @@ impl ThreadState {
                 outbox_freed,
                 ..ThreadChange::default()
             };
+        }
+        if let Some(asked) = self.settling.get_mut(&id) {
+            if !item.status.is_terminal() {
+                *asked = Arc::new(item);
+                return ThreadChange::default();
+            }
+            self.settling.remove(&id);
         }
         let ordinal = item.ordinal;
         let added = self.items.insert(id.clone(), Arc::new(item)).is_none();
