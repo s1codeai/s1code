@@ -48,6 +48,7 @@ impl Runtime {
                 delta,
             } => self.on_text(key, channel, delta),
             DriverEvent::TextDone { key, channel, text } => self.finish_text(key, channel, text),
+            DriverEvent::Phase { key, phase } => self.on_phase(key, phase),
             DriverEvent::Tool {
                 key,
                 status,
@@ -368,8 +369,14 @@ impl Runtime {
                     duration_ms: None,
                 },
             };
+            let mut item = Item::new(turn_id, ItemStatus::Running, body, now_ms());
+            item.phase = self
+                .next_phase
+                .take_if(|(known, _)| key.as_ref() == Some(known))
+                .map(|(_, phase)| phase);
             self.stream = Some(Stream {
-                item: Item::new(turn_id, ItemStatus::Running, body, now_ms()),
+                phase_told: item.phase.is_none(),
+                item,
                 channel,
                 key,
                 started: Instant::now(),
@@ -438,6 +445,56 @@ impl Runtime {
         self.publish_message(item);
     }
 
+    fn on_phase(&mut self, key: String, phase: MessagePhase) {
+        if self.turn.is_none() {
+            return;
+        }
+        let streaming = self
+            .stream
+            .as_mut()
+            .filter(|stream| stream.key.as_ref() == Some(&key));
+        match streaming {
+            Some(stream) if stream.item.phase == Some(phase) => {}
+            Some(stream) => {
+                stream.item.phase = Some(phase);
+                stream.phase_told = false;
+                self.arm(DELTA_FLUSH);
+            }
+            None if self.ended_text.contains_key(&key) => self.place_ended_text(&key, phase),
+            None => self.next_phase = Some((key, phase)),
+        }
+    }
+
+    fn place_ended_text(&mut self, key: &str, phase: MessagePhase) {
+        let Some(item) = self.ended_text.get_mut(key) else {
+            return;
+        };
+        if item.phase == Some(phase) {
+            return;
+        }
+        item.phase = Some(phase);
+        item.updated_at = now_ms();
+        let item = item.clone();
+        self.emit(ThreadEvent::for_item(item));
+    }
+
+    fn set_aside_quiet_notes(&mut self, since: Timestamp) {
+        let mut notes: Vec<_> = self
+            .ended_text
+            .iter()
+            .filter(|(_, item)| {
+                item.created_at >= since
+                    && item.phase.is_none()
+                    && matches!(&item.body, ItemBody::AgentMsg { text } if !substantial(text))
+            })
+            .map(|(key, item)| (item.created_at, key.clone()))
+            .collect();
+        notes.sort();
+        for (_, key) in notes {
+            self.place_ended_text(&key, MessagePhase::Commentary);
+        }
+    }
+
     pub(super) fn publish_message(&mut self, item: Item) {
         if let ItemBody::AgentMsg { text } = &item.body
             && self.mirroring
@@ -449,7 +506,8 @@ impl Runtime {
     }
 
     fn reply_against_quiet(&self) -> Option<Quiet> {
-        let stream = self.stream.as_ref().filter(|_| self.may_stay_quiet)?;
+        let stream = self.stream.as_ref()?;
+        self.may_stay_quiet?;
         let ItemBody::AgentMsg { text } = &stream.item.body else {
             return None;
         };
@@ -468,6 +526,13 @@ impl Runtime {
     }
 
     fn write_delta(&mut self) {
+        if let Some(stream) = self.stream.as_mut().filter(|stream| !stream.phase_told) {
+            stream.phase_told = true;
+            self.pending_delta.clear();
+            let item = stream.item.clone();
+            self.emit(ThreadEvent::for_item(item));
+            return;
+        }
         if self.pending_delta.is_empty() {
             return;
         }
@@ -495,9 +560,12 @@ impl Runtime {
     }
 
     pub(super) fn end_stream(&mut self) {
-        if self.reply_against_quiet() == Some(Quiet::Kept) {
+        if let Some(since) = self.may_stay_quiet
+            && self.reply_against_quiet() == Some(Quiet::Kept)
+        {
             self.pending_delta.clear();
             self.stream = None;
+            self.set_aside_quiet_notes(since);
             return;
         }
         self.write_delta();
@@ -605,6 +673,8 @@ impl Runtime {
             created_at: tool.created_at,
             updated_at: now_ms(),
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         };
         let item_id = item.item_id.clone();
         if let Some(seq) = self.emit(ThreadEvent::for_item(item))

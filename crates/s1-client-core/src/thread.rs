@@ -8,6 +8,7 @@ use s1_protocol::event::{
 };
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
+use s1_protocol::message::substantial;
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{HistoryWindow, ThreadSubscription, TurnSummary};
 
@@ -808,12 +809,13 @@ impl ThreadState {
             if let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
                 &mut item.body
             {
+                let was = substantial(acc);
                 acc.push_str(&text);
-                return ThreadChange {
-                    items: vec![item_id.clone()],
-                    deltas: vec![ItemDelta { item_id, text }],
-                    ..ThreadChange::default()
-                };
+                let mut change = ThreadChange::item(&item_id, false);
+                if was == substantial(acc) {
+                    change.deltas.push(ItemDelta { item_id, text });
+                }
+                return change;
             }
             return ThreadChange::item(&item_id, false);
         }
@@ -832,6 +834,8 @@ impl ThreadState {
             created_at: 0,
             updated_at: 0,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         })
     }
 }
@@ -931,6 +935,8 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         };
         let messages = [pending("a"), pending("b"), pending("c")];
         let mut thread = ThreadState::new(ThreadId::from_raw("chat"));
@@ -968,6 +974,8 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         }
     }
 
@@ -1157,6 +1165,29 @@ mod tests {
         assert_eq!(state.item(&id).unwrap().status, ItemStatus::Completed);
         assert_eq!(state.item_ids().len(), 1);
         assert_eq!(state.last_seq, 5);
+    }
+
+    #[test]
+    fn the_delta_that_makes_a_message_substantial_sends_it_whole() {
+        let mut state = ThreadState::default();
+        let id = ItemId::from_raw("itm_a");
+        let mut seq = 0;
+        let mut grow = |text: &str| {
+            seq += 1;
+            let delta = ThreadEvent::AgentDelta {
+                item_id: id.clone(),
+                turn_id: TurnId::from_raw("trn_1"),
+                channel: DeltaChannel::Message,
+                text: text.into(),
+            };
+            let change = state.apply(seq, delta);
+            assert_eq!(change.items, std::slice::from_ref(&id));
+            change.delta(&id).map(str::to_owned)
+        };
+        assert_eq!(grow("Two causes"), None);
+        assert_eq!(grow(":"), Some(":".into()));
+        assert_eq!(grow("\n\n- the cache"), None);
+        assert_eq!(grow("\n- the fonts"), Some("\n- the fonts".into()));
     }
 
     #[test]

@@ -172,6 +172,8 @@ impl Outbox {
                     .map(|change| Box::new(change.selection.clone())),
             },
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         };
         let change = ThreadChange {
             list_changed: true,

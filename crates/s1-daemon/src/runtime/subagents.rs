@@ -264,6 +264,7 @@ impl Runtime {
                 | DriverEvent::Subagent { .. } => {}
                 event @ (DriverEvent::Text { .. }
                 | DriverEvent::TextDone { .. }
+                | DriverEvent::Phase { .. }
                 | DriverEvent::Tool { .. }
                 | DriverEvent::CloudFile { .. }
                 | DriverEvent::Plan { .. }

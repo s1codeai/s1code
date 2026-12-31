@@ -3,28 +3,20 @@ import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import type { ResultFormat } from "../../store/types";
 import { expandResult } from "./expanded";
-import { itemKey, type Row } from "./rows";
+import type { ShellRow } from "./display";
 import type { ThreadScope } from "./scope";
 
 export type Destination = { itemId: string; format: ResultFormat; excerpt: string; fallback: () => void };
 
 export const ResultJump = context<Signal<Destination | null> | null>(null);
 
-function revealStep(scope: ThreadScope, rows: () => Row[], id: string) {
-  const thread = scope.threadId();
-  const turn = rows().find(row => row.kind === "worked" && row.itemIds.includes(id));
-  if (turn) expandResult(thread, turn.key);
-  const group = rows().find(row => row.kind === "explored" && row.itemIds.includes(id));
-  if (group?.kind === "explored") expandResult(thread, group.groupKey);
-  const index = rows().findIndex(row => "itemId" in row && row.itemId === id);
-  if (rows()[index]?.kind === "step") expandResult(thread, itemKey(id));
-  return index;
-}
+type Unfold = (itemId: string, open: (key: string) => void) => void;
 
-export function resultNavigation(scope: ThreadScope, rows: () => Row[], list: () => ListRef | null, begin: () => void) {
+export function resultNavigation(scope: ThreadScope, rows: () => ShellRow[], unfold: Unfold, list: () => ListRef | null, begin: () => void) {
   const request = ResultJump();
   const current = signal<Destination | null>(null);
   const frame = pending();
+  const rowOf = (itemId: string) => rows().findIndex(row => row.itemId === itemId);
   const cancel = () => {
     frame.cancel();
     current.set(null);
@@ -41,7 +33,8 @@ export function resultNavigation(scope: ThreadScope, rows: () => Row[], list: ()
       if (history.failed() || scope.itemIds()[0] === first) break;
     }
     if (!valid()) return;
-    const index = revealStep(scope, rows, target.itemId);
+    unfold(target.itemId, (key) => expandResult(scope.threadId(), key));
+    const index = rowOf(target.itemId);
     if (index < 0 || !list()) {
       cancel();
       target.fallback();
@@ -67,7 +60,7 @@ export function resultNavigation(scope: ThreadScope, rows: () => Row[], list: ()
     if (current() !== target || !pane || !parent || !child || !child.bounds.size.width) return false;
     const y = parent.pagePosition.y - pane.pagePosition.y;
     if (y >= pane.bounds.size.height || y + parent.bounds.size.height <= 0) return false;
-    const index = rows().findIndex(entry => "itemId" in entry && entry.itemId === target.itemId);
+    const index = rowOf(target.itemId);
     if (index < 0) return false;
     const inset = child.pagePosition.y - parent.pagePosition.y;
     viewport.scrollToIndex({ index, viewOffset: 36 - inset, animated: false });

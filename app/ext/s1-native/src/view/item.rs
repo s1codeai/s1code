@@ -7,11 +7,12 @@ use s1_protocol::item::{
     CommandOutput, DiffHunk, Item, ItemBody, Location, PlanEntry, Question, QuestionOption,
     SecretDelivery, WebResult,
 };
+use s1_protocol::message::substantial;
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, PlanEntryStatus,
-    ProjectItemKind, ResultFormat, SecretStatus, SystemCode,
+    ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, MessagePhase,
+    PlanEntryStatus, ProjectItemKind, ResultFormat, SecretStatus, SystemCode,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -262,6 +263,9 @@ pub struct ChatOutcomeView {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ItemView {
+    pub phase: Option<MessagePhase>,
+    pub substantial: bool,
+    pub omits_steps: bool,
     pub output_deferred: Option<bool>,
     pub delivery: Option<crate::codes::Delivery>,
     pub failure: Option<crate::codes::FailureCode>,
@@ -356,6 +360,9 @@ pub struct ItemLayout {
     pub client_msg_id: Option<String>,
     pub text: String,
     pub attachments: Vec<AttachmentView>,
+    pub phase: Option<MessagePhase>,
+    pub substantial: bool,
+    pub omits_steps: bool,
 }
 
 pub fn layout(i: &Item) -> ItemLayout {
@@ -387,6 +394,9 @@ pub fn layout(i: &Item) -> ItemLayout {
         client_msg_id: view.client_msg_id,
         text: view.text,
         attachments: view.attachments,
+        phase: view.phase,
+        substantial: view.substantial,
+        omits_steps: view.omits_steps,
     }
 }
 
@@ -546,6 +556,9 @@ fn shared_fields(i: &Item) -> ItemView {
         viewed_image: i.viewed_image().map(str::to_owned),
         created_at: i.created_at as f64,
         updated_at: i.updated_at as f64,
+        phase: i.phase.map(Into::into),
+        substantial: matches!(&i.body, ItemBody::AgentMsg { text } if substantial(text)),
+        omits_steps: i.omits_steps,
         ..ItemView::default()
     };
     match &i.body {

@@ -9,6 +9,8 @@ import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
 import { installExits } from "./src/features/shell/lifecycle";
 import { watchDaemonInfo } from "./src/features/settings/daemon";
+import { ChatHostContext } from "./src/features/thread/host";
+import { projectHost } from "./src/features/workstream/chat/host";
 import { cancelPendingConfirmation } from "./src/shared/confirm";
 import { watchProblems } from "./src/shared/feedback";
 import { boot, refreshCurrentGitStatus } from "./src/store/selection";
@@ -61,6 +63,6 @@ mount(() => (
     }}
   >
     <Head lang={t("app.lang")} />
-    <Shell />
+    <ChatHostContext.Provider value={projectHost}><Shell /></ChatHostContext.Provider>
   </Window>
 ));

@@ -47,6 +47,16 @@ What the interface should do and why. Values live in code and `cargo xtask lint`
 - Only the user's own scrolling stops following the end. Growing content does not.
 - Loading older messages keeps the line being read in place.
 
+### Project chat
+
+The main chat of a project is messages plus one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
+
+- One rule (`messages.ts`) says what is a message, while a turn runs and after it. When in doubt, show it.
+- Believe the phase an agent reports. Until the kind is known, the status line says a reply is being written.
+- The status line names the kind of step, never a command, file, count or time. The answer takes its place.
+- Only what is visible takes space. Controls float in the gap under a message.
+- A new row goes into `LeadRow`, `gapAbove` and `leadDisplay`.
+
 ### Composer
 
 - Above it: requests that need an answer now, then one row of small chips. No full-width banners.
@@ -129,7 +139,6 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Text
 
 - Render text with `Txt`. Every size has one baseline in every language, so never move a label or icon by a pixel.
-- Center a one-line row with `items-center`. Beside text that wraps, use `LineMark`.
 - Long labels truncate and show in full on hover. Paths and branches truncate in the middle.
 
 ### Press and pointer
@@ -154,7 +163,6 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Settings
 
 - A page covers one topic in a column of 760 px. A row is one title and one control on one line.
-- Every list uses `SettingRow` inside `SettingCard` or `SettingRows`, so separators, hover and corners match.
 - The machine picker sits beside the title, only where there is a choice.
 
 ### Motion
@@ -177,10 +185,8 @@ Component names follow the pinned NSH version. The website documents unreleased 
 - On macOS the first style a view gets is not animated. Browsers do animate it, so the preview hides this. Keep a zero-length transition at rest.
 - `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size.
 - A menu, popover or tooltip is its own window on desktop. A size change is visible at once, and `margin` counts from the screen edge.
-- `List` recycles rows. Read row data without a dependency (`rowBody`), or streaming rebuilds the row and restarts its animations.
-- A helper function that returns JSX runs again and rebuilds its subtree whenever something it reads changes. Write a component.
+- `List` recycles rows. Read row data without a dependency (`heldRow`), or streaming rebuilds the row and restarts its animations.
 - An effect runs again when a dependency changes, even if the derived value did not. Wrap the source in `computed`.
-- Fade the ends of a `Scroll` with `fadingEdgeLength`, not `maskImage`. A mask also fades the scroll bar.
 - Set `bounces` only when the content is longer than the view. macOS bounces it otherwise.
 - A right click outside an open popover only closes it.
 

@@ -112,6 +112,8 @@ impl QueuedMessage {
             },
             updated_at: at,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         }
     }
 }

@@ -4,8 +4,10 @@ import type { ItemKind, ItemLayout, ItemSnapshot, TimelineUpdate, TurnView } fro
 
 export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
   if (previous.kind !== next.kind || previous.turnId !== next.turnId || previous.status !== next.status) return true;
+  if (previous.omitsSteps !== next.omitsSteps) return true;
   switch (next.kind) {
     case "agentMsg":
+      return previous.phase !== next.phase || previous.substantial !== next.substantial;
     case "thought":
     case "plan":
     case "proposedPlan":

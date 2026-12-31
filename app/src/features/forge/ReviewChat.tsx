@@ -21,6 +21,7 @@ import { LaunchComposer, LaunchPage } from "../newthread/LaunchPage";
 import { StartComposer, type StartIds } from "../newthread/StartComposer";
 import { StatusGlyph } from "../sidebar/StatusGlyph";
 import { markSeen, rowState, type RowState } from "../sidebar/view";
+import { chatDisplay } from "../thread/chatDisplay";
 import { Conversation } from "../thread/Conversation";
 import { ThreadResults } from "../thread/ThreadResults";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
@@ -107,7 +108,7 @@ function ChatPanel(props: { chat: ReviewChatState; width: number; room: number; 
         <If when={thread() ? undefined : chat.launch()} else={
           <If when={thread()} else={<ChatStart chat={chat} />}>
             <ThreadResults>
-              <If when={talking()}><Conversation /></If>
+              <If when={talking()}><Conversation display={chatDisplay} /></If>
               <View class={`w-full shrink-0 pb-2.5 ${composerGutter}`} classList={{ "pt-2.5": !talking() }}>
                 <Composer floating />
               </View>

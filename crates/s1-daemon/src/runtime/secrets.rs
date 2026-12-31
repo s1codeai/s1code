@@ -36,6 +36,8 @@ impl Runtime {
             created_at: at,
             updated_at: at,
             ordinal: None,
+            phase: None,
+            omits_steps: false,
         };
         self.emit(ThreadEvent::for_item(item.clone()));
         self.secret_cards.insert(item_id, item);

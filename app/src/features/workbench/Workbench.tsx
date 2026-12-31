@@ -66,6 +66,7 @@ import { PullRequestPanel } from "./PullRequestPanel";
 import { WorkbenchToggle } from "./DetailsCard";
 import { CrewPanel } from "./AgentCrew";
 import { linkOwner } from "../workstream/actions";
+import { displayOf } from "../workstream/chat/display";
 import { BackButton } from "../workstream/parts";
 import { ProjectPane, ProjectTabs } from "../workstream/ProjectPane";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
@@ -447,7 +448,7 @@ function SideChat(props: { pane: ChatPane }) {
             </View>
           </If>
           <If when={draft()} else={<>
-            <Conversation />
+            <Conversation display={displayOf(thread())} />
             <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: chatColumn() }}>
               <Composer />
             </View>
