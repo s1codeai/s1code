@@ -12,6 +12,7 @@ const BUDGET: Record<string, number> = {
   "index.html": 23_000,
   "sign-in.html": 12_000,
   "oauth-consent.html": 12_000,
+  "device.html": 12_000,
   "privacy.html": 5_000,
   "404.html": 5_000,
 };
@@ -34,7 +35,7 @@ test("pages draw themselves without loading anything but icons and, when signing
         /<(?:script|img|iframe|source)[^>]*\ssrc="([^"]+)"|<link rel="(?:stylesheet|preload)"[^>]*href="([^"]+)"/g,
       ),
     ].map(([, source, link]) => source ?? link);
-    const expected = /sign-in|consent/.test(path) ? [CLERK.script] : [];
+    const expected = /sign-in|consent|device/.test(path) ? [CLERK.script] : [];
     assert.deepEqual(loaded, expected, path);
     assert.doesNotMatch(html, /@import|url\(["']?http|@font-face/, path);
   }
@@ -44,7 +45,9 @@ test("the favicon is the logo, and a new one replaces the old one at once", () =
   const favicon = readFileSync(new URL("../static/favicon.svg", import.meta.url), "utf8");
   assert.ok(favicon.includes(MARK.match(/ d="([^"]+)"/)![1]!));
   for (const [path, html] of pages) {
-    const icons = [...html.matchAll(/<link rel="[^"]*icon"[^>]*href="([^"]+)"/g)].map(([, href]) => href!);
+    const icons = [...html.matchAll(/<link rel="[^"]*icon"[^>]*href="([^"]+)"/g)].map(
+      ([, href]) => href!,
+    );
     assert.equal(icons.length, 3, path);
     for (const href of icons) assert.match(href, /^\/[a-z-]+\.(?:ico|svg|png)\?[0-9a-f]{8}$/, path);
   }
@@ -69,7 +72,7 @@ test("the first supported language in the request wins", () => {
 test("the same address answers in the visitor's language without a redirect", async () => {
   const visit = (path: string, language: string) =>
     answer(new Request(ORIGIN + path, { headers: { "accept-language": language } }));
-  for (const path of ["/", "/sign-in", "/oauth-consent"]) {
+  for (const path of ["/", "/sign-in", "/oauth-consent", "/device"]) {
     const [chinese, english] = [await visit(path, "zh-CN,zh"), await visit(path, "en-GB")];
     assert.equal(chinese.status, 200);
     assert.match(chinese.headers.get("vary")!, /accept-language/);
@@ -81,7 +84,7 @@ test("the same address answers in the visitor's language without a redirect", as
 });
 
 test("the sign-in pages cannot be framed and run only their own code and Clerk's", async () => {
-  for (const path of ["/en/sign-in", "/zh/oauth-consent"]) {
+  for (const path of ["/en/sign-in", "/zh/oauth-consent", "/en/device"]) {
     const policy = (await answer(new Request(ORIGIN + path))).headers.get(
       "content-security-policy",
     )!;

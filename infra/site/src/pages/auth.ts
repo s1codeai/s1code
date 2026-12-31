@@ -12,7 +12,7 @@ import {
   type Translate,
 } from "../ui.ts";
 
-export const PLACE = { start: 0, code: 190, consent: 370 } as const;
+const PLACE = { start: 0, consent: 370 } as const;
 
 type Auth = { lang: Lang; styles: string; script: string };
 
@@ -51,6 +51,9 @@ export const signIn = (auth: Auth) => {
   });
 };
 
+const request = (t: Translate, why: string, before = "", after = "") =>
+  `<form method="post" data-pending><h1>${t("Let <span data-app>s1code</span> in?", "允许 <span data-app>s1code</span> 登录？")}</h1><p class="why">${why}</p><ul class="gv"><li>${icon("person")}<span data-email>you@example.com</span><button class="u" type="button" data-switch>${t("Not you?", "不是你？")}</button></li></ul><ul class="gv" data-scopes><li>${icon("check")}<span>${t("Read your name and picture", "读取你的名字和头像")}</span></li><li>${icon("check")}<span>${t("Read your email address", "读取你的邮箱")}</span></li><li>${icon("check")}<span>${t("Stay signed in until you sign out", "保持登录，直到你退出")}</span></li></ul>${before}<div class="two"><button class="b o" name="consented" value="false" disabled>${t("Cancel", "取消")}</button><button class="b s" name="consented" value="true" disabled>${t("Allow", "允许")}</button></div>${after}</form>`;
+
 export const consent = (auth: Auth) => {
   const t = translator(auth.lang);
   return frame(auth, {
@@ -58,6 +61,28 @@ export const consent = (auth: Auth) => {
     title: t("Allow sign-in · S1 Connect", "允许登录 · S1 Connect"),
     position: PLACE.consent,
     footer: "",
-    views: `<form method="post" data-pending><h1>${t("Let <span data-app>s1code</span> in?", "允许 <span data-app>s1code</span> 登录？")}</h1><p class="why">${t("It asks to use your S1 Connect account.", "它想使用你的 S1 Connect 账号。")}</p><ul class="gv"><li>${icon("person")}<span data-email>you@example.com</span><button class="u" type="button" data-switch>${t("Not you?", "不是你？")}</button></li></ul><ul class="gv" data-scopes><li>${icon("check")}<span>${t("Read your name and picture", "读取你的名字和头像")}</span></li><li>${icon("check")}<span>${t("Read your email address", "读取你的邮箱")}</span></li><li>${icon("check")}<span>${t("Stay signed in until you sign out", "保持登录，直到你退出")}</span></li></ul><div data-fields></div><div class="two"><button class="b o" name="consented" value="false" disabled>${t("Cancel", "取消")}</button><button class="b s" name="consented" value="true" disabled>${t("Allow", "允许")}</button></div><details class="nt"><summary>${t("Then you go back to <b data-destination>127.0.0.1</b>.", "完成后回到 <b data-destination>127.0.0.1</b>。")}</summary><code data-redirect></code></details></form>`,
+    views: request(
+      t,
+      t("It asks to use your S1 Connect account.", "它想使用你的 S1 Connect 账号。"),
+      "<div data-fields></div>",
+      `<details class="nt"><summary>${t("Then you go back to <b data-destination>127.0.0.1</b>.", "完成后回到 <b data-destination>127.0.0.1</b>。")}</summary><code data-redirect></code></details>`,
+    ),
+  });
+};
+
+export const device = (auth: Auth) => {
+  const t = translator(auth.lang);
+  const view = (name: string, title: string, text: string, rest = "") =>
+    `<section data-view="${name}" hidden><h1>${title}</h1><p class="why">${text}</p>${rest}</section>`;
+  return frame(auth, {
+    path: "/device",
+    title: t("Allow sign-in · S1 Connect", "允许登录 · S1 Connect"),
+    position: PLACE.start,
+    footer: "",
+    views: `<section data-view="code"><h1>${t("Enter your code", "输入代码")}</h1><p class="why">${t("The device you are signing in shows eight letters.", "要登录的设备上会显示 8 个字母。")}</p><div class="sl w">${"<i></i>".repeat(8)}<input autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" aria-label="${t("Code", "代码")}"></div></section>
+<section data-view="ask" hidden>${request(t, t("Only allow this if your device shows <b data-code>the same code</b>.", "请先确认你的设备上显示的也是 <b data-code>这个代码</b>。"))}</section>
+${view("approved", t("You’re in.", "登录好了。"), t("The device that showed the code is signed in as <b data-email></b>. You can close this tab.", "显示代码的那台设备已登录 <b data-email></b>，可以关掉这个标签页了。"))}
+${view("denied", t("Not signed in.", "没有登录。"), t("You cancelled, and nothing changed.", "你取消了，什么都没有改变。"))}
+${view("used", t("This code was already used.", "这个代码已经用过了。"), t("If your device still needs a sign-in, start again on it.", "如果设备还没有登录，请在它上面重新开始。"))}`,
   });
 };

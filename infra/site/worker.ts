@@ -1,6 +1,6 @@
 type Env = { ASSETS: { fetch: (request: Request) => Promise<Response> } };
 
-const LOCALIZED = ["/", "/sign-in", "/oauth-consent"];
+const LOCALIZED = ["/", "/sign-in", "/oauth-consent", "/device"];
 
 export const preferred = (header: string | null) =>
   (header ?? "")

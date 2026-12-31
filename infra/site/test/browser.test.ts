@@ -18,11 +18,14 @@ const REQUEST = new URLSearchParams({
   organization_id: "org_forced",
 });
 
+const DEVICE = "/en/device?user_code=WDJB-MJHT";
+
 type Plan = {
   newcomer?: boolean;
   signedIn?: boolean;
   returnedWith?: string;
   check?: string;
+  decided?: boolean;
   stubborn?: boolean;
 };
 
@@ -400,6 +403,71 @@ test("another account can answer the same request", async () => {
   await close();
 });
 
+test("a device code names the app, the account and the code before it is allowed", async () => {
+  for (const [name, approved, heading] of [
+    ["Allow", true, "You’re in."],
+    ["Cancel", false, "Not signed in."],
+  ] as const) {
+    const { page, problems, close } = await visit(DEVICE, { signedIn: true });
+    const button = page.getByRole("button", { name });
+    await page.locator("[name=consented]:enabled").first().waitFor();
+    assert.equal(await page.locator("h1:visible").innerText(), "Let s1code in?");
+    assert.match(await page.locator(".why:visible").innerText(), /your device shows WDJB-MJHT/);
+    assert.equal(await page.locator(".gv [data-email]").innerText(), "mia@example.com");
+    assert.deepEqual(await page.locator("[data-scopes] span").allInnerTexts(), [
+      "Read your email address",
+    ]);
+    await button.click();
+    await page.getByRole("heading", { name: heading }).waitFor();
+    assert.deepEqual(await calls(page, "device.submit"), [{ userCode: "WDJBMJHT", approved }]);
+    assert.deepEqual(problems, []);
+    await close();
+  }
+});
+
+test("a device code can be typed or pasted, and a wrong one says what to do", async () => {
+  const { page, close } = await visit("/en/device", { signedIn: true });
+  const field = page.locator(".sl input");
+  await page.waitForFunction(() => document.activeElement?.matches(".sl input"));
+  for (const [typed, problem] of [
+    ["abcd efgh", "No device is waiting with that code"],
+    ["late-late", "That code expired"],
+  ] as const) {
+    await field.pressSequentially(typed);
+    await page.getByRole("alert").getByText(problem).waitFor();
+    assert.equal(await page.locator(".sl.bad").count(), 1);
+  }
+  await field.fill("wdjb-mjht");
+  await page.getByRole("heading", { name: "Let s1code in?" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("user_code"), "WDJBMJHT");
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await close();
+});
+
+test("a device code that is spent asks for nothing", async () => {
+  const spent = await visit("/en/device?user_code=GONE-GONE", { signedIn: true });
+  await spent.page.getByRole("heading", { name: "This code was already used." }).waitFor();
+  await spent.close();
+  const late = await visit(DEVICE, { signedIn: true, decided: true });
+  await late.page.getByRole("button", { name: "Allow" }).click();
+  await late.page.getByRole("heading", { name: "This code was already used." }).waitFor();
+  await late.close();
+});
+
+test("a device code survives signing in first and changing the account", async () => {
+  const { page, close } = await visit("/zh/device?user_code=WDJB-MJHT");
+  await page.waitForURL(/\/zh\/sign-in\?/);
+  const back = new URL(new URL(page.url()).searchParams.get("redirect_url")!);
+  assert.equal(back.pathname + back.search, "/zh/device?user_code=WDJB-MJHT");
+  await close();
+  const other = await visit("/en/device", { signedIn: true });
+  await other.page.locator(".sl input").fill("WDJBMJHT");
+  await other.page.click("[data-switch]");
+  await other.page.waitForURL(/\/en\/sign-in\?/);
+  assert.match(new URL(other.page.url()).searchParams.get("redirect_url")!, /user_code=WDJBMJHT/);
+  await other.close();
+});
+
 test("home is one request and settles without shifting", async () => {
   const { page, requests, problems, close } = await visit(
     "/",
@@ -567,12 +635,14 @@ test("no page scrolls sideways on a phone", async () => {
       "/en/sign-in",
       "/zh/sign-in",
       `/en/oauth-consent?${REQUEST}`,
+      "/en/device",
+      DEVICE,
       "/privacy",
       "/lost",
     ].map(async (path) => {
       const { page, close } = await visit(
         path,
-        { signedIn: path.includes("consent") },
+        { signedIn: /consent|device/.test(path) },
         { viewport },
       );
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
