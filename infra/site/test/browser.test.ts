@@ -261,6 +261,59 @@ test("a person who is already signed in goes straight on", async () => {
   await close();
 });
 
+test("someone who comes without a request sees the account here and can sign out", async () => {
+  const { page, problems, close } = await visit("/en/sign-in", { signedIn: true });
+  await page.getByRole("heading", { name: "You’re in." }).waitFor();
+  await page.locator("[data-view=in]").getByText("mia@example.com").waitFor();
+  assert.equal(await page.getByText("Open s1code").getAttribute("href"), "s1code://open");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("heading", { name: "Sign in" }).waitFor();
+  assert.equal(page.url(), `${ORIGIN}/en/sign-in`);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("signing in without a request ends on this page", async () => {
+  const { page, problems, close } = await visit("/en/sign-in");
+  await enter(page, "482913");
+  await page.getByRole("heading", { name: "You’re in." }).waitFor();
+  await page.locator("[data-view=in]").getByText("mia@example.com").waitFor();
+  assert.equal(page.url(), `${ORIGIN}/en/sign-in`);
+  assert.deepEqual(problems, []);
+  await close();
+  const other = await visit("/zh/sign-in");
+  await other.page.click("[data-provider=oauth_github]");
+  await other.page.waitForFunction(() => document.querySelector("[aria-busy]") === null);
+  const [request] = (await calls(other.page, "signIn.redirect")) as {
+    redirectUrlComplete: string;
+  }[];
+  assert.equal(request!.redirectUrlComplete, `${ORIGIN}/zh/sign-in`);
+  await other.close();
+});
+
+test("someone who is signed in, or comes back from a provider, never sees the form", async () => {
+  await Promise.all(
+    [
+      { path: "/en/sign-in", known: true },
+      { path: "/en/sign-in?returned=1", known: false },
+    ].map(async ({ path, known }) => {
+      const context = await browser.newContext({ reducedMotion: "reduce" });
+      await serve(context, "");
+      await context.route(CLERK.script, () => {});
+      if (known) {
+        await context.addCookies([
+          { name: "__client_uat", value: "1798690000", url: ORIGIN, secure: true },
+        ]);
+      }
+      const page = await context.newPage();
+      await page.goto(ORIGIN + path, { waitUntil: "commit" });
+      await page.getByRole("heading", { name: "Signing you in" }).waitFor();
+      assert.equal(await page.locator("[data-view=start]").isVisible(), false, path);
+      await context.close();
+    }),
+  );
+});
+
 test("sign-in never forwards to an address outside the account's own pages", async () => {
   for (const target of [
     "https://evil.example/",
@@ -272,7 +325,8 @@ test("sign-in never forwards to an address outside the account's own pages", asy
       `/en/sign-in?${new URLSearchParams({ redirect_url: target })}`,
       { signedIn: true },
     );
-    await page.waitForURL(`${CLERK.portal}/user`);
+    await page.getByRole("heading", { name: "You’re in." }).waitFor();
+    assert.equal(new URL(page.url()).origin, ORIGIN);
     await close();
   }
 });

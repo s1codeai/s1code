@@ -1,6 +1,13 @@
-import type { LoadedClerk, SignInResource, SignUpResource } from "@clerk/shared/types";
+import type {
+  LoadedClerk,
+  SignInResource,
+  SignUpResource,
+  UserResource,
+} from "@clerk/shared/types";
 import {
   PORTAL,
+  SIGN_IN_URL,
+  addressOf,
   clerk as loading,
   codeOf,
   destination,
@@ -13,16 +20,18 @@ import {
 } from "./clerk.ts";
 import { team } from "./crew.ts";
 
-type View = "start" | "code" | "busy";
+type View = "start" | "code" | "busy" | "in";
 type Provider = "oauth_github" | "oauth_google";
 type Attempt = { kind: "in"; at: SignInResource } | { kind: "up"; at: SignUpResource };
 
-const PLACE: Record<View, number> = { start: 0, code: 190, busy: 330 };
+const PLACE: Record<View, number> = { start: 0, code: 190, busy: 330, in: Infinity };
 const RESEND_SECONDS = 30;
 const CHECK = "#check";
 
 const you = team(PLACE.start);
-const target = destination(`${PORTAL}/user`);
+const asked = destination("");
+const target = asked || SIGN_IN_URL;
+const known = params.has("returned") || /__client_uat(_\w+)?=[1-9]/.test(document.cookie);
 const form = find<HTMLFormElement>(".mail");
 const email = find<HTMLInputElement>("input", form);
 const digits = find<HTMLInputElement>(".sl input");
@@ -67,10 +76,21 @@ const working = async (button: HTMLButtonElement | null, task: () => Promise<voi
   }
 };
 
+const welcome = (user: UserResource) => {
+  const address = addressOf(user);
+  find("[data-view=in] [data-email]").textContent = address;
+  you.name(address);
+  show("in");
+};
+
 const finish = async (session: string | null) => {
   const clerk = await loading;
   if (!session)
     return location.assign(`${PORTAL}/sign-in?${new URLSearchParams({ redirect_url: target })}`);
+  if (!asked) {
+    await clerk.setActive({ session });
+    return welcome(clerk.user!);
+  }
   you.go(560);
   await clerk.setActive({ session, redirectUrl: target });
 };
@@ -208,6 +228,11 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-provide
   );
 }
 
+const leaving = find<HTMLButtonElement>("[data-sign-out]");
+leaving.addEventListener("click", () =>
+  working(leaving, async () => (await loading).signOut({ redirectUrl: SIGN_IN_URL })),
+);
+
 const language = find<HTMLAnchorElement>("[data-language]");
 language.search = location.search;
 
@@ -220,7 +245,6 @@ const resume = async ({ client: { signIn, signUp } }: LoadedClerk) => {
 };
 
 const returned = async (clerk: LoadedClerk) => {
-  show("busy");
   const start = signInPage(target);
   await clerk.handleRedirectCallback(
     {
@@ -237,13 +261,16 @@ const returned = async (clerk: LoadedClerk) => {
 };
 
 const begin = async () => {
+  if (known) show("busy");
   const clerk = await loading;
   if (params.has("returned")) return returned(clerk);
-  if (clerk.session) {
+  if (clerk.user) {
+    if (!asked) return welcome(clerk.user);
     you.go(560);
     await clerk.redirectWithAuth(target);
     return;
   }
+  if (known) show("start");
   const failure = clerk.client.signIn.firstFactorVerification.error;
   if (failure) say(messageFor({ errors: [failure] }));
 };

@@ -1,4 +1,4 @@
-import type { BrowserClerk, LoadedClerk } from "@clerk/shared/types";
+import type { BrowserClerk, LoadedClerk, UserResource } from "@clerk/shared/types";
 
 declare const CLERK_ORIGIN: string;
 declare const CLERK_KEY: string;
@@ -11,7 +11,7 @@ export const PORTAL = CLERK_PORTAL;
 export const params = new URLSearchParams(location.search);
 
 const SIGN_IN = "/sign-in";
-const SIGN_IN_URL =
+export const SIGN_IN_URL =
   location.origin +
   (location.pathname.endsWith(SIGN_IN) ? location.pathname : `/${chinese ? "zh" : "en"}${SIGN_IN}`);
 
@@ -23,6 +23,8 @@ export const destination = (fallback: string) => {
   const url = URL.parse(requested, location.origin);
   return url && origins.includes(url.origin) ? url.href : fallback;
 };
+
+export const addressOf = (user: UserResource) => user.primaryEmailAddress?.emailAddress ?? user.id;
 
 export const signInPage = (returnTo: string, extra: Record<string, string> = {}) =>
   `${SIGN_IN_URL}?${new URLSearchParams({ redirect_url: returnTo, ...extra })}`;
