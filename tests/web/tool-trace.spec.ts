@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread } from "./checkout";
-import { markDone, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
+import { markDone, openSegments, pickScenario, resultsArrived, startScenario, topmostWorked, unfoldWorked } from "./scenarios";
 
 async function selectedChat(page: Page) {
   const row = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
@@ -596,9 +596,8 @@ test("a delegation group keeps its header in place and opens each child thread",
   const group = convo.getByTestId("subagent-group");
   const first = convo.getByRole("link", { name: "Sandbox worktree A, completed" });
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
-  await expect(convo.getByText("Received the delegated task update.", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 20000 });
-  await expect(convo.getByTestId("working")).toHaveCount(0);
-  await expandWorked(await topmostWorked(convo));
+  await resultsArrived(convo, ["Sandbox worktree A", "Sandbox worktree B"]);
+  await unfoldWorked(convo);
   await Promise.all([first, second].map(child => expect(child).toBeVisible({ timeout: 15000 })));
   await group.scrollIntoViewIfNeeded();
   await expect(group).toHaveAttribute("aria-expanded", "true");
