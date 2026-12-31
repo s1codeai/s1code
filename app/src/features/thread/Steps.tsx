@@ -26,7 +26,9 @@ import { Markdown } from "../../ui/Markdown";
 import { answerSummary } from "../composer/questions";
 import { isRunning, isSilent, shownOutput, type VisibleOutput } from "./commandOutput";
 import { describeItem, exploredSummary, workedSummary, type StepText } from "./describe";
-import { CodeText, CommandOutput, DetailFrame, FileHeader, languageOf, ShellCommand, StructuredOutput, ToolDetail, ToolResult } from "./ToolDetail";
+import { DelegatedResults } from "./DelegatedResults";
+import { FoundTools, ToolInput, ToolOutput } from "./ToolCall";
+import { CodeText, CommandOutput, DetailFrame, FileHeader, languageOf, ShellCommand, ToolDetail, ToolResult } from "./ToolDetail";
 import { DiffBlock, diffText } from "./DiffBlock";
 import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
@@ -38,6 +40,7 @@ import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { ObjectRow } from "./ObjectRow";
 import { StepLine } from "./StepLine";
+import { showsInput } from "./toolText";
 
 const planIcons: Record<PlanEntryStatus, IconName> = {
   completed: "check-circle",
@@ -324,6 +327,8 @@ function GenericDetail(props: { value: ItemView }) {
   const scope = ThreadScopeContext();
   return (
     <View class="gap-2">
+      <If when={props.value.foundTools}>{(tools) => <FoundTools tools={tools()} />}</If>
+      <If when={showsInput(props.value, undefined)}><ToolInput fields={props.value.input} /></If>
       <If when={props.value.browserUnavailable ? scope.selection() : null}>
         {(thread) => <View class="items-start gap-1">
           <Txt size="small" tone="3">{t("browser.unavailable")}</Txt>
@@ -357,13 +362,7 @@ function GenericDetail(props: { value: ItemView }) {
         </ToolResult>
       </If>
       <If when={props.value.pushHookApprovalUnavailable} else={
-        <If when={props.value.preview.trim().length > 0}>
-          <DetailFrame padded>
-            <ToolResult testID="tool-result" title={props.value.target || props.value.tool} format="text" text={() => props.value.preview}>
-              {() => <StructuredOutput text={props.value.preview} />}
-            </ToolResult>
-          </DetailFrame>
-        </If>
+        <If when={props.value.parts.length > 0}><ToolOutput value={props.value} /></If>
       }>
         <Txt size="step" tone="destructive">{t("detail.pushHookApprovalUnavailable")}</Txt>
       </If>
@@ -426,26 +425,25 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
     return kind() === "execCommand" && (status === "running" || status === "failed" || id === itemId) ? itemId : null;
   });
   return (
-    <If when={kind() !== "userMsg"}>
-      <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={followed() !== null}>
-        <If when={kind() === "system"}>
-          <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
-        </If>
-        <If when={kind() === "thought"}>
-          <Markdown text={props.value.text} size="small" hostLinks={webLinks(scope.selection(), "small")}
-            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
-        </If>
-        <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>
-        <If when={props.value.viewedImage}>{(path) => <ViewedImage itemId={props.value.itemId} path={path()} />}</If>
-        <If when={kind() === "readSearch" && (props.value.preview || props.value.locations.length > 0)}>
-          <ReadResult value={props.value} />
-        </If>
-        <If when={kind() === "generic"}><GenericDetail value={props.value} /></If>
-        <If when={kind() === "editDiff"}><EditResult value={props.value} /></If>
-        <If when={kind() === "execCommand"}><CommandResult value={props.value} output={output()} command={props.withCommand !== false} /></If>
-        <If when={kind() === "question"}><Txt size="small" tone="3">{answerSummary(props.value)}</Txt></If>
-      </ToolDetail>
-    </If>
+    <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={followed() !== null}>
+      <If when={kind() === "userMsg"}><DelegatedResults value={props.value} /></If>
+      <If when={kind() === "system"}>
+        <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
+      </If>
+      <If when={kind() === "thought"}>
+        <Markdown text={props.value.text} size="small" hostLinks={webLinks(scope.selection(), "small")}
+          onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
+      </If>
+      <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>
+      <If when={props.value.viewedImage}>{(path) => <ViewedImage itemId={props.value.itemId} path={path()} />}</If>
+      <If when={kind() === "readSearch" && (props.value.preview || props.value.locations.length > 0)}>
+        <ReadResult value={props.value} />
+      </If>
+      <If when={kind() === "generic"}><GenericDetail value={props.value} /></If>
+      <If when={kind() === "editDiff"}><EditResult value={props.value} /></If>
+      <If when={kind() === "execCommand"}><CommandResult value={props.value} output={output()} command={props.withCommand !== false} /></If>
+      <If when={kind() === "question"}><Txt size="small" tone="3">{answerSummary(props.value)}</Txt></If>
+    </ToolDetail>
   );
 }
 

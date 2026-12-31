@@ -7,6 +7,7 @@ export const RENDER_MAX_FIT_HEIGHT = 20_000;
 
 export type Appearance = "light" | "dark";
 
+export const SCROLL_SCRIPT = page.script;
 export const RENDER_POLICY = page.policy.join("; ");
 
 type Tokens = Record<string, string>;
@@ -34,15 +35,59 @@ function variables(appearance: Appearance): Record<string, string> {
   };
 }
 
-const HEIGHT_SCRIPT =
-  "window.s1SetQuote=function(text){if(window.nsh&&typeof text==='string'&&text.length<=4096)window.nsh.postMessage(JSON.stringify({quote:text}));};" +
-  "function s1Pointer(active){if(window.nsh)window.nsh.postMessage(active?'s1-hover-in':'s1-hover-out');}" +
-  "document.addEventListener('mouseenter',function(){s1Pointer(true);});document.addEventListener('mouseleave',function(){s1Pointer(false);});" +
-  "(function(){var h=-1;function p(v){var b=window.nsh;if(b&&b.postMessage)b.postMessage(JSON.stringify({height:v}));}function s(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;p(v);}" +
-  "window.s1Report=p;" +
-  "function c(e,d){for(;e&&e!==document.documentElement&&e.nodeType===1;e=e.parentElement){var y=getComputedStyle(e).overflowY;if((y==='auto'||y==='scroll')&&e.scrollHeight>e.clientHeight&&(d<0?e.scrollTop>0:e.scrollTop+e.clientHeight<e.scrollHeight-1))return true;}var r=document.scrollingElement||document.documentElement;return d<0?r.scrollTop>0:r.scrollTop+r.clientHeight<r.scrollHeight-1;}" +
-  "window.addEventListener('wheel',function(e){var b=window.nsh;if(e.ctrlKey||Math.abs(e.deltaY)<=Math.abs(e.deltaX)||c(e.target,e.deltaY))return;e.preventDefault();if(b&&b.postMessage)b.postMessage(JSON.stringify({wheel:e.deltaMode===1?e.deltaY*16:e.deltaY}));},{passive:false});" +
-  "window.s1Watch=function(){if(window.ResizeObserver){var o=new ResizeObserver(s);o.observe(document.documentElement);if(document.body)o.observe(document.body);else document.addEventListener(\"DOMContentLoaded\",function(){if(document.body)o.observe(document.body);});}document.addEventListener(\"DOMContentLoaded\",s);window.addEventListener(\"load\",s);if(document.body)s();};})();";
+const FRAME_SCRIPT = String.raw`(() => {
+  const root = document.documentElement;
+  const post = (data) => window.nsh?.postMessage(data);
+  const send = (value) => post(JSON.stringify(value));
+  window.s1SetQuote = (text) => { if (typeof text === "string" && text.length <= 4096) send({ quote: text }); };
+  document.addEventListener("mouseenter", () => post("s1-hover-in"));
+  document.addEventListener("mouseleave", () => post("s1-hover-out"));
+  let reported = -1, width = innerWidth, view = innerHeight, follows = 0;
+  const tall = () => {
+    const body = document.body;
+    if (body && !body.offsetHeight && body.childElementCount) return innerHeight;
+    return Math.ceil(root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height);
+  };
+  window.s1Report = (height) => send({ height });
+  window.s1Measure = () => {
+    const height = tall();
+    if (height === reported || (follows && height > innerHeight && height - innerHeight <= follows)) return;
+    reported = height;
+    window.s1Report(height);
+  };
+  addEventListener("resize", () => {
+    const own = innerWidth === width && innerHeight !== view && reported >= 0;
+    width = innerWidth;
+    view = innerHeight;
+    if (!own) return;
+    reported = tall();
+    follows = Math.max(0, reported - view);
+  });
+  const scrolls = (from, delta) => {
+    for (let at = from; at && at !== root && at.nodeType === 1; at = at.parentElement) {
+      const { overflowY } = getComputedStyle(at);
+      if ((overflowY === "auto" || overflowY === "scroll") && at.scrollHeight > at.clientHeight &&
+        (delta < 0 ? at.scrollTop > 0 : at.scrollTop + at.clientHeight < at.scrollHeight - 1)) return true;
+    }
+    const page = document.scrollingElement || root;
+    return delta < 0 ? page.scrollTop > 0 : page.scrollTop + page.clientHeight < page.scrollHeight - 1;
+  };
+  addEventListener("wheel", (event) => {
+    if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || scrolls(event.target, event.deltaY)) return;
+    event.preventDefault();
+    send({ wheel: event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY });
+  }, { passive: false });
+  addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.defaultPrevented) post("s1-escape"); });
+  window.s1Watch = () => {
+    const sizes = new ResizeObserver(window.s1Measure);
+    const observe = () => { if (document.body) sizes.observe(document.body); };
+    sizes.observe(root);
+    observe();
+    addEventListener("DOMContentLoaded", () => { observe(); window.s1Measure(); });
+    addEventListener("load", window.s1Measure);
+    if (document.body) window.s1Measure();
+  };
+})();`;
 
 const DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
@@ -59,7 +104,7 @@ export function renderDocument(body: string, appearance: Appearance, options: { 
     `<meta http-equiv="Content-Security-Policy" content="${RENDER_POLICY}">`,
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${css}</style>`,
-    inlineScript(HEIGHT_SCRIPT + start),
+    inlineScript(FRAME_SCRIPT + (options.watch ? SCROLL_SCRIPT : "") + start),
     body.replace(DOCTYPE, ""),
   ].join("");
 }
@@ -67,7 +112,7 @@ export function renderDocument(body: string, appearance: Appearance, options: { 
 const mermaidCss = (appearance: Appearance) => {
   const well = palettes[appearance]["surface-1"];
   if (well === undefined) throw new Error("theme token surface-1 is missing");
-  return `html{padding:12px 14px;background:linear-gradient(${well},${well}) var(--background)}#d{width:100%}svg{display:block;margin:0 auto;height:auto}`;
+  return `html{padding:12px 14px;background:linear-gradient(${well},${well}) var(--background)}#d{width:100%}svg{display:block;margin:0 auto;height:auto}foreignObject{overflow:visible}`;
 };
 const MERMAID_FILL_CSS = "svg{max-width:none!important;width:100%}";
 

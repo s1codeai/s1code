@@ -685,7 +685,7 @@ fn publish_items(env_id: &str, change: &FrameChange) {
 pub fn publish(env_id: &str, change: &FrameChange) {
     let env_key = env_id.to_owned();
     if change.env.reset_reads {
-        crate::reads::reset(env_id);
+        crate::reads::recheck(env_id);
         post(|s| &s.asset_resets, &env_key, || true);
     }
     if change.env.projects {

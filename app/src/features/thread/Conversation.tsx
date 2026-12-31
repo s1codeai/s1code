@@ -15,7 +15,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
-import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, shiftWithinRow } from "./reading";
+import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, returnTo, shiftWithinRow } from "./reading";
 import { expandedKeys, lastToggled } from "./expanded";
 import { glance } from "./glance";
 import { ScrollChain } from "../../ui/RenderFrame";
@@ -170,9 +170,14 @@ export function Conversation(props: { display: Display; inset?: number; topInset
   const follow = signal(true);
   let current: string | undefined;
   let scrollingBack = false;
+  let byHand = false;
+  const rowSize = signal(estimatedRow);
+  const spokenText = (row: ShellRow) => (row.itemId && display().speaker(row) === "agent" ? scope.item(row.itemId)?.text : undefined);
+  const openingSize = () => untracked(() => openingRowSize(rows(), spokenText));
   const pin = (next: boolean) => {
     if (untracked(follow) === next) return;
     follow.set(next);
+    if (next) rowSize.set(openingSize());
     if (next && current) positions.delete(current);
   };
   const followLatest = () => {
@@ -214,6 +219,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
     atMessageStart.set(byUser(row) && Math.abs(next.offset) <= endSlack);
     if (current && !untracked(follow)) rememberRecent(positions, current, next, 50);
   };
+  const rest = pending();
   const track = (scrolling = false) => {
     if (settling || restore || !list) return;
     const items = untracked(rows);
@@ -221,11 +227,12 @@ export function Conversation(props: { display: Display; inset?: number; topInset
     const index = untracked(visible).first;
     const top = items[index];
     const first = top?.key;
-    if (scrolling && top && event && reading?.key === first && reading?.index === index && !untracked(follow)) {
+    if (scrolling && byHand && top && event && reading?.key === first && reading?.index === index && !untracked(follow)) {
       const offset = shiftWithinRow(reading, event);
       if (offset !== undefined) {
         measure();
         remember(top, { ...reading, offset, event });
+        rest.after(120, () => track());
         return;
       }
     }
@@ -239,14 +246,14 @@ export function Conversation(props: { display: Display; inset?: number; topInset
       if (!row) return;
       const shown = row.key === first && pane && cell ? pane.pagePosition.y - cell.pagePosition.y : undefined;
       const offset = readingOffset(position.offset, reading?.key === row.key ? reading : undefined, event, shown);
-      const height = row.key === first && cell ? cell.bounds.size.height : undefined;
+      const kept = reading?.key === row.key ? reading.height : undefined;
+      const height = row.key === first && cell ? cell.bounds.size.height : kept;
+      if (row.key !== first) rest.after(120, () => track());
       remember(row, { index: position.index, offset, key: row.key, event, height });
     });
   };
   const place = (index: number, offset: number) => list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
-  const spokenText = (row: ShellRow) => (row.itemId && display().speaker(row) === "agent" ? scope.item(row.itemId)?.text : undefined);
   let lastSent = untracked(scope.localSends);
-  const rowSize = signal(estimatedRow);
   let lastCount = 0;
   let lastKey: string | undefined;
   watch(() => [scope.selection(), rows(), scope.localSends(), scope.history()?.load.busy()] as const, ([selection, items, sends]) => {
@@ -261,14 +268,16 @@ export function Conversation(props: { display: Display; inset?: number; topInset
       reading = restore;
       lastScroll = undefined;
       scrollingBack = false;
-      above.set(false);
-      below.set(false);
+      byHand = false;
+      const place = restore?.event;
+      above.set(!!place && place.offset.y > 1);
+      below.set(!!place && distanceToEnd(place) > 1);
       atMessageStart.set(false);
-      away.set(false);
+      away.set(!!place && distanceToEnd(place) > 240);
       picked.set(null);
       pin(!restore);
     }
-    if (changed || !lastCount) rowSize.set(openingRowSize(items, spokenText));
+    if (changed || !lastCount) rowSize.set(openingSize());
     const sentHere = sends !== lastSent;
     lastSent = sends;
     if (sentHere) {
@@ -298,11 +307,13 @@ export function Conversation(props: { display: Display; inset?: number; topInset
     }
     restore = undefined;
     if (settling || (!saved && !follow())) return;
+    const back = saved && index >= 0 ? returnTo(index, saved, items.length, untracked(pane).height) : undefined;
+    if (back?.rowSize) rowSize.set(back.rowSize);
     if (!changed && follow()) scope.shifts.update((count) => count + 1);
     const fresh = move();
     void Promise.resolve().then(() => {
       if (!fresh()) return;
-      if (saved && index >= 0) place(index, saved.offset);
+      if (back) list?.scrollToIndex({ index: back.index, viewOffset: back.viewOffset, animated: false });
       else if (follow()) list?.scrollToEnd({ animated: false });
       track();
     });
@@ -364,6 +375,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
     navigation.cancel();
     restore = undefined;
     picked.set(null);
+    byHand = true;
     scrollingBack = delta < 0;
     if (scrollingBack) pin(false);
     const now = Date.now();
@@ -431,11 +443,12 @@ export function Conversation(props: { display: Display; inset?: number; topInset
             navigation.cancel();
             restore = undefined;
             picked.set(null);
+            byHand = true;
             scrollingBack = delta.y < 0;
             if (scrollingBack && above()) pin(false);
             prefetch();
           }}
-          onScrollDragStart={() => { restore = undefined; picked.set(null); if (above()) { scrollingBack = true; pin(false); } }}
+          onScrollDragStart={() => { byHand = true; restore = undefined; picked.set(null); if (above()) { scrollingBack = true; pin(false); } }}
           onViewableItemsChange={({ viewableItems }) => {
             if (viewableItems.length === 0) return;
             let first = Infinity;

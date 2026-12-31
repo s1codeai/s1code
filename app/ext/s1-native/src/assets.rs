@@ -6,12 +6,13 @@ use s1_protocol::ids::ThreadId;
 
 use crate::bridge::ActionResult;
 use crate::codes::{FailureCode, PreviewKind};
+use crate::reads::{self, Asset};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::state::LOCAL;
+use crate::uploads;
 use crate::view::item::AttachmentView;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::{live, rpc};
-use crate::{reads, uploads};
 
 #[derive(Clone, Debug, JsObject)]
 pub struct AssetInput {
@@ -67,16 +68,15 @@ impl AssetInput {
         }
     }
 
-    async fn location(
-        &self,
-        purpose: AssetPurpose,
-        refresh: bool,
-    ) -> Result<AssetLocation, FailureCode> {
-        let params = AssetUrlParams {
+    fn params(&self, purpose: AssetPurpose) -> Result<AssetUrlParams, FailureCode> {
+        Ok(AssetUrlParams {
             subject: self.subject()?,
             purpose,
-        };
-        reads::asset(&self.env_id, params, refresh).await
+        })
+    }
+
+    async fn asset(&self, purpose: AssetPurpose, renew: bool) -> Result<Asset, FailureCode> {
+        reads::asset(&self.env_id, self.params(purpose)?, renew).await
     }
 }
 
@@ -93,7 +93,7 @@ mod native {
         pub(super) static ROUTES: RefCell<HashMap<String, Arc<Mutex<Forwarding>>>> = RefCell::default();
     }
 
-    pub(super) async fn mapped(env: &str, location: &AssetLocation) -> Result<String, FailureCode> {
+    pub async fn mapped(env: &str, location: &AssetLocation) -> Result<String, FailureCode> {
         if env == LOCAL {
             return Ok(location.url.clone());
         }
@@ -115,8 +115,8 @@ mod native {
 
     pub(super) async fn run(input: AssetInput, action: AssetAction) -> Result<(), FailureCode> {
         let path = if input.env_id == LOCAL && !matches!(action, AssetAction::Download) {
-            let location = input.location(AssetPurpose::Download, true).await?;
-            std::path::PathBuf::from(location.local_path.ok_or(FailureCode::NotFound)?)
+            let asset = input.asset(AssetPurpose::Download, true).await?;
+            std::path::PathBuf::from(asset.location.local_path.ok_or(FailureCode::NotFound)?)
         } else {
             let name = match (&input.path, &input.attachment) {
                 (Some(path), None) => path,
@@ -134,8 +134,8 @@ mod native {
             else {
                 return Ok(());
             };
-            let mut location = input.location(AssetPurpose::Download, true).await?;
-            location.url = mapped(&input.env_id, &location).await?;
+            let Asset { mut location, url } = input.asset(AssetPurpose::Download, true).await?;
+            location.url = url;
             let destination = path.clone();
             live::remote::offload(async move { asset::save(&location, &destination).await })
                 .await
@@ -150,29 +150,51 @@ mod native {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::mapped;
+
+#[cfg(target_arch = "wasm32")]
+pub async fn mapped(_env: &str, location: &AssetLocation) -> Result<String, FailureCode> {
+    Ok(location.url.clone())
+}
+
 pub fn disconnect(env: &str) {
-    reads::forget_assets(env);
     #[cfg(target_arch = "wasm32")]
     streams::disconnect(env);
     #[cfg(not(target_arch = "wasm32"))]
     native::ROUTES.with_borrow_mut(|routes| routes.remove(env));
 }
 
-pub async fn view(input: AssetInput, purpose: AssetPurpose, refresh: bool) -> Option<AssetView> {
-    let location = input.location(purpose, refresh).await.ok()?;
-    #[cfg(not(target_arch = "wasm32"))]
-    let url = native::mapped(&input.env_id, &location).await.ok()?;
-    #[cfg(target_arch = "wasm32")]
-    let url = location.url.clone();
-    Some(AssetView {
-        refresh_at: asset::refresh_at(&location) as f64,
-        expires_at: location.expires_at as f64,
-        url,
-        host_url: location.url,
-        kind: location.kind.into(),
-        mime_type: location.mime_type,
-        size_bytes: location.size_bytes as f64,
+impl From<Asset> for AssetView {
+    fn from(Asset { location, url }: Asset) -> Self {
+        Self {
+            refresh_at: asset::refresh_at(&location) as f64,
+            expires_at: location.expires_at as f64,
+            url,
+            host_url: location.url,
+            kind: location.kind.into(),
+            mime_type: location.mime_type,
+            size_bytes: location.size_bytes as f64,
+        }
+    }
+}
+
+#[derive(Clone, Debug, JsObject)]
+pub struct RecentAsset {
+    pub value: AssetView,
+    pub fresh: bool,
+}
+
+pub fn recent(input: AssetInput, purpose: AssetPurpose) -> Option<RecentAsset> {
+    let (asset, fresh) = reads::recent_asset(&input.env_id, &input.params(purpose).ok()?)?;
+    Some(RecentAsset {
+        value: asset.into(),
+        fresh,
     })
+}
+
+pub async fn view(input: AssetInput, purpose: AssetPurpose, renew: bool) -> Option<AssetView> {
+    Some(input.asset(purpose, renew).await.ok()?.into())
 }
 
 pub async fn action(input: AssetInput, action: AssetAction) -> ActionResult {

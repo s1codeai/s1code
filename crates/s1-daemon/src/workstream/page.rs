@@ -12,6 +12,7 @@ struct Page {
     tokens: Tokens,
     surfaces: Tokens,
     css: String,
+    script: String,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +94,7 @@ pub(crate) fn standalone(title: &str, html: &str) -> serde_json::Result<String> 
             colors(&page, &dark)
         ),
         format!("{}\nhtml{{padding:24px}}\n</style>\n", page.css),
+        format!("<script>{}</script>\n", page.script),
         body(html).to_owned(),
     ]
     .concat())

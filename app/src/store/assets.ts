@@ -1,10 +1,11 @@
-import { computed, platform, resource } from "nsh";
+import { computed, platform } from "nsh";
 import { Client } from "s1-native";
 import { watch } from "../lib/reactive";
+import { snapshotResource } from "../lib/snapshot";
 import { pending } from "../lib/timers";
 import { hasPermission, isOnline, LOCAL, rootOf, threadOf } from "./session";
 import type { ActionResult, AssetAction, AssetInput, AssetView, AttachmentView, PreviewKind } from "./types";
-import { webAsset } from "./webAssets";
+import { openedWebAsset, webAsset } from "./webAssets";
 import { isUploading, watchUploads } from "./uploads";
 
 export type AttachmentSubject = { kind: "attachment"; envId: string; threadId: string | null; attachment: AttachmentView };
@@ -25,7 +26,12 @@ export function fileKey(subject: FileSubject) {
   const { envId, threadId, kind } = subject;
   if (kind === "attachment") return JSON.stringify([envId, threadId, kind, subject.attachment.id]);
   const thread = threadId && threadOf(threadId, envId);
-  return JSON.stringify([envId, threadId, kind, subject.path, thread && rootOf(thread), thread && thread.gitStatus?.headSha]);
+  return JSON.stringify([envId, threadId, kind, subject.path, thread && rootOf(thread)]);
+}
+
+function fileVersion(subject: FileSubject) {
+  if (subject.kind === "attachment" || !subject.threadId) return fileKey(subject);
+  return JSON.stringify([fileKey(subject), threadOf(subject.threadId, subject.envId)?.gitStatus?.headSha]);
 }
 
 function input(subject: FileSubject): AssetInput {
@@ -37,10 +43,20 @@ function input(subject: FileSubject): AssetInput {
 
 const previewAllowed = (envId: string) => envId === LOCAL || hasPermission(envId, "previewForward");
 
-async function mint(subject: FileSubject, download: boolean, refresh: boolean) {
+const throughWorker = (envId: string) => platform.os === "web" && envId !== LOCAL;
+
+async function mint(subject: FileSubject, download: boolean, renew: boolean) {
   if (!previewAllowed(subject.envId)) return null;
-  const asset = await Client.assetUrl(input(subject), download ? "download" : "view", refresh);
-  return asset && platform.os === "web" && subject.envId !== LOCAL ? webAsset(subject.envId, asset) : asset;
+  const asset = await Client.assetUrl(input(subject), download ? "download" : "view", renew);
+  return asset && throughWorker(subject.envId) ? webAsset(subject.envId, asset) : asset;
+}
+
+function saved(subject: FileSubject) {
+  if (isOnline(subject.envId) && !previewAllowed(subject.envId)) return null;
+  const recent = Client.recentAsset(input(subject), "view");
+  if (!recent || !throughWorker(subject.envId)) return recent;
+  const value = openedWebAsset(subject.envId, recent.value);
+  return value && { ...recent, value };
 }
 
 export function assetResource(source: () => FileSubject | null) {
@@ -54,32 +70,49 @@ export function assetResource(source: () => FileSubject | null) {
     const attachment = id();
     return attachment ? [attachment] : [];
   });
-  const key = computed(() => {
+  const file = computed(() => {
     const current = subject();
-    return current && isOnline(current.envId) && !isUploading(uploads()[id() ?? ""]) ? fileKey(current) : null;
+    return current && !isUploading(uploads()[id() ?? ""]) ? fileKey(current) : null;
   });
-  const result = resource(key, async (identity, info) => {
+  const version = computed(() => {
     const current = subject();
-    const value = current ? await mint(current, false, info.refetching) : null;
-    return { identity, value };
+    return current && file() !== null && isOnline(current.envId) ? fileVersion(current) : null;
   });
-  const value = computed<AssetView | null | undefined>(() => {
-    const loaded = result();
-    if (!key() || loaded?.identity !== key()) return result.error() ? null : undefined;
-    return loaded?.value;
+  let renew = false;
+  const result = snapshotResource<AssetView | null>(version, () => {
+    const current = subject();
+    return current && saved(current);
+  }, async () => {
+    const current = subject();
+    const renewing = renew;
+    renew = false;
+    return current && mint(current, false, renewing);
+  }, { scope: () => file() ?? "" });
+  type Shown = { file: string; asset: AssetView | null | undefined };
+  const shown = computed<Shown | null>((previous: Shown | null | undefined) => {
+    const current = subject();
+    const key = file();
+    if (!current || key === null) return null;
+    if (version() !== null) return { file: key, asset: result.error() ? null : result() };
+    return previous?.file === key && previous.asset ? previous : { file: key, asset: saved(current)?.value };
   });
+  const value = computed(() => shown()?.asset);
   const timer = pending();
   watch(value, (asset) => {
     timer.cancel();
-    if (asset) timer.after(Math.max(1000, asset.refreshAt - Date.now()), result.refetch);
+    if (asset && asset.kind !== "image") timer.after(Math.max(1000, asset.refreshAt - Date.now()), result.refetch);
   });
   watch(env, (id) => id ? Client.onAssetReset(id, () => result.refetch()) : undefined);
+  const retry = () => {
+    renew = true;
+    result.refetch();
+  };
   const denied = () => {
     const id = env();
     return !!id && isOnline(id) && !previewAllowed(id);
   };
   const local = () => uploads()[id() ?? ""]?.local === true;
-  return { value, local, denied, loading: result.loading, retry: result.refetch, offline: () => !!env() && !isOnline(env() ?? "") };
+  return { value, local, denied, loading: result.loading, retry, offline: () => !!env() && !isOnline(env() ?? "") };
 }
 
 declare const parent: {

@@ -2,6 +2,7 @@ import { keymap, signal, type ViewRef } from "nsh";
 import { watch } from "../lib/reactive";
 import { Input as BaseInput } from "nsh/base";
 import { composerTextMaxHeight } from "./layout";
+import { scrollbarTheme } from "./scrollbar";
 
 export type InputProps = {
   value: string;
@@ -34,6 +35,7 @@ export function Input(props: InputProps) {
       autoFocus={props.autoFocus}
       ref={props.inputRef}
       multiline
+      scrollbar={scrollbarTheme}
       autoCorrect={false}
       submitBehavior={props.onSubmit ? "submit" : "newline"}
       onChange={({ value }) => props.onChange(value)}

@@ -1,3 +1,5 @@
+use s1_protocol::tool_result::failure_text;
+
 use super::*;
 
 impl Runtime {
@@ -141,11 +143,11 @@ impl Runtime {
                 .unwrap_or_default(),
             task: target.clone().unwrap_or_default(),
             task_status,
-            conclusion: result
-                .as_ref()
-                .and_then(Value::as_str)
-                .filter(|_| !working)
-                .map(str::to_owned),
+            conclusion: match (status, result) {
+                (ItemStatus::Failed, Some(result)) => failure_text(result),
+                (_, Some(Value::String(text))) if !working => Some(text.clone()),
+                _ => None,
+            },
         }
     }
 

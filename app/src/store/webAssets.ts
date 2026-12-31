@@ -22,6 +22,7 @@ declare const MessageChannel: new () => { port1: Port; port2: Port };
 const grants = new Map<string, { envId: string; base: string; expiresAt: number }>();
 const allowed = new Set(["content-length", "content-range", "accept-ranges", "etag", "last-modified", "content-disposition", "content-type", "content-security-policy"]);
 let client: Promise<string> | undefined;
+let opened: string | undefined;
 
 async function read(id: number) {
   const bytes = await Client.webAssetRead(id);
@@ -98,20 +99,29 @@ async function register() {
   });
 }
 
-export async function webAsset(envId: string, asset: AssetView): Promise<AssetView> {
-  const url = UrlScheme.url();
-  if (!url) throw new Error("Missing Web host");
-  client ??= register().catch((error) => { client = undefined; throw error; });
-  const owner = await client;
+function grant(envId: string, asset: AssetView, host: string, owner: string): AssetView {
   const base = new URL(".", asset.url).href;
   const now = Date.now();
   let token: string | undefined;
-  for (const [key, grant] of grants) {
-    if (grant.expiresAt <= now) grants.delete(key);
-    else if (grant.base === base && grant.envId === envId) token = key;
+  for (const [key, held] of grants) {
+    if (held.expiresAt <= now) grants.delete(key);
+    else if (held.base === base && held.envId === envId) token = key;
   }
   token ??= crypto.randomUUID();
   grants.set(token, { envId, base, expiresAt: asset.expiresAt });
   const path = `/s1-dev/assets/${owner}/${token}/${asset.url.slice(base.length)}`;
-  return { ...asset, url: new URL(path, url).href };
+  return { ...asset, url: new URL(path, host).href };
+}
+
+export function openedWebAsset(envId: string, asset: AssetView): AssetView | null {
+  const host = UrlScheme.url();
+  return host && opened ? grant(envId, asset, host, opened) : null;
+}
+
+export async function webAsset(envId: string, asset: AssetView): Promise<AssetView> {
+  const host = UrlScheme.url();
+  if (!host) throw new Error("Missing Web host");
+  client ??= register().catch((error) => { client = undefined; throw error; });
+  opened = await client;
+  return grant(envId, asset, host, opened);
 }

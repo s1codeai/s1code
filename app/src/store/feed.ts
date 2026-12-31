@@ -31,10 +31,8 @@ function historyFor(thread: ThreadRef, ids: () => string[]) {
 
 function threadFeed() {
   const selection = signal<ThreadRef | null>(null);
-  const items = timelineItems(id => {
-    const thread = untracked(selection);
-    return thread && Client.item(thread.envId, thread.threadId, id);
-  });
+  let opened: ThreadRef | null = null;
+  const items = timelineItems(id => opened && Client.item(opened.envId, opened.threadId, id));
   const loadError = signal<FailureCode | null>(null);
   const queued = signal<ItemView[]>([]);
   const history = computed(() => {
@@ -54,7 +52,6 @@ function threadFeed() {
     if (!selected) return;
     const { envId, threadId } = selected;
     const current = () => untracked(selection) === selected;
-    sync(Client.threadItems(envId, threadId));
     const stops = [
       Client.onThreadLoadError(envId, threadId, (code) => { if (current()) loadError.set(code); }),
       Client.onThreadItems(envId, threadId, (update) => { if (current()) sync(update); }),
@@ -67,12 +64,18 @@ function threadFeed() {
   function watch(envId: string, threadId: string): boolean {
     const current = untracked(selection);
     if (current && current.envId === envId && current.threadId === threadId) return false;
-    selection.set({ envId, threadId });
+    batch(() => {
+      opened = { envId, threadId };
+      selection.set(opened);
+      loadError.set(null);
+      sync(Client.threadItems(envId, threadId));
+    });
     return true;
   }
 
   function close() {
     batch(() => {
+      opened = null;
       selection.set(null);
       loadError.set(null);
       items.clear();

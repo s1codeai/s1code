@@ -1,6 +1,7 @@
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
 use s1_protocol::message::MessagePhase;
 use s1_provider::json::{non_blank, owned_text_of, str_of};
+use s1_provider::tool::mcp_body;
 use serde_json::{Value, json};
 
 pub(super) fn subagent_name(item: &Value) -> Option<String> {
@@ -126,16 +127,11 @@ pub(super) fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
                 (str_of(item, "namespace"), dynamic_result(item))
             };
             let tool = str_of(item, "tool").unwrap_or_default();
-            s1_provider::delegation::delegation_body(
-                server.unwrap_or_default(),
-                tool,
-                item.get("arguments").unwrap_or(&Value::Null),
-                result.as_ref(),
-            )
-            .unwrap_or_else(|| {
-                let target = server.and_then(non_blank).map(str::to_owned);
-                ItemBody::generic(ActionCode::Call, tool, target, result)
-            })
+            let input = item.get("arguments").unwrap_or(&Value::Null);
+            match server.and_then(non_blank) {
+                Some(server) => mcp_body(server, tool, input, result),
+                None => ItemBody::generic(ActionCode::Call, tool, None, result).with_input(input),
+            }
         }
         "collabAgentToolCall" => {
             let tool = str_of(item, "tool")?;
@@ -172,6 +168,8 @@ pub(super) fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
             )
         }
         "imageView" => ItemBody::Generic {
+            server: None,
+            input: None,
             viewed_image_path: owned_text_of(item, "path")
                 .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some()),
             action: ActionCode::Read,

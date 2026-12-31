@@ -9,7 +9,7 @@ import { watch } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead, recentHtml } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
-import { framePointer, ResultActions } from "../../ui/Result";
+import { dismissResult, framePointer, ResultActions } from "../../ui/Result";
 import { clampHeight, RENDER_MAX_FIT_HEIGHT, renderDocument } from "../../ui/renderPage";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -60,7 +60,7 @@ export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "r
   return (
     <View testID="render-panel" class="relative min-h-0 min-w-0 flex-1" onLayout={({ bounds }) => height.set(bounds.size.height)}>
       <If when={height() > 0 ? document() : null} else={<If when={page.error()}>{unavailable()}</If>}>
-        {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fitHeight={height()} scrollable fallback={unavailable()} />}
+        {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fill scrollable fallback={unavailable()} />}
       </If>
       <View class={`absolute right-2.5 top-2 bg-raised shadow-sm ${corner.compact}`}>
         <DownloadButton testID="render-panel-download" subject={htmlFile(props.pane.envId, props.pane.threadId, props.pane.attachmentId, props.pane.title)} />
@@ -126,7 +126,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
           preview={size => (
             <If when={document()} else={<If when={page.error()}>{unavailable()}</If>}>
               {(html) => <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
-                height={size().height} fitHeight={size().height} scrollable fallback={unavailable()} />}
+                height={size().height} fill scrollable onEscape={dismissResult} fallback={unavailable()} />}
             </If>
           )}>
           <IconButton icon="workbench" label={t("browser.openPanel")} size="small" testID={scopedTestId(scope, "render-open-panel")}

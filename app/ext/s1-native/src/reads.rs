@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use nsh_core::prelude::*;
+use s1_client_core::net::asset;
 use s1_client_core::read_cache::ReadCache;
+use s1_protocol::asset::{AssetLocation, AssetSubject, AssetUrlParams};
 use s1_protocol::conditional::{Conditional, Params, Reply};
 use s1_protocol::pull_request::panel::PullRequestPanel;
 
@@ -23,6 +25,7 @@ use crate::workspace::FileTextView;
 
 const MIB: usize = 1024 * 1024;
 const LOCAL_ATTACHMENT: &str = "attachment/";
+const WORKSPACE_IMAGE: &str = "[\"workspace\"";
 
 type Flight<T> = Shared<LocalBoxFuture<'static, T>>;
 
@@ -85,6 +88,13 @@ impl<T: Clone + 'static> Reads<T> {
     fn new(count: usize, weight: usize) -> Self {
         Self {
             entries: ReadCache::new(count, weight),
+            flights: HashMap::new(),
+        }
+    }
+
+    fn until_full(count: usize, weight: usize) -> Self {
+        Self {
+            entries: ReadCache::new(count, weight).until_full(),
             flights: HashMap::new(),
         }
     }
@@ -343,8 +353,8 @@ pub fn lists(kind: ForgeListKind) -> &'static Table<ForgeListView> {
 
 thread_local! {
     static CATALOGS: RefCell<Reads<WorkspaceCatalogView>> = RefCell::new(Reads::new(16, 16));
-    pub static IMAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::new(96, 32 * MIB));
-    pub static PAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::new(200, 16 * MIB));
+    pub static IMAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::until_full(96, 32 * MIB));
+    pub static PAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::until_full(200, 16 * MIB));
     pub static FILES: RefCell<Reads<FileTextView>> = RefCell::new(Reads::new(64, 8 * MIB));
 }
 
@@ -433,39 +443,89 @@ pub fn html(key: &str) -> Option<String> {
     PAGES.with_borrow_mut(|reads| reads.get(key, 0)?.0)
 }
 
-type Location = Result<s1_protocol::asset::AssetLocation, FailureCode>;
-
-thread_local! {
-    static ASSETS: RefCell<Reads<Location>> = RefCell::new(Reads::new(512, 2 * MIB));
+#[derive(Clone)]
+pub struct Asset {
+    pub location: AssetLocation,
+    pub url: String,
 }
 
-pub async fn asset(
-    env: &str,
-    params: s1_protocol::asset::AssetUrlParams,
-    refresh: bool,
-) -> Location {
-    use s1_client_core::net::asset::{cache_key, refresh_at};
-    let key = cache_key(env, &params)?;
-    if !refresh
-        && let Some((Ok(value), true)) = ASSETS.with_borrow_mut(|reads| reads.get(&key, u64::MAX))
-        && refresh_at(&value) > nsh_core::time::unix_ms() as i64
-    {
-        return Ok(value);
+impl Asset {
+    fn still_serves(&self, latest: &Self) -> bool {
+        self.location.revision.is_some()
+            && self.location.revision == latest.location.revision
+            && asset::refresh_at(&self.location) > unix_ms()
+            && asset::same_port(&self.url, &latest.url)
     }
+}
+
+const FILE_CHECKED_SECONDS: u64 = 5;
+
+thread_local! {
+    static ASSETS: RefCell<Reads<Result<Asset, FailureCode>>> = RefCell::new(Reads::until_full(512, 2 * MIB));
+}
+
+fn unix_ms() -> i64 {
+    nsh_core::time::unix_ms() as i64
+}
+
+pub fn recent_asset(env: &str, params: &AssetUrlParams) -> Option<(Asset, bool)> {
+    let key = asset::cache_key(env, params).ok()?;
+    let (saved, checked) = ASSETS.with_borrow_mut(|reads| {
+        let changes = matches!(params.subject, AssetSubject::Workspace { .. });
+        let versioned =
+            matches!(reads.get(&key, 0), Some((Ok(asset), _)) if asset.location.revision.is_some());
+        reads.get(
+            &key,
+            if changes && versioned {
+                FILE_CHECKED_SECONDS
+            } else {
+                u64::MAX
+            },
+        )
+    })?;
+    let saved = saved.ok()?;
+    let now = unix_ms();
+    let fresh = checked && asset::refresh_at(&saved.location) > now;
+    (saved.location.expires_at > now).then_some((saved, fresh))
+}
+
+pub async fn asset(env: &str, params: AssetUrlParams, renew: bool) -> Result<Asset, FailureCode> {
+    let held = if renew {
+        None
+    } else {
+        match recent_asset(env, &params) {
+            Some((asset, true)) => return Ok(asset),
+            held => held.map(|(asset, _)| asset),
+        }
+    };
+    let key = asset::cache_key(env, &params)?;
     let env = env.to_owned();
-    load(
-        &ASSETS,
-        Some(env.clone()),
-        Some(key),
+    let fetch = {
+        let env = env.clone();
         async move {
-            let location = rpc::call::<s1_protocol::ops::AssetUrl>(&env, &params)
-                .await
-                .map_err(|failure| failure.code)?;
-            s1_client_core::net::asset::address(&location)?;
-            Ok(location)
-        },
-        |result| result.as_ref().ok().map(|location| location.url.len()),
-    )
+            let location = match rpc::call::<s1_protocol::ops::AssetUrl>(&env, &params).await {
+                Ok(location) => location,
+                Err(failure) => {
+                    let unanswered = matches!(
+                        failure.code,
+                        FailureCode::Disconnected | FailureCode::RequestTimeout
+                    );
+                    return held.filter(|_| unanswered).ok_or(failure.code);
+                }
+            };
+            asset::address(&location)?;
+            let latest = Asset {
+                url: crate::assets::mapped(&env, &location).await?,
+                location,
+            };
+            Ok(held
+                .filter(|held| held.still_serves(&latest))
+                .unwrap_or(latest))
+        }
+    };
+    load(&ASSETS, Some(env), Some(key), fetch, |result| {
+        result.as_ref().ok().map(|asset| asset.url.len() * 2)
+    })
     .await
 }
 
@@ -499,16 +559,26 @@ fn clear_forge(kind: ForgeListKind, env: Option<&str>) {
     }
 }
 
-pub fn forget_assets(env: &str) {
-    clear(&ASSETS, Some(env));
+fn expire<T>(table: &'static Table<T>, env: &str, changes: impl Fn(&str) -> bool) {
+    table.with_borrow_mut(|reads| {
+        let here = |key: &ReadKey| key.env.as_deref() == Some(env);
+        reads.flights.retain(|key, _| !here(key));
+        reads.entries.expire(|key| here(key) && changes(&key.name));
+    });
 }
 
 pub fn reset(env: &str) {
-    forget_catalogs(env);
-    forget_assets(env);
-    clear(&PAGES, Some(env));
-    clear(&OUTPUTS, Some(env));
+    clear(&ASSETS, Some(env));
     clear(&IMAGES, Some(env));
+    clear(&PAGES, Some(env));
+    recheck(env);
+}
+
+pub fn recheck(env: &str) {
+    expire(&ASSETS, env, |_| true);
+    expire(&IMAGES, env, |key| key.starts_with(WORKSPACE_IMAGE));
+    forget_catalogs(env);
+    clear(&OUTPUTS, Some(env));
     clear(&FILES, Some(env));
     clear(&DIFFS, Some(env));
     clear(&DIRECTORIES, Some(env));
@@ -598,6 +668,80 @@ mod tests {
             convert,
         );
         assert!(denied.value.is_none());
+    }
+
+    fn granted(port: u16, grant: u32, revision: Option<&str>) -> Asset {
+        let url = format!("http://127.0.0.1:{port}/api/assets/{grant}/shot.png");
+        Asset {
+            location: AssetLocation {
+                url: url.clone(),
+                kind: s1_protocol::asset::PreviewKind::Image,
+                mime_type: "image/png".into(),
+                size_bytes: 1,
+                expires_at: 3_600_000,
+                revision: revision.map(str::to_owned),
+                local_path: None,
+            },
+            url,
+        }
+    }
+
+    #[test]
+    fn a_picture_keeps_its_address_until_the_file_or_the_server_changes() {
+        let clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let _guard = clock.enter();
+        let held = granted(4100, 1, Some("a"));
+        assert!(held.still_serves(&granted(4100, 2, Some("a"))));
+        assert!(!held.still_serves(&granted(4100, 2, Some("b"))));
+        assert!(!held.still_serves(&granted(4200, 2, Some("a"))));
+        assert!(!granted(4100, 1, None).still_serves(&granted(4100, 2, None)));
+        clock.advance_to(clock.now() + Duration::from_secs(3_590));
+        assert!(!held.still_serves(&granted(4100, 2, Some("a"))));
+    }
+
+    #[test]
+    fn a_reconnect_keeps_pictures_on_screen_and_asks_again_only_about_files() {
+        let clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let _guard = clock.enter();
+        let env = || "machine".to_owned();
+        let file = "[\"workspace\",\"shot.png\"]";
+        let sent = "[\"attachment\",\"sent.png\"]";
+        for key in [file, sent] {
+            keep_image(Some("machine"), key.into(), "bytes".into());
+        }
+        let params = AssetUrlParams {
+            subject: AssetSubject::Workspace {
+                thread_id: "thr_1".into(),
+                path: "shot.png".into(),
+            },
+            purpose: s1_protocol::asset::AssetPurpose::View,
+        };
+        let key = asset::cache_key("machine", &params).unwrap();
+        let store = || {
+            block_on(load(
+                &ASSETS,
+                Some(env()),
+                Some(key.clone()),
+                async { Ok(granted(4100, 1, Some("a"))) },
+                |_| Some(1),
+            ))
+            .unwrap()
+        };
+        store();
+        assert!(recent_asset("machine", &params).unwrap().1);
+        clock.advance_to(clock.now() + Duration::from_secs(FILE_CHECKED_SECONDS));
+        assert!(!recent_asset("machine", &params).unwrap().1);
+        store();
+
+        recheck("machine");
+        assert!(!recent_asset("machine", &params).unwrap().1);
+        assert!(!image(file.into(), true).unwrap().fresh);
+        assert!(image(sent.into(), false).unwrap().fresh);
+
+        clock.advance_to(clock.now() + Duration::from_secs(3_600));
+        assert!(recent_asset("machine", &params).is_none());
+        reset("machine");
+        assert!(image(sent.into(), false).is_none());
     }
 
     #[test]

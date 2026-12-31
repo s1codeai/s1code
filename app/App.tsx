@@ -15,11 +15,13 @@ import { cancelPendingConfirmation } from "./src/shared/confirm";
 import { watchProblems } from "./src/shared/feedback";
 import { boot, refreshCurrentGitStatus } from "./src/store/selection";
 import { trackCodeFont } from "./src/ui/appearance";
+import { themeBuiltInScrollbars } from "./src/ui/scrollbar";
 
 const windowOpen = signal(true);
 
 void restoreClientStorage("launch").then(boot);
 trackCodeFont();
+themeBuiltInScrollbars();
 watchUpdateResults();
 watchDaemonInfo();
 

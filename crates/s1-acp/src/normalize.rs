@@ -3,8 +3,12 @@ use std::time::Instant;
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
+use s1_protocol::tool_result::mcp_name;
+use s1_provider::tool::mcp_body;
 use s1_provider::{DriverEvent, Generated, OutputPace};
 use serde_json::{Map, Value};
+
+use crate::client_policy::wrapped_call;
 
 pub fn compaction_row(session: &str, serial: u64, status: ItemStatus) -> DriverEvent {
     DriverEvent::Tool {
@@ -237,22 +241,37 @@ pub fn tool_body(update: &Value, id: &str) -> ItemBody {
             hunks: summary.hunks,
         };
     }
+    let result = update
+        .get("content")
+        .filter(|content| content.as_array().is_none_or(|blocks| !blocks.is_empty()))
+        .or_else(|| update.get("rawOutput"))
+        .filter(|result| !result.is_null())
+        .cloned();
+    if let Some(call) = wrapped_call(update) {
+        return mcp_body(call.server, call.tool, call.input, result);
+    }
     if let Some(command) = update.as_object().and_then(command) {
         return command_body(update, command);
     }
+    let input = &update["rawInput"];
     let tool = update["title"].as_str().unwrap_or(id);
+    if let Some((server, tool)) = mcp_name(tool) {
+        return mcp_body(server, tool, input, result);
+    }
     let mut target = update["locations"][0]["path"].as_str();
     if target.is_none() && s1_protocol::item::is_web_search_tool(tool) {
         target = update["rawInput"]["query"].as_str();
     }
     let action = action(update);
-    ItemBody::Generic {
-        viewed_image_path: ItemBody::viewed_image(action, target),
-        action,
-        tool: tool.into(),
-        target: target.map(str::to_owned),
-        result: update.get("content").cloned(),
+    let mut body =
+        ItemBody::generic(action, tool, target.map(str::to_owned), result).with_input(input);
+    if let ItemBody::Generic {
+        viewed_image_path, ..
+    } = &mut body
+    {
+        *viewed_image_path = ItemBody::viewed_image(action, target);
     }
+    body
 }
 
 pub fn plan_entries(update: &Value) -> Option<Vec<PlanEntry>> {
@@ -278,6 +297,31 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn mcp_calls_name_their_server_whichever_way_the_agent_wraps_them() {
+        let content = json!([{"type": "content", "content": {"type": "text", "text": "Done"}}]);
+        let input = json!({"title": "Parser"});
+        let expected = ItemBody::mcp("tracker", "create_issue", &input, Some(content.clone()));
+        for call in [
+            json!({"title": "mcp__tracker__create_issue", "kind": "other", "rawInput": input}),
+            json!({"name": "call_mcp_tool", "title": "Run call_mcp_tool", "kind": "execute", "rawInput": {
+                "ServerName": "tracker", "ToolName": "create_issue", "Arguments": input
+            }}),
+            json!({"title": "mcp__tracker__create_issue", "_meta": {"x.ai/tool": {"name": "use_tool"}}, "rawInput": {
+                "tool_name": "tracker__create_issue", "tool_input": input
+            }}),
+        ] {
+            let mut call = call;
+            call["content"] = content.clone();
+            assert_eq!(tool_body(&call, "tool"), expected, "{call}");
+        }
+        let raw = json!({"title": "lookup", "rawOutput": {"rows": 3}, "content": []});
+        assert!(matches!(
+            tool_body(&raw, "tool"),
+            ItemBody::Generic { result: Some(result), .. } if result["rows"] == 3
+        ));
+    }
 
     #[test]
     fn web_search_uses_search_and_keeps_fetch_and_local_search_distinct() {

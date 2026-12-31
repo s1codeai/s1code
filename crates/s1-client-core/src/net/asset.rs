@@ -16,6 +16,11 @@ pub fn address(location: &AssetLocation) -> Result<Url, ErrorCode> {
     checked_url(&location.url)
 }
 
+pub fn same_port(a: &str, b: &str) -> bool {
+    let port = |url: &str| Url::parse(url).ok()?.port();
+    port(a).is_some_and(|a| port(b) == Some(a))
+}
+
 fn checked_url(address: &str) -> Result<Url, ErrorCode> {
     let url = Url::parse(address).map_err(|_| ErrorCode::InvalidParams)?;
     if url.scheme() != "http"
@@ -157,6 +162,7 @@ mod tests {
             mime_type: "video/mp4".into(),
             size_bytes: 2,
             expires_at: 120_000,
+            revision: None,
             local_path: None,
         };
         assert_eq!(refresh_at(&asset), 60_000);

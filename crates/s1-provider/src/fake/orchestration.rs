@@ -323,13 +323,7 @@ impl<'session> Turn<'session> {
             .mcp
             .map(|server| server.name.as_str())
             .unwrap_or_default();
-        let body = |result: Option<Value>| {
-            crate::delegation::delegation_body(server_name, name, args, result.as_ref())
-                .unwrap_or_else(|| {
-                    let target = (!server_name.is_empty()).then(|| server_name.to_owned());
-                    ItemBody::generic(ActionCode::Call, name, target, result)
-                })
-        };
+        let body = |result: Option<Value>| crate::tool::mcp_body(server_name, name, args, result);
         self.tool(&key, ItemStatus::Running, body(None));
         let Some(server) = self.mcp else {
             self.tool(

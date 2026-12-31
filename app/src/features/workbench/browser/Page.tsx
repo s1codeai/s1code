@@ -4,6 +4,7 @@ import { watch } from "../../../lib/reactive";
 import { annotationColors } from "../../../ui/Annotation";
 import { safariVersion } from "../../../store/browser";
 import type { BrowserPoint } from "../../../store/types";
+import { SCROLL_SCRIPT } from "../../../ui/renderPage";
 import { preload } from "./inject";
 import { NoteEditor } from "./NoteEditor";
 import type { Notes } from "./picking";
@@ -99,7 +100,7 @@ function BrowserView(props: { feed: BrowserFeed; notes?: Notes }) {
       accessibilityLabel={t("browser.title")} userAgent={agent() ?? undefined} src={ready() ? feed.source()?.url : undefined}
       allowNavigation={["*"]} incognito={feed.pane.incognito} zoomable javaScriptEnabled scrollable
       desktop={{ allowsBackForwardNavigationGestures: true }}
-      injectedJavaScriptBeforeContentLoaded={preload(feed.source()?.routes ?? null)}
+      injectedJavaScriptBeforeContentLoaded={preload(feed.source()?.routes ?? null) + (feed.pane.asset ? `;${SCROLL_SCRIPT}` : "")}
       onNavigationStateChange={feed.update} onLoadStart={feed.start}
       onLoad={event => { feed.update(event); feed.patch({ loading: false }); }}
       onError={({ code }) => { feed.patch({ loading: false }); feed.issue.set(code === "ERR_ACCESS_DENIED" ? "browserBlocked" : "browserFailed"); }}

@@ -39,6 +39,7 @@ What the interface should do and why. Values are in code and mechanical rules in
 ### Chat
 
 - A step reads `verb object`. Add a suffix only for changed line counts or for an outcome that makes the line untrue. No match counts, no timings, no type icons.
+- A tool call names its tool in words, then the main argument.
 - Title, steps and details share one left edge. Order and frames show nesting, indentation does not.
 - One send and everything that follows is one turn with one `Worked for` line. Steering messages stay visible after it folds. `/compact` typed by the user is its own turn.
 - The running step's title shimmers. Nothing else moves.
@@ -82,8 +83,7 @@ The main chat of a project is messages, cards and one status line, drawn by `app
 - The panel shows one next action, under the row it belongs to: answer an approval, fix a conflict or check, git, merge, clean up.
 - `s1-client-core` decides what can be merged and what comes next. TSX does not.
 - Confirming replaces the button in place, at the same height. Destructive work never runs on a double press.
-- What the user opened stays open through refreshes, recycled rows, tabs and chats (`keptOpen`). Long text folds only when it is longer than the page it sits in.
-- A running check turns and counts up. The time comes from the check itself, not from when it was read.
+- What the user opened stays open (`keptOpen`). Text folds only past a page. A check has its own time.
 
 ## Status
 

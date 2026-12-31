@@ -1,4 +1,4 @@
-import { computed, View } from "nsh";
+import { computed, View, type ViewRef } from "nsh";
 import { LOCAL, rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention, type MentionKind } from "../../ui/Mention";
@@ -8,6 +8,7 @@ import { Footer, turnHover } from "./Footer";
 import { threadImageResolver } from "./images";
 import { webLinks } from "./WebLinks";
 import { failureSlot, FailureMark } from "../../ui/failure";
+import { ScrollChain } from "../../ui/RenderFrame";
 import { ResultContext } from "../../ui/Result";
 import { FileMenu } from "./openFile";
 import { openLink } from "./open";
@@ -17,6 +18,8 @@ import { QuotableText } from "./QuotableText";
 import { rowText } from "./reading";
 import type { TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
+
+const ABOVE = 36;
 
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
   const scope = ThreadScopeContext();
@@ -78,6 +81,11 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; size?: "
   const root = computed(() => rootOf(scope.thread()));
   const streaming = computed(() => value()?.status === "running");
   const tagInternalLinks = createLinkTagger();
+  const scroll = ScrollChain();
+  const reveal = async (view: ViewRef) => {
+    const [spot, pane] = await Promise.all([view.measure(), scope.viewport()?.measure()]);
+    if (spot && pane) scroll?.(spot.pagePosition.y - pane.pagePosition.y - ABOVE);
+  };
   return (
     <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
@@ -90,8 +98,8 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; size?: "
             streaming={streaming()}
             hostLinks={webLinks(scope.selection())}
             onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)}
+            onReveal={(view) => void reveal(view)}
             tags={[LINK_TAG]}
-            diagrams
             resolveImage={threadImageResolver(scope.envId(), props.bound() ? scope.threadId() : null, undefined, props.itemId)}
             renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
           />

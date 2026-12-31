@@ -18,9 +18,9 @@ export function threadImageResolver(envId: string | null | undefined, threadId: 
     const url = () => {
       const value = source();
       if (value && "url" in value) return value.url;
-      if (!subject() || asset.offline()) return null;
+      if (!subject()) return null;
       const current = asset.value();
-      if (current === undefined) return undefined;
+      if (current === undefined) return asset.offline() ? null : undefined;
       return current?.kind === "image" ? current.url : null;
     };
     const materialize = async () => {

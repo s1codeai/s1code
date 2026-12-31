@@ -618,12 +618,13 @@ async fn replays_real_pi_turns_with_mcp_and_confirmation() {
                     body:
                         ItemBody::Generic {
                             tool,
+                            server: Some(server),
                             result: Some(result),
                             ..
                         },
                     ..
                 } => {
-                    assert_eq!(tool, "mcp__s1code__lookup");
+                    assert_eq!((server.as_str(), tool.as_str()), ("s1code", "lookup"));
                     assert_eq!(result, "fixture result");
                     saw_mcp = true;
                 }

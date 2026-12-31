@@ -69,7 +69,7 @@ impl Rule {
                 "A row with an icon must say how the two line up: add `items-center`, or wrap the icon in LineMark with the size of the first line when the text can wrap"
             }
             Self::PlatformScrollbar => {
-                "Give each Scroll and each List with its own viewport a bar: `scrollbar={scrollbarTheme}` or `pinnedScrollbar` from app/src/ui/scrollbar.ts, or `false`. The platform indicator is too strong, and `Scrollbar.setTheme` also reaches NSH's own inputs, which leaves `@container` classes stale after a resize"
+                "Give each Scroll and each List with its own viewport a bar: `scrollbar={scrollbarTheme}` or `pinnedScrollbar` from app/src/ui/scrollbar.ts, or `false`. The platform indicator is too strong. `Scrollbar.setTheme` only covers the editors inside NSH, which take no `scrollbar`, and a List or a Scroll must not lean on it"
             }
             Self::StaticUtility => {
                 "Move this constant style to the indicated NSH class. Keep computed values in style"
@@ -144,6 +144,13 @@ fn names_scrollbar(element: &JSXElement<'_>, list: bool) -> bool {
                 )
         }
         JSXAttributeItem::SpreadAttribute(_) => true,
+    })
+}
+
+fn is_multiline(element: &JSXElement<'_>) -> bool {
+    element.opening_element.attributes.iter().any(|item| {
+        matches!(item, JSXAttributeItem::Attribute(attribute)
+            if matches!(&attribute.name, JSXAttributeName::Identifier(name) if name.name == "multiline"))
     })
 }
 
@@ -261,7 +268,9 @@ impl<'a> Visit<'a> for Scanner<'_> {
             self.push(element, Rule::LooseMark, "flex-row");
         }
         let name = name_of(element);
-        if matches!(name.as_str(), "Scroll" | "List") && !names_scrollbar(element, name == "List") {
+        let scrolls = matches!(name.as_str(), "Scroll" | "List")
+            || name == "BaseInput" && is_multiline(element);
+        if scrolls && !names_scrollbar(element, name == "List") {
             self.push(element, Rule::PlatformScrollbar, &format!("<{name}>"));
         }
         walk::walk_jsx_element(self, element);
@@ -382,6 +391,8 @@ mod tests {
             "<List each={rows()} scrollbar>{(row) => <Row row={row} />}</List>",
             r#"<List viewport="own" each={rows()} />"#,
             r#"<List viewport={outer() ? "parent" : "own"} each={rows()} />"#,
+            "<BaseInput multiline value={text()} />",
+            "<BaseInput multiline={props.multiline} value={text()} />",
         ] {
             assert_eq!(feature(source).len(), 1, "{source}");
             assert_eq!(feature(source)[0].0, Rule::PlatformScrollbar);
@@ -391,6 +402,9 @@ mod tests {
             "<List each={rows()} scrollbar={shown() ? scrollbarTheme : false}>{(row) => <Row row={row} />}</List>",
             r#"<List viewport="parent" each={rows()} />"#,
             "<Scroll {...props}>{rows()}</Scroll>",
+            "<BaseInput multiline={props.multiline} scrollbar={scrollbarTheme} value={text()} />",
+            "<BaseInput value={text()} />",
+            "<TextField multiline value={text()} />",
         ] {
             assert!(feature(source).is_empty(), "{source}");
         }

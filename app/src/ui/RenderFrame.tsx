@@ -1,6 +1,6 @@
 import { cleanup, computed, context, resource, signal, View, WebView, type JSX } from "nsh";
 import { watch } from "../lib/reactive";
-import { clampHeight, readFrameQuote, readHeight, readWheel } from "./renderPage";
+import { clampHeight, readFrameQuote, readHeight, readWheel, SCROLL_SCRIPT } from "./renderPage";
 
 const UNAVAILABLE = "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM";
 
@@ -9,6 +9,7 @@ export type RenderFrameProps = {
   label: string;
   height: number;
   fitHeight?: number;
+  fill?: boolean;
   fallback: JSX.Element;
   testID?: string;
   scrollable?: boolean;
@@ -16,6 +17,7 @@ export type RenderFrameProps = {
   onHeight?: (height: number) => void;
   onHoverChange?: (hovered: boolean) => void;
   onQuoteChange?: (text: string | null) => void;
+  onEscape?: () => void;
 };
 
 export const ScrollChain = context<((delta: number) => void) | null>(null);
@@ -24,7 +26,7 @@ export function AssetFrame(props: { url: string; name: string; html: boolean; on
   return (
     <WebView testID={props.html ? "file-html" : "file-pdf"} src={props.url} accessibilityLabel={props.name}
       class={`h-full w-full ${props.html ? "bg-on-material" : ""}`} allowNavigation={["127.0.0.1"]} incognito scrollable zoomable
-      javaScriptEnabled={props.html} onError={props.onError} />
+      javaScriptEnabled={props.html} injectedJavaScriptBeforeContentLoaded={props.html ? SCROLL_SCRIPT : undefined} onError={props.onError} />
   );
 }
 
@@ -46,6 +48,10 @@ export function RenderFrame(props: RenderFrameProps) {
       props.onHoverChange?.(data === "s1-hover-in");
       return;
     }
+    if (data === "s1-escape") {
+      props.onEscape?.();
+      return;
+    }
     const wheel = readWheel(data);
     if (wheel !== null) {
       chain?.(wheel);
@@ -65,7 +71,7 @@ export function RenderFrame(props: RenderFrameProps) {
     props.onHeight?.(next);
   };
   const shown = () => !missing() && engine() === true;
-  const height = () => measured() ?? clampHeight(props.height, props.fitHeight);
+  const height = () => (props.fill ? props.height : measured() ?? clampHeight(props.height, props.fitHeight));
   return (
     <If when={shown()} else={<If when={engine.loading()} else={props.fallback}><View style={{ height: height() }} /></If>}>
       <View testID={props.testID} class="w-full overflow-hidden" style={{ height: height() }}>

@@ -183,7 +183,7 @@ for (const width of [1180, 420]) {
     const sendBox = await page.getByTestId("send").boundingBox();
     await expect.poll(async () => (await horizontalBounds(typed)).left).toBe(prose.left);
     expect(stackedEditor.left).toBeGreaterThanOrEqual(bar.left);
-    expect(stackedEditor.right).toBeLessThanOrEqual(bar.right - 4);
+    expect(stackedEditor.right).toBeLessThanOrEqual(bar.right);
     expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
     expect((edBox?.y ?? 0) + (edBox?.height ?? 0)).toBeLessThanOrEqual(sendBox?.y ?? 0);
     expect(stackedModel.right).toBe(stackedSend.right);

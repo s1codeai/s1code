@@ -40,8 +40,9 @@ pub fn tool_body(name: &str, input: &Value, output: ToolOutput<'_>) -> ItemBody 
             .as_str()
             .or_else(|| input["file_path"].as_str())
             .or_else(|| input["pattern"].as_str()),
-        exit_code: output.exit_code(),
-        output: output.value().and_then(extract_text),
+        input,
+        output,
+        text: output.value().and_then(extract_text),
     })
 }
 

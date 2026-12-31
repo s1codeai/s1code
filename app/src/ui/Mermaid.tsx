@@ -1,7 +1,9 @@
 import { colorScheme, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import mermaidUrl from "../../assets/mermaid/mermaid.tiny.txt?url";
-import { framePointer, ResultActions } from "./Result";
+import { rememberRecent } from "../lib/collections";
+import { nearView } from "../lib/near";
+import mermaidUrl from "../../assets/mermaid/mermaid.min.txt?url";
+import { dismissResult, framePointer, ResultActions } from "./Result";
 import { IconButton } from "./IconButton";
 import { RenderFrame } from "./RenderFrame";
 import { mermaidDocument } from "./renderPage";
@@ -10,6 +12,7 @@ import { well } from "./styles";
 export const MERMAID = "mermaid";
 
 const DIAGRAM_HEIGHT = 160;
+const heights = new Map<string, number>();
 
 let library: Promise<string> | undefined;
 
@@ -27,12 +30,14 @@ function mermaidLibrary(): Promise<string> {
 
 export function MermaidBlock(props: { code: string; streaming: boolean; codeView: (code: string) => JSX.Element }) {
   const showCode = signal(false);
+  const { near, ref, onLayout } = nearView();
   const pointer = framePointer();
   const failed = signal<string | null>(null);
   const ready = () => !props.streaming && props.code.trim() !== "" && failed() !== props.code;
   const diagram = () => ready() && !showCode();
-  const loaded = resource(() => ready(), () => mermaidLibrary());
+  const loaded = resource(() => ready() && near(), () => mermaidLibrary());
   const source = () => (loaded.error() === undefined ? loaded() : undefined);
+  const height = () => heights.get(props.code) ?? DIAGRAM_HEIGHT;
   const page = (fill: boolean) => {
     const text = source();
     return text === undefined ? null : mermaidDocument(props.code, text, colorScheme(), fill);
@@ -51,6 +56,7 @@ export function MermaidBlock(props: { code: string; streaming: boolean; codeView
           height={size().height}
           fitHeight={size().height}
           scrollable
+          onEscape={dismissResult}
           fallback={code()}
           onEmpty={fail}
         />
@@ -58,17 +64,18 @@ export function MermaidBlock(props: { code: string; streaming: boolean; codeView
     </If>
   );
   return (
-    <View testID="mermaid-block" class="group relative my-1 w-full">
+    <View testID="mermaid-block" class="group relative my-1 w-full" ref={ref} onLayout={onLayout}>
       <If when={diagram() && loaded.error() === undefined} else={<View testID="mermaid-code">{code()}</View>}>
         <View class={`w-full overflow-hidden ${well}`}>
-          <If when={page(false)} else={<View testID="mermaid-loading" style={{ height: DIAGRAM_HEIGHT }} />}>
+          <If when={page(false)} else={<View testID="mermaid-loading" style={{ height: height() }} />}>
             {(document) => (
               <RenderFrame
                 testID="mermaid-diagram"
                 onHoverChange={pointer.change}
                 document={document()}
                 label={t("render.diagram")}
-                height={DIAGRAM_HEIGHT}
+                height={height()}
+                onHeight={(value) => rememberRecent(heights, props.code, value, 200)}
                 fallback={<View testID="mermaid-code">{code()}</View>}
                 onEmpty={fail}
               />

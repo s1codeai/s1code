@@ -1103,7 +1103,7 @@ mod tests {
             &mut items,
             "item/completed",
             json!({ "item": { "type": "mcpToolCall", "id": "m1", "server": "linear", "tool": "list_issues",
-                              "status": "failed", "arguments": {}, "result": null, "error": { "message": "denied" } },
+                              "status": "failed", "arguments": { "state": "open" }, "result": null, "error": { "message": "denied" } },
                     "threadId": "t", "turnId": "u", "completedAtMs": 1 }),
         );
         assert_eq!(
@@ -1111,13 +1111,12 @@ mod tests {
             vec![DriverEvent::Tool {
                 key: "m1".into(),
                 status: ItemStatus::Failed,
-                body: ItemBody::Generic {
-                    viewed_image_path: None,
-                    action: ActionCode::Call,
-                    tool: "list_issues".into(),
-                    target: Some("linear".into()),
-                    result: Some(json!({ "error": "denied" })),
-                },
+                body: ItemBody::mcp(
+                    "linear",
+                    "list_issues",
+                    &json!({ "state": "open" }),
+                    Some(json!({ "error": "denied" })),
+                ),
                 urgent: true,
             }]
         );

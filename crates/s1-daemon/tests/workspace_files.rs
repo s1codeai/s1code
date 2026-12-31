@@ -337,6 +337,8 @@ fn viewed_image(status: s1_protocol::item::ItemStatus) -> s1_protocol::item::Ite
         ItemBody::Generic {
             action: ActionCode::Read,
             tool: "view_image".into(),
+            server: None,
+            input: None,
             target: Some("shot.png".into()),
             result: None,
             viewed_image_path: Some("shot.png".into()),
@@ -532,6 +534,22 @@ async fn asset_capabilities_pin_the_granted_file_support_ranges_and_force_downlo
     std::fs::rename(&path, h.project_dir.path().join("old.mp4")).unwrap();
     std::fs::write(&path, b"replacement").unwrap();
     assert_eq!(http.get(&video.url).send().await.unwrap().status(), 404);
+}
+
+#[tokio::test]
+async fn an_asset_revision_changes_only_with_the_file() {
+    use s1_protocol::asset::AssetPurpose;
+    let h = setup().await;
+    let thread = create_thread(&h).await.thread_id;
+    let path = h.project_dir.path().join("shot.png");
+    std::fs::write(&path, b"first").unwrap();
+    let first = asset(&h, &thread, "shot.png", AssetPurpose::View).await;
+    let again = asset(&h, &thread, "shot.png", AssetPurpose::View).await;
+    assert!(first.revision.is_some());
+    assert_eq!(first.revision, again.revision);
+    std::fs::write(&path, b"second one").unwrap();
+    let changed = asset(&h, &thread, "shot.png", AssetPurpose::View).await;
+    assert_ne!(first.revision, changed.revision);
 }
 
 #[tokio::test]

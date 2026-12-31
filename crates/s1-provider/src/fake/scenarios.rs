@@ -196,6 +196,16 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Display(Sample::ToolsRich)],
     ),
     scenario(
+        "tool-calls",
+        "Search tools and call MCP servers with every kind of result",
+        &[Display(Sample::ToolCalls)],
+    ),
+    scenario(
+        "subtask-results",
+        "Receive one finished and one failed subtask",
+        &[Display(Sample::SubtaskResults)],
+    ),
+    scenario(
         "browser",
         "Open a loopback site from a message or the local browser",
         &[Display(Sample::Browser)],
@@ -1060,13 +1070,17 @@ impl Turn<'_> {
                 viewed_image_path,
                 action,
                 tool,
+                server,
                 target,
+                input,
                 ..
             } => ItemBody::Generic {
                 viewed_image_path,
                 action,
                 tool,
+                server,
                 target,
+                input,
                 result: Some(json!({"title":"Parser reference", "examples":3})),
             },
             ItemBody::ExecCommand { .. } => {

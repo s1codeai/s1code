@@ -275,13 +275,12 @@ async fn a_native_subagent_create_links_to_the_subagent_thread() {
         DriverEvent::tool(
             "sub",
             ItemStatus::Running,
-            ItemBody::Generic {
-                viewed_image_path: None,
-                action: ActionCode::Delegate,
-                tool: "Task".into(),
-                target: Some("Open the PR".into()),
-                result: None,
-            },
+            ItemBody::generic(
+                ActionCode::Delegate,
+                "Task",
+                Some("Open the PR".into()),
+                None,
+            ),
         ),
         DriverEvent::Subagent {
             key: "sub".into(),
