@@ -554,12 +554,7 @@ pub fn item(i: &Item) -> ItemView {
             result,
             ..
         } => {
-            view.tool_search = tool_result::is_tool_search(tool);
-            view.input = input
-                .as_ref()
-                .map(tool_result::fields)
-                .unwrap_or_default()
-                .bridge();
+            view.input = input_fields(input.as_ref());
             generic_tool(&mut view, tool, result.as_ref());
         }
         ItemBody::ContextReset { handoff, .. } => {
@@ -625,6 +620,17 @@ fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
             .collect(),
         status: (*secret_status).into(),
     })
+}
+
+fn outcomes(text: &str) -> Vec<ChatOutcomeView> {
+    s1_protocol::wake::outcomes(text)
+        .map(|outcome| ChatOutcomeView {
+            thread_id: outcome.thread_id.to_owned(),
+            title: outcome.title.to_owned(),
+            status: outcome.status.map(DelegationStatus::from),
+            text: outcome.text.to_owned(),
+        })
+        .collect()
 }
 
 fn shared_fields(i: &Item) -> ItemView {
@@ -709,14 +715,7 @@ fn shared_fields(i: &Item) -> ItemView {
                 .as_ref()
                 .is_some_and(s1_protocol::ids::ClientMsgId::is_wake);
             if view.wake {
-                view.woken_by = s1_protocol::wake::outcomes(text)
-                    .map(|outcome| ChatOutcomeView {
-                        thread_id: outcome.thread_id.to_owned(),
-                        title: outcome.title.to_owned(),
-                        status: outcome.status.map(DelegationStatus::from),
-                        text: outcome.text.to_owned(),
-                    })
-                    .collect();
+                view.woken_by = outcomes(text);
             }
         }
         ItemBody::ContextReset { reason, .. } => view.reset_reason = Some((*reason).into()),
@@ -802,7 +801,12 @@ fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerVi
         .collect()
 }
 
+fn input_fields(input: Option<&serde_json::Value>) -> Vec<ToolFieldView> {
+    input.map(tool_result::fields).unwrap_or_default().bridge()
+}
+
 fn generic_tool(view: &mut ItemView, tool: &str, result: Option<&serde_json::Value>) {
+    view.tool_search = tool_result::is_tool_search(tool);
     if let Some(result) = result {
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
         if view.tool_search {
