@@ -21,6 +21,7 @@ import { StatusLine, warningStatus } from "../../ui/Status";
 import { classes, flatNote, flatRow, rowGroup, rowHover } from "../../ui/styles";
 import { Switch } from "../../ui/Switch";
 import { Txt } from "../../ui/Txt";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { duringRestart } from "../settings/daemon";
 import { settingText, type SettingEntry, Target } from "../settings/rows";
 import { refreshAccess } from "./accessRevision";
@@ -341,18 +342,19 @@ function useRouteChecks(env: () => EnvironmentView) {
   });
 }
 
-export function Connections(props: { env: EnvironmentView; access: HostAccessView | undefined }) {
+export function Connections(props: { env: EnvironmentView; access: HostAccessView | undefined; waiting: boolean }) {
   const local = () => props.env.envId === LOCAL;
   const host = connectHostState(() => props.env.envId);
   const connect = () => connectConfigured() && (allows(props.env, "relayRead") || props.env.routes.some((route) => route.connect));
   const network = () => local() && !props.access?.error && !!props.access;
   useRouteChecks(() => props.env);
   return (
-    <If when={!local() || (props.access?.sharing !== false && (connect() || network()))}>
+    <If when={!local() || (props.access?.sharing !== false && (connect() || network() || props.waiting))}>
       <View testID={`env-ways-${props.env.envId}`}>
         <SettingGroup flat label={local() ? t("ways.titleHere") : t("ways.title")} testID="sharing-machine">
           <If when={local()} else={<RemoteWays env={props.env} access={props.access} host={host} />}>
             <HereWays env={props.env} access={props.access} host={host} shows={{ connect: connect(), tailnet: props.access?.canConfigureServe === true }} />
+            <If when={props.waiting}><SkeletonRows look="setting" count={connect() ? 1 : 2} label={t("ways.titleHere")} testID="ways-loading" /></If>
           </If>
         </SettingGroup>
         <If when={local()}><View class={flatNote}><Txt size="small" tone="4">{t("ways.hintHere")}</Txt></View></If>

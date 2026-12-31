@@ -6,6 +6,7 @@ import type { IconName } from "./icons";
 import { Menu } from "./Menu";
 import { FoldEdge, FoldSwap, Spinner, Swap, turn } from "./motion";
 import { Pressable } from "./Pressable";
+import { SkeletonBar } from "./Skeleton";
 import { focusRing } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
@@ -38,6 +39,7 @@ export type SplitRowProps = {
   menuHidden?: boolean;
   triggerTestID?: string;
   busy?: boolean;
+  loading?: boolean;
   success?: boolean;
   failed?: boolean;
   steady?: boolean;
@@ -143,6 +145,7 @@ export function SplitRow(props: SplitRowProps) {
               </If>
             </Swap>
           </If>
+          <If when={props.loading}><SkeletonBar class="h-2 w-16" fill="soft" /></If>
           <If when={props.label}>
             <If when={blocks()} else={<Swap value={props.label} class="min-w-0 shrink">{words()}</Swap>}>
               <FoldSwap value={props.label} identity={props.identity} class="min-w-0 shrink">{words()}</FoldSwap>

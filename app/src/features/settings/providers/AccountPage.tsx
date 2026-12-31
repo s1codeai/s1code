@@ -94,7 +94,7 @@ function AccountGroup(props: { agent: AgentView; action?: Action; writable: bool
       <If when={repeated()}>
         {(other) => (
           <SettingRow title={t("settings.agents.sameAccount", { name: other().name })} status={warningStatus(t("settings.agents.sameAccountHint"))} testID="provider-same-account">
-            <Button variant="outline" label={t("settings.agents.tryAgain")} disabled={setup.busy()} onPress={signIn} testID="provider-sign-in-again" />
+            <Button variant="outline" label={t("settings.agents.tryAgain")} disabled={setup.busy()} busy={setup.starting() === "signIn"} onPress={signIn} testID="provider-sign-in-again" />
           </SettingRow>
         )}
       </If>
@@ -109,19 +109,19 @@ function AccountGroup(props: { agent: AgentView; action?: Action; writable: bool
             <>
               <If when={missing(props.agent)}>
                 <If when={notInstalled(props.agent, env())}>
-                  <InstallButton agent={props.agent} variant="outline" disabled={!props.writable} testID="provider-install" onPress={() => void setup.runInstall()} />
+                  <InstallButton agent={props.agent} variant="outline" disabled={!props.writable} busy={setup.starting() === "install"} testID="provider-install" onPress={() => void setup.runInstall()} />
                 </If>
                 <Button variant="outline" label={t("settings.provider.locate")} disabled={!props.writable} onPress={() => locateAgent(id(), env())} testID="provider-locate" />
               </If>
               <If when={canSignIn() && signedOut(props.agent) && takesApiKey(props.agent.kind)}>
-                <Button variant="outline" label={t("welcome.link.apiKey")} disabled={!props.writable} onPress={() => void setup.runAuth(API_KEY)} testID="provider-use-key" />
+                <Button variant="outline" label={t("welcome.link.apiKey")} disabled={!props.writable} busy={setup.starting() === "key"} onPress={() => void setup.runAuth(API_KEY)} testID="provider-use-key" />
               </If>
               <If when={props.agent.available && hasPermission(env(), "operate") && workspacesIn(env()).length === 0}>
                 <Button variant="solid" label={t("new.addProject")} onPress={() => startProjectIn(env())} testID="provider-add-project" />
               </If>
               <If when={canSignIn()}>
                 <Button variant="outline" label={known() ? t("settings.provider.switchAccount") : t("settings.provider.signIn")} labels={[t("settings.provider.switchAccount"), t("settings.provider.signIn")]} disabled={!props.writable}
-                  onPress={signIn} testID="provider-sign-in" />
+                  busy={setup.starting() === "signIn"} onPress={signIn} testID="provider-sign-in" />
               </If>
             </>
           }>
@@ -188,10 +188,11 @@ function SetupGroup(props: { agent: AgentView; writable: boolean }) {
     body: t("settings.agents.removeBody"),
     action: t("settings.agents.removeAction"),
     destructive: true,
-  }, async () => {
-    const result = await removeProvider(id(), env());
-    if (result.ok) openSubpage(null);
-    return result;
+    atOnce: true,
+  }, () => {
+    const removed = removeProvider(id(), env());
+    openSubpage(null);
+    return removed;
   });
   return (
     <SettingGroup label={t("settings.agents.setup")}>

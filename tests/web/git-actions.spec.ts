@@ -36,7 +36,7 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     expect(thread.ok).toBe(true);
     return thread.result?.thread_id;
   };
-  await create("Actions dirty fixture", dirty);
+  const pushed = await create("Actions dirty fixture", dirty);
   await create("Actions clean fixture", clean);
 
   let socket: WebSocketRoute | undefined;
@@ -135,6 +135,18 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     await checkPending();
     resume();
     await waitForActions("Push");
+
+    await primary.click();
+    await waitForActions("Pushed");
+    await menu.click();
+    await id("changes-git-push-output").click();
+    const output = id("git-push-output-dialog");
+    await expect(output).toContainText("linked");
+    expect((await call(origin, "thread.update", { thread_id: pushed, title: "Actions pushed fixture" })).ok).toBe(true);
+    await expect(id("thread-title")).toHaveText("Actions pushed fixture");
+    await expect(output).toBeVisible();
+    await id("dialog-close").click();
+    await expect(output).toBeHidden();
   } finally {
     resume();
     for (const project_id of projects) expect.soft((await call(origin, "project.remove", { project_id })).ok).toBe(true);

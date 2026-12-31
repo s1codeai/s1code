@@ -6,7 +6,7 @@ import { confirmAndRun } from "../../../shared/confirm";
 import { setSettingsOpen } from "../../../shared/dialogs";
 import { reportAsync } from "../../../shared/feedback";
 import { environmentName, groupMachines, groupName, threadTitle } from "../../../shared/names";
-import { environmentOf, hasPermission, isScratch, LOCAL, NO_WORKSPACE, projectGroup, projectGroups, projectOf, settingsIn, threadKey } from "../../../store/session";
+import { environmentOf, hasPermission, isScratch, LOCAL, NO_WORKSPACE, projectGroup, projectGroups, projectOf, settingsIn, threadKey, unanswered } from "../../../store/session";
 import { saveChatRetention, supportsChatRetention } from "../../../store/settings";
 import { putBack } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
@@ -19,12 +19,13 @@ import { SearchField } from "../../../ui/TextField";
 import { Tip } from "../../../ui/Tip";
 import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
+import { SkeletonRows } from "../../../ui/Skeleton";
 import { ruleForEveryMachine } from "../../environments/everyMachine";
 import { revealThread } from "../../shell/navigation";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { CopyTitleItem, DeleteItem } from "../../sidebar/threadItems";
 import { RemoteMark } from "../../sidebar/ThreadRow";
-import { archivedAt, doneListing } from "../../sidebar/view";
+import { archivedAt, doneListing, isBeingRemoved } from "../../sidebar/view";
 import { DaysRow, settingText, Target } from "../rows";
 
 const rows = {
@@ -85,7 +86,7 @@ function ArchivedRow(props: { thread: ThreadView; now: number }) {
       </If>
       <IconButton icon="reply" label={t("thread.putBack")} testID={`archived-restore-${id()}`} disabled={!operable()}
         onPress={() => reportAsync(putBack(props.thread))} />
-      <IconButton icon="trash" label={t("thread.delete")} testID={`archived-delete-${id()}`} disabled={!operable()}
+      <IconButton icon="trash" label={t("thread.delete")} testID={`archived-delete-${id()}`} disabled={!operable()} busy={isBeingRemoved(props.thread)}
         onPress={() => void deleteWithConfirm(props.thread)} />
     </SettingRow>
   );
@@ -145,7 +146,11 @@ export function ArchivePage() {
             </If>
           </View>
           <SettingRows>
-            <If when={found().length > 0} else={<SettingRow title={archived().length > 0 ? t("search.empty") : t("settings.archive.none")} />}>
+            <If when={found().length > 0} else={
+              <If when={!archived().length && unanswered()} else={<SettingRow title={archived().length > 0 ? t("search.empty") : t("settings.archive.none")} />}>
+                <SkeletonRows look="setting" count={3} label={t("settings.page.archive")} testID="archive-loading" />
+              </If>
+            }>
               <VirtualRows each={found()} keyExtractor={threadKey} estimatedItemSize={61}>
                 {(thread) => <ArchivedRow thread={thread()} now={now()} />}
               </VirtualRows>

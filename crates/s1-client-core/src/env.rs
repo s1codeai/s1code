@@ -15,7 +15,9 @@ use s1_protocol::workbench::GitPullResult;
 use s1_protocol::workstream::{WorkstreamChange, WorkstreamUpdateParams};
 use s1_protocol::worktree::WorktreeCleanupReport;
 
+use crate::agent_preview::agents_after;
 use crate::change::{advance, merge_unique};
+use crate::links::LinkChange;
 use crate::outbox::Basis;
 use crate::preferences::{Preferences, ProjectPreferences};
 
@@ -23,10 +25,12 @@ use crate::preferences::{Preferences, ProjectPreferences};
 pub struct EnvChange {
     pub projects: bool,
     pub reset_reads: bool,
+    pub recheck_reads: bool,
     pub threads: Vec<ThreadId>,
     pub removed_threads: Vec<ThreadId>,
     pub thread_list: bool,
     pub reset_threads: bool,
+    pub listed: bool,
     pub permissions: bool,
     pub agents: bool,
     pub settings: bool,
@@ -42,11 +46,13 @@ impl EnvChange {
     pub fn all(threads: Vec<ThreadId>) -> Self {
         Self {
             projects: true,
-            reset_reads: true,
+            reset_reads: false,
+            recheck_reads: true,
             threads,
             removed_threads: Vec::new(),
             thread_list: true,
             reset_threads: true,
+            listed: false,
             permissions: true,
             agents: true,
             settings: true,
@@ -62,8 +68,10 @@ impl EnvChange {
     pub fn merge(&mut self, other: EnvChange) {
         self.projects |= other.projects;
         self.reset_reads |= other.reset_reads;
+        self.recheck_reads |= other.recheck_reads;
         self.thread_list |= other.thread_list;
         self.reset_threads |= other.reset_threads;
+        self.listed |= other.listed;
         self.permissions |= other.permissions;
         self.agents |= other.agents;
         self.settings |= other.settings;
@@ -82,6 +90,9 @@ impl EnvChange {
 pub struct EnvState {
     pub(crate) hydrated: bool,
     edits: BTreeMap<ThreadId, Vec<Edit>>,
+    links: BTreeMap<ThreadId, Vec<LinkEdit>>,
+    stopping: BTreeSet<ThreadId>,
+    seen_posts: BTreeMap<ThreadId, u32>,
     ticket: u64,
     pub env_seq: u64,
     projects: BTreeMap<ProjectId, ProjectPreferences>,
@@ -90,12 +101,21 @@ pub struct EnvState {
     worktree_members: OnceLock<BTreeMap<String, u32>>,
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
+    agents_preview: Option<Vec<AgentInfo>>,
     settings: Preferences,
     worktree_cleanup: Option<WorktreeCleanupReport>,
     host_pressure: HostPressure,
     review_guide_runs: Vec<GuideRun>,
     daemon_update: Option<DaemonUpdateState>,
     desktop_update: DesktopUpdateStatus,
+}
+
+#[derive(Clone, Debug)]
+struct LinkEdit {
+    ticket: u64,
+    change: LinkChange,
+    at: i64,
+    accepted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -114,6 +134,7 @@ impl Edit {
             thread_id: _,
             title,
             pinned,
+            pinned_at,
             archived,
             done,
             permission_mode,
@@ -123,11 +144,14 @@ impl Edit {
             effort,
             service_tier,
         } = &self.patch;
+        let promoted = *pinned == Some(true) && row.organization.is_done();
+        let restored = *archived == Some(false) && row.archived;
         if let (Some(change), Some(stream)) = (&self.workstream, &mut row.workstream) {
             stream.apply(change);
         }
         if let Some(pin) = pinned {
-            row.organization.pinned_at = pin.then_some(self.at);
+            let since = row.organization.pinned_at.or(*pinned_at);
+            row.organization.pinned_at = pin.then(|| since.unwrap_or(self.at));
         }
         if let Some(title) = title {
             row.title.clone_from(title);
@@ -136,7 +160,7 @@ impl Edit {
             row.archived = *archived;
             row.archived_at = archived.then(|| row.archived_at.unwrap_or(self.at));
         }
-        match done {
+        match done.or((promoted || restored).then_some(false)) {
             Some(true) if !may_refuse_done(row) => row.organization.mark_done(self.at),
             Some(false) => {
                 row.organization.reopen(self.at);
@@ -165,6 +189,12 @@ impl Edit {
             }
         }
     }
+}
+
+fn relocated(previous: &ProjectSummary, next: &ProjectSummary) -> bool {
+    previous.workspace_root != next.workspace_root
+        || (previous.repository_identity.is_some()
+            && previous.repository_identity != next.repository_identity)
 }
 
 fn may_refuse_done(row: &ThreadSummary) -> bool {
@@ -258,6 +288,16 @@ impl EnvState {
                 .all(|row| self.project_clone(&row.project_id) == Some(row))
     }
 
+    pub(crate) fn lost_places(&self, snapshot: &EnvSnapshot) -> bool {
+        self.projects.iter().any(|(id, entry)| {
+            snapshot
+                .projects
+                .iter()
+                .find(|next| &next.project_id == id)
+                .is_none_or(|next| relocated(entry.shown(), next))
+        })
+    }
+
     pub(crate) fn replace_snapshot(
         &mut self,
         snapshot: EnvSnapshot,
@@ -265,6 +305,13 @@ impl EnvState {
         thread_list: bool,
     ) {
         let mut fresh = Self::from_snapshot(snapshot);
+        fresh.settings = std::mem::take(&mut self.settings).onto(fresh.settings);
+        fresh.agents_preview = fresh.previewed_agents();
+        for (id, project) in &mut fresh.projects {
+            if let Some(before) = self.projects.remove(id) {
+                *project = before.onto(project.clone());
+            }
+        }
         if !thread_list {
             fresh.worktree_members = std::mem::take(&mut self.worktree_members);
         }
@@ -280,6 +327,12 @@ impl EnvState {
         fresh.ticket = self.ticket;
         fresh.edits = std::mem::take(&mut self.edits);
         fresh.edits.retain(|id, _| fresh.threads.contains_key(id));
+        fresh.links = std::mem::take(&mut self.links);
+        for id in fresh.links.keys().cloned().collect::<Vec<_>>() {
+            fresh.settle_links(&id);
+        }
+        fresh.seen_posts = std::mem::take(&mut self.seen_posts);
+        fresh.settle_seen_posts();
         *self = fresh;
     }
 
@@ -292,6 +345,10 @@ impl EnvState {
 
     pub(crate) fn abandon_edits(&mut self) -> Vec<(ThreadId, u64)> {
         self.settings.abandon();
+        self.agents_preview = None;
+        self.stopping.clear();
+        self.seen_posts.clear();
+        self.links.clear();
         self.projects
             .values_mut()
             .for_each(ProjectPreferences::abandon);
@@ -302,6 +359,40 @@ impl EnvState {
                 Some((id, first.ticket))
             })
             .collect()
+    }
+
+    fn unread_posts(&self, id: &ThreadId) -> u32 {
+        let stream = self.threads.get(id).and_then(|row| row.workstream.as_ref());
+        stream.map_or(0, |stream| stream.unread)
+    }
+
+    pub(crate) fn see_posts(&mut self, id: &ThreadId) -> bool {
+        let unread = self.unread_posts(id);
+        unread > 0 && self.seen_posts.insert(id.clone(), unread) != Some(unread)
+    }
+
+    pub(crate) fn unsee_posts(&mut self, id: &ThreadId) {
+        self.seen_posts.remove(id);
+    }
+
+    fn settle_seen_posts(&mut self) {
+        let mut seen = std::mem::take(&mut self.seen_posts);
+        seen.retain(|id, unread| self.unread_posts(id) == *unread);
+        self.seen_posts = seen;
+    }
+
+    pub(crate) fn begin_stop(&mut self, id: &ThreadId) {
+        if self.threads.get(id).is_some_and(|row| row.status.is_busy()) {
+            self.stopping.insert(id.clone());
+        }
+    }
+
+    pub(crate) fn end_stop(&mut self, id: &ThreadId) {
+        self.stopping.remove(id);
+    }
+
+    pub(crate) fn is_stopping(&self, id: &ThreadId) -> bool {
+        self.stopping.contains(id)
     }
 
     pub(crate) fn basis(&self, id: &ThreadId) -> Option<Basis> {
@@ -339,7 +430,65 @@ impl EnvState {
         for edit in self.edits.get(&thread.thread_id).into_iter().flatten() {
             edit.show(row.to_mut());
         }
+        for edit in self.links.get(&thread.thread_id).into_iter().flatten() {
+            edit.change.show(row.to_mut(), edit.at);
+        }
+        if self.seen_posts.contains_key(&thread.thread_id)
+            && let Some(stream) = &mut row.to_mut().workstream
+        {
+            stream.unread = 0;
+        }
         row
+    }
+
+    pub(crate) fn begin_link(
+        &mut self,
+        id: &ThreadId,
+        change: LinkChange,
+        at: i64,
+    ) -> Result<u64, s1_protocol::ErrorCode> {
+        let edits = self.links.entry(id.clone()).or_default();
+        if edits.len() >= 32 {
+            return Err(s1_protocol::ErrorCode::ServerBusy);
+        }
+        self.ticket += 1;
+        edits.push(LinkEdit {
+            ticket: self.ticket,
+            change,
+            at,
+            accepted: false,
+        });
+        Ok(self.ticket)
+    }
+
+    pub(crate) fn finish_link(&mut self, id: &ThreadId, ticket: u64, accepted: bool) {
+        let Some(edits) = self.links.get_mut(id) else {
+            return;
+        };
+        let Some(index) = edits.iter().position(|edit| edit.ticket == ticket) else {
+            return;
+        };
+        if accepted {
+            edits[index].accepted = true;
+            let change = edits[index].change.clone();
+            edits.retain(|edit| edit.ticket >= ticket || !change.replaces(&edit.change));
+        } else {
+            edits.remove(index);
+        }
+        self.settle_links(id);
+    }
+
+    fn settle_links(&mut self, id: &ThreadId) {
+        let Some(edits) = self.links.get_mut(id) else {
+            return;
+        };
+        match self.threads.get(id) {
+            Some(row) => edits.retain(|edit| !(edit.accepted && edit.change.landed(row))),
+            None => edits.clear(),
+        }
+        if edits.is_empty() {
+            self.links.remove(id);
+        }
     }
 
     fn pending_edits(&self, id: &ThreadId) -> Result<&[Edit], s1_protocol::ErrorCode> {
@@ -443,6 +592,9 @@ impl EnvState {
         Self {
             hydrated: true,
             edits: Default::default(),
+            links: Default::default(),
+            stopping: BTreeSet::new(),
+            seen_posts: BTreeMap::new(),
             ticket: 0,
             env_seq: snapshot.env_seq,
             projects: snapshot
@@ -468,6 +620,7 @@ impl EnvState {
                 .map(|p| (p.request_id.clone(), p))
                 .collect(),
             agents: snapshot.agents,
+            agents_preview: None,
             settings: Preferences::new(snapshot.settings, snapshot.env_seq),
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
             host_pressure: *snapshot.host_pressure,
@@ -578,7 +731,7 @@ impl EnvState {
     }
 
     pub fn agents(&self) -> &[AgentInfo] {
-        &self.agents
+        self.agents_preview.as_deref().unwrap_or(&self.agents)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -590,10 +743,14 @@ impl EnvState {
         patch: &s1_protocol::settings::SettingsUpdateParams,
     ) -> Result<Option<u64>, s1_protocol::ErrorCode> {
         self.ticket += 1;
-        Ok(self
-            .settings
-            .begin(self.ticket, patch)?
-            .then_some(self.ticket))
+        let before = self.settings().clone();
+        if !self.settings.begin(self.ticket, patch)? {
+            return Ok(None);
+        }
+        if let Some(shown) = agents_after(self.agents(), &before, self.settings()) {
+            self.agents_preview = Some(shown);
+        }
+        Ok(Some(self.ticket))
     }
 
     pub(crate) fn finish_preferences(
@@ -601,7 +758,20 @@ impl EnvState {
         ticket: u64,
         receipt: Option<s1_protocol::ops::SettingsReceipt>,
     ) -> bool {
-        self.settings.finish(ticket, receipt)
+        let refused = receipt.is_none();
+        let changed = self.settings.finish(ticket, receipt);
+        if refused {
+            self.agents_preview = self.previewed_agents();
+        }
+        changed
+    }
+
+    fn previewed_agents(&self) -> Option<Vec<AgentInfo>> {
+        agents_after(
+            &self.agents,
+            self.settings.confirmed(),
+            self.settings.shown(),
+        )
     }
 
     pub fn preferred_pull_request_merge_method(
@@ -655,10 +825,7 @@ impl EnvState {
 
     fn upsert_project(&mut self, seq: u64, project: ProjectSummary, change: &mut EnvChange) {
         if let Some(entry) = self.projects.get_mut(&project.project_id) {
-            let previous = entry.shown();
-            change.reset_reads = previous.workspace_root != project.workspace_root
-                || (previous.repository_identity.is_some()
-                    && previous.repository_identity != project.repository_identity);
+            change.reset_reads = relocated(entry.shown(), &project);
             change.projects = entry.received(seq, project);
         } else {
             self.projects.insert(
@@ -734,6 +901,7 @@ impl EnvState {
         self.project_clones.remove(id);
         self.threads.retain(|_, t| &t.project_id != id);
         self.edits.retain(|id, _| self.threads.contains_key(id));
+        self.links.retain(|id, _| self.threads.contains_key(id));
         self.permissions
             .retain(|_, p| self.threads.contains_key(&p.thread_id));
         change.projects = true;
@@ -759,17 +927,24 @@ impl EnvState {
             }
             EnvEvent::ThreadUpserted { mut thread } => {
                 let id = thread.thread_id.clone();
+                if !thread.status.is_busy() {
+                    self.stopping.remove(&id);
+                }
                 if let Some(previous) = self.threads.get(&id) {
                     merge_metadata(&mut thread, previous, false);
                 }
                 self.changed_rows(&mut change, [(&id, Some(thread.as_ref()))]);
                 if !change.threads.is_empty() {
-                    self.threads.insert(id, *thread);
+                    self.threads.insert(id.clone(), *thread);
+                    self.settle_links(&id);
+                    self.settle_seen_posts();
                 }
             }
             EnvEvent::ThreadRemoved { thread_id } => {
                 self.changed_rows(&mut change, [(&thread_id, None)]);
                 self.edits.remove(&thread_id);
+                self.links.remove(&thread_id);
+                self.stopping.remove(&thread_id);
                 self.threads.remove(&thread_id);
                 self.permissions.retain(|_, p| p.thread_id != thread_id);
                 change.thread_list = true;
@@ -784,10 +959,11 @@ impl EnvState {
                 change.permissions = self.permissions.remove(&request_id).is_some();
             }
             EnvEvent::AgentsChanged { agents } => {
-                change.agents = self.agents != agents;
-                if change.agents {
-                    self.agents = agents;
-                }
+                let before = self.agents_preview.take();
+                let before = before.unwrap_or_else(|| std::mem::take(&mut self.agents));
+                self.agents = agents;
+                self.agents_preview = self.previewed_agents();
+                change.agents = self.agents() != before;
             }
             EnvEvent::HostPressureChanged { pressure } => {
                 change.host_pressure = self.host_pressure != *pressure;
@@ -1256,6 +1432,177 @@ mod tests {
         assert_eq!(current.permission_mode, PermissionMode::AutoAcceptEdits);
     }
 
+    fn agent(id: &str, removable: bool) -> AgentInfo {
+        serde_json::from_value(serde_json::json!({
+            "agent_id": id, "name": id, "kind": "codex", "available": true, "status": "ready",
+            "removable": removable,
+            "health": {"state": "ready", "installed": true, "auth": {"status": "authenticated"}, "message": null}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_switched_or_removed_agent_follows_its_setting_until_the_host_lists_it() {
+        use s1_protocol::model::{AgentStatus, ProviderState};
+        let catalog = vec![agent("codex", false), agent("codex-work", true)];
+        let mut env = EnvState::from_snapshot(
+            serde_json::from_value(serde_json::json!({
+                "env_seq": 1, "projects": [], "threads": [], "permissions": [], "agents": catalog,
+                "settings": {"provider_instances": {"codex-work": {"driver": "codex"}}}
+            }))
+            .unwrap(),
+        );
+        let change = |id: &str, patch: serde_json::Value| {
+            serde_json::from_value(serde_json::json!({"provider_instance_mutation": {
+                "operation": "patch", "instance_id": id, "driver": "codex", "patch": patch
+            }}))
+            .unwrap()
+        };
+        let row = |env: &EnvState, id: &str| {
+            env.agents()
+                .iter()
+                .find(|agent| agent.agent_id == id)
+                .cloned()
+        };
+
+        let off = change("codex", serde_json::json!({"enabled": false}));
+        let ticket = env.begin_preferences(&off).unwrap().unwrap();
+        let shown = row(&env, "codex").unwrap();
+        assert!(!shown.enabled && !shown.available);
+        assert_eq!(shown.status, AgentStatus::Disabled);
+        assert_eq!(shown.health.unwrap().state, ProviderState::Disabled);
+        env.finish_preferences(ticket, None);
+        assert_eq!(env.agents(), catalog);
+
+        let named = change("codex-work", serde_json::json!({"display_name": "Office"}));
+        env.begin_preferences(&named).unwrap();
+        assert_eq!(row(&env, "codex-work").unwrap().name, "Office");
+
+        let removal = serde_json::from_value(serde_json::json!({
+            "provider_instance_mutation": {"operation": "remove", "instance_id": "codex-work"}
+        }))
+        .unwrap();
+        let ticket = env.begin_preferences(&removal).unwrap().unwrap();
+        assert!(row(&env, "codex-work").is_none());
+        let receipt = s1_protocol::ops::EditReceipt::Applied { applied_seq: 2 };
+        env.finish_preferences(ticket, Some(receipt));
+        env.apply(
+            2,
+            EnvEvent::SettingsChanged {
+                settings: Box::default(),
+            },
+        );
+        assert!(row(&env, "codex-work").is_none());
+        let listed = env.apply(
+            3,
+            EnvEvent::AgentsChanged {
+                agents: vec![agent("codex", false)],
+            },
+        );
+        assert!(!listed.agents);
+        assert_eq!(env.agents().len(), 1);
+    }
+
+    #[test]
+    fn links_change_at_once_and_stay_until_the_host_says_so() {
+        use s1_protocol::issue::ThreadIssueKey;
+        use s1_protocol::pull_request::{PullRequestIdentity, visible_pull_requests};
+        let mut row = thread("t", None, 1);
+        let id = row.thread_id.clone();
+        row.pull_requests = vec![watched_pr()];
+        let key = watched_pr().identity.key;
+        let mut env = EnvState::default();
+        env.threads.insert(id.clone(), row.clone());
+        let shown = |env: &EnvState| env.preview(env.thread(&id).unwrap()).into_owned();
+        let upsert = |env: &mut EnvState, seq, row: &ThreadSummary| {
+            env.apply(
+                seq,
+                EnvEvent::ThreadUpserted {
+                    thread: Box::new(row.clone()),
+                },
+            )
+        };
+
+        let quiet = LinkChange::Watch {
+            key: key.clone(),
+            watching: false,
+        };
+        let ticket = env.begin_link(&id, quiet, 5).unwrap();
+        assert!(shown(&env).pull_requests[0].watch.is_none());
+        env.finish_link(&id, ticket, false);
+        assert!(shown(&env).pull_requests[0].watch.is_some());
+
+        let drop = LinkChange::DropPullRequest(key.clone());
+        let ticket = env.begin_link(&id, drop, 6).unwrap();
+        assert!(visible_pull_requests(&shown(&env)).is_empty());
+        env.finish_link(&id, ticket, true);
+        row.title = "Still the old links".into();
+        upsert(&mut env, 1, &row);
+        assert!(visible_pull_requests(&shown(&env)).is_empty());
+        s1_protocol::pull_request::dismiss_pull_request(&mut row, &key);
+        upsert(&mut env, 2, &row);
+        assert!(env.links.is_empty());
+
+        let url = "https://github.com/Org/Repo/pull/42";
+        let add = LinkChange::AddPullRequest(PullRequestIdentity::read(url).unwrap());
+        let ticket = env.begin_link(&id, add, 7).unwrap();
+        let link = visible_pull_requests(&shown(&env)).remove(0);
+        assert_eq!(link.identity.url, url);
+        assert_eq!(link.snapshot, watched_pr().snapshot);
+        env.finish_link(&id, ticket, false);
+        assert!(visible_pull_requests(&shown(&env)).is_empty());
+
+        let url = "https://github.com/Org/Repo/issues/7";
+        let issue = ThreadIssueKey::read(url).unwrap();
+        let add = LinkChange::AddIssue {
+            key: issue.clone(),
+            url: url.into(),
+        };
+        let ticket = env.begin_link(&id, add, 8).unwrap();
+        assert_eq!(shown(&env).issues[0].title, "#7");
+        env.finish_link(&id, ticket, true);
+        row.issues = shown(&env).issues;
+        row.issues[0].title = "Startup is slow".into();
+        upsert(&mut env, 3, &row);
+        assert_eq!(shown(&env).issues[0].title, "Startup is slow");
+        env.begin_link(&id, LinkChange::DropIssue(issue), 9)
+            .unwrap();
+        assert!(shown(&env).issues.is_empty());
+    }
+
+    #[test]
+    fn the_last_accepted_change_of_a_link_replaces_the_ones_before_it() {
+        use s1_protocol::pull_request::{PullRequestIdentity, visible_pull_requests};
+        let row = thread("t", None, 1);
+        let id = row.thread_id.clone();
+        let mut env = EnvState::default();
+        env.threads.insert(id.clone(), row);
+        let shown = |env: &EnvState| {
+            let row = env.preview(env.thread(&id).unwrap()).into_owned();
+            visible_pull_requests(&row).len()
+        };
+        let link = |number| {
+            let url = format!("https://github.com/Org/Repo/pull/{number}");
+            PullRequestIdentity::read(&url).unwrap()
+        };
+        let add = |number| LinkChange::AddPullRequest(link(number));
+        let drop = |number| LinkChange::DropPullRequest(link(number).key);
+
+        let kept = env.begin_link(&id, add(1), 5).unwrap();
+        let added = env.begin_link(&id, add(2), 6).unwrap();
+        let dropped = env.begin_link(&id, drop(2), 7).unwrap();
+        assert_eq!(shown(&env), 1);
+        env.finish_link(&id, kept, true);
+        env.finish_link(&id, added, true);
+        env.finish_link(&id, dropped, true);
+        assert_eq!(shown(&env), 1, "the change that was taken back stays away");
+
+        let again = env.begin_link(&id, add(2), 8).unwrap();
+        assert_eq!(shown(&env), 2);
+        env.finish_link(&id, again, false);
+        assert_eq!(shown(&env), 1);
+    }
+
     #[test]
     fn a_project_edit_shows_at_once_and_follows_the_highest_revision() {
         use s1_protocol::workstream::{Workstream, WorkstreamLook};
@@ -1309,6 +1656,40 @@ mod tests {
             },
         );
         assert!(shown(&env).paused);
+    }
+
+    #[test]
+    fn a_seen_feed_loses_its_dot_at_once_and_a_newer_post_or_a_refusal_brings_it_back() {
+        use s1_protocol::workstream::{Workstream, WorkstreamLook};
+        let mut row = thread("t", None, 1);
+        let id = row.thread_id.clone();
+        let mut env = EnvState::default();
+        let shown = |env: &EnvState| {
+            let row = env.preview(env.thread(&id).unwrap()).into_owned();
+            row.workstream.unwrap().unread
+        };
+        let mut arrives = |env: &mut EnvState, unread: u32| {
+            let stream = Workstream::new(WorkstreamLook::default(), PermissionMode::Auto);
+            row.workstream = Some(Box::new(Workstream { unread, ..stream }));
+            row.updated_at += 1;
+            let seq = env.env_seq + 1;
+            let thread = Box::new(row.clone());
+            env.apply(seq, EnvEvent::ThreadUpserted { thread });
+        };
+        arrives(&mut env, 2);
+        assert!(env.see_posts(&id));
+        assert_eq!(shown(&env), 0);
+        assert!(!env.see_posts(&id));
+        env.unsee_posts(&id);
+        assert_eq!(shown(&env), 2);
+
+        env.see_posts(&id);
+        arrives(&mut env, 3);
+        assert_eq!(shown(&env), 3);
+        env.see_posts(&id);
+        arrives(&mut env, 0);
+        arrives(&mut env, 3);
+        assert_eq!(shown(&env), 3);
     }
 
     #[test]
@@ -1468,6 +1849,43 @@ mod tests {
         env.begin_edit(&put_back, 8).unwrap();
         assert!(!shown(&env).organization.is_done());
         assert!(!shown(&env).archived);
+    }
+
+    #[test]
+    fn a_done_chat_that_was_pinned_returns_to_its_place_before_the_daemon_answers() {
+        let mut env = EnvState::default();
+        let mut row = thread("t", None, 1);
+        row.organization.pinned_at = Some(2);
+        let id = &row.thread_id;
+        env.threads.insert(id.clone(), row.clone());
+        let done = ThreadUpdateParams {
+            done: Some(true),
+            ..ThreadUpdateParams::new(id.clone())
+        };
+        let put_back = ThreadUpdateParams {
+            pinned: Some(true),
+            pinned_at: row.organization.pinned_at,
+            ..ThreadUpdateParams::new(id.clone())
+        };
+        env.begin_edit(&done, 5).unwrap();
+        env.begin_edit(&put_back, 6).unwrap();
+        let shown = env.preview(env.thread(id).unwrap()).into_owned();
+        assert!(!shown.organization.is_done());
+        assert_eq!(shown.organization.pinned_at, Some(2));
+
+        let mut archived = row.clone();
+        archived.organization.mark_done(5);
+        archived.archived = true;
+        let other = ThreadId::from_raw("archived");
+        archived.thread_id = other.clone();
+        env.threads.insert(other.clone(), archived);
+        let restore = ThreadUpdateParams {
+            archived: Some(false),
+            ..ThreadUpdateParams::new(other.clone())
+        };
+        env.begin_edit(&restore, 7).unwrap();
+        let shown = env.preview(env.thread(&other).unwrap()).into_owned();
+        assert!(!shown.archived && !shown.organization.is_done());
     }
 
     fn watched_pr() -> s1_protocol::pull_request::ThreadPullRequestLink {

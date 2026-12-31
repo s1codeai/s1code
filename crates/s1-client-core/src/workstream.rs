@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::{RoutineId, ThreadId, WatchId};
 use s1_protocol::model::{Actor, ThreadStatus, ThreadSummary, Timestamp};
@@ -19,6 +21,9 @@ use s1_protocol::workstream::watch::{
     repository_name,
 };
 
+use crate::thread_cache::{Cached, Rejected, encode_whole};
+
+const CACHE_VERSION: u32 = 1;
 const UNSAVED: u64 = 1 << 62;
 const MAX_PENDING: usize = 32;
 
@@ -50,6 +55,17 @@ pub enum BookReply {
     Feed(WorkstreamFeed),
     Routines(WorkstreamRoutines),
     Watches(WorkstreamWatches),
+}
+
+impl BookReply {
+    fn page(&self) -> BookPage {
+        match self {
+            Self::Contents(_) => BookPage::Contents,
+            Self::Feed(_) => BookPage::Feed,
+            Self::Routines(_) => BookPage::Routines,
+            Self::Watches(_) => BookPage::Watches,
+        }
+    }
 }
 
 impl BookEdit {
@@ -324,12 +340,66 @@ impl Pending {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-struct Book {
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Pages {
     contents: Option<WorkstreamContents>,
     feed: Option<WorkstreamFeed>,
     routines: Option<WorkstreamRoutines>,
     watches: Option<WorkstreamWatches>,
+}
+
+impl Pages {
+    fn revision(&self, page: BookPage) -> Option<u64> {
+        match page {
+            BookPage::Contents => self.contents.as_ref().map(|page| page.revision),
+            BookPage::Feed => self.feed.as_ref().map(|page| page.revision),
+            BookPage::Routines => self.routines.as_ref().map(|page| page.revision),
+            BookPage::Watches => self.watches.as_ref().map(|page| page.revision),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CachedBook {
+    version: u32,
+    thread_id: ThreadId,
+    pages: Pages,
+}
+
+impl CachedBook {
+    #[cfg(all(test, feature = "remote"))]
+    pub(crate) fn empty(thread_id: &ThreadId) -> Self {
+        Self {
+            version: CACHE_VERSION,
+            thread_id: thread_id.clone(),
+            pages: Pages::default(),
+        }
+    }
+}
+
+impl Cached for CachedBook {
+    const SUFFIX: &'static str = ".project";
+
+    fn encode(self) -> Option<Vec<u8>> {
+        encode_whole(&self)
+    }
+
+    fn decode(bytes: &[u8], thread_id: &ThreadId) -> Result<Self, Rejected> {
+        let cached: Self = serde_json::from_slice(bytes).map_err(|_| Rejected::Malformed)?;
+        if cached.version != CACHE_VERSION {
+            return Err(Rejected::Version);
+        }
+        if cached.thread_id != *thread_id {
+            return Err(Rejected::OtherThread);
+        }
+        Ok(cached)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct Book {
+    pages: Pages,
+    unconfirmed: Vec<BookPage>,
     limit: Option<u32>,
     pending: Vec<Pending>,
 }
@@ -377,6 +447,12 @@ fn newer(known: Option<u64>, fresh: u64) -> bool {
 }
 
 impl Book {
+    fn confirmed(&self, page: BookPage) -> Option<u64> {
+        self.pages
+            .revision(page)
+            .filter(|_| !self.unconfirmed.contains(&page))
+    }
+
     fn shown_posts(&self, posts: &[WorkstreamPost]) -> Vec<WorkstreamPost> {
         let mut posts = posts.to_vec();
         for pending in &self.pending {
@@ -392,7 +468,7 @@ impl Book {
 impl Workstreams {
     pub fn contents(&self, id: &ThreadId) -> Option<WorkstreamContents> {
         let book = self.books.get(id)?;
-        let mut shown = book.contents.clone()?;
+        let mut shown = book.pages.contents.clone()?;
         for pending in &book.pending {
             pending.show_contents(&mut shown);
         }
@@ -401,7 +477,7 @@ impl Workstreams {
 
     pub fn feed(&self, id: &ThreadId) -> Option<WorkstreamFeed> {
         let book = self.books.get(id)?;
-        let feed = book.feed.as_ref()?;
+        let feed = book.pages.feed.as_ref()?;
         let mut asks = book.shown_posts(&feed.asks);
         asks.retain(WorkstreamPost::waits);
         Some(WorkstreamFeed {
@@ -426,7 +502,7 @@ impl Workstreams {
 
     pub fn watches(&self, id: &ThreadId) -> Option<WorkstreamWatches> {
         let book = self.books.get(id)?;
-        let mut shown = book.watches.clone()?;
+        let mut shown = book.pages.watches.clone()?;
         for pending in &book.pending {
             pending.show_watches(&mut shown);
         }
@@ -435,7 +511,7 @@ impl Workstreams {
 
     pub fn routines(&self, id: &ThreadId) -> Option<WorkstreamRoutines> {
         let book = self.books.get(id)?;
-        let mut shown = book.routines.clone()?;
+        let mut shown = book.pages.routines.clone()?;
         for pending in &book.pending {
             pending.show_routines(&mut shown);
         }
@@ -443,42 +519,74 @@ impl Workstreams {
     }
 
     pub fn revision(&self, id: &ThreadId, page: BookPage) -> Option<u64> {
-        let book = self.books.get(id)?;
-        match page {
-            BookPage::Contents => book.contents.as_ref().map(|page| page.revision),
-            BookPage::Feed => book.feed.as_ref().map(|page| page.revision),
-            BookPage::Routines => book.routines.as_ref().map(|page| page.revision),
-            BookPage::Watches => book.watches.as_ref().map(|page| page.revision),
+        self.books.get(id)?.confirmed(page)
+    }
+
+    pub fn opened(&self, id: &ThreadId) -> bool {
+        self.books.get(id).is_some_and(|book| {
+            BookPage::ALL
+                .into_iter()
+                .any(|page| book.pages.revision(page).is_some())
+        })
+    }
+
+    pub fn cached(&self, id: &ThreadId) -> Option<CachedBook> {
+        let mut pages = self.opened(id).then(|| self.books[id].pages.clone())?;
+        if let Some(feed) = &mut pages.feed {
+            feed.needs.clear();
+            feed.more |= feed.posts.len() > FEED_PAGE as usize;
+            feed.posts.truncate(FEED_PAGE as usize);
         }
+        Some(CachedBook {
+            version: CACHE_VERSION,
+            thread_id: id.clone(),
+            pages,
+        })
+    }
+
+    pub fn restore(&mut self, cached: CachedBook) -> bool {
+        if self.opened(&cached.thread_id) {
+            return false;
+        }
+        let book = self.books.entry(cached.thread_id).or_default();
+        book.pages = cached.pages;
+        book.unconfirmed = BookPage::ALL.to_vec();
+        true
     }
 
     pub fn received(&mut self, id: &ThreadId, reply: BookReply) {
         let book = self.books.entry(id.clone()).or_default();
+        let page = reply.page();
+        let known = book.confirmed(page);
+        let pages = &mut book.pages;
         match reply {
             BookReply::Contents(fresh) => {
-                if newer(book.contents.as_ref().map(|c| c.revision), fresh.revision) {
-                    book.contents = Some(fresh);
+                if newer(known, fresh.revision) {
+                    pages.contents = Some(fresh);
                 }
             }
             BookReply::Feed(fresh) => {
-                let shorter = book.feed.as_ref().is_some_and(|known| {
-                    known.revision == fresh.revision && fresh.posts.len() < known.posts.len()
-                });
-                if !shorter && newer(book.feed.as_ref().map(|f| f.revision), fresh.revision) {
-                    book.feed = Some(fresh);
+                let shorter = known == Some(fresh.revision)
+                    && pages
+                        .feed
+                        .as_ref()
+                        .is_some_and(|known| fresh.posts.len() < known.posts.len());
+                if !shorter && newer(known, fresh.revision) {
+                    pages.feed = Some(fresh);
                 }
             }
             BookReply::Routines(fresh) => {
-                if newer(book.routines.as_ref().map(|r| r.revision), fresh.revision) {
-                    book.routines = Some(fresh);
+                if newer(known, fresh.revision) {
+                    pages.routines = Some(fresh);
                 }
             }
             BookReply::Watches(fresh) => {
-                if newer(book.watches.as_ref().map(|w| w.revision), fresh.revision) {
-                    book.watches = Some(fresh);
+                if newer(known, fresh.revision) {
+                    pages.watches = Some(fresh);
                 }
             }
         }
+        book.unconfirmed.retain(|other| *other != page);
     }
 
     pub fn begin(&mut self, edit: BookEdit, at: Timestamp) -> Result<u32, ErrorCode> {
@@ -509,7 +617,8 @@ impl Workstreams {
 #[cfg(test)]
 mod tests {
     use s1_protocol::ids::PostId;
-    use s1_protocol::workstream::feed::{Lesson, PostKind, PostOption, Vote};
+    use s1_protocol::item::SystemCode;
+    use s1_protocol::workstream::feed::{FeedNeed, Lesson, NeedKind, PostKind, PostOption, Vote};
     use s1_protocol::workstream::routine::RoutineSchedule;
 
     use super::*;
@@ -604,6 +713,51 @@ mod tests {
         assert!(shown[0].answered && !shown[0].waits() && shown[1].waits());
         books.finish(&project(), ticket, None);
         assert!(books.feed(&project()).unwrap().posts[0].waits());
+    }
+
+    #[test]
+    fn a_saved_project_shows_its_pages_until_the_daemon_confirms_them() {
+        let mut open = Workstreams::default();
+        assert!(open.cached(&project()).is_none());
+        open.received(&project(), contents(7, &["plan.md"]));
+        let stopped = FeedNeed {
+            thread_id: ThreadId::from_raw("thr_chat"),
+            at: 1,
+            need: NeedKind::Stopped {
+                code: SystemCode::AgentError,
+                text: None,
+            },
+        };
+        let posts = (0..=FEED_PAGE).map(|n| post(&format!("post_{n}")));
+        let reply = BookReply::Feed(WorkstreamFeed {
+            revision: 7,
+            needs: vec![stopped],
+            posts: posts.collect(),
+            ..Default::default()
+        });
+        open.received(&project(), reply);
+        let saved = open.cached(&project()).unwrap();
+        let bytes = saved.clone().encode().unwrap();
+        assert_eq!(CachedBook::decode(&bytes, &project()), Ok(saved.clone()));
+        let other = ThreadId::from_raw("thr_other");
+        assert_eq!(
+            CachedBook::decode(&bytes, &other),
+            Err(Rejected::OtherThread)
+        );
+
+        let mut fresh = Workstreams::default();
+        assert!(fresh.restore(saved.clone()));
+        assert!(!fresh.restore(saved));
+        assert_eq!(paths(&fresh), ["plan.md"]);
+        let shown = fresh.feed(&project()).unwrap();
+        assert_eq!(shown.posts.len(), FEED_PAGE as usize);
+        assert!(shown.more && shown.needs.is_empty());
+        for page in BookPage::ALL {
+            assert_eq!(fresh.revision(&project(), page), None);
+        }
+        fresh.received(&project(), contents(3, &["notes.md"]));
+        assert_eq!(paths(&fresh), ["notes.md"]);
+        assert_eq!(fresh.revision(&project(), BookPage::Contents), Some(3));
     }
 
     #[test]

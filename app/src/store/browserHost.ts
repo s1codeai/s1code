@@ -1,7 +1,8 @@
 import { lifecycle, network, wakeCount } from "nsh";
+import { withinBudget } from "../lib/collections";
 import { watch } from "../lib/reactive";
 import { Client } from "s1-native";
-import type { BrowserRequest } from "s1-native";
+import type { BrowserOperation, BrowserRequest } from "s1-native";
 
 interface Request<T> {
   readonly result: T;
@@ -72,6 +73,51 @@ async function listDatabase() {
   return result(request);
 }
 
+const PAGE_BUDGET = 32 * 1024 * 1024;
+
+interface SavedPage { key: string; size: number }
+
+async function pageDatabase() {
+  const request = indexedDB.open("s1code:pages", 1);
+  request.onupgradeneeded = () => {
+    for (const name of ["pages", "saved"]) request.result.createObjectStore(name);
+  };
+  return result(request);
+}
+
+async function readPage(key: string) {
+  const db = await pageDatabase();
+  try {
+    return await result(db.transaction("pages").objectStore("pages").get<string>(key)) ?? "";
+  } finally { db.close(); }
+}
+
+async function changePages(change: (saved: SavedPage[]) => SavedPage[], written?: { key: string; text: string }) {
+  const db = await pageDatabase();
+  try {
+    const tx = db.transaction(["pages", "saved"], "readwrite");
+    const done = completed(tx);
+    const [pages, order] = [tx.objectStore("pages"), tx.objectStore("saved")];
+    const before = await result(order.get<SavedPage[]>("order")) ?? [];
+    const after = change(before);
+    const kept = new Set(after.map((page) => page.key));
+    for (const page of before) if (!kept.has(page.key)) pages.delete(page.key);
+    if (written) pages.put(written.text, written.key);
+    order.put(after, "order");
+    await done;
+  } finally { db.close(); }
+}
+
+const writePage = (key: string, text: string) => changePages((saved) => {
+  const others = saved.filter((page) => page.key !== key);
+  return text ? withinBudget([{ key, size: text.length }, ...others], (page) => page.size, PAGE_BUDGET) : others;
+}, text ? { key, text } : undefined);
+
+function forgetPages(prefix: string, kept: string[]) {
+  const stays = new Set(kept.map((page) => prefix + page));
+  return changePages((saved) => saved.filter((page) => !page.key.startsWith(prefix) || stays.has(page.key)));
+}
+
 function generateKey() {
   return crypto.subtle.generateKey({name: "ECDSA", namedCurve: "P-256"}, false, ["sign", "verify"]);
 }
@@ -98,6 +144,17 @@ const RENEWAL_KEY = "connect-renewal";
 const RENEWAL_LEASE_MS = 40_000;
 
 async function primitive(request: BrowserRequest): Promise<string> {
+  switch (request.operation) {
+    case "readPage": return readPage(request.key);
+    case "writePage": return writePage(request.key, request.value).then(() => "true");
+    case "forgetPages": return forgetPages(request.key, JSON.parse(request.value) as string[]).then(() => "true");
+    default: return remotePrimitive({ ...request, operation: request.operation });
+  }
+}
+
+type RemoteRequest = BrowserRequest & { operation: Exclude<BrowserOperation, "readPage" | "writePage" | "forgetPages"> };
+
+async function remotePrimitive(request: RemoteRequest): Promise<string> {
   const db = await database();
   try {
     switch (request.operation) {

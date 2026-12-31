@@ -12,7 +12,8 @@ import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingBlock, SettingGroup, SettingRow, RowArrow } from "../../../ui/Setting";
-import { pressedSlot } from "../../../ui/failure";
+import { FailureMark, failureSlot, pressedSlot, pressing } from "../../../ui/failure";
+import { Spinner } from "../../../ui/motion";
 import { StatusLine } from "../../../ui/Status";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -44,16 +45,20 @@ function useCreation() {
   }, (made) => {
     if (made) openSubpage(made.next(made.id));
   });
-  const create = task(async (kind: AgentKind, draft: Draft, next: (id: string) => SettingsSubpage, registry?: RegistryAgentView) => {
+  const chosen = signal<string | null>(null);
+  const create = task(async (choice: string, kind: AgentKind, draft: Draft, next: (id: string) => SettingsSubpage, registry?: RegistryAgentView) => {
+    if (waiting()) return;
     const slot = pressedSlot();
     const id = suggestedId(kind, draft.name, (value) => agentsIn(env()).some(({ agentId }) => agentId === value));
+    chosen.set(choice);
     waiting.set({ id, next });
     const result = await saveProvider("create", id, kind, { ...runtimeFor(id, kind, draft), displayName: draft.name, env: draft.env }, env(), registry);
     if (result.ok || result.code === "disconnected") return;
     waiting.set(null);
     report(result, failureText, slot);
   });
-  return { create, busy: () => create.busy() || waiting() !== null };
+  const busy = () => create.busy() || waiting() !== null;
+  return { create, busy, making: (choice: string) => busy() && chosen() === choice };
 }
 
 type Creation = ReturnType<typeof useCreation>;
@@ -62,11 +67,14 @@ const openAccount = (id: string): SettingsSubpage => ({ kind: "agent", id });
 const signInFirst = (id: string): SettingsSubpage => ({ kind: "agent", id, action: "new" });
 const openCommand = (id: string): SettingsSubpage => ({ kind: "agentCommand", id });
 
-function Choice(props: { title: string; hint?: string; leading?: JSX.Element; testID: string; disabled?: boolean; onPress: () => void; children?: JSX.Element }) {
+function Choice(props: { title: string; hint?: string; leading?: JSX.Element; testID: string; disabled?: boolean; busy?: boolean; onPress: () => void; children?: JSX.Element }) {
+  const slot = failureSlot();
   return (
-    <SettingRow title={props.title} description={props.hint} leading={props.leading} testID={props.testID} disabled={props.disabled} onPress={props.onPress}>
+    <SettingRow title={props.title} description={props.hint} leading={props.leading} testID={props.testID} disabled={props.disabled}
+      onPress={() => pressing(slot, () => props.onPress())}>
       {props.children}
-      <RowArrow />
+      <FailureMark slot={slot} />
+      <If when={props.busy} else={<RowArrow />}><Spinner size={16} testID={`${props.testID}-busy`} /></If>
     </SettingRow>
   );
 }
@@ -89,9 +97,9 @@ function ChooseAgent(props: { creation: Creation; writable: boolean }) {
   const openAbsent = (kind: BuiltIn) => {
     const agent = firstAccount(kind);
     if (agent) openSubpage(openAccount(agent.agentId));
-    else void props.creation.create(kind, sameSetup(driverName(kind), undefined, env()), openAccount);
+    else void props.creation.create(kind, kind, sameSetup(driverName(kind), undefined, env()), openAccount);
   };
-  const fromRegistry = (agent: RegistryAgentView) => void props.creation.create("acp", sameSetup(agent.name, undefined, env()), openAccount, agent);
+  const fromRegistry = (agent: RegistryAgentView) => props.creation.create(agent.agentId, "acp", sameSetup(agent.name, undefined, env()), openAccount, agent);
   return (
     <View testID="provider-choose">
       <SubpageHeader parent={t("settings.page.agents")} title={t("settings.agents.add")} disabled={preparing()}
@@ -110,7 +118,7 @@ function ChooseAgent(props: { creation: Creation; writable: boolean }) {
         <SettingGroup label={t("settings.agents.notInstalled")}>
           <Each of={absent()} key={(kind) => kind}>
             {(kind) => (
-              <Choice title={driverName(kind())} leading={<AgentLogo kind={kind()} size={18} />} disabled={!props.writable || props.creation.busy()}
+              <Choice title={driverName(kind())} leading={<AgentLogo kind={kind()} size={18} />} disabled={!props.writable} busy={props.creation.making(kind())}
                 testID={`provider-driver-${kind()}`} onPress={() => openAbsent(kind())}>
                 <IconButton icon="external" label={t("settings.provider.installGuide")} onPress={() => void openUrl(installGuides[kind()])} />
               </Choice>
@@ -128,22 +136,24 @@ function ChooseAgent(props: { creation: Creation; writable: boolean }) {
 function AddAccount(props: { kind: BuiltIn; creation: Creation; writable: boolean }) {
   const existing = () => firstAccount(props.kind);
   const name = () => unusedName(props.kind, driverName(props.kind), env());
-  const blocked = () => !props.writable || props.creation.busy();
-  const separate = (next: (id: string) => SettingsSubpage) => void props.creation.create(props.kind, separateSetup(name(), existing(), env()), next);
+  const making = props.creation.making;
+  const separate = (choice: string, next: (id: string) => SettingsSubpage) =>
+    void props.creation.create(choice, props.kind, separateSetup(name(), existing(), env()), next);
   return (
     <View testID="provider-account-form">
       <SubpageHeader parent={t("settings.agents.add")} title={driverName(props.kind)} lead={<AgentLogo kind={props.kind} size={18} />} disabled={props.creation.busy()} />
       <SettingGroup label={t("settings.agents.whatToAdd")}>
         <If when={separateLabel[props.kind]}>
-          {(label) => <Choice title={label()()} hint={separateHint[props.kind]?.()} testID="provider-account-another" disabled={blocked()}
-            onPress={() => separate(supportsLogin(props.kind) ? signInFirst : openCommand)} />}
+          {(label) => <Choice title={label()()} hint={separateHint[props.kind]?.()} testID="provider-account-another" disabled={!props.writable} busy={making("another")}
+            onPress={() => separate("another", supportsLogin(props.kind) ? signInFirst : openCommand)} />}
         </If>
         <If when={takesApiKey(props.kind)}>
-          <Choice title={t("settings.agents.apiKey")} hint={t("settings.agents.apiKeyHint")} testID="provider-account-key" disabled={blocked()} onPress={() => separate(openCommand)} />
+          <Choice title={t("settings.agents.apiKey")} hint={t("settings.agents.apiKeyHint")} testID="provider-account-key" disabled={!props.writable} busy={making("key")}
+            onPress={() => separate("key", openCommand)} />
         </If>
         <Choice title={t("settings.agents.sameSignIn")} hint={t("settings.agents.sameSignInHint", { name: existing()?.name ?? driverName(props.kind) })}
-          testID="provider-account-same" disabled={blocked()}
-          onPress={() => void props.creation.create(props.kind, sameSetup(name(), existing(), env()), openCommand)} />
+          testID="provider-account-same" disabled={!props.writable} busy={making("same")}
+          onPress={() => void props.creation.create("same", props.kind, sameSetup(name(), existing(), env()), openCommand)} />
       </SettingGroup>
     </View>
   );
@@ -181,7 +191,7 @@ function CustomCommand(props: { creation: Creation; writable: boolean }) {
       <View class="flex-row items-center justify-end gap-3 pt-4">
         <StatusLine reserve hint={lacking()} />
         <Button label={t("settings.model.add")} variant="solid" busy={busy()} disabled={busy() || !props.writable || !!lacking()} testID="provider-wizard-create"
-          onPress={() => void props.creation.create("acp", { ...draft(), name: draft().name.trim() }, openAccount)} />
+          onPress={() => void props.creation.create("own", "acp", { ...draft(), name: draft().name.trim() }, openAccount)} />
       </View>
     </View>
   );

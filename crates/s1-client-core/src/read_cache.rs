@@ -124,6 +124,20 @@ mod tests {
     }
 
     #[test]
+    fn an_expired_read_is_still_shown_until_it_is_read_again() {
+        let mut cache = ReadCache::new(2, 8);
+        let now = Duration::ZERO;
+        let half_minute = Duration::from_secs(30);
+        cache.put("a", 1, now, 1);
+        cache.put("b", 2, now, 1);
+        cache.expire(|key| *key == "a");
+        assert_eq!(cache.get(&"a", now, half_minute), Some((&1, false)));
+        assert_eq!(cache.get(&"b", now, half_minute), Some((&2, true)));
+        cache.put("a", 3, now, 1);
+        assert_eq!(cache.get(&"a", now, half_minute), Some((&3, true)));
+    }
+
+    #[test]
     fn oversized_replacements_and_oldest_entries_leave_no_stale_copy() {
         let mut cache = ReadCache::new(2, 8);
         let now = Duration::ZERO;

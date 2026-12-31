@@ -1,5 +1,6 @@
 import { computed } from "nsh";
 import { t } from "nsh/i18n";
+import { task } from "../../lib/reactive";
 import { isOnline, threadKey } from "../../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { openIssue, openPullRequest, openWorkbench } from "../../shared/panes";
@@ -90,13 +91,14 @@ export function LinkedSummary(props: { thread: ThreadView }) {
     const current = featured();
     return current ? [current.pr] : [];
   };
+  const again = task(() => refreshGitState(props.thread));
   return (
     <SummaryBody testID="details-linked-summary">
       <If when={props.thread.gitStatus?.prLookupFailed && !featured()}>
         <SummaryLine>
           <Txt size="small" tone="warning" grow lines={2}>{t("tools.unknownBranch")}</Txt>
-          <IconButton icon="refresh" size="small" label={t("files.retry")} disabled={!isOnline(props.thread.envId)}
-            onPress={() => refreshGitState(props.thread)} />
+          <IconButton icon="refresh" size="small" label={t("files.retry")} busy={again.busy()} disabled={!isOnline(props.thread.envId)}
+            onPress={() => void again()} />
         </SummaryLine>
       </If>
       <Each of={cards()} key={(pr) => pr.url}>

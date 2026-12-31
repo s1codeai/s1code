@@ -26,7 +26,9 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
   const card = () => (
     <View class="gap-1.5 py-1">
       <View class={`items-center justify-center overflow-hidden bg-surface-1 ${corner.row}`}>
-        <If when={src()} else={<View class="p-3"><FileIcon path={file().name} size={32} /></View>}>
+        <If when={src()} else={
+          <View class="items-center justify-center" classList={{ "h-33": file().kind === "image", "p-3": file().kind !== "image" }}><FileIcon path={file().name} size={32} /></View>
+        }>
           {(url) => <Image src={url()} accessibilityElementsHidden class="h-33 w-full object-contain" />}
         </If>
       </View>

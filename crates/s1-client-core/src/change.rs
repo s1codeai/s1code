@@ -26,6 +26,16 @@ impl FrameChange {
         }
     }
 
+    pub fn of_row(id: ThreadId) -> Self {
+        Self {
+            env: EnvChange {
+                threads: vec![id],
+                ..EnvChange::default()
+            },
+            ..Self::default()
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.env == EnvChange::default() && self.threads.iter().all(|(_, c)| c.is_empty())
     }

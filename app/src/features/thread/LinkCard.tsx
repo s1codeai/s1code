@@ -38,7 +38,9 @@ export function LinkCard(props: { itemId: string }) {
   const choosing = signal(false);
   const error = signal<string | null>(null);
   const links = resource(() => choosing() && pending() && permitted() && scope.envId(), (id) => peerLinks(id));
+  const declining = signal(false);
   const resolve = task(async (target: string | null) => {
+    declining.set(target === null);
     const thread = scope.threadId();
     const env = scope.envId();
     if (!pending() || !permitted() || !thread || !env) return;
@@ -90,8 +92,8 @@ export function LinkCard(props: { itemId: string }) {
           <StatusLine status={errorStatus(message())} multiline />
           <If when={pending() && permitted()}>
             <View class="flex-row flex-wrap justify-end gap-2">
-              <Button testID="link-request-decline" label={t("secret.decline")} disabled={resolve.busy() || allowed.busy()} onPress={() => void resolve(null)} />
-              <Button testID="link-request-choose" variant="solid" label={t("peer.choose")} busy={allowed.busy() || (choosing() && links.loading())}
+              <Button testID="link-request-decline" label={t("secret.decline")} busy={resolve.busy() && declining()} disabled={resolve.busy() || allowed.busy()} onPress={() => void resolve(null)} />
+              <Button testID="link-request-choose" variant="solid" label={t("peer.choose")} busy={allowed.busy() || (resolve.busy() && !declining()) || (choosing() && links.loading())}
                 disabled={resolve.busy() || allowed.busy() || links.loading()} onPress={() => { error.set(null); choosing.set(true); }} />
             </View>
             <If when={choosing() && !links.loading() && links()?.supported && !links()?.error ? host() : undefined}>

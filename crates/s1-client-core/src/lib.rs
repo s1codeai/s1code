@@ -1,4 +1,5 @@
 pub mod acp_registry;
+mod agent_preview;
 pub mod ask;
 pub mod attachment;
 pub mod background;
@@ -13,6 +14,7 @@ pub mod git_actions;
 pub mod git_history;
 mod git_progress;
 pub mod link;
+pub mod links;
 pub mod model_picker;
 #[cfg(feature = "remote")]
 pub mod net;
@@ -21,6 +23,7 @@ pub mod outbox;
 mod preferences;
 pub mod project_grouping;
 pub mod pull_requests;
+mod queue;
 pub mod read_cache;
 pub mod secret;
 pub mod side;

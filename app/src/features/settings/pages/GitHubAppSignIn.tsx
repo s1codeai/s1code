@@ -61,6 +61,7 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
 export function GitHubAppSignIn(props: { envId: string; entry: SettingEntry; signedIn: boolean; account?: string | null; onChanged: () => void }) {
   const prompt = signal<AppDevicePromptView | null>(null);
   const error = signal<AppSignInView | null>(null);
+  const leaving = signal(false);
   const failure = () => {
     const value = error();
     return value ? signInError(value) : null;
@@ -79,7 +80,16 @@ export function GitHubAppSignIn(props: { envId: string; entry: SettingEntry; sig
     if (!completed.account && completed.reason !== "cancelled") error.set(completed);
     if (completed.reason !== "cancelled") props.onChanged();
   });
-  const cancel = () => reportAsync(cancelGitHubAppSignIn(props.envId, false));
+  const cancel = () => {
+    const shown = prompt();
+    prompt.set(null);
+    leaving.set(true);
+    return reportAsync(cancelGitHubAppSignIn(props.envId, false).then((result) => {
+      leaving.set(false);
+      if (!result.ok && start.busy()) prompt.set(shown);
+      return result;
+    }));
+  };
   const signOut = task(async () => {
     const slot = pressedSlot();
     const result = await cancelGitHubAppSignIn(props.envId, true);
@@ -117,12 +127,12 @@ export function GitHubAppSignIn(props: { envId: string; entry: SettingEntry; sig
         <If when={props.signedIn} else={
           <If when={prompt()} else={
             <Button testID="github-app-sign-in" label={error() ? t("settings.githubApp.retry") : t("settings.githubApp.signIn")} labels={[t("settings.githubApp.retry"), t("settings.githubApp.signIn")]}
-              disabled={!hasPermission(props.envId, "settingsWrite") || start.busy()} busy={start.busy()} onPress={() => void start()} />
+              disabled={!hasPermission(props.envId, "settingsWrite")} busy={start.busy() && !leaving()} onPress={() => void start()} />
           }>
-            <Button testID="github-app-cancel" label={t("common.cancel")} onPress={cancel} />
+            <Button testID="github-app-cancel" label={t("common.cancel")} onPress={() => void cancel()} />
           </If>
         }>
-          <Button testID="github-app-sign-out" label={t("settings.githubApp.signOut")} disabled={!hasPermission(props.envId, "settingsWrite") || signOut.busy()} onPress={() => void signOut()} />
+          <Button testID="github-app-sign-out" label={t("settings.githubApp.signOut")} disabled={!hasPermission(props.envId, "settingsWrite")} busy={signOut.busy()} onPress={() => void signOut()} />
         </If>
       </RowEnd>
     </Row>

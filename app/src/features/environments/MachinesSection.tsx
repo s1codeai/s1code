@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { isNarrow } from "../../ui/layout";
 import { Segmented } from "../../ui/Segmented";
 import { SettingGroup, SettingsHeader } from "../../ui/Setting";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { targetRow } from "../settings/navigation";
 import { settingText, Target } from "../settings/rows";
 import { accessRevision, refreshAccess } from "./accessRevision";
@@ -13,6 +14,7 @@ import { type HostRequests, HostRequestRows } from "./Account";
 import { openAddMachine } from "./actions";
 import { CloudRow } from "./CloudRow";
 import { MachineDetail } from "./MachineDetail";
+import { accountWaiting } from "./accountMachines";
 import { usePeerLists } from "./map/peerLines";
 import { MachineMap } from "./map/MachineMap";
 import type { RelayAvailability } from "./map/relayAvailability";
@@ -82,9 +84,10 @@ export function MachinesSection(props: {
           }}
         />
       </If>
-      <If when={!picked() && (cloud().length > 0 || (props.requests?.visible().length ?? 0) > 0)}>
+      <If when={!picked() && (cloud().length > 0 || (props.requests?.visible().length ?? 0) > 0 || accountWaiting())}>
         <SettingGroup label={t("machines.inAccount")} testID="env-account-group">
           <If when={props.requests}>{(requests) => <HostRequestRows requests={requests()} />}</If>
+          <If when={accountWaiting()}><SkeletonRows look="setting" count={1} label={t("machines.inAccount")} testID="env-account-loading" /></If>
           <Each of={cloud()} key={(env) => env.envId}>
             {(env) => <CloudRow env={env()} availability={props.relayAvailability.get(env().envId)} />}
           </Each>

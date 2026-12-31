@@ -17,6 +17,7 @@ import { persist } from "../../../shared/feedback";
 import { forProvider } from "./selection";
 import { initialFocusIndex, targetRow } from "../navigation";
 import { VirtualRows } from "../../../ui/VirtualRows";
+import { SkeletonRows } from "../../../ui/Skeleton";
 import { configuredModel, displayModelName, effortsFor, modelOf, visibleModels } from "../../../store/models";
 import { favoriteIcon } from "../favoriteIcon";
 import { effortLabel } from "../../../shared/models";
@@ -178,6 +179,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
     query.set("");
     persist(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }, env()));
   };
+  const asking = () => props.agent.status === "checking" || props.agent.probePending;
   const shownCount = () => t("settings.agents.modelCount", {
     shown: props.agent.models.filter((model) => !model.hidden && !model.more).length, total: props.agent.models.length,
   });
@@ -206,7 +208,9 @@ export function ProviderModelList(props: { agent: AgentView }) {
           </SettingRow>
         </If>
         <If when={props.agent.models.length === 0 && !canAdd()}>
-          <SettingRow dense title={t("settings.model.empty")} description={t("settings.model.emptyHint")} />
+          <If when={!asking()} else={<SkeletonRows look="setting" count={4} label={t("settings.status.checking")} testID={`models-${props.agent.agentId}-loading`} />}>
+            <SettingRow dense title={t("settings.model.empty")} description={t("settings.model.emptyHint")} />
+          </If>
         </If>
       </SettingGroup>
   );

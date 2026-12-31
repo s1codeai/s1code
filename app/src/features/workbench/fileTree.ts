@@ -7,7 +7,9 @@ export type DirState = {
   truncated: boolean;
 };
 
-export type TreeRow = { entry: WorkspaceEntryView; depth: number; open: boolean };
+export type TreeRow =
+  | { kind: "entry"; key: string; entry: WorkspaceEntryView; depth: number; open: boolean }
+  | { kind: "waiting" | "failed"; key: string; dir: string; depth: number };
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
@@ -18,14 +20,20 @@ export function formatBytes(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
+export const waitingRows = 2;
+
 export function flattenTree(dirs: Map<string, DirState>, open: ReadonlySet<string>): TreeRow[] {
   const rows: TreeRow[] = [];
   const walk = (dir: string, depth: number) => {
-    for (const entry of dirs.get(dir)?.entries ?? []) {
+    const state = dirs.get(dir);
+    for (const entry of state?.entries ?? []) {
       const isOpen = entry.kind === "dir" && open.has(entry.path);
-      rows.push({ entry, depth, open: isOpen });
+      rows.push({ kind: "entry", key: entry.path, entry, depth, open: isOpen });
       if (isOpen) walk(entry.path, depth + 1);
     }
+    if (dir === "" || state?.entries) return;
+    if (state?.error) rows.push({ kind: "failed", key: `${dir}/failed`, dir, depth });
+    else for (let index = 0; index < waitingRows; index += 1) rows.push({ kind: "waiting", key: `${dir}/waiting-${index}`, dir, depth });
   };
   walk("", 0);
   return rows;

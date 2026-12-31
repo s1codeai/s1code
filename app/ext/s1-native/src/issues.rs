@@ -1,4 +1,5 @@
 use nsh_core::prelude::*;
+use s1_client_core::links::LinkChange;
 use s1_protocol::issue::{
     IssueComment, IssueCommentsRequest, IssueCommentsTarget, IssueDetail, IssuePullRequest,
     IssueState, LinkThreadIssueParams, SetThreadIssueStateParams, ThreadIssueKey, ThreadIssueLink,
@@ -10,6 +11,7 @@ use s1_protocol::ops::{
 };
 use s1_protocol::source_control::SourceControlProviderKind;
 
+use crate::actions::change_link;
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{FailureCode, IssueLinkSource, IssueStateCategory};
 use crate::rpc;
@@ -252,19 +254,25 @@ pub async fn thread_comments(
 }
 
 pub async fn link(env_id: &str, thread_id: String, url: String) -> IssueActionResult {
-    rpc::call::<ThreadLinkIssue>(
-        env_id,
-        &LinkThreadIssueParams {
-            thread_id: s1_protocol::ThreadId::from_raw(thread_id),
-            url,
-        },
-    )
-    .await
-    .into()
+    let thread_id = s1_protocol::ThreadId::from_raw(thread_id);
+    let change = ThreadIssueKey::read(&url).map(|key| LinkChange::AddIssue {
+        key,
+        url: url.trim().to_owned(),
+    });
+    let params = LinkThreadIssueParams {
+        thread_id: thread_id.clone(),
+        url,
+    };
+    change_link::<ThreadLinkIssue>(env_id, &thread_id, change, &params)
+        .await
+        .into()
 }
 
 pub async fn unlink(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueActionResult {
-    let result = rpc::call::<ThreadUnlinkIssue>(env_id, &key.target(thread_id)).await;
+    let target = key.target(thread_id);
+    let change = LinkChange::DropIssue(target.key.clone());
+    let result =
+        change_link::<ThreadUnlinkIssue>(env_id, &target.thread_id, Some(change), &target).await;
     crate::reads::invalidate(crate::codes::ForgeListKind::Issues);
     result.into()
 }

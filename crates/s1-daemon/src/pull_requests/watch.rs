@@ -9,15 +9,15 @@ use s1_protocol::pull_request::{
     PullRequestIdentity, PullRequestState, PullRequestWatchHold, PullRequestWatchUntil,
     ThreadPullRequestKey, ThreadPullRequestLink, ThreadPullRequestLinkSource,
     ThreadPullRequestSnapshot, ThreadPullRequestWatch, ThreadWatchPullRequestParams,
-    visible_pull_requests,
+    upsert_pull_request, visible_pull_requests,
 };
 use s1_protocol::{ErrorCode, RpcError, ThreadId};
 use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinSet;
 
+use super::store_snapshot;
 use super::sweep::{Cooldowns, Failed, Poller, Sweep, folded};
 use super::watch_state::{evaluate, initial, millis};
-use super::{persist_link, store_snapshot};
 use crate::engine::Engine;
 use crate::forge::{
     Error, Priority,
@@ -608,19 +608,13 @@ fn change_watch(
             next,
         });
     }
-    let link = persist_link(
+    let link = upsert_pull_request(
         thread,
-        ThreadPullRequestLink {
-            identity: identity.clone(),
-            repository_web_url: None,
-            source: ThreadPullRequestLinkSource::Agent,
-            linked_at: timestamp(now),
-            snapshot: None,
-            stack: None,
-            watch: None,
-            ended_watch: None,
-            merge_wait: None,
-        },
+        ThreadPullRequestLink::new(
+            identity.clone(),
+            ThreadPullRequestLinkSource::Agent,
+            timestamp(now),
+        ),
     );
     if let Some(read) = read {
         link.snapshot = Some(read.snapshot.clone());

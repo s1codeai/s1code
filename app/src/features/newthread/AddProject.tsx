@@ -188,6 +188,11 @@ function RepositoryPicker(props: { envId: string; repo: Repo | null; existing: (
     }
     return list;
   });
+  const emptyText = () => {
+    if (!settled().trim()) return t("addProject.repositoryHint");
+    const found = results();
+    return found?.error || found?.reason ? repositoryFailure(found.reason) : t("addProject.noRepositories");
+  };
   const byId = computed(() => new Map((repos() === "signin" ? [] : repos() as Repo[]).map((repo) => [repo.url, repo])));
   const items = (): CommandItem[] => repos() === "signin"
     ? [{ id: "signin", label: t("addProject.signInNeeded", { env: placeName(props.envId) }) }]
@@ -208,7 +213,7 @@ function RepositoryPicker(props: { envId: string; repo: Repo | null; existing: (
           <CommandPalette open anchored testID="add-project-repositories" listTestID="add-project-repository-search" items={items()} query={query()}
             filterable={false} skeleton loading={query() !== settled() || results.loading()} placeholder={t("addProject.repositoryPlaceholder")}
             accessibilityLabel={t("addProject.repository")}
-            empty={<Txt tone="3">{settled().trim() ? t("addProject.noRepositories") : t("addProject.repositoryHint")}</Txt>}
+            empty={<Txt tone="3">{emptyText()}</Txt>}
             onOpenChange={(value) => { if (!value) close(); }}
             onQueryChange={(value) => query.set(value)}
             renderItem={(entry) => {

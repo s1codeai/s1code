@@ -3,6 +3,7 @@ import { control, corner } from "../../ui/control";
 import { ContextMenu, MenuSeparator, MenuItem } from "../../ui/Menu";
 import { cleanup, computed, Scroll, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { task } from "../../lib/reactive";
 import { detailsRowVisible, sectionOpen, setSectionOpen, type ToolPanel } from "../../shared/layout";
 import { openIssue, openPullRequest, openWorkbench } from "../../shared/panes";
 import { isOnline } from "../../store/session";
@@ -10,7 +11,7 @@ import type { PullRequestView, ThreadIssueView, ThreadView } from "../../store/t
 import { ActionDrawer } from "../../ui/ActionDrawer";
 import { AgentLogo, CloudMark } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
-import { Chevron, foldList, FoldRow, Reveal } from "../../ui/motion";
+import { Chevron, foldList, FoldRow, Reveal, Spinner } from "../../ui/motion";
 import { AroundMenu } from "../../ui/RowHold";
 import { FADE, scrollEdges } from "../../ui/scrollEdges";
 import { focusRing, rowHeld, rowHover } from "../../ui/styles";
@@ -152,12 +153,13 @@ function LinkRows(props: { state: ToolsState; next: NextStep }) {
   const prs = () => detailsRowVisible("pr") ? thread().pullRequests : [];
   const issues = () => detailsRowVisible("issues") ? thread().issues : [];
   const rows = foldList(() => capped(prs(), (pr) => pr.url === props.next.lead()?.url).map((pr) => ({ id: pr.url, pr })), props.next.animate);
+  const again = task(() => refreshGitState(thread()));
   return (
     <>
       <If when={detailsRowVisible("pr") && thread().gitStatus?.prLookupFailed}>
         <Row testID="tools-pr-unknown" label={t("tools.unknownPr")} quiet tip={t("tools.unknownBranch")} hint={t("files.retry")}
-          icon={<Icon name="refresh" size={16} tone="warning" />}
-          onPress={() => { if (isOnline(thread().envId)) refreshGitState(thread()); }} />
+          icon={<If when={again.busy()} else={<Icon name="refresh" size={16} tone="warning" />}><Spinner size={16} tone="warning" /></If>}
+          onPress={() => { if (isOnline(thread().envId)) void again(); }} />
       </If>
       <Each of={rows()} key={(row) => row.value.id}>
         {(row) => (

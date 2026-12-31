@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::sync::{
@@ -1075,7 +1075,7 @@ pub(super) struct Wire {
     early: VecDeque<ServerMessage>,
     inbound: mpsc::Receiver<ServerMessage>,
     tasks: [futures::future::AbortHandle; 2],
-    pending: HashMap<u64, Pending>,
+    pending: BTreeMap<u64, Pending>,
     next: u64,
     pub(super) pulse: Pulse,
     pub(super) initial: Initial,
@@ -1105,6 +1105,9 @@ impl Drop for Wire {
         for task in &self.tasks {
             task.abort();
         }
+        std::mem::take(&mut self.pending)
+            .into_values()
+            .for_each(drop);
     }
 }
 
@@ -1207,7 +1210,7 @@ impl Wire {
             early: VecDeque::new(),
             inbound,
             tasks: [reading, writing],
-            pending: HashMap::new(),
+            pending: BTreeMap::new(),
             next: 1,
             pulse,
             initial: Initial::default(),
@@ -1563,6 +1566,25 @@ mod tests {
         tokio::pin!(write);
         tokio::time::advance(READ_DEADLINE * 4).await;
         assert!(futures::poll!(&mut write).is_pending());
+    }
+
+    #[tokio::test]
+    async fn requests_lost_together_hear_of_it_in_the_order_they_were_made() {
+        use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
+        let (client, _server) = tokio::io::duplex(4096);
+        let mut wire = Wire::new(Connection::new(client));
+        let mut waiting: FuturesUnordered<_> = (0..32)
+            .map(|made| {
+                let (reply, answer) = oneshot::channel();
+                let op = s1_protocol::ops::ThreadUpdate::NAME;
+                wire.send(op, Value::Null, Pending::Reply(reply), None);
+                answer.map(move |answer| answer.is_err().then_some(made))
+            })
+            .collect();
+        assert!(waiting.next().now_or_never().is_none());
+        drop(wire);
+        let told: Vec<_> = waiting.collect().await;
+        assert_eq!(told, (0..32).map(Some).collect::<Vec<_>>());
     }
 
     #[tokio::test]

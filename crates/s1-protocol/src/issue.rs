@@ -14,6 +14,16 @@ pub struct ThreadIssueKey {
 }
 
 impl ThreadIssueKey {
+    pub fn read(url: &str) -> Option<Self> {
+        let (host, scope, number) = crate::pull_request::numbered_page(url, "/issues/")?;
+        Some(Self {
+            tracker: SourceControlProviderKind::GitHub,
+            host: host.to_owned(),
+            scope: scope.to_owned(),
+            key: number.to_string(),
+        })
+    }
+
     pub fn matches(&self, other: &Self) -> bool {
         self.tracker == other.tracker
             && self.host.eq_ignore_ascii_case(&other.host)

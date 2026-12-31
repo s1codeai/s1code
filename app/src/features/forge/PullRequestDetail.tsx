@@ -9,7 +9,7 @@ import { openFileInWorkbench } from "../../shared/panes";
 import type { WorkspaceSubject } from "../../store/assets";
 import { recentPullRequest } from "../../store/forge";
 import { isOnline, settingsIn } from "../../store/session";
-import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView, PullRequestView, ThreadView } from "../../store/types";
+import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView, PullRequestView, ResolvedPullRequestView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Clamp } from "../../ui/Clamp";
 import { Icon } from "../../ui/Icon";
@@ -36,7 +36,8 @@ import { keepUnchanged, patchFiles, type PaneFile } from "../workbench/DiffFiles
 import { PullRequestHeader } from "./PullRequestHeader";
 import { awaitsChecks, useChangeSignal, usePanelPolling, usePullRequestRead } from "./pullRequestReads";
 import { ReviewHandoff, usePullRequestReview, type Ask, type PullRequestReview } from "./PullRequestReview";
-import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
+import { CardSkeleton } from "./DetailCard";
+import { ReadFailure, ReadSkeleton } from "./ReadStates";
 import { chatRoom, DetailBar, DetailChrome, DetailScroll, foldFor, HideListItem, roomFor } from "./DetailLayout";
 import { CommentBox, ReviewSubmit } from "./ReviewCompose";
 import { ReviewEdit, ReviewReactions } from "./ReviewFields";
@@ -59,12 +60,14 @@ export type PullRequestDetailState = {
   rejectHead: () => void;
 };
 
+export type KnownPullRequest = () => ResolvedPullRequestView | undefined;
+
 export type PullRequestDetailSlots = {
   primary?: (state: PullRequestDetailState) => JSX.Element;
   status?: () => string | undefined;
   statusTone?: () => "destructive" | "warning" | undefined;
   hasOutcome?: () => boolean;
-  checkout?: { button: () => JSX.Element; menu: () => JSX.Element };
+  checkout?: { button: (known: KnownPullRequest) => JSX.Element; menu: (known: KnownPullRequest) => JSX.Element };
   actions?: (state: PullRequestDetailState) => JSX.Element;
   changeItems?: () => JSX.Element;
   linkItem?: () => JSX.Element;
@@ -156,7 +159,7 @@ function PullRequestPatch(props: {
     <If when={files()} else={
       <If when={data.error() || !props.online} else={<DiffSkeleton count={5} />}>
         <View class="px-4 py-2">
-          <ReadFailure message={props.online ? t("pr.loadFailed") : t("pr.offline")} canRetry={props.online} retry={() => data.refetch()} />
+          <ReadFailure message={props.online ? t("pr.loadFailed") : t("pr.offline")} canRetry={props.online} busy={data.loading()} retry={() => data.refetch()} />
         </View>
       </If>
     }>
@@ -168,10 +171,14 @@ function PullRequestPatch(props: {
 
 function usePullRequestState(props: DetailProps, hooks: { stack: () => void; activity: { refetch: () => void; loading: () => boolean } | undefined }) {
   const online = () => isOnline(props.target.envId);
-  const key = computed(() => online() ? props.readKey() : null);
+  const key = computed(() => props.readKey());
   const identity = computed(() => JSON.stringify([props.scopeKey, props.target.projectId]));
-  const data = usePullRequestRead(key, (id) => props.read("description", undefined, id), identity);
+  const data = usePullRequestRead(key, online, (id) => props.read("description", undefined, id), identity);
   const panel = () => data()?.panel ?? undefined;
+  const known: KnownPullRequest = () => {
+    const shown = panel();
+    return shown && { number: props.target.number, url: props.url, title: shown.title, state: shown.state, headBranch: shown.headBranch, baseBranch: shown.baseBranch };
+  };
   const pinned = signal<string | null>(null);
   const rejected = signal(false);
   const loadHead = signal(false);
@@ -229,15 +236,15 @@ function usePullRequestState(props: DetailProps, hooks: { stack: () => void; act
     panel, online, headChanged, refresh, readFailed: data.error, expectedHeadSha: pinned,
     refreshing: () => data.loading() || again(), rejectHead: () => { rejected.set(true); refresh(); },
   };
-  return { data, panel, online, key, identity, pinned, asked, loadNewHead, detail };
+  return { data, panel, known, online, identity, pinned, asked, loadNewHead, detail };
 }
 
 export function PullRequestDetail(props: DetailProps) {
   let refreshStack: (() => void) | undefined;
   let activity: PullRequestReview["activity"] | undefined;
   const state = usePullRequestState(props, { stack: () => refreshStack?.(), get activity() { return activity; } });
-  const { data, panel, online, identity, pinned, detail } = state;
-  const stack = useReviewStack(props, state.key, panel);
+  const { data, panel, known, online, identity, pinned, detail } = state;
+  const stack = useReviewStack(props, online, panel);
   refreshStack = stack.refresh;
   const view = computed<DetailView>(() => sectionOf(props.scopeKey) === "changes" ? "changes" : "summary");
   const seen = (name: DetailView) => computed<boolean>((before: boolean | undefined) => before || view() === name);
@@ -270,7 +277,7 @@ export function PullRequestDetail(props: DetailProps) {
   const review = usePullRequestReview({
     target: () => props.target, detail,
     scope: () => reviewEntryKey({ kind: "pullRequests", target: props.target, url: props.url }),
-    activityKey: computed(() => online() ? identity() : null), url: () => props.url,
+    activityKey: identity, url: () => props.url,
     allow: () => props.allowWrite, get handoff() { return props.handoff ?? actions?.handoff; },
     get ask() {
       const handoff = props.handoff ?? actions?.handoff;
@@ -280,7 +287,7 @@ export function PullRequestDetail(props: DetailProps) {
   });
   activity = review.activity;
   const guides = () => settingsIn(props.target.envId).reviewGuidesEnabled;
-  const writer = useGuideWriter(props, computed(() => state.key() ? JSON.stringify([identity(), panel()?.headSha]) : null));
+  const writer = useGuideWriter(props, computed(() => JSON.stringify([identity(), panel()?.headSha])), online);
   const legacy = () => Boolean(actions && (!review.hasReviewData() || actions.stackMerge?.() || actions.hasOutcome?.()));
   watch(() => [detail.refreshing(), review.activity.loading()] as const, ([loading, activityLoading]) => {
     if (loading || activityLoading || !state.asked()) return;
@@ -323,8 +330,7 @@ export function PullRequestDetail(props: DetailProps) {
   };
   watch(computed(() => panel() && scroller() ? targets[requested()] : undefined), (section) => { if (section) reveal(section); });
 
-  const showSkeleton = delayedSkeleton(() => Boolean(online() && data.loading() && !panel()));
-  const activitySkeleton = delayedSkeleton(() => Boolean(online() && review.activity.loading() && !review.activityValue()));
+  const reading = () => !panel() && online() && !data.error();
   const choose = (value: DetailView) => { jump.set(undefined); selectSection(props.scopeKey, viewSection[value]); };
   const filter = usePullRequestActivityFilter();
   const body = computed(() => review.field("body") ?? "");
@@ -342,14 +348,14 @@ export function PullRequestDetail(props: DetailProps) {
     </If>
   );
   const tightPrimary = computed(() => tight() && Boolean(panel()) && (legacy() || review.hasPrimary()));
-  const card = () => <If when={panel()}>
+  const card = () => <If when={panel()} else={<If when={reading()}><CardSkeleton bare={wide()} /></If>}>
     {(value) => <PullRequestCard panel={value()} review={review} labels={labels()} bare={wide()} notes={!wide() && !tight()}
       open={isOpen} toggle={toggle} rowRef={(section, row) => { places[section] = row; }} />}
   </If>;
   const sections = () => <>
     <If when={panel()} else={
-      <If when={data.error() || !online()} else={<If when={showSkeleton()}><ReadSkeleton /></If>}>
-        <ReadFailure message={unavailable()} canRetry={online()} retry={() => detail.refresh(true)} />
+      <If when={reading()} else={<ReadFailure message={unavailable()} canRetry={online()} busy={detail.refreshing()} retry={() => detail.refresh(true)} />}>
+        <ReadSkeleton />
       </If>
     }>
       {(value) => <ReviewEdit label={t("pr.description")} value={body()} testID="pr-description-input" scope={review.scope()} multiline
@@ -382,8 +388,8 @@ export function PullRequestDetail(props: DetailProps) {
         testID="pr-activity" sectionRef={(place) => { places.activity = place; }}>
         <CommentBox review={review} />
         <If when={review.activityValue()} else={
-          <If when={review.activity.error() || !online()} else={<If when={activitySkeleton()}><View class="pt-2"><ReadSkeleton timeline /></View></If>}>
-            <View class="pt-1.5"><ReadFailure message={online() ? t("pr.loadFailed") : t("pr.offline")} canRetry={online()} retry={() => review.activity.refetch()} /></View>
+          <If when={review.activity.error() || !online()} else={<View class="pt-2"><ReadSkeleton timeline /></View>}>
+            <View class="pt-1.5"><ReadFailure message={online() ? t("pr.loadFailed") : t("pr.offline")} canRetry={online()} busy={review.activity.loading()} retry={() => review.activity.refetch()} /></View>
           </If>
         }>
           <View class="pt-1.5"><ReviewTimeline review={review} panel={panel()} canResolve={panel()?.permissions?.canResolve} shows={filter.shows} /></View>
@@ -401,7 +407,7 @@ export function PullRequestDetail(props: DetailProps) {
           </If> }} />
         <View class="min-w-0 flex-1" />
         {props.slots.actions?.(detail)}
-        <If when={full()}>{props.slots.checkout?.button()}</If>
+        <If when={full()}>{props.slots.checkout?.button(known)}</If>
         <View onTouchStart={(event) => event.stopPropagation()}>
           <RefreshButton label={t("pr.refresh")} testID="pr-refresh" offline={!online()}
             refreshing={online() && state.asked()} staleSince={data.staleSince() ?? review.activityStaleSince()}
@@ -412,7 +418,7 @@ export function PullRequestDetail(props: DetailProps) {
           <HideListItem />
           <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
           <CopyMenu entries={thingEntries(thing(), true)} />
-          <If when={untracked(() => !full())}>{props.slots.checkout?.menu()}</If>
+          <If when={untracked(() => !full())}>{props.slots.checkout?.menu(known)}</If>
           <MenuSeparator />
           {actions?.changeItems?.()}
           {review.changeItems()}
@@ -432,7 +438,7 @@ export function PullRequestDetail(props: DetailProps) {
           <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
             <DetailScroll testID="pr-summary" wide={wide()} scrollRef={scroller.set} onScroll={(y) => { scrollY = y; }}
               card={card} header={<PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
-                author={props.author} updatedAt={props.updatedAt} loading={showSkeleton()} panel={panel()} snapshot={props.snapshot} review={review}
+                author={props.author} updatedAt={props.updatedAt} loading={reading()} panel={panel()} snapshot={props.snapshot} review={review}
                 action={tightPrimary() ? primary() : undefined} />}>
               {sections()}
             </DetailScroll>

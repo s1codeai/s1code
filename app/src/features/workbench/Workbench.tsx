@@ -1,4 +1,4 @@
-import { openUrl, keymap, Scroll, signal, untracked, View } from "nsh";
+import { computed, openUrl, keymap, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { launchOf } from "../../store/launches";
@@ -50,7 +50,7 @@ import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { ThreadResults } from "../thread/ThreadResults";
 import { closePane, closePaneGroup, isSideChat, launch, launcherBlocked, launcherEntries, launcherKeys, bringToMainChat, newSideChat, paneThread, sendSideDraft, sideChatAnswer, sideChats, type LauncherKind } from "./actions";
-import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
+import { describePane, paneBadge, paneOpening, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
 import { BranchStatus } from "./BranchPicker";
 import { SideChatState } from "./SideChats";
@@ -289,6 +289,7 @@ function Strip() {
                     closeLabel={t("workbench.close")}
                     preview={filePane(pane())?.preview ?? false}
                     badge={paneBadge(pane())}
+                    loading={paneOpening(pane())}
                     selected={workbenchActiveId() === pane().id}
                     dragging={dragging()}
                     tooltip={tabTip(pane())}
@@ -497,6 +498,11 @@ export function Workbench() {
     else hideWorkbench();
   }, { when: "notEditing" });
   const width = signal(workbenchWidthValue());
+  const terminals = computed<TerminalPane[]>((before: TerminalPane[] | undefined) => {
+    const opened = new Set((before ?? []).map(paneViewKey));
+    const front = activeWorkbenchPane()?.id;
+    return workbenchPanes().filter(isTerminalPane).filter((entry) => entry.id === front || opened.has(paneViewKey(entry)));
+  });
   return (
     <View testID="workbench" class="relative w-full flex-col bg-background" classList={{ "min-h-0 flex-1": !paneFor(activeWorkbenchPane()) }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <Strip />
@@ -528,16 +534,15 @@ export function Workbench() {
             <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "render" ? [entry] : [])} key={(entry) => entry.id}>
               {(result) => <HtmlRenderPanel pane={result()} />}
             </Each>
-            <Each of={workbenchPanes().filter(isTerminalPane)} key={paneViewKey}>
+            <Each of={terminals()} key={paneViewKey}>
               {(terminal) => (
-                <If when={terminal().id === pane().id}>
-                  <TerminalPanel
-                    envId={currentThread()?.envId ?? LOCAL}
-                    threadId={currentThread()?.threadId ?? ""}
-                    pane={terminal()}
-                    terminalNumber={terminalNumber(terminal().id)}
-                  />
-                </If>
+                <TerminalPanel
+                  envId={currentThread()?.envId ?? LOCAL}
+                  threadId={currentThread()?.threadId ?? ""}
+                  pane={terminal()}
+                  terminalNumber={terminalNumber(terminal().id)}
+                  active={terminal().id === pane().id}
+                />
               )}
             </Each>
             <If when={chatPane(pane())}>

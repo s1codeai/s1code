@@ -12,7 +12,8 @@ import { VirtualRows } from "../../ui/VirtualRows";
 import { issueError } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
 import type { IssueWrites } from "./IssueWrites";
-import { sendingComment } from "./PullRequestReview";
+import { ReadSkeleton } from "./ReadStates";
+import { isSending } from "./optimistic";
 import { CommentBody, EventLine, TimelineRow, useActivityFilter } from "./Timeline";
 
 type Phrase = (values: { actor: string; detail: string }) => string;
@@ -101,7 +102,9 @@ export function IssueActivity(props: {
   const cut = () => props.detail.commentsTruncated && !props.detail.commentsCursor;
   return <View testID="issue-activity-rows">
     <If when={!rows().length && !cut()}>
-      <View class="h-8 justify-center"><Txt size="small" tone="3">{t("issue.noActivity")}</Txt></View>
+      <If when={writes.timelineLoading() && !writes.timeline()} else={<View class="h-8 justify-center"><Txt size="small" tone="3">{t("issue.noActivity")}</Txt></View>}>
+        <ReadSkeleton timeline testID="issue-activity-loading" />
+      </If>
     </If>
     <VirtualRows each={rows()} keyExtractor={(row) => row.id} estimatedItemSize={40}>
       {(row) => {
@@ -118,7 +121,7 @@ export function IssueActivity(props: {
             </If>} />
           }>
             {(item) => <View class="py-1.5"><CommentBody testID="issue-comment" author={item().author} body={item().body} createdAt={item().createdAt}
-              sending={item().id === sendingComment} reactions={item().reactions} writable={writes.can("canComment")}
+              sending={isSending(item().id)} reactions={item().reactions} writable={writes.can("canComment")}
               react={(content, reacted) => writes.react({ subjectId: item().id, content, reacted })} /></View>}
           </If>
         </TimelineRow>;

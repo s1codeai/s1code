@@ -1,6 +1,7 @@
-import { computed, resource } from "nsh";
+import { computed } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
+import { nothingSaved, snapshotResource } from "../../../lib/snapshot";
 import { generateReviewGuide, readReviewGuide, reviewGuideRuns } from "../../../store/reviewGuides";
 import { agentsIn, environmentOf, settingsIn } from "../../../store/session";
 import type { ForgeTargetView, GuideFailure } from "../../../store/types";
@@ -22,18 +23,19 @@ const failures: Record<GuideFailure, () => string> = {
 
 export function useGuideWriter(
   props: { target: ForgeTargetView },
-  readKey: () => string | null,
+  readKey: () => string,
+  online: () => boolean,
 ) {
   const enabled = () => settingsIn(props.target.envId).reviewGuidesEnabled;
   const allowed = () => enabled() && environmentOf(props.target.envId)?.manageLinks === true;
   const key = computed(() => guideKey(props.target));
   const observed = computed(() => reviewGuideRuns(props.target.envId).find((run) => guideKey(run.target) === key()));
   const source = computed(() => {
-    if (!enabled() || !readKey()) return null;
+    if (!enabled()) return null;
     const available = agentsIn(props.target.envId).filter((a) => a.available && a.textModel).map((a) => a.agentId);
     return JSON.stringify([readKey(), observed()?.startedAt, observed()?.status, available]);
   });
-  const data = resource(source, () => readReviewGuide(props.target));
+  const data = snapshotResource(source, nothingSaved, () => readReviewGuide(props.target), { online, scope: key });
   const current = () => source() && !data.error() ? data() : undefined;
   const guide = () => current()?.guide;
   const run = () => observed() ?? current()?.run;

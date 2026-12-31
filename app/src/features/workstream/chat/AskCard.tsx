@@ -202,7 +202,7 @@ function SecretCard(props: CardProps & { secret: SecretRequestView }) {
           error={refusedAsk(key(), SAVE_ROW) ?? refusedAsk(key(), DECLINE_ROW)} onEdit={(input, value) => typeSecret(props.target, input, value)} onSubmit={save} />
       </View>
       <View class={askInset.foot}>
-        <SecretActions card={props.secret} disabled={locked()} steady={isOnline(props.target.envId)} busy={false} ready={ready()} onSave={save} onDecline={decline} />
+        <SecretActions card={props.secret} disabled={locked()} steady={isOnline(props.target.envId)} ready={ready()} onSave={save} onDecline={decline} />
       </View>
     </>
   );

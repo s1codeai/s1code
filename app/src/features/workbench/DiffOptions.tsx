@@ -34,7 +34,7 @@ const layoutKeys: Record<DiffLayout, string> = {
   split: shortcuts.diffSplit,
 };
 
-export function diffLayout(narrow: () => boolean, offline: () => boolean) {
+export function diffLayout(narrow: () => boolean) {
   const saved = () => diffPrefs().layout;
   const mode = (): DiffLayout => narrow() ? "stacked" : saved();
   const commands = layoutModes.map((value): DiffCommand => ({
@@ -43,7 +43,7 @@ export function diffLayout(narrow: () => boolean, offline: () => boolean) {
     menuLabel: () => value === "split" && narrow() ? t("diff.splitNeedsWidth") : layoutLabels[value](),
     shortcut: layoutKeys[value],
     selected: () => mode() === value,
-    disabled: () => offline() || (value === "split" && narrow()),
+    disabled: () => value === "split" && narrow(),
     run: () => { if (saved() !== value) persist(setDiffPrefs({ layout: value })); },
   }));
   return { mode, commands };

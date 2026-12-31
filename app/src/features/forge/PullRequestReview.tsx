@@ -1,15 +1,15 @@
 import { computed, signal, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { progressiveResource } from "../../lib/snapshot";
-import { task, watch } from "../../lib/reactive";
+import { inTurn, task, watch } from "../../lib/reactive";
 import { later, pending } from "../../lib/timers";
 import { repairPullRequest, type Repair } from "./handoff";
 import { environmentOf } from "../../store/session";
 import { askConfirm } from "../../shared/confirm";
 import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullRequestReviewerCandidates, pullRequestComment,
-  pullRequestRequestReviewers, pullRequestRunAction, pullRequestSetLabels, pullRequestSetReaction, pullRequestSetThreadResolution,
+  pullRequestReplyToThread, pullRequestRequestReviewers, pullRequestRunAction, pullRequestSetLabels, pullRequestSetReaction, pullRequestSetThreadResolution,
   pullRequestSubmitReview, pullRequestUpdate, previewPullRequestReactions } from "../../store/forge";
-import type { ForgeReactionView, ForgeTargetView, PullRequestActivityView, PullRequestFocus, PullRequestMergeMethod, PullRequestPanelView, ReviewWriteResult,
+import type { ForgeTargetView, PullRequestActivityView, PullRequestFocus, PullRequestMergeMethod, PullRequestPanelView, ReviewThreadView, ReviewWriteResult,
   RunActionView, SubmitReviewView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import type { IconName } from "../../ui/icons";
@@ -22,8 +22,8 @@ import { askToClose } from "./askPullRequest";
 import { labelCandidate } from "./ReviewFields";
 import { settleDelay, settleLimit } from "./pullRequestReads";
 import { setRowOverride } from "./listState";
-import { reviewDraft, reviewEditorDraft, submitReviewDraft, updateReviewDraft } from "./reviewDrafts";
-import { useOptimistic } from "./optimistic";
+import { reviewDraft, reviewEditorDraft, submitReviewDraft, updateReviewDraft, withReturned } from "./reviewDrafts";
+import { sendingID, useOptimistic } from "./optimistic";
 import type { SelectionRecord } from "../workbench/selection";
 import { forgeWritable, runReviewWrite, type ReviewOutcome } from "./writes";
 
@@ -65,7 +65,6 @@ const rereads: Record<Reread, { panel: boolean; activity: boolean }> = {
   none: { panel: false, activity: false }, panel: { panel: true, activity: false },
   activity: { panel: false, activity: true }, both: { panel: true, activity: true },
 };
-export const sendingComment = "sending";
 
 type RunningAction = { action: Action; since: number };
 const runningActions = signal(new Map<string, RunningAction>());
@@ -82,7 +81,17 @@ type Feedback =
   | { kind: "unverified" | "handoff" }
   | { kind: "rejected"; message: string };
 const feedbackByScope = signal(new Map<string, Feedback>());
-const writingScopes = signal(new Set<string>());
+const writes = signal(new Map<string, number>());
+
+function countWrite(scope: string, by: 1 | -1) {
+  writes.update((saved) => {
+    const next = new Map(saved);
+    const left = (next.get(scope) ?? 0) + by;
+    if (left > 0) next.set(scope, left);
+    else next.delete(scope);
+    return next;
+  });
+}
 
 function setFeedback(scope: string, feedback?: Feedback) {
   feedbackByScope.update((saved) => {
@@ -127,7 +136,7 @@ export function usePullRequestReview(options: {
     const value = await loadPullRequestActivity(target, info.signal, JSON.stringify([target, key]), progress, info.refetching);
     if (!value) throw new Error("Review activity unavailable");
     return { scope, value, at: Date.now() };
-  });
+  }, () => detail.online?.() !== false);
   watch(() => activity.loading() ? undefined : activity(), (value) => {
     if (value) heldActivity.set(value);
   });
@@ -136,58 +145,53 @@ export function usePullRequestReview(options: {
     | { kind: "reviewers" | "labels"; values: string[] }
     | { kind: "resolution"; change: Parameters<typeof pullRequestSetThreadResolution>[2] }
     | { kind: "reaction"; change: Parameters<typeof pullRequestSetReaction>[2] }
-    | { kind: "comment"; body: string; at: string; known: ReadonlySet<string> };
+    | { kind: "comment"; body: string; at: string; known: ReadonlySet<string> }
+    | { kind: "reply"; threadId: string; body: string; at: string; known: ReadonlySet<string> };
   const local = useOptimistic<Preview>();
-  const { preview } = local;
   const optimistic = async (change: Preview, send: () => Promise<boolean>) => writable() && await local.run(change, send);
-  const overlayReactions = (reactions: ForgeReactionView[], id?: string) => {
-    const change = preview();
-    return change?.kind === "reaction" && (change.change.subjectId ?? undefined) === id
-      ? previewPullRequestReactions(reactions, change.change, permissions()?.viewer ?? undefined)
-      : reactions;
+  type Written = PullRequestActivityView["comments"][number];
+  const added = (comments: Written[], { body, at, known }: { body: string; at: string; known: ReadonlySet<string> }): Written[] => {
+    const viewer = permissions()?.viewer;
+    if (comments.some((comment) => !known.has(comment.id) && comment.author === viewer && comment.body === body)) return comments;
+    return [...comments, {
+      id: sendingID(at), kind: "issueComment", author: viewer ?? null, avatarUrl: avatars().get(viewer?.toLowerCase() ?? "") ?? null, body, createdAt: at,
+      reviewState: null, commitSha: null, reactions: [],
+    }];
+  };
+  const overlay = (value: PullRequestActivityView, change: Preview): PullRequestActivityView => {
+    switch (change.kind) {
+      case "comment": return { ...value, comments: added(value.comments, change) };
+      case "reply": return {
+        ...value, threads: value.threads.map((thread) => thread.id === change.threadId ? { ...thread, comments: added(thread.comments, change) } : thread),
+      };
+      case "resolution": return {
+        ...value, threads: value.threads.map((thread) => thread.id === change.change.threadId ? { ...thread, resolved: change.change.resolved } : thread),
+      };
+      case "reaction": {
+        const { subjectId } = change.change;
+        const viewer = permissions()?.viewer ?? undefined;
+        const update = (comment: Written) => comment.id === subjectId ? { ...comment, reactions: previewPullRequestReactions(comment.reactions, change.change, viewer) } : comment;
+        return {
+          ...value, reactions: subjectId ? value.reactions : previewPullRequestReactions(value.reactions, change.change, viewer), comments: value.comments.map(update),
+          threads: value.threads.map((thread) => ({ ...thread, comments: thread.comments.map(update) })),
+        };
+      }
+      case "fields": case "reviewers": case "labels": return value;
+    }
   };
   const activityValue = () => {
     const loaded = activity() ?? heldActivity();
-    const value = loaded?.scope === options.scope() ? loaded.value : undefined;
-    const change = preview();
-    if (!value || !change) return value;
-    if (change.kind === "comment") {
-      const viewer = permissions()?.viewer;
-      if (value.comments.some((comment) => !change.known.has(comment.id) && comment.author === viewer && comment.body === change.body)) return value;
-      const draft: PullRequestActivityView["comments"][number] = {
-        id: sendingComment, kind: "issueComment", author: viewer ?? null, avatarUrl: avatars().get(viewer?.toLowerCase() ?? "") ?? null, body: change.body, createdAt: change.at,
-        reviewState: null, commitSha: null, reactions: [],
-      };
-      return { ...value, comments: [...value.comments, draft] };
-    }
-    if (change.kind === "resolution") return {
-      ...value, threads: value.threads.map((thread) => thread.id === change.change.threadId ? { ...thread, resolved: change.change.resolved } : thread),
-    };
-    if (change.kind === "reaction") {
-      const update = (comment: PullRequestActivityView["comments"][number]) =>
-        comment.id === change.change.subjectId ? { ...comment, reactions: overlayReactions(comment.reactions, comment.id) } : comment;
-      return {
-        ...value, reactions: overlayReactions(value.reactions), comments: value.comments.map(update),
-        threads: value.threads.map((thread) => ({ ...thread, comments: thread.comments.map(update) })),
-      };
-    }
-    return value;
+    return loaded?.scope === options.scope() ? local.changes().reduce(overlay, loaded.value) : undefined;
   };
   watch(() => [detail.refreshing(), activity.loading(), detail.readFailed?.(), activity.error()] as const,
     ([refreshing, activityLoading, failed, activityError]) => local.settle(({ kind }) =>
-      kind === "resolution" || kind === "reaction" || kind === "comment" ? !activityLoading && !activityError : !refreshing && !failed));
-  const field = (name: "title" | "body") => {
-    const change = preview();
-    return change?.kind === "fields" ? change.change[name] ?? panel()?.[name] : panel()?.[name];
-  };
-  const maintainersEdit = () => {
-    const change = preview();
-    return (change?.kind === "fields" ? change.change.maintainerCanModify : undefined) ?? permissions()?.maintainerCanModify === true;
-  };
-  const metadata = (name: "labels" | "reviewers") => {
-    const change = preview();
-    return change?.kind === name ? change.values : permissions()?.[name] ?? [];
-  };
+      kind === "resolution" || kind === "reaction" || kind === "comment" || kind === "reply" ? !activityLoading && !activityError : !refreshing && !failed));
+  const fields = (): Parameters<typeof pullRequestUpdate>[2] =>
+    Object.assign({}, ...local.changes().map((change) => change.kind === "fields" ? change.change : {}));
+  const field = (name: "title" | "body") => fields()[name] ?? panel()?.[name];
+  const maintainersEdit = () => fields().maintainerCanModify ?? permissions()?.maintainerCanModify === true;
+  const metadata = (name: "labels" | "reviewers") => local.changes().reduce(
+    (found, change) => change.kind === name ? change.values : found, permissions()?.[name] ?? []);
   const reviewsByAuthor = computed(() => {
     const statuses = new Map<string, { login: string; state: string }>();
     const comments = activityValue()?.comments ?? [];
@@ -214,7 +218,7 @@ export function usePullRequestReview(options: {
     return known;
   });
   const avatarOf = (login?: string | null) => login ? avatars().get(login.toLowerCase()) : undefined;
-  const writing = () => writingScopes().has(options.scope());
+  const writing = () => writes().has(options.scope());
   const running = () => runningActions().get(options.scope());
   const actionPending = () => running()?.action ?? null;
   const feedback = () => feedbackByScope().get(options.scope())?.kind;
@@ -225,7 +229,7 @@ export function usePullRequestReview(options: {
   };
   const allowed = () => Boolean(permissions() && options.allow() && environmentOf(options.target().envId)?.sourceControlWrite);
   const permission = () => allowed() && forgeWritable(options.target().envId);
-  const writable = () => permission() && !writing() && !actionPending() && !detail.headChanged() && feedback() !== "unverified" && Boolean(detail.expectedHeadSha());
+  const writable = () => permission() && !actionPending() && !detail.headChanged() && feedback() !== "unverified" && Boolean(detail.expectedHeadSha());
   const record = (scope: string, result: ReviewOutcome) => {
     switch (result.kind) {
       case "ok": return true;
@@ -240,24 +244,23 @@ export function usePullRequestReview(options: {
     const head = detail.expectedHeadSha();
     if (!head || !writable()) return false;
     const scope = options.scope();
-    writingScopes.update((saved) => new Set(saved).add(scope));
+    countWrite(scope, 1);
     setFeedback(scope);
     try {
-      const ok = record(scope, await runReviewWrite(() => run(target, head), target));
-      if (ok && scope === options.scope()) {
-        if (rereads[reread].activity) activity.refetch();
-        if (rereads[reread].panel) {
-          detail.refresh();
-          options.onChanged?.();
+      return await inTurn(scope, async () => {
+        if (feedbackByScope().get(scope)?.kind === "unverified") return false;
+        const ok = record(scope, await runReviewWrite(() => run(target, head), target));
+        if (ok && scope === options.scope()) {
+          if (rereads[reread].activity) activity.refetch();
+          if (rereads[reread].panel) {
+            detail.refresh();
+            options.onChanged?.();
+          }
         }
-      }
-      return ok;
-    } finally {
-      writingScopes.update((saved) => {
-        const next = new Set(saved);
-        next.delete(scope);
-        return next;
+        return ok;
       });
+    } finally {
+      countWrite(scope, -1);
     }
   };
   const methods = () => panel()?.mergeMethods ?? [];
@@ -266,7 +269,7 @@ export function usePullRequestReview(options: {
   const mutate = task(async (action: Action, mergeMethod?: PullRequestMergeMethod, version?: string) => {
     const target = options.target();
     const head = detail.expectedHeadSha();
-    if (!writable() || !head) return;
+    if (!writable() || writing() || !head) return;
     const scope = options.scope();
     setRunning(scope, { action, since: 0 });
     setFeedback(scope);
@@ -367,7 +370,7 @@ export function usePullRequestReview(options: {
     else if (choice === "requestChanges") approvedHead.set(null);
     sent?.();
   });
-  const sendComment = task(async (state?: "open" | "closed") => {
+  const sendComment = async (state?: "open" | "closed") => {
     const key = options.scope();
     const body = reviewDraft(key).comment;
     if (!body.trim() || !writable() || (state && !canChangeState())) return;
@@ -375,9 +378,12 @@ export function usePullRequestReview(options: {
     const known = new Set(activityValue()?.comments.map(({ id }) => id));
     const posted = await optimistic({ kind: "comment", body: body.trim(), at: new Date().toISOString(), known },
       () => write((target, head) => pullRequestComment(target, head, { body: body.trim(), state }), state ? "both" : "activity"));
-    if (!posted) updateReviewDraft(key, (draft) => draft.comment ? draft : { ...draft, comment: body });
-  });
-  const busy = () => Boolean(actionPending()) || writing() || mutate.busy() || sendReview.busy() || sendComment.busy();
+    if (!posted) updateReviewDraft(key, (draft) => ({ ...draft, comment: withReturned(body, draft.comment) }));
+  };
+  const sendReply = (thread: ReviewThreadView, body: string) => optimistic(
+    { kind: "reply", threadId: thread.id, body, at: new Date().toISOString(), known: new Set(thread.comments.map(({ id }) => id)) },
+    () => write((target, head) => pullRequestReplyToThread(target, head, { threadId: thread.id, body }), "activity"));
+  const busy = () => Boolean(actionPending()) || writing() || mutate.busy() || sendReview.busy();
   const confirmPress = (action: Confirm, run: (version?: string) => void, build: (press: () => void) => JSX.Element) =>
     <View onTouchStart={(event) => { if (armed(action)) event.stopPropagation(); }}>
       {build(() => trigger(action, run))}
@@ -540,7 +546,7 @@ export function usePullRequestReview(options: {
       () => changes(values, before, (target, head, reviewers, requested) => pullRequestRequestReviewers(target, head, { reviewers, requested }))),
     saveLabels: (values: string[], before: string[]) => optimistic({ kind: "labels", values },
       () => changes(values, before, (target, head, labels, applied) => pullRequestSetLabels(target, head, { labels, applied }))),
-    allowed, canApprove, sendReview, sendComment,
+    allowed, canApprove, sendReview, sendComment, sendReply,
     staleDraft: () => draft().lines.some((line) => line.head !== detail.expectedHeadSha()),
     commentState, viewer: () => permissions()?.viewer ?? undefined,
     offline: () => detail.online?.() === false,

@@ -340,11 +340,42 @@ pub fn post_projects(env_id: &str) {
 }
 
 pub fn post_settings(env_id: &str) {
+    if follow_name(env_id).is_some() {
+        post_environments();
+    }
     post(
         |s| &s.settings,
         &env_id.to_owned(),
         || settings_view(env_id),
     );
+}
+
+pub fn post_providers(env_id: &str) {
+    post_settings(env_id);
+    post(|s| &s.agents, &env_id.to_owned(), || agent_list(env_id));
+    updates::changed();
+}
+
+fn follow_name(env_id: &str) -> Option<()> {
+    STATE.with_borrow_mut(|s| {
+        let slot = s.slots.get_mut(env_id)?;
+        let hello = match &slot.remote {
+            Some(entry) => entry.status.hello.as_deref(),
+            None => s.primary.as_ref(),
+        };
+        let machine = hello?.machine_label.as_ref()?;
+        let name = slot
+            .store
+            .env()
+            .settings()
+            .environment_label(machine)
+            .to_owned();
+        let shown = match &mut slot.remote {
+            Some(entry) => &mut entry.label,
+            None => &mut s.primary.as_mut()?.daemon_name,
+        };
+        (*shown != name).then(|| *shown = name)
+    })
 }
 
 pub fn settings_view(env_id: &str) -> SettingsView {
@@ -371,6 +402,7 @@ pub fn approval_list() -> Vec<ApprovalView> {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct TimelineUpdate {
+    pub read: bool,
     pub items: Option<Vec<ItemLayout>>,
     pub updated: Vec<ItemLayout>,
     pub appends: Vec<ItemAppend>,
@@ -422,13 +454,14 @@ fn timeline_update(env_id: &str, own: &ThreadId, change: Option<&ThreadChange>) 
             rows
         });
         let mut update = TimelineUpdate {
+            read: thread.is_read(),
             items,
             seq: thread.last_seq as f64,
             insert_at: edit.map(|(at, _, _)| at),
             replace_tail: edit.is_some_and(|(_, _, tail)| tail),
             queued: change.is_none_or(|c| c.queue_changed).then(|| {
-                let queued = thread.queued_messages().iter();
-                queued.map(|message| item::item(env_id, message)).collect()
+                let queued = thread.queued_messages();
+                queued.iter().map(|m| item::item(env_id, m)).collect()
             }),
             ..Default::default()
         };
@@ -685,7 +718,11 @@ fn publish_items(env_id: &str, change: &FrameChange) {
 pub fn publish(env_id: &str, change: &FrameChange) {
     let env_key = env_id.to_owned();
     if change.env.reset_reads {
+        crate::reads::reset(env_id);
+    } else if change.env.recheck_reads {
         crate::reads::recheck(env_id);
+    }
+    if change.env.reset_reads || change.env.recheck_reads {
         post(|s| &s.asset_resets, &env_key, || true);
     }
     if change.env.projects {
@@ -704,27 +741,6 @@ pub fn publish(env_id: &str, change: &FrameChange) {
         post(|s| &s.agents, &env_key, || agent_list(env_id));
     }
     if change.env.settings {
-        if env_id == LOCAL {
-            let renamed = STATE.with_borrow_mut(|s| {
-                let hello = s.primary.as_mut()?;
-                let machine = hello.machine_label.as_ref()?;
-                let label = s
-                    .slots
-                    .get(LOCAL)?
-                    .store
-                    .env()
-                    .settings()
-                    .environment_label(machine);
-                if hello.daemon_name == label {
-                    return None;
-                }
-                hello.daemon_name = label.to_owned();
-                Some(())
-            });
-            if renamed.is_some() {
-                post_environments();
-            }
-        }
         post_settings(env_id);
     }
     if change.env.review_guides {

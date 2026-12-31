@@ -1275,8 +1275,12 @@ failure.emptyMessage:
   zh-CN: "先输入一条消息"
 
 thread.loadFailed:
-  en: "Couldn’t load this chat. You can reopen it to try again."
-  zh-CN: "无法加载这个对话。重新打开可重试。"
+  en: "Couldn’t load this chat."
+  zh-CN: "无法加载这个对话。"
+
+thread.loading:
+  en: "Loading chat"
+  zh-CN: "正在读取对话"
 
 thread.loadEarlier:
   en: "Load earlier messages"
@@ -2149,10 +2153,6 @@ settings.about.copyHint:
   en: "Versions, machines and agent status for bug reports"
   zh-CN: "版本、机器与智能体状态，用于反馈问题"
 
-settings.about.upToDate:
-  en: "You’re on the latest version"
-  zh-CN: "已是最新版本"
-
 settings.about.checkedNow:
   en: "You’re on the latest version · checked just now"
   zh-CN: "已是最新版本 · 刚刚检查"
@@ -2213,6 +2213,9 @@ thread.deleteBody:
   en: "This chat and its history will be permanently deleted."
   zh-CN: "对话及其历史记录将永久删除。"
 
+thread.deleting:
+  en: "Deleting"
+  zh-CN: "正在删除"
 thread.deleteTitle:
   en: "Delete this chat?"
   zh-CN: "删除这个对话？"
@@ -4910,6 +4913,10 @@ files.searching:
   en: "Searching…"
   zh-CN: "搜索中…"
 
+files.searchFailed:
+  en: "Couldn’t search the files"
+  zh-CN: "搜索文件失败"
+
 files.more:
   en: "More actions"
   zh-CN: "更多操作"
@@ -5532,6 +5539,9 @@ new.worktree.current:
 new.worktree.selectRef:
   en: "Select ref"
   zh-CN: "选择引用"
+new.worktree.chooseBase:
+  en: "Choose a base branch for the worktree first."
+  zh-CN: "请先选择 Worktree 的基准分支。"
 new.worktree.optionsFailed:
   en: "Couldn’t load worktree options. You can still work in your folder."
   zh-CN: "无法加载 Worktree 选项。你仍可直接在当前文件夹里改。"
@@ -5928,9 +5938,6 @@ git.menu.prUnavailable:
 git.action.initialize:
   en: "Initialize Git"
   zh-CN: "初始化 Git"
-git.action.initializing:
-  en: "Initializing…"
-  zh-CN: "正在初始化…"
 git.action.output:
   en: "Git output"
   zh-CN: "Git 输出"
@@ -6106,14 +6113,11 @@ worktree.cache.directories:
   en: "Only cleared when ignored by Git: %{directories}"
   zh-CN: "只清理被 Git 忽略的目录：%{directories}"
 worktree.loading:
-  en: "Loading worktrees…"
-  zh-CN: "正在加载 Worktree…"
+  en: "Loading worktrees"
+  zh-CN: "正在加载 Worktree"
 worktree.listFailed:
   en: "Couldn’t load worktrees"
   zh-CN: "无法加载 Worktree"
-worktree.listStale:
-  en: "Showing the last loaded list"
-  zh-CN: "显示上次加载的列表"
 worktree.branchUnknown:
   en: "Unknown branch"
   zh-CN: "未知分支"
@@ -6342,9 +6346,6 @@ worktree.cleanup.tracked:
 worktree.cleanup.off:
   en: "Off"
   zh-CN: "关闭"
-worktree.cleanup.deleting:
-  en: "Deleting…"
-  zh-CN: "正在删除…"
 worktree.cleanup.lastRun:
   en: "Last run"
   zh-CN: "上次清理"
@@ -10335,10 +10336,6 @@ pr.fixPrompt:
   en: "Investigate and fix the failing checks and actionable review findings below. Verify each finding, keep changes focused and run the relevant tests."
   zh-CN: "请排查并修复下列失败检查和可操作的审阅问题。先核实每个问题，只做必要改动并运行相关测试。"
 
-pr.loading:
-  en: "Loading pull request…"
-  zh-CN: "正在载入拉取请求…"
-
 pr.offline:
   en: "Reconnect to view this pull request."
   zh-CN: "重新连接后可查看此拉取请求。"
@@ -12023,10 +12020,6 @@ review.loadingLabels:
 review.skippedCount:
   en: "%{passed} of %{total} passed · %{skipped} skipped"
   zh-CN: "%{total} 项中 %{passed} 项通过 · %{skipped} 项跳过"
-
-review.checkingStack:
-  en: "Checking stack membership…"
-  zh-CN: "正在查询堆叠…"
 
 forge.scrollTabsLeft:
   en: "Scroll tabs left"
@@ -14175,10 +14168,6 @@ peer.readThrough:
 peer.conversation:
   en: "Linked conversation"
   zh-CN: "关联机器上的对话"
-
-peer.loadingThread:
-  en: "Loading the linked conversation…"
-  zh-CN: "正在加载关联机器上的对话…"
 
 composer.mentionMachines:
   en: "Machines"

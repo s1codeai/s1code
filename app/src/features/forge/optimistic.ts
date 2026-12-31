@@ -1,10 +1,13 @@
 import { signal } from "nsh";
 
+const SENDING = "sending:";
+export const sendingID = (at: string) => SENDING + at;
+export const isSending = (id: string) => id.startsWith(SENDING);
+
 export function useOptimistic<Change>() {
   const pending = signal<{ change: Change; saved: boolean }[]>([]);
   return {
     changes: () => pending().map(({ change }) => change),
-    preview: () => pending().at(-1)?.change,
     async run(change: Change, send: () => Promise<boolean>) {
       const added = { change, saved: false };
       pending.update((all) => [...all, added]);

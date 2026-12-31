@@ -1,13 +1,12 @@
 import { computed } from "nsh";
 import { snapshotResource } from "../../lib/snapshot";
-import { task, watch } from "../../lib/reactive";
+import { inTurn, watch } from "../../lib/reactive";
 import { issueComment, issueSetReaction, issueSetState, issueUpdate, loadIssueCandidates, loadIssueTimeline, previewPullRequestReactions, recentTimeline } from "../../store/forge";
 import type { ForgeReactionView, ForgeTargetView, IssueCommentView, IssueDetailView, IssueStateView, IssueUpdateView, SetReactionView } from "../../store/types";
 import { pressedSlot } from "../../ui/failure";
 import { dropRowOverride, forgeRowIdentity, setIssueOverride } from "./listState";
-import { useOptimistic } from "./optimistic";
-import { sendingComment } from "./PullRequestReview";
-import { issueDraft, setIssueDraft } from "./reviewDrafts";
+import { sendingID, useOptimistic } from "./optimistic";
+import { issueDraft, setIssueDraft, withReturned } from "./reviewDrafts";
 import { labelCandidate } from "./ReviewFields";
 import { forgeWritable, reviewWrite } from "./writes";
 
@@ -20,11 +19,11 @@ type Change =
 type Reading = { detail: () => IssueDetailView | undefined; loading: () => boolean; failed: () => boolean; refetch: () => void };
 
 export function useIssueWrites(options: {
-  target: () => ForgeTargetView; url: () => string; scope: () => string; readKey: () => string | null; allow: () => boolean;
+  target: () => ForgeTargetView; url: () => string; scope: () => string; readKey: () => string | null; online: () => boolean; allow: () => boolean;
   reading: Reading; onChanged: () => void;
 }) {
   const { reading } = options;
-  const timeline = snapshotResource(options.readKey, recentTimeline, (key) => loadIssueTimeline(options.target(), key));
+  const timeline = snapshotResource(options.readKey, recentTimeline, (key) => loadIssueTimeline(options.target(), key), { online: options.online });
   const abilities = () => timeline()?.value;
   const viewer = () => abilities()?.viewer ?? undefined;
   const allowed = () => Boolean(options.readKey() && options.allow() && forgeWritable(options.target().envId));
@@ -37,7 +36,8 @@ export function useIssueWrites(options: {
     ([loading, timelineLoading, failed, timelineError]) => local.settle(() => !loading && !timelineLoading && !failed && !timelineError));
   const write = async (run: (target: ForgeTargetView) => ReturnType<typeof issueUpdate>, slot = pressedSlot()) => {
     if (!allowed()) return false;
-    const ok = await reviewWrite(() => run(options.target()), undefined, slot);
+    const target = options.target();
+    const ok = await inTurn(options.scope(), () => reviewWrite(() => run(target), undefined, slot));
     if (ok) {
       refresh();
       options.onChanged();
@@ -63,7 +63,7 @@ export function useIssueWrites(options: {
     const sending = local.changes().flatMap((change): IssueCommentView[] => {
       if (change.kind !== "comment") return [];
       const arrived = read.some((comment) => !change.known.has(comment.id) && comment.author === viewer() && comment.body === change.body);
-      return arrived ? [] : [{ id: sendingComment, author: viewer() ?? null, body: change.body, createdAt: change.at, reactions: [] }];
+      return arrived ? [] : [{ id: sendingID(change.at), author: viewer() ?? null, body: change.body, createdAt: change.at, reactions: [] }];
     });
     return [...read.map((comment) => ({ ...comment, reactions: reactionsOf(comment.reactions, comment.id) })), ...sending];
   };
@@ -81,7 +81,7 @@ export function useIssueWrites(options: {
     const states = value.states.filter((state) => state.category !== value.state.category);
     return states.find((state) => state.name === "Completed") ?? states[0];
   };
-  const sendComment = task(async (move: boolean) => {
+  const sendComment = async (move: boolean) => {
     const scope = options.scope();
     const original = issueDraft(scope);
     const body = original.trim();
@@ -92,8 +92,8 @@ export function useIssueWrites(options: {
     const known = new Set(reading.detail()?.comments.map(({ id }) => id));
     const posting = local.run({ kind: "comment", body, at: new Date().toISOString(), known }, () => write((target) => issueComment(target, { body }), slot));
     if (state) void setState(state, posting);
-    if (!await posting && !issueDraft(scope)) setIssueDraft(scope, original);
-  });
+    if (!await posting) setIssueDraft(scope, withReturned(original, issueDraft(scope)));
+  };
   const candidates = async (query: string) => loadIssueCandidates(options.target(), query);
   return {
     allowed, viewer, detail, comments, reactionsOf, setState, canSetState, nextState, refresh, sendComment,

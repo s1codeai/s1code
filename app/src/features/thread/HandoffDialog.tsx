@@ -1,10 +1,11 @@
 import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
+import { snapshotResource } from "../../lib/snapshot";
 import { failureText } from "../../shared/failures";
 import { threadTitle } from "../../shared/names";
-import { decideMove, moveOptions, peerLinks } from "../../store/environments";
-import { environmentOf, hasPermission, hostKey, projectOf, threadOf, workspacesIn } from "../../store/session";
+import { decideMove, moveOptions, peerLinks, recentMoveOptions } from "../../store/environments";
+import { environmentOf, hasPermission, hostKey, projectOf, threadKey, threadOf, workspacesIn } from "../../store/session";
 import type { MoveTarget, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -14,6 +15,7 @@ import { Select } from "../../ui/Select";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { accessLabels, LinkDialog } from "../environments/LinkedMachines";
 import { addProjectTarget } from "../newthread/actions";
 import { githubCheckout } from "../newthread/projectQuery";
@@ -28,7 +30,8 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
   const notice = signal<string | null>(null);
   const source = () => props.thread.envId;
   const host = () => environmentOf(source());
-  const result = resource(() => props.request, (request) => moveOptions(request, request.card));
+  const result = snapshotResource(() => JSON.stringify([threadKey(props.request), props.request.card ?? null]),
+    () => recentMoveOptions(props.request, props.request.card), () => moveOptions(props.request, props.request.card));
   const available = () => result()?.targets ?? [];
   const destination = computed(() => chosenTarget(available(), picked(), !!props.request.card));
   const label = (option: MoveTarget) => option.reason ? moveProblem[option.reason]() : accessLabels[option.access]();
@@ -100,8 +103,7 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
     return target ? t("move.to", { name: target.label }) : t("move.confirm");
   };
   const status = () => {
-    if (waiting()) return busyStatus(t("move.adding"));
-    return result.loading() ? busyStatus(t("move.loading")) : errorStatus(problem());
+    return waiting() ? busyStatus(t("move.adding")) : errorStatus(problem());
   };
   const linking = () => adding() && !links.loading() && links()?.supported && !links()?.error ? host() : undefined;
   return (
@@ -121,14 +123,17 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
             <Txt tone="3" size="small">{t("move.auto")}</Txt>
           </If>
         </View>
-        <If when={!result.loading() && available().length > 0}>
+        <If when={!result()}>
+          <SettingCard><SkeletonRows look="setting" count={2} label={t("move.loading")} testID="move-loading" /></SettingCard>
+        </If>
+        <If when={available().length > 0}>
           <SettingCard>
             <RadioRows testID="move-destination" label={t("peer.destination")} value={destination()?.envId ?? ""}
               disabled={busy() || !!waiting()} onChange={choose}
               options={available().map(option => ({ label: option.label, value: option.envId, disabled: disabled(option), description: label(option) }))} />
           </SettingCard>
         </If>
-        <If when={!result.loading() && !result()?.scratch && projects().length > 0}>
+        <If when={!result()?.scratch && projects().length > 0}>
           <SettingCard>
             <SettingRow dense title={t("move.project")} description={selected()?.root}>
               <Select label={t("move.project")} testID="move-project" disabled={busy()} value={selected()?.id ?? ""}
@@ -139,13 +144,13 @@ function ChooseMachine(props: { request: MoveRequest; thread: ThreadView }) {
             </SettingRow>
           </SettingCard>
         </If>
-        <If when={!available().length && !result.loading() && !problem()}>
+        <If when={result() && !available().length && !problem()}>
           <Txt size="small" tone="2">{t("move.none")}</Txt>
         </If>
         <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <Button testID="move-link" variant="ghost" icon="plus" label={t("peer.add")} disabled={busy() || !!waiting() || !permitted(source())}
+          <Button testID="move-link" variant="ghost" icon="plus" label={t("peer.add")} busy={links.loading()} disabled={move.busy() || !!waiting() || !permitted(source())}
             onPress={() => { error.set(null); adding.set(true); }} />
-          <Button testID="move-refresh" variant="ghost" label={t("connect.refresh")} busy={result.loading()} disabled={busy() || !!waiting() || result.loading()}
+          <Button testID="move-refresh" variant="ghost" label={t("connect.refresh")} busy={result.loading()} disabled={busy() || !!waiting()}
             onPress={() => { error.set(null); adding.set(false); result.refetch(); }} />
         </View>
         <If when={props.request.instructions}>{(instructions) => (

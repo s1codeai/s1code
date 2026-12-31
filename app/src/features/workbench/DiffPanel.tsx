@@ -1,14 +1,14 @@
 import { cleanup, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { sustained, watch } from "../../lib/reactive";
+import { sustained, task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
 import { currentThread, currentTurns } from "../../store/selection";
 import type { FailureCode, GitDiffView, GitFileStatus, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
-import { ChoiceItem, Menu, MenuIconTrigger, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuList, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { RefreshButton } from "../../ui/RefreshButton";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -20,7 +20,7 @@ import { DiffCounts } from "../../shared/DiffCounts";
 import { failureText } from "../../shared/failures";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import {
-  baseFor, baseHint, commit, diffError, diffOffline, diffRequest, displayedDiffKey, displayedPlace,
+  answered, baseFor, baseHint, commit, diffError, diffOffline, diffRequest, displayedDiffKey, displayedPlace,
   emptyText, firstLoadFinished, fromHunks, hasCheckpoints, history, largeFiles, load, loadLargeHere,
   loaded, loadedAt, loading, loadMenus, panelTurns, refs, requestDiffScope, retainDisplayedDiff, scope, scopeLabel, scopeLabels, selectDiffBase,
   selectionFallback, totals, turnId, validateDiffSelection,
@@ -36,13 +36,15 @@ import { patchesByPath } from "./patch";
 import { SelectionMenu } from "./SelectionMenu";
 import { trackSelection } from "./selectionState";
 
-function ScopeMenu(props: { retry: () => void }) {
+function ScopeMenu() {
+  const again = task(() => loadMenus("commits"));
   const turns = computed(panelTurns);
   const turnNumbers = computed(() => new Map(currentTurns().map((turn, index) => [turn.turnId, index + 1])));
   const commits = () => history()?.commits ?? [];
   const commitsNote = () => {
-    if (diffOffline()) return t("refresh.offline");
-    return history() ? t("diff.scope.noCommits") : t("diff.loadingHistory");
+    if (commits().length || history()?.error) return undefined;
+    if (history()) return t("diff.scope.noCommits");
+    return diffOffline() ? t("refresh.offline") : undefined;
   };
   return (
     <Menu label={t("diff.scope.label")} onOpenChange={(open) => { if (open) void loadMenus("commits"); }} trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} labels={scopeLabels()} cut testID="diff-scope-trigger" />}>
@@ -65,8 +67,8 @@ function ScopeMenu(props: { retry: () => void }) {
           </Each>
         </SubMenu>
       </If>
-      <If when={commits().length > 0}>
-        <SubMenu wide icon={null} label={t("diff.scope.commits")}>
+      <SubMenu wide icon={null} label={t("diff.scope.commits")} testID="diff-scope-commits">
+        <MenuList waiting={!history() && !diffOffline()} label={t("diff.loadingHistory")} testID="diff-commits">
           <Each of={commits()} key={(entry) => entry.sha}>
             {(entry) => (
               <ChoiceItem
@@ -80,18 +82,18 @@ function ScopeMenu(props: { retry: () => void }) {
               />
             )}
           </Each>
-        </SubMenu>
-      </If>
-      <If when={!commits().length}>
-        <If when={history()?.error} else={<MenuNote text={commitsNote()} />}>
-          <ChoiceItem label={t("diff.retryHistory")} onSelect={props.retry} />
-        </If>
-      </If>
+          <If when={history()?.error}>
+            <ChoiceItem label={t("diff.retryHistory")} busy={again.busy()} closeOnSelect={false} onSelect={() => void again()} />
+          </If>
+          <If when={commitsNote()}>{(text) => <MenuNote text={text()} />}</If>
+        </MenuList>
+      </SubMenu>
     </Menu>
   );
 }
 
-function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
+function BaseMenu(props: { thread: ThreadView }) {
+  const again = task(() => loadMenus("refs"));
   const current = () => {
     const last = selectionFallback() ? undefined : loaded()?.baseRef;
     return baseFor(props.thread) ?? baseHint(props.thread) ?? refs()?.defaultBase ?? last ?? "";
@@ -100,14 +102,17 @@ function BaseMenu(props: { thread: ThreadView; retry: () => void }) {
   return (
     <View class="min-w-0 shrink flex-row items-center">
       <Menu wide label={t("diff.base")} onOpenChange={(open) => { if (open) void loadMenus("refs"); }} trigger={<MenuTrigger variant="toolbar" leading={<Txt size="small" tone="4">{t("diff.against")}</Txt>} label={current() || t("diff.auto")} cut testID="diff-base-trigger" />}>
-        <ChoiceItem label={t("diff.auto")} description={refs()?.defaultBase ?? undefined} checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
-        <If when={refs()?.error}>
-          <ChoiceItem label={t("diff.retryRefs")} onSelect={props.retry} />
-        </If>
+        <ChoiceItem label={t("diff.auto")} description={refs()?.defaultBase ?? baseHint(props.thread) ?? undefined} checked={baseFor(props.thread) === undefined} onSelect={() => choose(null)} />
         <MenuSeparator />
-        <Each of={(refs()?.branches ?? []).slice(0, 40)} key={(entry) => entry.name}>
-          {(entry) => <ChoiceItem label={entry().name} checked={baseFor(props.thread) === entry().name} onSelect={() => choose(entry().name)} />}
-        </Each>
+        <MenuList waiting={!refs() && !diffOffline()} label={t("diff.base")} testID="diff-bases">
+          <Each of={(refs()?.branches ?? []).slice(0, 40)} key={(entry) => entry.name}>
+            {(entry) => <ChoiceItem label={entry().name} checked={baseFor(props.thread) === entry().name} onSelect={() => choose(entry().name)} />}
+          </Each>
+          <If when={refs()?.error}>
+            <ChoiceItem label={t("diff.retryRefs")} busy={again.busy()} closeOnSelect={false} onSelect={() => void again()} />
+          </If>
+          <If when={!refs() && diffOffline()}><MenuNote text={t("refresh.offline")} /></If>
+        </MenuList>
       </Menu>
     </View>
   );
@@ -257,7 +262,7 @@ export function DiffPanel(props: { width: number }) {
   });
   cleanup(clearSelectedFile);
 
-  const { mode: layoutMode, commands: layout } = diffLayout(minimumWidth, diffOffline);
+  const { mode: layoutMode, commands: layout } = diffLayout(minimumWidth);
   const { items: options, tree: treeCommand, panel: treePanel } = diffOptions({
     narrow: minimumWidth, empty: () => !files().length, allClosed: view.allClosed, whitespaceLocked: fromHunks,
     closeAll: (all) => changeCollapsed(() => ({ all, paths: new Map() })),
@@ -269,8 +274,8 @@ export function DiffPanel(props: { width: number }) {
     <View testID="diff-panel" class="min-h-0 flex-1 flex-col">
       <If when={currentThread()}>
         {(thread) => <PanelBar testID="diff-toolbar">
-          <ScopeMenu retry={() => void loadMenus("commits")} />
-          <If when={scope() === "base"}><BaseMenu thread={thread()} retry={() => void loadMenus("refs")} /></If>
+          <ScopeMenu />
+          <If when={scope() === "base"}><BaseMenu thread={thread()} /></If>
           <If when={selectionFallback()} else={
             <If when={props.width >= totalsPane ? stats() : undefined}>
               {(values) => <If when={values().count || values().added || values().removed}>
@@ -320,11 +325,13 @@ export function DiffPanel(props: { width: number }) {
         </If>
       }>
         <If when={files().length > 0} else={
-          <PanelNote centered text={emptyText()} testID="diff-empty">
-            <If when={(scope() === "turn" || scope() === "thread") && !fromHunks()}>
-              <Txt size="small" tone="4" testID="diff-checkpoint-note">{t("diff.checkpointNote")}</Txt>
-            </If>
-          </PanelNote>
+          <If when={answered() || !loading()} else={<DiffSkeleton count={stats()?.count ?? 5} />}>
+            <PanelNote centered text={emptyText()} testID="diff-empty">
+              <If when={(scope() === "turn" || scope() === "thread") && !fromHunks()}>
+                <Txt size="small" tone="4" testID="diff-checkpoint-note">{t("diff.checkpointNote")}</Txt>
+              </If>
+            </PanelNote>
+          </If>
         }>
           <If when={loaded()?.truncated}><PanelNote text={t("diff.truncated")} /></If>
           <DiffFileList testID="workbench-diff" state={view} split={layoutMode() === "split"} wrap={diffPrefs().wrapLines} colorScheme={diffPrefs().colorScheme}

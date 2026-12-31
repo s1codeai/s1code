@@ -71,13 +71,14 @@ export function assetResource(source: () => FileSubject | null) {
     const attachment = id();
     return attachment ? [attachment] : [];
   });
+  const online = computed(() => isOnline(env() ?? ""));
   const file = computed(() => {
     const current = subject();
     return current && !isUploading(uploads()[id() ?? ""]) ? fileKey(current) : null;
   });
   const version = computed(() => {
     const current = subject();
-    return current && file() !== null && isOnline(current.envId) ? fileVersion(current) : null;
+    return current && file() !== null ? fileVersion(current) : null;
   });
   let renew = false;
   const result = snapshotResource<AssetView | null>(version, () => {
@@ -88,16 +89,8 @@ export function assetResource(source: () => FileSubject | null) {
     const renewing = renew;
     renew = false;
     return current && mint(current, false, renewing);
-  }, { scope: () => file() ?? "" });
-  type Shown = { file: string; asset: AssetView | null | undefined };
-  const shown = computed<Shown | null>((previous: Shown | null | undefined) => {
-    const current = subject();
-    const key = file();
-    if (!current || key === null) return null;
-    if (version() !== null) return { file: key, asset: result.error() ? null : result() };
-    return previous?.file === key && previous.asset ? previous : { file: key, asset: saved(current)?.value };
-  });
-  const value = computed(() => shown()?.asset);
+  }, { scope: () => file() ?? "", online });
+  const value = computed(() => result.error() ? null : result());
   const timer = pending();
   watch(value, (asset) => {
     timer.cancel();
@@ -108,12 +101,9 @@ export function assetResource(source: () => FileSubject | null) {
     renew = true;
     result.refetch();
   };
-  const denied = () => {
-    const id = env();
-    return !!id && isOnline(id) && !previewAllowed(id);
-  };
+  const denied = () => online() && !previewAllowed(env() ?? "");
   const local = () => uploads()[id() ?? ""]?.local === true;
-  return { value, local, denied, loading: result.loading, retry, offline: () => !!env() && !isOnline(env() ?? "") };
+  return { value, local, denied, loading: result.loading, retry, offline: () => !!env() && !online() };
 }
 
 const textLimit = 4 * 1024 * 1024;

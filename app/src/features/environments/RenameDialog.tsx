@@ -1,7 +1,7 @@
-import { signal, View } from "nsh";
+import { batch, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
+import { report } from "../../shared/feedback";
 import { machineName } from "../../shared/names";
 import { renameEnvironment } from "../../store/environments";
 import { environmentOf } from "../../store/session";
@@ -44,22 +44,28 @@ export function RenameDialog() {
     draft.set(null);
     failure.set(null);
   };
-  const save = task(async () => {
+  const rename = async (id: string, name: string) => {
+    close();
+    const result = await renameEnvironment(id, name);
+    if (result.ok) return;
+    if (target()) return report(result, undefined, null);
+    batch(() => {
+      target.set(id);
+      draft.set(name);
+      failure.set(failureText(result.code));
+    });
+  };
+  const save = () => {
     const id = target();
-    if (!id || blocked() !== null || tooLong()) return;
-    failure.set(null);
-    const result = await renameEnvironment(id, value()).catch(() => null);
-    if (result?.ok) close();
-    else failure.set(failureText(result?.code));
-  });
+    if (id && blocked() === null && !tooLong()) void rename(id, value());
+  };
   return (
     <Dialog
       testID="env-rename-dialog"
       open={target() !== null}
       title={t("env.rename.title")}
       dismissLabel={t("common.cancel")}
-      busy={save.busy()}
-      onSubmit={() => void save()}
+      onSubmit={save}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -67,9 +73,8 @@ export function RenameDialog() {
         <Button
           variant="solid"
           label={t("env.rename.save")}
-          busy={save.busy()}
-          disabled={save.busy() || blocked() !== null || tooLong()}
-          onPress={() => void save()}
+          disabled={blocked() !== null || tooLong()}
+          onPress={save}
           testID="env-rename-save"
         />
       }
@@ -83,7 +88,7 @@ export function RenameDialog() {
           value={value()}
           width="full"
           autoFocus
-          disabled={blocked() !== null || save.busy()}
+          disabled={blocked() !== null}
           onEdit={(next) => draft.set(next)}
         />
         <StatusLine status={status()} hint={t("env.rename.hint")} />

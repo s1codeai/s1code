@@ -2,7 +2,7 @@ import { Client, type AttachOutcome, type AttachmentPosition } from "s1-native";
 import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, newThreadEnv, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
-import { agentOf, NO_WORKSPACE, settingsIn } from "./session";
+import { agentOf, NO_WORKSPACE, scratchProjectIn, settingsIn } from "./session";
 import type { ActionResult, AnswerView, ApprovalView, Decision, DeliveryFailure, MergePlanView, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestUpdateMethod, PullRequestView, QueueAction, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, TrackedFolderView, WorkspaceRequest } from "./types";
 
 export type AttachTarget = { envId: string; key: string; allowFiles: boolean };
@@ -76,7 +76,7 @@ export const setProjectSparsePatterns = (project: ProjectView, path: string | nu
 export const setProjectTrackedFolders = (project: ProjectView, folders: TrackedFolderView[]) =>
   Client.setProjectTrackedFolders(project.envId, project.projectId, folders);
 export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
-export const projectWorktreeOptions = (project: ProjectView) => Client.projectWorktreeOptions(project.envId, project.projectId);
+export const projectWorktreeOptions = (project: Pick<ProjectView, "envId" | "projectId">) => Client.projectWorktreeOptions(project.envId, project.projectId);
 export function startsInCheckout({ envId, projectId }: ProjectView) {
   settingsIn(envId);
   return Client.startsInCheckout(envId, projectId);
@@ -85,7 +85,8 @@ export function startsInCheckout({ envId, projectId }: ProjectView) {
 export const knownWorktreeOptions = (project: ProjectView) => Client.knownWorktreeOptions(project.envId, project.projectId) ?? undefined;
 
 export const putBack = (thread: ThreadView) => Client.setDone(thread.envId, thread.threadId, false);
-export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
+export const setPinned = (thread: ThreadView, pinned: boolean, pinnedAt?: number | null) =>
+  Client.setPinned(thread.envId, thread.threadId, pinned, pinnedAt ?? undefined);
 export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
 export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPullRequest(thread.envId, thread.threadId, url);
 export const linkIssue = (thread: ThreadRef, url: string) => Client.linkIssue(thread.envId, thread.threadId, url);
@@ -215,7 +216,8 @@ export function retryProjectClone(project: ProjectView): Promise<ActionResult> {
 }
 
 export async function ensureScratchProject(envId: string): Promise<ActionResult> {
-  const result = await Client.ensureScratchProject(envId);
+  const known = scratchProjectIn(envId)?.projectId;
+  const result = known ? { ok: true, id: known } : await Client.ensureScratchProject(envId);
   if (result.ok && result.id && envId === newThreadEnv() && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);
   return result;
 }

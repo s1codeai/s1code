@@ -7,7 +7,7 @@ import { issueError } from "./Issues";
 import { offerUndo } from "../../shared/notices";
 
 function offerRelink(item: string, undo: () => void) {
-  offerUndo({
+  return offerUndo({
     key: "unlink",
     icon: "trash",
     text: (count) => count > 1 ? t("notice.unlinked.many", { count }) : t("notice.unlinked.one", { item }),
@@ -21,20 +21,22 @@ async function relinkPull(thread: ThreadRef, pr: PullRequestView): Promise<Actio
 }
 
 export function unlinkPullWithUndo(thread: ThreadRef, pr: PullRequestView): Promise<void> {
-  return reportAsync(unlinkPullRequest(thread, pr).then((result) => {
-    if (result.ok) offerRelink(t("pr.number", { number: pr.number }), () => void reportAsync(relinkPull(thread, pr)));
+  const shown = { ...pr };
+  const withdraw = offerRelink(t("pr.number", { number: shown.number }), () => void reportAsync(relinkPull(thread, shown)));
+  return reportAsync(unlinkPullRequest(thread, shown).then((result) => {
+    if (!result.ok) withdraw();
     return result;
   }));
 }
 
 export async function unlinkIssueWithUndo(thread: ThreadRef, issue: ThreadIssueView): Promise<void> {
+  const shown = { ...issue };
   const attempt = async (run: () => ReturnType<typeof unlinkIssue>) => {
     const slot = pressedSlot();
     const { error } = await run().catch(() => ({ error: "failed" as const }));
     if (error) report({ ok: false }, () => issueError(error), slot);
     return !error;
   };
-  if (await attempt(() => unlinkIssue(thread, issue))) {
-    offerRelink(issue.displayKey, () => void attempt(() => linkIssue(thread, issue.url)));
-  }
+  const withdraw = offerRelink(shown.displayKey, () => void attempt(() => linkIssue(thread, shown.url)));
+  if (!await attempt(() => unlinkIssue(thread, shown))) withdraw();
 }

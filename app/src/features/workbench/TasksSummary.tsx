@@ -1,10 +1,11 @@
-import { computed, View } from "nsh";
+import { computed, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { mainFeed } from "../../store/feed";
 import { currentThread } from "../../store/selection";
 import { threadKey } from "../../store/session";
 import type { ItemView, ThreadView } from "../../store/types";
 import { Txt } from "../../ui/Txt";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { PlanList } from "../thread/Steps";
 import { SummaryBody, SummaryLine, SummaryPlacement } from "./DetailsParts";
 
@@ -26,13 +27,20 @@ export function tasksNote(thread: ThreadView): string | undefined {
   return t("tools.taskProgress", { done, total: entries.length });
 }
 
+function TaskArea(props: { children: JSX.Element }) {
+  const placement = SummaryPlacement();
+  return <View class="pb-1.5 pr-2 pt-1" classList={{ "pl-2": placement === "card", "pl-8": placement === "inline" }}>{props.children}</View>;
+}
+
 export function TasksSummary(props: { thread: ThreadView }) {
   return (
     <SummaryBody testID="tasks-summary">
       <If when={latestPlan(props.thread)} else={
-        <SummaryLine><Txt size="small" tone="3" lines={2}>{t("tools.noTasks")}</Txt></SummaryLine>
+        <If when={mainFeed.loading()} else={<SummaryLine><Txt size="small" tone="3" lines={2}>{t("tools.noTasks")}</Txt></SummaryLine>}>
+          <TaskArea><SkeletonRows look="line" count={3} label={t("thread.loading")} testID="tasks-loading" /></TaskArea>
+        </If>
       }>
-        {(plan) => <View class="pb-1.5 pr-2 pt-1" classList={{ "pl-2": SummaryPlacement() === "card", "pl-8": SummaryPlacement() === "inline" }}><PlanList value={plan()} /></View>}
+        {(plan) => <TaskArea><PlanList value={plan()} /></TaskArea>}
       </If>
     </SummaryBody>
   );

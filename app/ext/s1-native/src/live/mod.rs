@@ -10,7 +10,7 @@ pub fn configure(system: nsh_core::prelude::System) {
 }
 use s1_client_core::net::remote::Sending;
 use s1_client_core::upload::{Fault, Partial};
-use s1_client_core::{ClientStore, Link};
+use s1_client_core::{ClientStore, Link, OfflineReason};
 use s1_protocol::attachment::Attachment;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
@@ -139,6 +139,16 @@ impl Live {
             .as_ref()
             .is_none_or(|entry| entry.status.preferences.enabled)
     }
+
+    pub fn returning(&self) -> bool {
+        match &self.remote {
+            Some(entry) => entry.returning(),
+            None => matches!(
+                self.link,
+                Link::Online | Link::Connecting | Link::Offline(OfflineReason::Disconnected)
+            ),
+        }
+    }
 }
 
 pub fn with_live<T>(env_id: &str, f: impl FnOnce(&mut Live) -> T) -> Option<T> {
@@ -188,13 +198,18 @@ pub fn unwatch(env_id: &str, thread_id: &str) {
     let id = ThreadId::from_raw(thread_id);
     crate::thread_cache::save(env_id, &id);
     if let Some(session) = session(env_id) {
-        session.unwatch(id);
+        session.unwatch(id.clone());
     }
     let watched = crate::topics::watched_threads(env_id);
-    with_live(env_id, |live| {
+    let change = with_live(env_id, |live| {
+        let change = live.store.leave(&id);
         live.store
             .forget_oldest_timelines(|id| watched.iter().any(|open| open == id.as_str()));
+        change
     });
+    if let Some(change) = change {
+        publish(env_id, &change);
+    }
 }
 
 pub fn has_more(env_id: &str, thread_id: &str) -> bool {

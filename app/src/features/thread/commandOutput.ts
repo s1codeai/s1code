@@ -13,9 +13,9 @@ type Whole = { place: string; output: CommandOutputView };
 export const isRunning = ({ status }: ItemView) => status === "pending" || status === "running";
 export const isSilent = ({ head, tail, omitted }: CommandOutputView) => !head && !tail && !omitted;
 
-export type VisibleOutput = CommandOutputView & { partial?: string };
+export type VisibleOutput = CommandOutputView & { partial?: string; waiting?: boolean };
 
-export function shownOutput(value: () => ItemView): Accessor<VisibleOutput | undefined> {
+export function shownOutput(value: () => ItemView): Accessor<VisibleOutput> {
   const scope = ThreadScopeContext();
   const envId = () => scope.envId() ?? "";
   const threadId = () => scope.threadId() ?? "";
@@ -40,7 +40,7 @@ export function shownOutput(value: () => ItemView): Accessor<VisibleOutput | und
   return () => {
     const found = whole();
     if (found) return found.output;
-    if (preview() === null) return undefined;
+    if (preview() === null) return { head: "", tail: "", omitted: 0, waiting: true };
     const error = read()?.error;
     const waiting = online() ? t("result.partial") : t("result.offline");
     const partial = error ? undefined : waiting;

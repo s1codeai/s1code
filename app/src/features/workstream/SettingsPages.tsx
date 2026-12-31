@@ -1,4 +1,4 @@
-import { Scroll, signal, View, type JSX } from "nsh";
+import { batch, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { reportAsync } from "../../shared/feedback";
 import { environmentName, shortPath } from "../../shared/names";
@@ -6,7 +6,7 @@ import { renamed } from "../../shared/rename";
 import { environmentOf, isOnline, isScratch, projectOf, threadKey } from "../../store/session";
 import { threadModel } from "../../store/models";
 import { renameThread, updatePermission, updateThreadModel } from "../../store/threads";
-import type { ModelSelectionView, PermissionMode, ThreadView } from "../../store/types";
+import type { ActionResult, ModelSelectionView, PermissionMode, ThreadView } from "../../store/types";
 import { updateWorkstream, workstreamBook, writeBrief } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -45,7 +45,14 @@ export function GeneralPage(props: { project: ThreadView }) {
     return reportAsync(updateThreadModel(props.project, choice));
   };
   const allow = (mode: PermissionMode) => {
-    void reportAsync(updatePermission(props.project.envId, props.project.threadId, mode).then((result) => (result.ok ? updateWorkstream(props.project, { childPermission: mode }) : result)));
+    const before = stream()?.childPermission;
+    const own = updatePermission(props.project.envId, props.project.threadId, mode);
+    const chats = updateWorkstream(props.project, { childPermission: mode });
+    void reportAsync(Promise.all([own, chats]).then(([first, second]) => {
+      if (first.ok) return second;
+      if (second.ok && before) void updateWorkstream(props.project, { childPermission: before });
+      return first;
+    }));
   };
   return (
     <PageScroll>
@@ -80,16 +87,25 @@ export function GeneralPage(props: { project: ThreadView }) {
   );
 }
 
-export function TextPage(props: { hint?: string; file: string; text: string; limit?: number; label: string; placeholder: string; disabled: boolean; testID: string; onCommit: (text: string) => void }) {
+export function TextPage(props: { hint?: string; file: string; text: string; limit?: number; label: string; placeholder: string; disabled: boolean; testID: string; onCommit: (text: string) => Promise<ActionResult> }) {
   const draft = signal<string | null>(null);
-  const count = () => (draft() ?? props.text).length;
+  const sent = signal<string | null>(null);
+  const refused = signal<string | null>(null);
+  const text = () => sent() ?? props.text;
+  const count = () => (draft() ?? refused() ?? text()).length;
   const over = () => props.limit !== undefined && count() > props.limit;
+  const send = async (typed: string) => {
+    batch(() => { sent.set(typed); refused.set(null); });
+    const result = await props.onCommit(typed);
+    if (sent() === typed) batch(() => { sent.set(null); refused.set(result.ok ? null : typed); });
+    return result;
+  };
   return (
     <View class="min-h-0 flex-1 gap-2.5 px-5 pb-4 pt-3.5">
       <If when={props.hint}>{(hint) => <Txt tone="3">{hint()}</Txt>}</If>
       <View class="min-h-0 flex-1 flex-row">
-        <TextField multiline tall width="full" value={props.text} label={props.label} placeholder={props.placeholder} disabled={props.disabled} testID={props.testID}
-          onDraft={(text) => draft.set(text)} onCommit={(text) => { if (!over()) props.onCommit(text); }} />
+        <TextField multiline tall width="full" value={text()} unsaved={refused()} label={props.label} placeholder={props.placeholder} disabled={props.disabled} testID={props.testID}
+          onDraft={(typed) => draft.set(typed)} onCommit={(typed) => { if (!over()) void reportAsync(send(typed)); }} />
       </View>
       <View class="flex-row items-center">
         <Txt size="small" tone="4" grow lines={1}>{props.file}</Txt>
@@ -104,7 +120,7 @@ export function BriefPage(props: { project: ThreadView }) {
   return (
     <Waiting loaded={book().contentsLoaded} error={book().error}>
       <TextPage hint={t("workstream.briefHint")} file="AGENTS.md" text={book().brief} limit={BRIEF_CHARS} label={t("workstream.page.brief")} placeholder={t("workstream.briefPlaceholder")}
-        disabled={!isOnline(props.project.envId)} testID="project-brief" onCommit={(text) => void reportAsync(writeBrief(props.project, text))} />
+        disabled={!isOnline(props.project.envId)} testID="project-brief" onCommit={(text) => writeBrief(props.project, text)} />
     </Waiting>
   );
 }

@@ -55,6 +55,7 @@ function removeAsked(project: ThreadView, file: WorkstreamFileView) {
     body: file.folder ? t("files.project.removeFolderBody") : t("files.project.removeFileBody"),
     action: t("files.project.remove"),
     destructive: true,
+    atOnce: true,
   }, () => removeFile(project, file.path));
 }
 

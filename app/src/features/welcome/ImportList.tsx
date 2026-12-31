@@ -11,6 +11,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { settingCell } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
+import { SkeletonRows } from "../../ui/Skeleton";
 import type { ProjectImports } from "./imports";
 
 export function ImportList(props: { history: ProjectImports; busy: boolean }) {
@@ -40,6 +41,9 @@ export function ImportList(props: { history: ProjectImports; busy: boolean }) {
             disabled={locked()} onPress={() => void scan()} testID="import-rescan" />
         </If>
       </View>
+      <If when={history.find.busy() && !history.scan()}>
+        <SettingCard><SkeletonRows look="setting" count={4} label={t("welcome.projects.find")} testID="import-projects-loading" /></SettingCard>
+      </If>
       <If when={history.scan()}>
         {(scan) => <>
           <If when={scan().candidates.length > 0} else={<Txt tone="3" testID="import-projects-none">{t("welcome.projects.none")}</Txt>}>

@@ -2,6 +2,7 @@ import { resource, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
+import { failureText } from "../../shared/failures";
 import type { FailureCode, ForgeLabelView, ForgeReactionView, SetReactionView } from "../../store/types";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
@@ -15,8 +16,10 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { ForgePopup } from "./ForgePopup";
 import { reviewEditorDraft } from "./reviewDrafts";
+import { ReadFailure } from "./ReadStates";
 import { ReviewSection } from "./ReviewSection";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { fieldFocus, menuInset, pickerHead, pickerList, textFrame } from "../../ui/styles";
 
 export function ReviewEdit(props: {
@@ -89,24 +92,23 @@ function CandidateChoices(props: {
   const query = signal("");
   const debounce = pending();
   const choices = resource(query, (value) => props.load(value));
+  const failed = () => Boolean(choices.error() || choices()?.error);
   const options = () => {
-    const needle = query().toLowerCase();
-    const rows = (choices()?.values ?? []).filter((row) => row.value.toLowerCase().includes(needle) || row.detail?.toLowerCase().includes(needle));
+    const known = choices()?.values;
+    if (!known) return [];
+    const needle = text().trim().toLowerCase();
+    const rows = known.filter((row) => row.value.toLowerCase().includes(needle) || row.detail?.toLowerCase().includes(needle));
     const found = new Set(rows.map((row) => row.value));
-    const selected = props.picked.filter((value) => !found.has(value) && value.toLowerCase().includes(query().toLowerCase()));
+    const selected = props.picked.filter((value) => !found.has(value) && value.toLowerCase().includes(needle));
     return [...selected.map((value): Candidate => ({ value })), ...rows];
   };
-  const emptyLabel = () => {
-    if (choices.loading()) return props.loading ?? t("review.loadingLabels");
-    if (query()) return t("review.noCandidates");
-    return props.empty ?? t("review.noCandidates");
-  };
+  const emptyLabel = () => text().trim() ? t("review.noCandidates") : props.empty ?? t("review.noCandidates");
   return <View>
     <View class={pickerHead}><Icon name="search" size={16} tone="3" /><Input small value={text()} placeholder={t("review.findCandidates", { label: props.label })} onChange={(value) => {
       text.set(value);
       debounce.after(250, () => query.set(value.trim()));
     }} /></View>
-    <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-60" contentClass={pickerList}>
+    <Scroll scrollbar={scrollbarTheme} smoothWheel class="h-60" contentClass={pickerList}>
       <Each of={options()} key={(row) => row.value}>
         {(row) => {
           const chosen = () => props.picked.includes(row().value);
@@ -127,11 +129,14 @@ function CandidateChoices(props: {
           </Pressable>;
         }}
       </Each>
-      <If when={choices.error() || choices()?.error}>
-        <View class="h-8 flex-row items-center px-0.5"><Button size="small" label={t("forge.retry")} onPress={() => choices.refetch()} /></View>
-      </If>
-      <If when={choices.loading() || (!choices.error() && !choices()?.error && !options().length)}>
-        <View class="h-8 justify-center px-2.5"><Txt tone="3" size="small">{emptyLabel()}</Txt></View>
+      <If when={failed()} else={
+        <If when={!options().length}>
+          <If when={choices.loading()} else={<View class="h-8 justify-center px-2.5"><Txt tone="3" size="small">{emptyLabel()}</Txt></View>}>
+            <SkeletonRows look="list" icon={false} count={query() ? 2 : 6} label={props.loading ?? t("review.loadingLabels")} testID="review-candidates-loading" />
+          </If>
+        </If>
+      }>
+        <View class="px-2.5 py-1"><ReadFailure message={failureText(choices()?.error)} canRetry busy={choices.loading()} retry={() => choices.refetch()} /></View>
       </If>
     </Scroll>
   </View>;

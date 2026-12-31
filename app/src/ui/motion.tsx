@@ -22,7 +22,7 @@ import {
 } from "nsh";
 import { Collapsible } from "nsh/base";
 import { clamp } from "../lib/collections";
-import { latest, watch } from "../lib/reactive";
+import { latest, slow, watch } from "../lib/reactive";
 import { later, pending } from "../lib/timers";
 import { Icon } from "./Icon";
 import { icons } from "./icons";
@@ -596,6 +596,23 @@ export function ProgressRing(props: {
         cx.stroke();
       }}
     />
+  );
+}
+
+export function ProgressLine(props: { active: boolean; testID?: string }) {
+  const shown = slow(() => props.active);
+  const width = signal(0);
+  const phase = loopedValue(shown, 1, 1400);
+  const offset = computed(() => phase.interpolate({ inputRange: [0, 1], outputRange: [-width() / 3, width()] }));
+  return (
+    <View class="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden transition-opacity duration-150"
+      classList={{ "opacity-0": !shown() }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <If when={shown()}>
+        <View testID={props.testID} role="progressbar" class="absolute inset-y-0 left-0 bg-focus"
+          classList={{ "w-1/3": motionEnabled(), "w-full opacity-50": !motionEnabled() }}
+          style={motionEnabled() ? { transform: [{ translateX: offset() }] } : undefined} />
+      </If>
+    </View>
   );
 }
 

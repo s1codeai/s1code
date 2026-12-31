@@ -16,12 +16,12 @@ class PanelError extends Error {
 export const hidesPanel = (failure: PullRequestPanelLoad) => failure.reason === "forbidden" || failure.reason === "unauthenticated"
   || failure.reason === "notFound" || failure.error === "insufficientScope" || failure.error === "notFound";
 
-export function usePullRequestRead(source: () => string | null, load: (key: string) => Promise<PullRequestPanelLoad>, scope?: () => string) {
+export function usePullRequestRead(source: () => string | null, online: () => boolean, load: (key: string) => Promise<PullRequestPanelLoad>, scope?: () => string) {
   const data = snapshotResource(source, recentPullRequest, async (key) => {
     const result = await load(key);
     if (!result.panel) throw new PanelError(result);
     return result;
-  }, { scope });
+  }, { scope, online });
   const failure = () => {
     const error = data.error();
     return error instanceof PanelError ? error.failure : undefined;

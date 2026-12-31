@@ -125,7 +125,8 @@ function Engine(props: { disabled: boolean; env: string }) {
       automatic: () => state?.candidates[0] ? baseName(state.candidates[0]) : t("browser.automaticHint"),
       managed: () => {
         if (state?.previousVersion) return t("browser.previous", { version: state.previousVersion, next: state.version });
-        return state?.installed ? t("browser.installed", { version: state.version }) : t("browser.downloadHint");
+        if (!state) return t("settings.status.checking");
+        return state.installed ? t("browser.installed", { version: state.version }) : t("browser.downloadHint");
       },
       disabled: problems.disabled,
       connected: () => t("browser.risk"),
@@ -152,7 +153,7 @@ function Engine(props: { disabled: boolean; env: string }) {
           return saveBrowserSettings(env, { kind: "source", source });
         }} />
       <If when={source() === "managed"}>
-        <SettingRow title={t("browser.runtime")} description={status()?.location ?? t("browser.downloadHint")} detail={
+        <SettingRow title={t("browser.runtime")} description={status() ? status()?.location ?? t("browser.downloadHint") : t("settings.status.checking")} detail={
           <If when={status()?.missing.length ? status() : null}>
             {(state) => <View class="items-start gap-1">
               <Txt tone="warning" size="small">{t("browser.missingLibraries")} {state().missing.join(", ")}</Txt>
@@ -162,10 +163,10 @@ function Engine(props: { disabled: boolean; env: string }) {
           </If>
         }>
           <If when={!!status()?.previousVersion}>
-            <Button label={t("browser.removeEngine")} disabled={props.disabled || status.loading() || manage.busy()}
+            <Button label={t("browser.removeEngine")} disabled={props.disabled} busy={status.loading() || manage.busy()}
               size="small" testID="browser-runtime-remove-old" onPress={() => void manage("remove")} />
           </If>
-          <Button testID="browser-runtime-action" disabled={props.disabled || status.loading() || !status()?.location} busy={manage.busy()}
+          <Button testID="browser-runtime-action" disabled={props.disabled || (!!status() && !status()?.location)} busy={manage.busy() || status.loading()}
             label={status()?.previousVersion ? t("browser.update") : installLabel()} labels={[t("browser.update"), t("browser.removeEngine"), t("browser.download")]} size="small" variant="outline"
             onPress={() => void manage(status()?.installed ? "remove" : "install")} />
         </SettingRow>

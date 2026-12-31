@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { afterFirstRun } from "./checkout";
 import { call } from "./daemon";
+import { holdRequests, savedInBrowser } from "./held";
 import { askCard, askLine, createProject, inFeed, messages, removeProjects, tab, threadsOf, toolsOf } from "./projects";
 
 test.beforeEach(({ page }) => afterFirstRun(page));
@@ -53,6 +54,24 @@ test("a thumb on a post teaches the project one line that can be forgotten", asy
   await expect(post).toBeVisible();
   await page.getByTestId("confirm-accept").click();
   await expect(post).toHaveCount(0);
+});
+
+test("a project shows the pages it saved before the daemon answers", async ({ page, baseURL }) => {
+  const daemon = await holdRequests(page);
+  const text = "Opening the app now takes 250 ms";
+  await createProject(page, baseURL!, "Kept pages", "Open in under a second");
+  await expect(inFeed(page, text)).toBeVisible();
+  await expect.poll(() => savedInBrowser(page, text)).toBe(true);
+  daemon.hold("workstream.feed", "workstream.contents");
+  await page.reload();
+  await page.getByTestId("sidebar").getByRole("button", { name: "Kept pages", exact: true }).click();
+  await tab(page, "feed");
+  await expect(inFeed(page, text)).toBeVisible();
+  await tab(page, "files");
+  await expect(page.getByTestId("project-page-open-Startup time.html")).toBeVisible();
+  await expect(page.getByTestId("workstream-loading")).toHaveCount(0);
+  daemon.release("workstream.feed", "workstream.contents");
+  await expect(page.getByTestId("project-page-open-Startup time.html")).toBeVisible();
 });
 
 test("a page of a project opens over the window and closes on its own", async ({ page, baseURL }) => {

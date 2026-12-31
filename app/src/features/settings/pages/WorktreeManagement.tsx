@@ -1,7 +1,8 @@
-import { computed, resource, signal, untracked, View } from "nsh";
+import { batch, computed, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
-import { latest, task, watch } from "../../../lib/reactive";
+import { toggled } from "../../../lib/collections";
+import { inTurn, latest, watch } from "../../../lib/reactive";
 import { storageSize, tn } from "../../../i18n/format";
 import { canWriteSourceControlIn, hasPermission, isOnline, LOCAL, settingsIn } from "../../../store/session";
 import { openThread } from "../../../store/selection";
@@ -26,16 +27,16 @@ import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { ContextMenu, MenuItem, MenuSeparator } from "../../../ui/Menu";
-import { SkeletonBar } from "../../../ui/Skeleton";
+import { RefreshButton } from "../../../ui/RefreshButton";
+import { SkeletonRows } from "../../../ui/Skeleton";
 import { SettingGroup, SettingRow, SettingRows } from "../../../ui/Setting";
 import { settingsTarget } from "../../environments/target";
 import { SettingsScope } from "../SettingsScope";
 import { SubpageHeader } from "../SubpageHeader";
 import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
-import { pressedSlot, type FailureSlot } from "../../../ui/failure";
 import { confirmAndRun } from "../../../shared/confirm";
-import { copyText, report, reveal, type FailureWording } from "../../../shared/feedback";
+import { copyText, reportAsync, reveal, type FailureWording } from "../../../shared/feedback";
 import { setSettingsOpen } from "../../../shared/dialogs";
 import { shortRef, threadTitle } from "../../../shared/names";
 import { protectionText, removeCheckout } from "../worktreeProtection";
@@ -52,7 +53,7 @@ function counts(entry: ManagedWorktreeView): string {
   return parts.join(" · ");
 }
 
-function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused: boolean; busy: boolean; remove: () => void; clearCache: () => void }) {
+function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused: boolean; removing: boolean; clearing: boolean; remove: () => void; clearCache: () => void }) {
   const entry = () => props.entry;
   const badge = () => entry().protection;
   const status = () => protectionText(badge()) || t("worktree.status.available");
@@ -98,13 +99,13 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused
       <If when={(entry().reclaimableBytes ?? 0) > 0}>
         <Button variant="outline" label={t("worktree.cache.clear")}
           accessibilityLabel={cacheBlocked() ? t("worktree.cache.unavailable", { reason: cacheBlocked() ?? "" }) : undefined}
-          disabled={props.busy || entry().cacheProtection != null || !hasPermission(props.envId, "maintain")}
+          busy={props.clearing} disabled={entry().cacheProtection != null || !hasPermission(props.envId, "maintain")}
           testID={`clear-worktree-cache-${entry().path}`} onPress={props.clearCache} />
       </If>
       <Button variant="outline"
         testID={`${entry().removalIncomplete ? "retry-worktree" : "remove-worktree"}-${entry().path}`}
         label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")} labels={[t("worktree.retryRemoval"), t("worktree.remove")]}
-        disabled={props.busy || !removes() || !canWriteSourceControlIn(props.envId)} onPress={props.remove} />
+        busy={props.removing} disabled={!removes() || !canWriteSourceControlIn(props.envId)} onPress={props.remove} />
     </SettingRow>
   );
   return (
@@ -115,11 +116,11 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused
       <MenuItem icon="copy" label={t("files.copyPath")} testID="worktree-copy-path" onSelect={() => copyText(entry().path, "path")} />
       <MenuSeparator />
       <If when={untracked(cleans)}>
-        <MenuItem icon="clear" label={t("worktree.cache.clear")} testID="worktree-clear-cache" disabled={props.busy || !hasPermission(props.envId, "maintain")} onSelect={props.clearCache} />
+        <MenuItem icon="clear" label={t("worktree.cache.clear")} testID="worktree-clear-cache" busy={props.clearing} disabled={!hasPermission(props.envId, "maintain")} onSelect={props.clearCache} />
       </If>
       <If when={untracked(removes)}>
         <MenuItem icon="trash" label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")} asks={!entry().removalIncomplete} destructive testID="worktree-remove"
-          disabled={props.busy || !canWriteSourceControlIn(props.envId)} onSelect={props.remove} />
+          busy={props.removing} disabled={!canWriteSourceControlIn(props.envId)} onSelect={props.remove} />
       </If>
     </ContextMenu>
   );
@@ -147,10 +148,12 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
   const listed = signal<WorktreeListView | null>(null);
   const bulk = signal<{ projectId: string; results?: WorktreeRemovalView[] } | null>(null);
   const cacheReport = signal<WorktreeCacheReportView | null>(null);
-  const listStatus = signal<"loading" | "ready" | "error">("loading");
-  const operation = task((action: () => Promise<void>) => action());
-  const busy = operation.busy;
-  const failed = (slot: FailureSlot | null) => report({ ok: false }, () => t("worktree.operationFailed"), slot);
+  const reading = signal(true);
+  const broken = signal(false);
+  const readAt = signal<number | null>(null);
+  const jobs = signal<ReadonlySet<string>>(new Set());
+  const doing = (job: string) => jobs().has(job);
+  const failed: FailureWording = (_, detail) => detail || t("worktree.operationFailed");
   const groups = computed(() => {
     const focused = focusedWorktree();
     const current = listed()?.groups ?? [];
@@ -165,39 +168,47 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
   const refresh = async (refreshSizes = false) => {
     if (!online()) return;
     const fresh = listRequest();
-    listStatus.set("loading");
-    try {
-      const list = await managedWorktrees(envId, refreshSizes);
-      if (!fresh()) return;
-      if (list) {
-        listed.set(list);
-        listStatus.set("ready");
-      } else listStatus.set("error");
-    } catch {
-      if (fresh()) listStatus.set("error");
-    }
+    reading.set(true);
+    const list = await managedWorktrees(envId, refreshSizes).catch(() => null);
+    if (!fresh()) return;
+    batch(() => {
+      reading.set(false);
+      broken.set(!list);
+      if (!list) return;
+      listed.set(list);
+      readAt.set(Date.now());
+    });
   };
   watch(() => [worktreeCleanupReport(), settingsIn(envId), online()] as const, ([, current, connected]) => {
-    if (connected && typeof current.worktreesDirectory === "string") void refresh();
-    else {
-      listRequest();
-      listStatus.set("error");
+    if (connected && typeof current.worktreesDirectory === "string") return void refresh();
+    listRequest();
+    batch(() => {
+      reading.set(false);
+      broken.set(true);
+    });
+  });
+
+  const work = async (job: string, action: () => Promise<ActionResult>): Promise<ActionResult> => {
+    if (untracked(() => doing(job))) return { ok: true };
+    jobs.update((all) => toggled(all, job, true));
+    try {
+      return await inTurn(`worktrees ${envId}`, async () => {
+        const result = await action();
+        await refresh();
+        return result;
+      });
+    } finally {
+      jobs.update((all) => toggled(all, job, false));
     }
-  });
+  };
 
-  const run = () => operation(async () => {
-    const slot = pressedSlot();
-    if (!await runWorktreeCleanup(envId)) failed(slot);
-    await refresh();
-  });
+  const run = () => reportAsync(work("clean", async () => ({ ok: !!await runWorktreeCleanup(envId) })), failed);
 
-  const clearCaches = (path?: string, projectId?: string) => operation(async () => {
-    const slot = pressedSlot();
+  const clearCaches = (path?: string, projectId?: string) => reportAsync(work(`cache ${path ?? projectId}`, async () => {
     const cleared = await clearWorktreeCaches(envId, path, projectId);
     if (cleared) cacheReport.set(cleared);
-    else failed(slot);
-    await refresh();
-  });
+    return { ok: !!cleared };
+  }), failed);
 
   const canReview = () => hasPermission(envId, "filesRead") && canWriteSourceControlIn(envId);
   const preview = resource(computed(() => canReview() && !bulk()?.results ? bulk() : null), async (request) => ({
@@ -207,38 +218,31 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
     const view = preview();
     return canReview() && !preview.loading() && !preview.error() && view?.request === bulk() ? view?.entries : undefined;
   };
-  const canRemove = () => !busy() && entries()?.some((entry) => entry.ticket) === true;
+  const canRemove = () => entries()?.some((entry) => entry.ticket) === true;
 
   const confirmBulk = async () => {
     const pending = bulk();
     const reviewed = entries();
     if (!pending || pending.results || !reviewed || !canRemove()) return;
-    await operation(async () => {
-      const slot = pressedSlot();
+    await reportAsync(work("bulk", async () => {
       const results = await removeBulkWorktrees(envId, pending.projectId, reviewed);
       if (results && bulk() === pending) bulk.set({ ...pending, results });
-      else failed(slot);
-      await refresh();
-    });
+      return { ok: !!results };
+    }), failed);
   };
 
-  const remove = (entry: ManagedWorktreeView) => operation(async () => {
-    const slot = pressedSlot();
-    const wording: FailureWording = (_, detail) => detail || t("worktree.operationFailed");
-    const run = async (): Promise<ActionResult> => {
-      const result = await removeCheckout(entry.path, envId);
-      await refresh();
-      return result;
-    };
-    if (entry.removalIncomplete) return report(await run(), wording, slot);
-    await confirmAndRun({
+  const remove = (entry: ManagedWorktreeView) => {
+    const takeAway = () => work(`remove ${entry.path}`, () => removeCheckout(entry.path, envId));
+    if (entry.removalIncomplete) return void reportAsync(takeAway(), failed);
+    void confirmAndRun({
       title: t("worktree.removeTitle"),
       target: { icon: "folder", name: entry.path },
       body: t("worktree.removeHint"),
       action: t("worktree.remove"),
       destructive: true,
-    }, run, wording);
-  });
+      atOnce: true,
+    }, takeAway, failed);
+  };
 
   const budgetReport = () => {
     if (settingsIn(envId).worktreeCleanup.storageBudgetGb == null) return null;
@@ -252,22 +256,25 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
       <SubpageHeader parent={props.parent} title={props.title} trailing={
         <>
           <SettingsScope />
-          <IconButton icon="refresh" label={t("worktree.refresh")} disabled={!online()} onPress={() => void refresh(true)} testID="worktree-refresh" />
-          <Button variant="outline" testID="worktree-cleanup-run" disabled={busy() || !hasPermission(envId, "maintain") || !settingsIn(envId).worktreeCleanup.enabled}
-            label={busy() ? t("worktree.cleanup.deleting") : t("settings.worktree.cleanNow")} labels={[t("worktree.cleanup.deleting"), t("settings.worktree.cleanNow")]} onPress={() => void run()} />
+          <RefreshButton label={t("worktree.refresh")} refreshing={reading()} offline={!online()}
+            staleSince={broken() ? readAt() : null} onPress={() => void refresh(true)} testID="worktree-refresh" />
+          <Button variant="outline" testID="worktree-cleanup-run" disabled={!hasPermission(envId, "maintain") || !settingsIn(envId).worktreeCleanup.enabled}
+            label={t("settings.worktree.cleanNow")} busy={doing("clean")} onPress={() => void run()} />
         </>
       } />
       <View testID="settings-managed-worktrees">
-        <If when={listStatus() === "error" || !listed()?.groups.length}>
+        <If when={!listed()?.groups.length}>
           <SettingGroup>
-            <If when={listStatus() === "loading"}><SettingRow title={t("worktree.loading")} /></If>
-            <If when={listStatus() === "error"}>
-              <SettingRow title={t("worktree.listFailed")} description={listed() ? t("worktree.listStale") : undefined} />
+            <If when={listed()} else={
+              <If when={broken()} else={<SkeletonRows look="setting" count={4} label={t("worktree.loading")} testID="worktree-loading" />}>
+                <SettingRow title={online() ? t("worktree.listFailed") : t("failure.disconnected")} testID="worktree-list-failed" />
+              </If>
+            }>
+              <SettingRow title={t("worktree.empty")} />
             </If>
-            <If when={listStatus() === "ready" && !listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
           </SettingGroup>
         </If>
-        <If when={listStatus() === "ready" && focusedWorktree() && !groups().some((group) =>
+        <If when={listed() && focusedWorktree() && !groups().some((group) =>
           group.worktrees.some((entry) => entry.path === focusedWorktree()))}>
           <SettingGroup><SettingRow title={t("worktree.focusMissing")} description={focusedWorktree() ?? undefined} /></SettingGroup>
         </If>
@@ -277,15 +284,16 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
             <SettingGroup label={group().projectName ?? t("worktree.unknownProject")}
               trailing={<If when={group().projectId}>
                 {(projectId) => <View class="flex-row flex-wrap gap-2">
-                  <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={!hasPermission(envId, "maintain") || busy()
+                  <Button label={t("worktree.cache.clearProject")} variant="outline" busy={doing(`cache ${projectId()}`)} disabled={!hasPermission(envId, "maintain")
                     || !group().worktrees.some((entry) => (entry.reclaimableBytes ?? 0) > 0 && entry.cacheProtection == null)}
                     onPress={() => void clearCaches(undefined, projectId())} />
-                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!canReview() || busy()}
+                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!canReview()}
                     testID={`worktree-bulk-${projectId()}`} onPress={() => bulk.set({ projectId: projectId() })} />
                 </View>}
               </If>}>
               <VirtualRows each={group().worktrees} keyExtractor={entry => entry.path} estimatedItemSize={144}>
-                {(entry) => <WorktreeRow envId={envId} entry={entry()} focused={focusedWorktree() === entry().path} busy={busy()} remove={() => void remove(entry())}
+                {(entry) => <WorktreeRow envId={envId} entry={entry()} focused={focusedWorktree() === entry().path}
+                  removing={doing(`remove ${entry().path}`)} clearing={doing(`cache ${entry().path}`)} remove={() => remove(entry())}
                   clearCache={() => void clearCaches(entry().path)} />}
               </VirtualRows>
             </SettingGroup>
@@ -294,19 +302,19 @@ function MachineWorktrees(props: ListProps & { envId: string }) {
       </View>
       <If when={focusedWorktree() ? listed()?.storage : null}>{(storage) => <StorageOverview storage={storage()} />}</If>
       <Dialog open={bulk() !== null} title={bulk()?.results ? t("worktree.bulk.report") : t("worktree.bulk.title")}
-        size="wide" busy={busy()} dismissLabel={bulk()?.results ? t("common.close") : t("common.cancel")}
+        size="wide" busy={doing("bulk")} dismissLabel={bulk()?.results ? t("common.close") : t("common.cancel")}
         testID="worktree-bulk-dialog"
         onOpenChange={(open) => { if (!open) bulk.set(null); }}
         onSubmit={() => { if (!bulk()?.results) void confirmBulk(); }}
         actions={
           <If when={!bulk()?.results}>
             <Button variant="danger" testID="worktree-bulk-confirm" label={t("worktree.remove")} keys="mod+enter"
-              disabled={!canRemove()}
+              busy={doing("bulk")} disabled={!canRemove()}
               onPress={() => void confirmBulk()} />
           </If>
         }>
         <If when={bulk()?.results} else={<>
-          <If when={preview.loading()}><SkeletonBar class="h-2 w-36" /></If>
+          <If when={preview.loading()}><SkeletonRows look="setting" count={3} label={t("worktree.loading")} /></If>
           <If when={!preview.loading() && !entries()}>
             <Txt tone="warning">{online() ? t("worktree.listFailed") : t("failure.disconnected")}</Txt>
           </If>

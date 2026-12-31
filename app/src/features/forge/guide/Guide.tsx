@@ -59,7 +59,7 @@ export function GuideSection(props: TourProps & { open: boolean; toggle: () => v
         actions={<WriteButton writer={writer} />}>
         <If when={writer.guide()} else={
           <If when={writer.error()} else={<Txt tone="3" size="small">{writer.running() ? t("guide.writingHint") : writer.failure() ?? t("guide.description")}</Txt>}>
-            <ReadFailure message={t("pr.loadFailed")} canRetry retry={() => writer.retry()} />
+            <ReadFailure message={t("pr.loadFailed")} canRetry busy={writer.loading()} retry={() => writer.retry()} />
           </If>
         }>
           {(guide) => <Tour {...props} guide={guide()} active={props.active && props.open} />}

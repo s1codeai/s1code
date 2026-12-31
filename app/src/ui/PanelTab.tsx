@@ -1,10 +1,12 @@
 import { inputModality, signal, token, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { slow } from "../lib/reactive";
 import { control } from "./control";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { FileIcon } from "./FileIcon";
 import { isNarrow } from "./layout";
+import { Spinner } from "./motion";
 import { AroundMenu } from "./RowHold";
 import { scrollEdges } from "./scrollEdges";
 import { Tip } from "./Tip";
@@ -24,6 +26,7 @@ export type PanelTabProps = {
   dragging?: boolean;
   preview?: boolean;
   badge?: "attention" | "busy" | null;
+  loading?: boolean;
   tooltip?: string;
   testID?: string;
   buttonRef?: (view: ViewRef) => void;
@@ -39,6 +42,7 @@ export function PanelTab(props: PanelTabProps) {
   const held = () => around?.() === true;
   const edges = scrollEdges("horizontal");
   const lit = () => props.selected || props.dragging === true;
+  const loading = slow(() => props.loading === true);
   const showClose = () => !props.dragging && (hovered() || focused() || (isNarrow() && props.selected));
   const clipped = () => edges.limit() > 1;
   const cut = () => clipped() ? { maskImage: `linear-gradient(to right, ${token("ink")} ${Math.max(0, edges.size() - labelFade)}px, transparent)` } : undefined;
@@ -58,12 +62,14 @@ export function PanelTab(props: PanelTabProps) {
         classList={{ "hover:bg-surface-2": !props.selected, "bg-surface-2": (props.dragging === true || held()) && !props.selected }}
       >
         <View class="relative size-4 shrink-0 items-center justify-center">
-          <If when={props.file || props.mark} else={
-            <Icon name={props.icon} size={16} tone={props.iconTone ?? (lit() ? "1" : "3")}
-              testID={props.iconTone === "merged" && props.testID ? `${props.testID}-merged` : undefined}
-              hoverTone={props.iconTone ? undefined : "1"} />
-          }>
-            <If when={props.mark} else={<FileIcon path={props.file ?? ""} size={16} />}>{(mark) => mark()}</If>
+          <If when={!loading()} else={<Spinner size={16} testID={props.testID ? `${props.testID}-loading` : undefined} />}>
+            <If when={props.file || props.mark} else={
+              <Icon name={props.icon} size={16} tone={props.iconTone ?? (lit() ? "1" : "3")}
+                testID={props.iconTone === "merged" && props.testID ? `${props.testID}-merged` : undefined}
+                hoverTone={props.iconTone ? undefined : "1"} />
+            }>
+              <If when={props.mark} else={<FileIcon path={props.file ?? ""} size={16} />}>{(mark) => mark()}</If>
+            </If>
           </If>
           <If when={props.badge}>
             {(badge) => (

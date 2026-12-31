@@ -270,6 +270,15 @@ const HOMES: &[Home] = &[
         fix: "share work by key with shareInFlight from app/src/lib/reactive.ts",
     },
     Home {
+        name: "write-turn",
+        pattern: r"\bfunction (?:inTurn|sustained)\b|\bexport const slow\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/reactive.ts"],
+        fix: "send changes of one object in order with inTurn and wait before showing a spinner with slow, both from app/src/lib/reactive.ts",
+    },
+    Home {
         name: "kept-scroll",
         pattern: r"\bcontentOffset\s*[=:]|\.setScrollOffset\(|\bviewOffset:\s*-saved\b",
         scan: APP,
@@ -289,12 +298,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "skeleton",
-        pattern: r"<View\b(?=[^<>]*\brounded-full\b)[^<>]*\bbg-surface-[23]\b[^<>]*/>",
+        pattern: r"<View\b(?=[^<>]*\brounded-full\b)[^<>]*\bbg-surface-[23]\b[^<>]*/>|\bfunction Skeleton(?:Bar|Icon|Rows)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/Skeleton.tsx"],
-        fix: "draw loading placeholders with SkeletonBar, SkeletonIcon or SkeletonTxt from app/src/ui/Skeleton.tsx",
+        fix: "draw loading placeholders with SkeletonRows, SkeletonBar or SkeletonIcon from app/src/ui/Skeleton.tsx",
     },
     Home {
         name: "asset-url",
@@ -1738,12 +1747,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "spinner",
-        pattern: r"\banimate-spin\b",
+        pattern: r"\banimate-spin\b|\bfunction ProgressLine\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Spinner` from `ui/motion` (or `Glyph kind=\"spin\"`)",
+        fix: "use `Spinner` or `ProgressLine` from `ui/motion` (or `Glyph kind=\"spin\"`)",
     },
     Home {
         name: "composer-notice",
@@ -1814,12 +1823,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "failure-slot",
-        pattern: r"\bfunction (?:failureSlot|pressing|pressedSlot|FailureMark)\b",
+        pattern: r"\bfunction (?:failureSlot|pressing|pressedSlot|FailureMark|ControlMark)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/failure.tsx"],
-        fix: "use `failureSlot`, `pressing` and `FailureMark` from app/src/ui/failure.tsx to show a failure on the control that caused it",
+        fix: "use `failureSlot`, `pressing` and `ControlMark` from app/src/ui/failure.tsx to show the wait and the failure on the control that was pressed",
     },
     Home {
         name: "landing-sentence",
@@ -2408,6 +2417,11 @@ mod tests {
                 "failure-log",
                 "console.error(\"Could not save\", error)",
                 "logProblem(\"Could not save\", error)",
+            ),
+            (
+                "write-turn",
+                "function inTurn(key, run) {}",
+                "void inTurn(key, run)",
             ),
             (
                 "failure-slot",

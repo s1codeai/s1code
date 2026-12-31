@@ -314,7 +314,7 @@ test("Review shows checks, follows links between items, and renders a paged PR d
   await detail.getByTestId("issue-state-menu").click();
   await page.getByRole("menuitem", { name: "Completed", exact: true }).click();
   await expect(detail.getByTestId("issue-current-state")).toHaveText("Completed");
-  expect(issueWrites).toMatchObject([{ target: { project_id: project.project_id, host: repository.host, repository: repository.name, number: 3 }, state: "Completed" }]);
+  await expect.poll(() => issueWrites).toMatchObject([{ target: { project_id: project.project_id, host: repository.host, repository: repository.name, number: 3 }, state: "Completed" }]);
   await expect(detail.getByText("viewer closed this issue", { exact: true })).toBeVisible();
   await expect(issueRow.getByTestId("forge-row-status")).toHaveText("Completed");
   await detail.getByTestId("issue-labels-row-toggle").click();

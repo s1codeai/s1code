@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { started } from "../LiveTestKit";
+import { appReady } from "../LiveTestKit";
 import { dismissPicker } from "../PickerTestKit";
 
 const sizes = [
@@ -73,7 +73,7 @@ for (const locale of ["en", "zh-CN"]) {
     const app = await open("../App.tsx", { reducedMotion: true, width: 1000, height: 640, platform: "macos", storage: { locale, theme: "light" } });
     await app.setViewport(1280, 820);
     await app.waitFor("id:agent-menu", { timeout: 10000 });
-    await started(app);
+    await appReady(app);
     await app.press("id:nav-new");
     await app.waitFor("id:new-agent-menu");
     await app.press("id:new-agent-menu");
@@ -120,7 +120,7 @@ test("Claude restores its model and reasoning after a Codex round trip", async (
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 640, storage: { locale: "en" } });
   await app.setViewport(1280, 820);
   await app.waitFor("id:agent-menu", { timeout: 10000 });
-  await started(app);
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-agent-menu");
   await app.press("id:new-agent-menu");

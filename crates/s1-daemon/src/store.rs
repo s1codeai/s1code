@@ -758,6 +758,12 @@ mod tests {
         let cleared = store.update_thread(&unpin, None, 11).unwrap();
         assert_eq!(cleared.organization.pinned_at, None);
         assert_eq!(store.threads().unwrap()[0].organization.pinned_at, None);
+        for (since, kept) in [(5, 5), (99, 12)] {
+            pin.pinned_at = Some(since);
+            let back = store.update_thread(&pin, None, 12).unwrap();
+            assert_eq!(back.organization.pinned_at, Some(kept));
+            store.update_thread(&unpin, None, 13).unwrap();
+        }
     }
 
     #[test]

@@ -284,6 +284,10 @@ pub fn reset(env_id: &str) {
     LISTS.with_borrow_mut(|lists| lists.iter_mut().for_each(|list| list.reset(env_id)));
 }
 
+pub fn recheck(env_id: &str) {
+    LISTS.with_borrow_mut(|lists| lists.iter_mut().for_each(|list| list.recheck(env_id)));
+}
+
 pub fn invalidate(kind: ForgeListKind) {
     crate::reads::invalidate(kind);
     LISTS.with_borrow_mut(|lists| lists[list_slot(kind)].invalidate());
@@ -340,15 +344,15 @@ pub async fn list(
     progress: Callback<ForgeListView>,
 ) -> ForgeListView {
     let slot = list_slot(options.kind);
-    let environments: Vec<_> = online_ids()
+    let environments: Vec<_> = crate::state::machines()
         .into_iter()
-        .filter_map(|env_id| {
+        .filter_map(|(env_id, online)| {
             options
                 .filters_for(&env_id)
-                .map(|filters| (env_id, filters))
+                .map(|filters| (env_id, filters, online))
         })
         .collect();
-    let Some((_, order)) = environments.first().cloned() else {
+    let Some((_, order, _)) = environments.first().cloned() else {
         return ForgeListView::default();
     };
     let steps = LISTS.with_borrow_mut(|lists| lists[slot].begin(environments, more));

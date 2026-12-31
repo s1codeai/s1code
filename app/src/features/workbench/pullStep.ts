@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { moment } from "../../lib/reactive";
-import { canWriteSourceControl } from "../../store/session";
+import { canWriteSourceControl, isOnline } from "../../store/session";
 import type { PullRequestFocus, PullRequestView, ThreadView } from "../../store/types";
 import { failureMessage } from "../forge/failures";
 import { repairPullRequest, type Repair } from "../forge/handoff";
@@ -125,13 +125,15 @@ export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
     const target = decisions.confirm.value();
     return target ? mergeTargetText({ ...target, base: decisions.base() }) : undefined;
   };
+  const online = () => isOnline(props.thread.envId);
   const problem = () => {
+    if (!online()) return panel() ? undefined : t("pr.offline");
     const failure = data.failure();
     if (failure) return failureMessage(failure, props.pr);
     return data.error() ? t("pr.loadFailed") : undefined;
   };
   return {
-    panel, current, focus, closed, failing, problem, kind, guess, loaded: () => settledRead() || problem() !== undefined, busy, tip, disabled, writable, mine, repair, decisions,
+    panel, current, focus, closed, failing, online, problem, kind, guess, loaded: () => settledRead() || problem() !== undefined, busy, tip, disabled, writable, mine, repair, decisions,
     loading: data.loading,
     reload: () => data.refetch(),
     handed: () => handed.value() === true,

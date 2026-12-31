@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { markDone, pickScenario, startScenario } from "./scenarios";
+import { deleteThread, markDone, pickScenario, startScenario } from "./scenarios";
 
 test("a draft replaces Stop, survives queueing and can steer past the queue", async ({ page, context }) => {
   const prompt = "Wait here";
@@ -325,6 +325,35 @@ test("a sidechat slash command opens the workbench without steering the running 
   await page.getByTestId("stop").click();
   await expect(page.getByTestId("stop")).toBeHidden();
   await markDone(page, prompt);
+});
+
+test("a queued message keeps what is written in it when the one before it leaves", async ({ page }) => {
+  const prompt = "Write in the second of two";
+  await startScenario(page, "steer", prompt);
+  const id = (name: string) => page.getByTestId(name);
+  const queue = id("queued-message").filter({ visible: true });
+  await expect(id("conversation")).toContainText("Send a follow-up prompt");
+  for (const text of ["Goes first", "Comes second"]) {
+    await id("composer-input").locator("textarea").fill(text);
+    await expect(id("send")).toHaveAccessibleName("Queue message");
+    await id("send").click();
+    await expect(queue.filter({ hasText: text })).toHaveCount(1);
+  }
+  const second = queue.filter({ hasText: "Comes second" });
+  await second.hover();
+  await second.getByTestId("queue-edit").click();
+  const written = queue.getByTestId("queue-input");
+  await expect(written.locator("textarea")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("Half written");
+  const first = queue.filter({ hasText: "Goes first" });
+  await first.hover();
+  await first.getByTestId("queue-remove").click();
+  await expect(first).toHaveCount(0);
+  await expect(written).toHaveText("Half written");
+  await queue.getByTestId("queue-save").click();
+  await expect(queue).toContainText("Half written");
+  await deleteThread(page, prompt);
 });
 
 test("editing, removing and inserting queued bubbles leaves the next draft alone", async ({ page }) => {

@@ -8,14 +8,14 @@ use s1_protocol::attachment::{Attachment, AttachmentKind, AttachmentRejection};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::Actor;
 use s1_protocol::ops::{
-    WorkstreamBriefWrite, WorkstreamContentsGet, WorkstreamFeedGet, WorkstreamFileAdd,
-    WorkstreamFileEdit, WorkstreamMemoryEdit, WorkstreamMemoryRead, WorkstreamPostEdit,
-    WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamUpdate, WorkstreamWatchEdit,
-    WorkstreamWatchesGet,
+    WorkstreamBriefWrite, WorkstreamContentsGet, WorkstreamFeedGet, WorkstreamFeedSeen,
+    WorkstreamFileAdd, WorkstreamFileEdit, WorkstreamMemoryEdit, WorkstreamMemoryRead,
+    WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamUpdate,
+    WorkstreamWatchEdit, WorkstreamWatchesGet,
 };
 use s1_protocol::workstream::feed::{
-    self, Basis, FeedParams, NeedKind, PostContext, PostEdit, PostEditParams, PostStep,
-    WorkstreamPost,
+    self, Basis, FeedParams, FeedSeenParams, NeedKind, PostContext, PostEdit, PostEditParams,
+    PostStep, WorkstreamPost,
 };
 use s1_protocol::workstream::folder::{
     self, BriefWriteParams, FileAddParams, FileEdit, FileEditParams, FolderEntry, MemoryChange,
@@ -43,7 +43,7 @@ use crate::rpc::{self, Failure, Fallible, thread_ref};
 use crate::topics::{self, ThreadKey};
 use crate::view::env::ModelSelectionView;
 use crate::view::item::ItemView;
-use crate::{background, uploads};
+use crate::{background, thread_cache, uploads};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct WorkstreamLookView {
@@ -751,7 +751,12 @@ pub fn listen(env_id: String, thread_id: String, listener: Callback<WorkstreamBo
         (env_id.clone(), thread_id),
         listener,
     );
-    refresh(&env_id, &id);
+    background::run(async move {
+        if thread_cache::restore_project(&env_id, &id).await {
+            post(&env_id, &id);
+        }
+        refresh(&env_id, &id);
+    });
     stop
 }
 
@@ -792,8 +797,9 @@ fn refresh(env_id: &str, id: &ThreadId) {
         background::run(async move {
             let result = load(&env_id, &id, page).await;
             let loaded = result.is_ok();
-            SHELVES.with_borrow_mut(|shelves| {
+            let settled = SHELVES.with_borrow_mut(|shelves| {
                 shelves.loading.remove(&(key.clone(), page));
+                let settled = !shelves.loading.iter().any(|(other, _)| *other == key);
                 match &result {
                     Ok(()) => shelves.errors.remove(&key),
                     Err(failure) => {
@@ -801,10 +807,14 @@ fn refresh(env_id: &str, id: &ThreadId) {
                         shelves.errors.insert(key, failure.code)
                     }
                 };
+                settled
             });
             post(&env_id, &id);
             if loaded {
                 refresh(&env_id, &id);
+            }
+            if settled {
+                thread_cache::save_project(&env_id, &id);
             }
         });
     }
@@ -844,6 +854,33 @@ pub async fn show_more(env_id: &str, thread_id: String) -> Result<(), Failure> {
     live::with_live(env_id, |l| l.store.workstreams.show_more(&id));
     load(env_id, &id, BookPage::Feed).await?;
     post(env_id, &id);
+    Ok(())
+}
+
+pub async fn see_posts(env_id: &str, thread_id: String, at: i64) -> Result<(), Failure> {
+    let session = rpc::session(env_id)?;
+    let id = ThreadId::from_raw(thread_id);
+    let marked = live::with_live(env_id, |l| (l.generation, l.store.see_posts(&id)));
+    let shown = |marked: bool| {
+        if marked {
+            publish_thread(env_id, &id);
+        }
+    };
+    shown(marked.is_some_and(|(_, marked)| marked));
+    let params = FeedSeenParams {
+        thread_id: id.clone(),
+        at,
+    };
+    let result = session.request::<WorkstreamFeedSeen>(&params).await;
+    if result.is_err() {
+        live::with_live(env_id, |l| {
+            if marked.is_some_and(|(generation, _)| l.generation == generation) {
+                l.store.unsee_posts(&id);
+            }
+        });
+        shown(true);
+    }
+    result?;
     Ok(())
 }
 
@@ -922,6 +959,9 @@ async fn edit(env_id: &str, edit: BookEdit) -> Result<(), Failure> {
         }
     });
     post(env_id, &id);
+    if outcome.is_ok() {
+        thread_cache::save_project(env_id, &id);
+    }
     outcome
 }
 

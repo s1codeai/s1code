@@ -214,6 +214,19 @@ impl Outbox {
         change
     }
 
+    pub(crate) fn take_back(&mut self, key: &ClientMsgId) -> Option<ThreadChange> {
+        let at = self
+            .pending
+            .iter()
+            .position(|e| e.stage == Stage::Accepted && e.request.message.client_msg_id == *key)?;
+        let entry = self.pending.remove(at);
+        Some(ThreadChange {
+            list_changed: true,
+            edit: Some(TimelineEdit::Outbox),
+            ..changed(&entry.preview)
+        })
+    }
+
     pub fn ids(&self) -> impl Iterator<Item = &ItemId> {
         self.pending.iter().map(|e| &e.preview.item_id)
     }

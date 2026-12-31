@@ -1,15 +1,20 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use s1_client_core::ask::{Reply, Settlement};
 use s1_client_core::draft::Draft;
-use s1_client_core::{ClientStore, EnvChange, FrameChange, ThreadChange};
+use s1_client_core::links::LinkChange;
+use s1_client_core::{ClientStore, FrameChange, ThreadChange};
 use s1_protocol::attachment::AttachmentRejection;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
 use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
-    DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty, EnvEdit, MessageAccepted,
-    MessageSend, MessageSendParams, PermissionResolve, ProjectAddCheckout,
-    ProjectAddCheckoutParams, ProjectCreate, ProjectCreateParams, ProjectUpdate,
-    ProjectUpdateParams, QuestionAnswer, QuestionDismiss, QueueAction, QueueUpdate,
-    QueueUpdateParams, SecretAnswer, SettingsUpdate, ThreadCreate, ThreadCreateParams,
+    CancelTurn, CancelTurnParams, DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty,
+    EnvEdit, MessageAccepted, MessageSend, MessageSendParams, PermissionResolve,
+    ProjectAddCheckout, ProjectAddCheckoutParams, ProjectCreate, ProjectCreateParams,
+    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionDismiss, QueueUpdate,
+    QueueUpdateParams, RunCancel, SecretAnswer, SettingsUpdate, ThreadCreate, ThreadCreateParams,
     ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams, ThreadUpdate,
     ThreadUpdateParams, WorkspaceStrategy, WorkstreamCreate,
 };
@@ -76,24 +81,25 @@ pub async fn perform<O: Op>(env_id: &str, params: &O::Params) -> ActionResult {
     done(rpc::call::<O>(env_id, params).await)
 }
 
+fn now() -> i64 {
+    nsh_core::time::unix_ms() as i64
+}
+
 pub async fn update_queued(env_id: &str, update: QueueUpdateParams) -> ActionResult {
     let id = &update.thread_id;
-    let withdrawn = match update.action {
-        QueueAction::Remove => live::with_live(env_id, |live| {
-            live.store.withdraw_queued(id, &update.item_id)
-        })
-        .flatten(),
-        QueueAction::Edit | QueueAction::Restore | QueueAction::Send | QueueAction::Steer => None,
-    };
-    let Some(withdrawn) = withdrawn else {
-        return perform::<QueueUpdate>(env_id, &update).await;
-    };
-    post_queue(env_id, id);
+    let begun = live::with_live(env_id, |live| live.store.begin_queue_change(&update, now()));
+    let ticket = begun.flatten().map(|(ticket, change)| {
+        post_message(env_id, id, change);
+        ticket
+    });
     let result = perform::<QueueUpdate>(env_id, &update).await;
-    if !result.ok
-        && live::with_live(env_id, |live| live.store.return_queued(id, withdrawn)) == Some(true)
-    {
-        post_queue(env_id, id);
+    let finished = ticket.and_then(|ticket| {
+        live::with_live(env_id, |live| {
+            live.store.finish_queue_change(id, ticket, result.ok)
+        })
+    });
+    if let Some(change) = finished.flatten() {
+        post_message(env_id, id, change);
     }
     result
 }
@@ -108,9 +114,8 @@ pub async fn settle_ask(
     if let Err(failure) = rpc::session(env_id) {
         return failed(failure);
     }
-    let now = nsh_core::time::unix_ms() as i64;
     let settled = live::with_live(env_id, |live| {
-        let (settlement, change) = live.store.settle_ask(&id, &item, reply, now)?;
+        let (settlement, change) = live.store.settle_ask(&id, &item, reply, now())?;
         Some((live.generation, settlement, change))
     });
     let Some((generation, settlement, change)) = settled.flatten() else {
@@ -138,12 +143,82 @@ pub async fn settle_ask(
     result
 }
 
-fn post_queue(env_id: &str, id: &ThreadId) {
-    let change = ThreadChange {
-        queue_changed: true,
-        ..Default::default()
+pub async fn stop_run(env_id: &str, id: ThreadId) -> ActionResult {
+    let session = match rpc::returning_session(env_id) {
+        Ok(session) => session,
+        Err(failure) => return failed(failure),
     };
-    post_message(env_id, id, change);
+    let targeted = reliable(env_id);
+    let begun = live::with_live(env_id, |live| live.store.begin_stop(&id, now()));
+    let Some((turn, change)) = begun else {
+        return ActionResult::failed(FailureCode::Disconnected);
+    };
+    topics::publish(env_id, &change);
+    let result = match turn.clone().filter(|_| targeted) {
+        Some(turn_id) => {
+            let thread_id = id.clone();
+            session
+                .request_resilient::<CancelTurn>(&CancelTurnParams { thread_id, turn_id })
+                .await
+        }
+        None => {
+            session
+                .request::<RunCancel>(&thread_ref(id.to_string()))
+                .await
+        }
+    };
+    if result.is_err()
+        && let Some(change) =
+            live::with_live(env_id, |live| live.store.undo_stop(&id, turn.as_ref()))
+    {
+        topics::publish(env_id, &change);
+    }
+    done(result.map_err(Failure::from))
+}
+
+type Turns = HashMap<(String, ThreadId), Rc<tokio::sync::Mutex<()>>>;
+
+thread_local! {
+    static LINK_TURNS: RefCell<Turns> = RefCell::default();
+}
+
+async fn after_earlier_links<T>(env_id: &str, id: &ThreadId, change: impl Future<Output = T>) -> T {
+    let key = (env_id.to_owned(), id.clone());
+    let turn = LINK_TURNS.with_borrow_mut(|turns| turns.entry(key.clone()).or_default().clone());
+    let result = {
+        let _held = turn.lock().await;
+        change.await
+    };
+    drop(turn);
+    LINK_TURNS.with_borrow_mut(|turns| {
+        if turns
+            .get(&key)
+            .is_some_and(|turn| Rc::strong_count(turn) == 1)
+        {
+            turns.remove(&key);
+        }
+    });
+    result
+}
+
+pub async fn change_link<O: Op>(
+    env_id: &str,
+    id: &ThreadId,
+    change: Option<LinkChange>,
+    params: &O::Params,
+) -> Result<O::Output, Failure> {
+    let session = rpc::returning_session(env_id)?;
+    let ticket = change
+        .and_then(|change| live::with_live(env_id, |l| l.store.begin_link(id, change, now())))
+        .transpose()
+        .map_err(FailureCode::from)?;
+    publish_thread(env_id, id);
+    let result = after_earlier_links(env_id, id, session.request_resilient::<O>(params)).await;
+    if let Some(ticket) = ticket {
+        live::with_live(env_id, |l| l.store.finish_link(id, ticket, result.is_ok()));
+        publish_thread(env_id, id);
+    }
+    result.map_err(Failure::from)
 }
 
 pub fn thread_patch(thread_id: String) -> ThreadUpdateParams {
@@ -168,7 +243,7 @@ async fn preview_change<O: Op>(
     finish: impl FnOnce(&mut ClientStore, u64, Option<EditReceipt<O::Output>>) -> bool,
     publish: fn(&str),
 ) -> Result<(), Failure> {
-    let session = rpc::session(env_id)?;
+    let session = rpc::returning_session(env_id)?;
     let (generation, edit) = live::with_live(env_id, |slot| {
         (slot.generation, begin(&mut slot.store, &change))
     })
@@ -181,7 +256,7 @@ async fn preview_change<O: Op>(
         change,
         receipt_only: true,
     };
-    let (receipt, result) = match session.request::<EnvEdit<O>>(&params).await {
+    let (receipt, result) = match session.request_resilient::<EnvEdit<O>>(&params).await {
         Ok(output) => (Some(output), Ok(())),
         Err(error) => (None, Err(Failure::from(error))),
     };
@@ -196,12 +271,17 @@ async fn preview_change<O: Op>(
 }
 
 pub async fn save_settings(env_id: &str, change: SettingsUpdateParams) -> Result<(), Failure> {
+    let publish = if change.provider_instance_mutation.is_some() {
+        topics::post_providers
+    } else {
+        topics::post_settings
+    };
     preview_change::<SettingsUpdate>(
         env_id,
         change,
         ClientStore::begin_preferences,
         ClientStore::finish_preferences,
-        topics::post_settings,
+        publish,
     )
     .await
 }
@@ -406,16 +486,7 @@ fn check_context(env_id: &str, draft: &Draft) -> Result<(), Failure> {
 }
 
 pub(crate) fn publish_thread(env_id: &str, id: &ThreadId) {
-    topics::publish(
-        env_id,
-        &FrameChange {
-            env: EnvChange {
-                threads: vec![id.clone()],
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-    );
+    topics::publish(env_id, &FrameChange::of_row(id.clone()));
 }
 
 pub async fn edit_thread(env_id: &str, params: &ThreadUpdateParams) -> Result<(), Failure> {
@@ -427,12 +498,9 @@ pub async fn edit_and_stage(
     params: &ThreadUpdateParams,
     prompt: Option<String>,
 ) -> Result<(), Failure> {
-    let session = rpc::session(env_id)?;
+    let session = rpc::returning_session(env_id)?;
     let (generation, edit) = live::with_live(env_id, |l| {
-        (
-            l.generation,
-            l.store.begin_edit(params, nsh_core::time::unix_ms() as i64),
-        )
+        (l.generation, l.store.begin_edit(params, now()))
     })
     .ok_or(FailureCode::Disconnected)?;
     let (ticket, params) = edit.map_err(FailureCode::from)?;
@@ -447,7 +515,7 @@ pub async fn edit_and_stage(
     });
     let result = match staged {
         Ok(()) => session
-            .request::<ThreadUpdate>(&params)
+            .request_resilient::<ThreadUpdate>(&params)
             .await
             .map_err(Failure::from),
         Err(failure) => Err(failure),
@@ -856,7 +924,6 @@ pub async fn restart_daemon(env_id: &str) -> ActionResult {
 
 #[cfg(test)]
 mod tests {
-    use futures::task::LocalSpawnExt;
     use s1_client_core::net::channel;
     use s1_client_core::{ClientStore, Link, OfflineReason};
     use s1_protocol::attachment::{Attachment, AttachmentKind};
@@ -980,23 +1047,52 @@ mod tests {
         live::with_live(host.env, |l| {
             l.store.reset_env(serde_json::from_value(snapshot).unwrap());
         });
-        let mut pool = futures::executor::LocalPool::new();
-        let (env, params) = (host.env, thread_patch("thr_1".into()));
         let params = ThreadUpdateParams {
             effort: Some("high".into()),
-            ..params
+            ..thread_patch("thr_1".into())
         };
-        let change = async move { edit_thread(env, &params).await.is_err() };
-        let change = pool.spawner().spawn_local_with_handle(change).unwrap();
-        pool.run_until_stalled();
-        let item = host.send("hi");
-        assert_eq!(host.delivery(&item), Some(Delivery::Waiting));
-        drop(host.inbox.take());
-        assert!(pool.run_until(change));
+        let clock = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        let item = clock.block_on(async {
+            let change = edit_thread(host.env, &params);
+            futures::pin_mut!(change);
+            assert!(futures::poll!(&mut change).is_pending());
+            let item = host.send("hi");
+            assert_eq!(host.delivery(&item), Some(Delivery::Waiting));
+            drop(host.inbox.take());
+            assert!(change.await.is_err());
+            item
+        });
         let view = topics::item_view(host.env, &host.thread, &item).unwrap();
         assert_eq!(view.delivery, Some(Delivery::Rejected));
         assert_eq!(view.failure, Some(FailureCode::ThreadChanged));
         assert_eq!(view.failure_detail.as_deref(), Some("settings"));
+    }
+
+    #[test]
+    fn a_link_change_waits_for_the_answer_to_the_one_before_it_in_its_chat() {
+        let said = RefCell::new(Vec::new());
+        let say = |word| said.borrow_mut().push(word);
+        let (chat, other) = (ThreadId::from_raw("thr_1"), ThreadId::from_raw("thr_2"));
+        let (answer, checked) = tokio::sync::oneshot::channel::<()>();
+        futures::executor::block_on(async {
+            let link = after_earlier_links("links", &chat, async {
+                checked.await.unwrap();
+                say("link");
+            });
+            let unlink = after_earlier_links("links", &chat, async { say("unlink") });
+            futures::pin_mut!(link, unlink);
+            assert!(futures::poll!(&mut link).is_pending());
+            assert!(futures::poll!(&mut unlink).is_pending());
+            after_earlier_links("links", &other, async { say("elsewhere") }).await;
+            answer.send(()).unwrap();
+            futures::join!(unlink, link);
+        });
+        assert_eq!(*said.borrow(), ["elsewhere", "link", "unlink"]);
+        assert!(LINK_TURNS.with_borrow(HashMap::is_empty));
     }
 
     #[test]

@@ -90,6 +90,7 @@ async function removeProfile(profile: BrowserProfileView) {
     target: { icon: "web", name: profile.name },
     body: t("browser.removeConfirm", { name: profile.name }),
     destructive: true,
+    atOnce: true,
   }, async () => {
     const present = current().profiles.some((p) => p.id === profile.id && p.name === profile.name);
     if (disabled() || settingsTarget() !== env || !present) return { ok: true };

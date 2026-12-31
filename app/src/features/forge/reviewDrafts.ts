@@ -26,6 +26,8 @@ const issues = persisted<Record<string, string>>("forge-issue-drafts", {}, json(
   return Object.fromEntries(Object.entries(data).filter((pair): pair is [string, string] => typeof pair[1] === "string"));
 }));
 
+export const withReturned = (unsent: string, draft: string | null) => draft?.trim() ? `${unsent}\n\n${draft}` : unsent;
+
 export const reviewDraft = (key: string) => drafts()[key] ?? empty;
 export function updateReviewDraft(key: string, update: (draft: Draft) => Draft) {
   drafts.update((saved) => {

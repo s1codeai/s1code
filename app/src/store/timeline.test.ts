@@ -70,7 +70,7 @@ test("a new command does not rescan history or invalidate pending requests, plan
 });
 
 const patch = (seq: number, change: Partial<TimelineUpdate>): TimelineUpdate => ({
-  seq, updated: [], appends: [], replaceTail: false, ...change,
+  read: true, seq, updated: [], appends: [], replaceTail: false, ...change,
 });
 
 test("turn summaries append and replace the changed tail until a new snapshot or a reset", () => {

@@ -5,7 +5,7 @@ import type { ActionResult } from "../store/types";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Dialog } from "../ui/Dialog";
-import { pressedSlot } from "../ui/failure";
+import { pressedSlot, type FailureSlot } from "../ui/failure";
 import { Icon } from "../ui/Icon";
 import { errorStatus, StatusLine } from "../ui/Status";
 import { Txt } from "../ui/Txt";
@@ -20,6 +20,7 @@ export type ConfirmRequest = {
   secondary?: string;
   option?: { label: string; checked: boolean };
   destructive?: boolean;
+  atOnce?: boolean;
 };
 
 export type ConfirmChoice = "accept" | "secondary" | "cancel";
@@ -28,7 +29,7 @@ type Decision = Exclude<ConfirmChoice, "cancel">;
 
 export type ConfirmedRun = (choice: Decision, option: boolean) => Promise<ActionResult>;
 
-type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void; run?: ConfirmedRun; wording: FailureWording };
+type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void; run?: ConfirmedRun; wording: FailureWording; slot: FailureSlot | null };
 
 const pending = signal<Pending | null>(null);
 const option = signal(false);
@@ -55,9 +56,10 @@ export async function confirmAndRunIf(enabled: boolean, request: ConfirmRequest,
 }
 
 function ask(request: ConfirmRequest, run?: ConfirmedRun, wording: FailureWording = failureText): Promise<ConfirmChoice> {
+  const slot = pressedSlot();
   cancelPendingConfirmation();
   option.set(request.option?.checked ?? false);
-  return new Promise((resolve) => pending.set({ ...request, resolve, run, wording }));
+  return new Promise((resolve) => pending.set({ ...request, resolve, run, wording, slot }));
 }
 
 export async function askConfirm(request: ConfirmRequest): Promise<boolean> {
@@ -86,14 +88,13 @@ async function decide(choice: Decision) {
   if (!current.run) return settle(choice);
   refusal.set(null);
   running.set(choice);
-  const result = await current.run(choice, option()).catch((error: unknown): ActionResult => {
+  const answer = current.run(choice, option()).catch((error: unknown): ActionResult => {
     logShownFailure("Confirmed action failed", error);
     return { ok: false };
   });
-  if (pending() !== current) {
-    report(result, current.wording, null);
-    return;
-  }
+  if (current.atOnce) settle(choice);
+  const result = await answer;
+  if (pending() !== current) return report(result, current.wording, current.slot);
   if (result.ok) return settle(choice);
   running.set(null);
   refusal.set({ text: () => current.wording(result.code, result.detail) });

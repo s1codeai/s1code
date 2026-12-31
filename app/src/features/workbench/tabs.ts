@@ -55,6 +55,8 @@ export function describePane(pane: WorkbenchPane): PaneLook {
   }
 }
 
+export const paneOpening = (pane: WorkbenchPane) => pane.kind === "terminal" && pane.terminalId === null;
+
 export function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
   if (pane.kind !== "chat" || !pane.threadId) return null;
   if (paneThread(pane)?.pendingRequest || paneThread(pane)?.waitingOnUser || hasApproval(pane)) return "attention";

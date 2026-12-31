@@ -1,6 +1,6 @@
 import { computed, lifecycle, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
-import { clamp, groupBy } from "../../lib/collections";
+import { clamp, groupBy, toggled } from "../../lib/collections";
 import { devicePreference, flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
@@ -205,6 +205,20 @@ export function threadFailure(thread: ThreadRef): FailureSlot {
     clear: () => clearRefusal(thread, false),
     live: () => true,
   };
+}
+
+const removing = signal<ReadonlySet<string>>(new Set());
+
+export const isBeingRemoved = (thread: ThreadRef) => removing().has(threadKey(thread));
+
+export async function whileRemoving<T>(thread: ThreadRef, run: () => Promise<T>): Promise<T> {
+  const key = threadKey(thread);
+  removing.update((all) => toggled(all, key, true));
+  try {
+    return await run();
+  } finally {
+    removing.update((all) => toggled(all, key, false));
+  }
 }
 
 export function markSeen(thread: ThreadView) {

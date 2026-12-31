@@ -107,10 +107,12 @@ export function SecretFields(props: {
   );
 }
 
-export function SecretActions(props: { card: SecretRequestView; disabled: boolean; steady?: boolean; busy: boolean; ready: boolean; onSave: () => void; onDecline: () => void }) {
+type SecretChoice = "save" | "decline";
+
+export function SecretActions(props: { card: SecretRequestView; disabled: boolean; steady?: boolean; busy?: SecretChoice; ready: boolean; onSave: () => void; onDecline: () => void }) {
   return (
     <>
-      <Button label={t("secret.decline")} disabled={props.disabled} steady={props.steady} onPress={props.onDecline} testID="secret-decline" />
+      <Button label={t("secret.decline")} busy={props.busy === "decline"} disabled={props.disabled} steady={props.steady} onPress={props.onDecline} testID="secret-decline" />
       <View class="min-w-0 flex-1 flex-row items-center justify-end">
         <If when={props.card.page}>
           {(page) => (
@@ -124,7 +126,7 @@ export function SecretActions(props: { card: SecretRequestView; disabled: boolea
           )}
         </If>
       </View>
-      <Button variant="solid" label={t("secret.save")} busy={props.busy} disabled={props.disabled || !props.ready} steady={props.steady && props.ready} onPress={props.onSave} testID="secret-save" />
+      <Button variant="solid" label={t("secret.save")} busy={props.busy === "save"} disabled={props.disabled || !props.ready} steady={props.steady && props.ready} onPress={props.onSave} testID="secret-save" />
     </>
   );
 }
@@ -144,12 +146,15 @@ export function SecretDock(props: SecretDockProps) {
     const result = await action().catch((): ActionResult => ({ ok: false }));
     if (!result.ok) error.set(result.code ? failureText(result.code) : t("secret.failed"));
   });
+  const chosen = signal<SecretChoice>("save");
   const locked = () => props.disabled || answer.busy();
-  const run = (action: () => Promise<ActionResult>) => {
-    if (!locked()) void answer(action);
+  const run = (choice: SecretChoice, action: () => Promise<ActionResult>) => {
+    if (locked()) return;
+    chosen.set(choice);
+    void answer(action);
   };
   const save = () => {
-    if (ready()) run(() => props.onSave(entries()));
+    if (ready()) run("save", () => props.onSave(entries()));
   };
   const edit = (key: string, value: string) => {
     values.set({ ...values(), [key]: value });
@@ -168,7 +173,7 @@ export function SecretDock(props: SecretDockProps) {
         <SecretFields card={props.card} values={values()} disabled={locked()} error={error()} onEdit={edit} onSubmit={save} />
       </View>
       <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.75">
-        <SecretActions card={props.card} disabled={locked()} busy={answer.busy()} ready={ready()} onSave={save} onDecline={() => run(props.onDecline)} />
+        <SecretActions card={props.card} disabled={locked()} busy={answer.busy() ? chosen() : undefined} ready={ready()} onSave={save} onDecline={() => run("decline", props.onDecline)} />
       </View>
     </Frame>
   );

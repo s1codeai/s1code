@@ -5,7 +5,7 @@ import { control } from "./control";
 import { Icon } from "./Icon";
 import { hoverWidth, isNarrow } from "./layout";
 import { Float } from "./motion";
-import { arrive, leave, noNotices, noticeLife, type Notice, type NoticeKind, type Notices } from "./noticeQueue";
+import { arrive, leave, noNotices, noticeLife, withdraw, type Notice, type NoticeKind, type NoticePart, type Notices } from "./noticeQueue";
 import { floating, focusRing, pressScale, type Tone } from "./styles";
 import { Txt } from "./Txt";
 
@@ -41,6 +41,13 @@ export function showNotice(notice: Omit<Notice, "left">) {
   if (next.shown === shown) notices.set({ ...next, shown: current.shown });
   else show(next);
   for (const part of dropped.flatMap((entry) => entry.parts)) part.gone?.();
+}
+
+export function withdrawNotice(part: NoticePart) {
+  const current = untracked(notices);
+  const next = withdraw(current, part);
+  if (next.shown?.key === current.shown?.key) notices.set(next);
+  else show(next);
 }
 
 function Chip(props: { notice: Notice }) {

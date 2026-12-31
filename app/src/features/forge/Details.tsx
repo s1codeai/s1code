@@ -15,7 +15,7 @@ import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/Pu
 import { IssueDetail } from "./IssueDetail";
 import { IssueLinkMenu, LinkedThreadsButton, OpenLinkedChat, useLinkedForgeThreads } from "./LinkedThreads";
 import { useThreadPullRequestActions } from "./PullRequestActions";
-import { PullRequestDetail } from "./PullRequestDetail";
+import { PullRequestDetail, type KnownPullRequest } from "./PullRequestDetail";
 import { reviewEntryKey, type ReviewEntry } from "./targets";
 import { forgeWritable } from "./writes";
 
@@ -51,9 +51,9 @@ export function ForgeDetail(props: {
   const link = task(async (thread: NonNullable<ReturnType<typeof currentThread>>) => {
     if (canManageLinks(thread)) await reportAsync(linkPullRequest(thread, props.entry.url));
   });
-  const openCheckout = (mode: PullRequestCheckoutMode) => {
+  const openCheckout = (mode: PullRequestCheckoutMode, known: KnownPullRequest) => {
     const workspace = project();
-    if (workspace) openPullRequestThread(workspace, props.entry.url, mode);
+    if (workspace) openPullRequestThread(workspace, props.entry.url, mode, known());
   };
 
   const threadCount = () => <LinkedThreadsButton count={linked().length} url={props.entry.url} />;
@@ -65,19 +65,19 @@ export function ForgeDetail(props: {
       status: status.dirtyFiles ? t("forge.checkoutDirty") : t("forge.checkoutClean"),
     }) : t("forge.checkoutLocalDetail");
   };
-  const checkoutChoices = () => <>
-    <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="worktree" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
-    <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
+  const checkoutChoices = (known: KnownPullRequest) => <>
+    <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="worktree" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree", known)} />
+    <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local", known)} />
   </>;
   const checkout = {
-    button: () => <If when={canOpenPullRequestThread(project())}>
+    button: (known: KnownPullRequest) => <If when={canOpenPullRequestThread(project())}>
       <Menu label={t("forge.checkout")} align="end" wide
         trigger={<MenuTrigger variant="control" icon="branch" label={t("forge.checkout")} testID="forge-start-thread" />}>
-        {checkoutChoices()}
+        {checkoutChoices(known)}
       </Menu>
     </If>,
-    menu: () => <If when={canOpenPullRequestThread(project())}>
-      <SubMenu icon="branch" label={t("forge.checkout")} testID="forge-start-thread">{checkoutChoices()}</SubMenu>
+    menu: (known: KnownPullRequest) => <If when={canOpenPullRequestThread(project())}>
+      <SubMenu icon="branch" label={t("forge.checkout")} testID="forge-start-thread">{checkoutChoices(known)}</SubMenu>
     </If>,
   };
 

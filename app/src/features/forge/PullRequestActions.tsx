@@ -15,7 +15,7 @@ import {
   updatePullRequestBranch,
 } from "../../store/threads";
 import type {
-  ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestMergeStop, PullRequestPanelStackView, PullRequestPanelView,
+  ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestMergeStop, PullRequestPanelView,
   PullRequestUpdateMethod, PullRequestView, RunActionView, StackPinView, ThreadView,
 } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -203,11 +203,7 @@ const unmet = new Set(["pending", "reviewRequired"]);
 
 export function usePullRequestDecisions(props: Target & { onChanged?: () => void; patient?: boolean }, detail: PullRequestDetailState) {
   const stackData = usePullRequestStack(props);
-  const heldStack = computed<PullRequestPanelStackView | undefined>((previous) => stackData()?.stack ?? previous);
-  const stack = () => {
-    const saved = heldStack();
-    return stackData()?.stack ?? (!isOnline(props.thread.envId) ? saved : undefined);
-  };
+  const stack = () => stackData()?.stack ?? undefined;
   const rebasing = signal(false);
   const verifying = signal(false);
   const panel = detail.panel;
@@ -459,8 +455,8 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     linkItem: () => <If when={untracked(linked)}><UnlinkItem thread={props.thread} link={props.pr} /></If>,
     stack: () => (
       <>
-      <If when={!stackData.loading() && (stackData.error() || stackData()?.error || stack()?.fresh === false)}>
-        <Button label={t("review.retryStack")} icon="refresh" size="small" onPress={() => stackData.refetch()} />
+      <If when={stackData.error() || stackData()?.error || stack()?.fresh === false}>
+        <Button label={t("review.retryStack")} icon="refresh" size="small" busy={stackData.loading()} onPress={() => stackData.refetch()} />
       </If>
       <If when={stack()}>
         {(value) => <PullRequestStack thread={props.thread} pr={props.pr} stack={value()}

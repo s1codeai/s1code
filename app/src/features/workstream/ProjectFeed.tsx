@@ -10,6 +10,7 @@ import { Icon } from "../../ui/Icon";
 import { PageTabs } from "../../ui/PageTabs";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import type { FeedRow } from "./feed";
 import { createFeed, type FeedState } from "./feedState";
 import { NearContext, nearScroll } from "../../lib/near";
@@ -35,6 +36,25 @@ const postOf = (row: FeedRow) => (row.kind === "post" ? row.post : undefined);
 
 function Seen() {
   return <View class="items-center border-b border-line-1 py-2" testID="feed-seen"><Txt size="small" tone="4">{t("feed.seenHere")}</Txt></View>;
+}
+
+function PostSkeletons(props: { count: number; testID: string }) {
+  return (
+    <Skeleton label={t("workstream.loading")} testID={props.testID}>
+      <Each of={Array.from({ length: props.count }, (_, index) => index)} key={(index) => index}>
+        {() => (
+          <View class="w-full flex-row gap-3 border-b border-line-1 px-4 pb-3 pt-3.5">
+            <SkeletonBar class="size-8" fill="soft" />
+            <View class="min-w-0 flex-1 gap-2.5 pt-1">
+              <SkeletonBar class="h-2.5 w-30" />
+              <SkeletonBar class="h-2.5 w-full" fill="soft" />
+              <SkeletonBar class="h-2.5 w-2/3" fill="soft" />
+            </View>
+          </View>
+        )}
+      </Each>
+    </Skeleton>
+  );
 }
 
 function NewPosts(props: { feed: FeedState }) {
@@ -68,13 +88,14 @@ export function ProjectFeed(props: { project: ThreadView }) {
     <NearContext.Provider value={near.step}>
       <PaneScroll project={props.project} testID="project-feed" scrollRef={feed.ref} head={head()} over={<NewPosts feed={feed} />}
         onScroll={(event) => { feed.scrolled(event); near.scrolled(event.offset.y); }}>
-        <Waiting loaded={book().feedLoaded} error={book().error}>
+        <Waiting loaded={book().feedLoaded} error={book().error} skeleton={() => <PostSkeletons count={4} testID="feed-loading" />}>
           <Filtered value={filter()} order={filters} class="flex-1 pb-12">
             {(shown) => (
               <If when={feed.rows().length > 0} else={<Empty title={emptyTexts[shown].title()} text={emptyTexts[shown].text()} testID="feed-empty" />}>
                 <Each of={feed.rows()} key={(row) => row.key}>
                   {(row) => <If when={postOf(row())} else={<Seen />}>{(post) => <PostCard project={props.project} feed={feed} post={post()} />}</If>}
                 </Each>
+                <If when={feed.readingOlder()}><PostSkeletons count={2} testID="feed-older-loading" /></If>
               </If>
             )}
           </Filtered>

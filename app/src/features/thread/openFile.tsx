@@ -21,7 +21,7 @@ import { MermaidBlock } from "../../ui/Mermaid";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { AssetFrame } from "../../ui/RenderFrame";
 import { PageReady, ResultPane, type ReaderPage, type ResultHost } from "../../ui/Result";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { VideoPlayer } from "../../ui/VideoPlayer";
 import { type FailureSlot } from "../../ui/failure";
@@ -71,6 +71,8 @@ export function DownloadButton(props: { subject: FileSubject; testID: string; co
 function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
   const name = () => fileName(props.subject);
   const save = task(() => downloadFile(props.subject));
+  const launch = task(() => reportAsync(fileAction(props.subject, "open")));
+  const show = task(() => reportAsync(fileAction(props.subject, "reveal")));
   return (
     <View testID="file-info" class="max-w-full items-center justify-center gap-2 px-4">
       <FileIcon path={name()} size={48} />
@@ -78,10 +80,8 @@ function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
       <Txt tone="3" size="small" tabular>{typeSize(name(), props.asset.sizeBytes, props.asset.mimeType)}</Txt>
       <View class="mt-2 max-w-full flex-row flex-wrap justify-center gap-2">
         <If when={nativeBrowser}>
-          <Button variant="outline" size="small" testID="file-open-default" label={t("files.defaultApp")}
-            onPress={() => void reportAsync(fileAction(props.subject, "open"))} />
-          <Button variant="outline" size="small" testID="file-reveal" label={desktopText("files.revealInFinder")}
-            onPress={() => void reportAsync(fileAction(props.subject, "reveal"))} />
+          <Button variant="outline" size="small" testID="file-open-default" label={t("files.defaultApp")} busy={launch.busy()} onPress={() => void launch()} />
+          <Button variant="outline" size="small" testID="file-reveal" label={desktopText("files.revealInFinder")} busy={show.busy()} onPress={() => void show()} />
         </If>
         <Button icon="download" label={t("files.download")} size="small" testID="file-info-download" busy={save.busy()} onPress={() => void save()} />
       </View>
@@ -90,6 +90,25 @@ function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
 }
 
 const TEXT_LIMIT = 256 * 1024;
+
+const textLines = ["w-3/5", "w-2/5", "w-4/5", "w-1/2", "w-2/3", "w-1/3"];
+
+function TextSkeleton() {
+  return (
+    <Skeleton class="gap-3 p-4" label={t("files.loading")} testID="file-loading">
+      <Each of={textLines} key={(width) => width}>{(width) => <SkeletonBar class={`h-2.5 ${width()}`} fill="soft" />}</Each>
+    </Skeleton>
+  );
+}
+
+function PreviewSkeleton(props: { kind: PreviewKind }) {
+  const words = () => props.kind === "text" || props.kind === "mermaid";
+  return (
+    <If when={words()} else={<Skeleton class="size-16 items-center justify-center" label={t("files.loading")} testID="file-loading"><SkeletonBar class="h-2.5 w-full" fill="soft" /></Skeleton>}>
+      <View class="h-full w-full"><TextSkeleton /></View>
+    </If>
+  );
+}
 
 function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boolean; source?: boolean }) {
   const text = resource(() => props.asset.url, async (url, { signal }) => {
@@ -113,7 +132,7 @@ function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boo
   return (
     <View class="h-full w-full min-h-0">
       <If when={text.error()} else={
-        <If when={text() !== undefined} else={<SkeletonBar class="m-4 h-3 w-32" />}>
+        <If when={text() !== undefined} else={<TextSkeleton />}>
           <If when={props.mermaid} else={plain()}>
             <DocumentScroll place={`preview:${place()}`} testID="file-mermaid">
               <MermaidBlock code={text() ?? ""} streaming={false}
@@ -123,7 +142,7 @@ function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boo
           <If when={cut()}><PanelNote text={t("files.truncated")} /></If>
         </If>
       }>
-        <PanelNote centered text={t("files.readFailed")}><Button label={t("files.retry")} onPress={text.refetch} /></PanelNote>
+        <PanelNote centered text={t("files.readFailed")}><Button variant="outline" size="small" label={t("files.retry")} busy={text.loading()} onPress={text.refetch} /></PanelNote>
       </If>
     </View>
   );
@@ -155,9 +174,7 @@ function AssetBody(props: { subject: FileSubject; asset: AssetView; area: Area; 
 export function CloudOnly(props: { page: string }) {
   return (
     <PanelNote centered testID="file-cloud-only" text={t("files.cloudOnly")}>
-      <View class="mt-2">
-        <Button variant="outline" size="small" testID="file-cloud-page" label={t("agent.openCloudPage")} onPress={() => void openUrl(props.page)} />
-      </View>
+      <Button variant="outline" size="small" testID="file-cloud-page" label={t("agent.openCloudPage")} onPress={() => void openUrl(props.page)} />
     </PanelNote>
   );
 }
@@ -172,8 +189,9 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
   const asset = assetResource(() => props.subject);
   const failure = signal("");
   const failed = () => asset.value() === null || asset.value()?.url === failure();
+  const away = () => asset.offline() && !asset.value();
   const ready = PageReady();
-  watch(() => failed() || asset.offline() || (asset.value()?.kind ?? "image") !== "image", (settled) => { if (settled) ready(); });
+  watch(() => failed() || away() || (asset.value()?.kind ?? "image") !== "image", (settled) => { if (settled) ready(); });
   const retry = () => {
     failure.set("");
     asset.retry();
@@ -185,8 +203,8 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
   return (
     <View testID="file-preview" class="h-full w-full min-h-0 min-w-0 items-center justify-center overflow-hidden pointer-events-box-none"
       onLayout={({ bounds }) => measured.set(bounds.size)}>
-      <If when={failed() || asset.offline()} else={
-        <If when={asset.value()} else={<SkeletonBar class="h-3 w-24" />}>
+      <If when={failed() || away()} else={
+        <If when={asset.value()} else={<PreviewSkeleton kind={fileKind(props.subject)} />}>
           {(value) => <Each of={[{ asset: value(), source: props.source, binary: props.binary }]} key={(item) => JSON.stringify([item.asset.url, item.source, item.binary])}>
             {(item) => <AssetBody subject={props.subject} asset={item().asset} area={area()} source={item().source} binary={item().binary}
               failed={() => failure.set(item().asset.url)} />}
@@ -195,7 +213,7 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
       }>
         <If when={asset.offline() || asset.denied() ? undefined : cloudPage(props.subject)} else={
           <PanelNote centered testID="asset-unavailable" text={problem()}>
-            <If when={!asset.offline() && !asset.denied()}><Button variant="outline" size="small" label={t("files.retry")} onPress={retry} /></If>
+            <If when={!asset.offline() && !asset.denied()}><Button variant="outline" size="small" label={t("files.retry")} busy={asset.loading()} onPress={retry} /></If>
           </PanelNote>
         }>
           {(page) => <CloudOnly page={page()} />}

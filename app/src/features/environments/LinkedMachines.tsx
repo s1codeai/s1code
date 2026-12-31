@@ -168,7 +168,7 @@ export function LinkDialog(props: LinkDialogProps) {
   const error = signal<PeerProblem | null>(null);
   const preview = useCandidates(source, saved, access, !props.request);
   const candidates = () => preview()?.choices ?? [];
-  const checked = () => !manual() && !preview.loading() ? candidates().find((choice) => choice.envId === selected()) : undefined;
+  const checked = () => manual() ? undefined : candidates().find((choice) => choice.envId === selected());
   const target = () => saved().find((item) => item.envId === selected());
   const indirect = () => props.indirect?.target === selected() ? props.indirect : undefined;
   const offline = () => {
@@ -176,14 +176,14 @@ export function LinkDialog(props: LinkDialogProps) {
     return env && !existing() && env.connection !== "online" ? env : undefined;
   };
   const forward = (): PeerProblem | null => {
-    if (existing() || manual() || !selected() || preview.loading()) return null;
+    if (existing() || manual() || !selected() || !preview()) return null;
     const issue = preview()?.error;
     if (issue) return issue;
     const route = checked();
     if (route) return route.forward ?? null;
     return prior() || indirect() ? "noAddress" : "offline";
   };
-  const canPaste = () => !existing() && !!selected() && !manual() && !preview.loading() && !preview()?.error && forward() !== "alreadyLinked";
+  const canPaste = () => !existing() && !!selected() && !manual() && !!preview() && !preview()?.error && forward() !== "alreadyLinked";
   const pasting = () => manual() || (canPaste() && (paste() || (!!forward() && !offline())));
   const canReturn = () => !props.request && !!checked() && !pasting() && !forward() && !checked()?.back && !checked()?.via;
   const names = () => ({
@@ -199,7 +199,7 @@ export function LinkDialog(props: LinkDialogProps) {
   });
   const canLink = () => !lan.required() && (pasting()
     ? !!address().trim() && (fullLink() || !!code().trim())
-    : !!existing() || (!!checked() && !forward()));
+    : !!existing() || (!!checked() && !forward() && !preview.loading()));
   const reset = (next: string) => {
     selected.set(next);
     paste.set(false);
@@ -208,7 +208,7 @@ export function LinkDialog(props: LinkDialogProps) {
     code.set("");
     error.set(null);
   };
-  watch(() => [selected(), access(), canReturn()], () => {
+  watch(computed(() => [selected(), access(), canReturn()].join("/")), () => {
     back.set(false);
     error.set(null);
   });

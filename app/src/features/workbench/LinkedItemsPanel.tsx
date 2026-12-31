@@ -162,7 +162,7 @@ function Note(props: { text: string; testID?: string }) {
 
 export function LinkedItemsPanel(props: { thread: ThreadView }) {
   const online = () => isOnline(props.thread.envId);
-  const pullQuery = computed(() => online() && props.thread.pullRequests.length > 0
+  const pullQuery = computed(() => props.thread.pullRequests.length > 0
     ? JSON.stringify(props.thread.pullRequests.map((pr) => pullRequestReadKey({ thread: props.thread, pr }))) : null);
   let lastPulls: Pulls | undefined;
   const pullDetails = progressiveResource<Pulls>(pullQuery, async (_key, info, show) => {
@@ -184,8 +184,8 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
     }));
     lastPulls = { thread: threadKey(thread), reads: pulls };
     return lastPulls;
-  });
-  const query = computed(() => online() && props.thread.issues.length > 0
+  }, online);
+  const query = computed(() => props.thread.issues.length > 0
     ? JSON.stringify([threadKey(props.thread), props.thread.issues.map((issue) => issue.url)]) : null);
   let lastIssues: Details | undefined;
   const issueDetails = progressiveResource<Details>(query, async (_key, info, show) => {
@@ -204,7 +204,7 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
     }));
     lastIssues = { thread: threadKey(thread), issues };
     return lastIssues;
-  });
+  }, online);
   const currentIssues = () => {
     const result = issueDetails();
     return result?.thread === threadKey(props.thread) ? result.issues : undefined;

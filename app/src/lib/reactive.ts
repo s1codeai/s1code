@@ -36,6 +36,16 @@ export function shareInFlight<A extends unknown[], T>(key: (...args: A) => strin
   };
 }
 
+const lines = new Map<string, Promise<unknown>>();
+
+export function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const turn = (lines.get(key) ?? Promise.resolve()).then(run, run);
+  const done = () => { if (lines.get(key) === turn) lines.delete(key); };
+  lines.set(key, turn);
+  turn.then(done, done);
+  return turn;
+}
+
 export function latest(): () => () => boolean {
   let newest = 0;
   return () => {
@@ -67,6 +77,10 @@ export function lingering<T>(source: () => T | undefined, ms: number): Accessor<
   });
   return () => shown();
 }
+
+const QUICK_ANSWER_MS = 150;
+
+export const slow = (busy: () => boolean): Accessor<boolean> => sustained(busy, QUICK_ANSWER_MS);
 
 export function released(covered: () => boolean, delayMs: number): Accessor<boolean> {
   const free = signal(!untracked(covered));

@@ -8,7 +8,7 @@ import { MachineMark } from "../../shared/MachineMark";
 import { matchesMachine } from "../../shared/machineSearch";
 import { environmentName, groupName, machineName, shortPath } from "../../shared/names";
 import { preferredGroupProject } from "../../store/selection";
-import { allThreadsOf, environmentOf, environments, hasPermission, LOCAL, projectGroups, projectKey } from "../../store/session";
+import { allThreadsOf, environmentOf, environments, hasPermission, LOCAL, projectGroups, projectKey, unanswered } from "../../store/session";
 import type { EnvironmentView, ProjectGroupView, ProjectView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { ControlRow } from "../../ui/ControlRow";
@@ -147,6 +147,8 @@ export function ProjectPicker(props: {
               query={query()}
               filterable={false}
               separated
+              skeleton
+              loading={!text() && unanswered()}
               placeholder={several() ? t("new.searchProjects") : t("new.searchProjectsHere")}
               accessibilityLabel={t("new.project")}
               empty={<Txt tone="3">{text() ? t("new.noMatchingProjects") : t("sidebar.noWorkspaces")}</Txt>}

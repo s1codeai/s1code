@@ -15,7 +15,7 @@ use s1_protocol::pull_request::tools::{
 use s1_protocol::pull_request::{
     GitStatusPullRequest, PullRequestIdentity, PullRequestMergeWait, PullRequestState,
     ThreadPullRequestKey, ThreadPullRequestLink, ThreadPullRequestLinkSource,
-    ThreadPullRequestSnapshot, visible_pull_requests,
+    ThreadPullRequestSnapshot, dismiss_pull_request, visible_pull_requests,
 };
 use s1_protocol::{ErrorCode, ProjectId, RpcError, ThreadId};
 use tokio::time::Instant;
@@ -429,21 +429,18 @@ impl Engine {
                             .as_ref()
                             .and_then(|status| status.pr.as_deref())
                             .and_then(GitStatusPullRequest::branch_link)
-                            .filter(|link| link.identity.key.matches(&identity.key))
-                            .and_then(|link| link.snapshot);
+                            .as_ref()
+                            .into_iter()
+                            .chain(&summary.pull_requests)
+                            .find(|link| link.identity.key.matches(&identity.key))
+                            .and_then(|link| link.snapshot.clone());
                         summary
                             .pull_requests
                             .retain(|link| !link.identity.key.matches(&identity.key));
+                        let at = linked_at.clone();
                         summary.pull_requests.push(ThreadPullRequestLink {
-                            identity: identity.clone(),
-                            linked_at: linked_at.clone(),
-                            source,
                             snapshot,
-                            repository_web_url: None,
-                            stack: None,
-                            watch: None,
-                            ended_watch: None,
-                            merge_wait: None,
+                            ..ThreadPullRequestLink::new(identity.clone(), source, at)
                         });
                         false
                     })
@@ -548,16 +545,7 @@ impl Engine {
     ) -> Result<bool, RpcError> {
         let (removed, updated) = self
             .store()
-            .update_pull_requests(thread, |summary| {
-                let Some(link) = visible_pull_requests(summary)
-                    .into_iter()
-                    .find(|link| link.identity.key.matches(key))
-                else {
-                    return false;
-                };
-                dismiss(summary, link);
-                true
-            })
+            .update_pull_requests(thread, |summary| dismiss_pull_request(summary, key))
             .map_err(RpcError::internal)?;
         if let Some(updated) = updated {
             self.hub().thread_upserted(&updated);
@@ -606,7 +594,7 @@ impl Engine {
                         });
                     }
                     count += 1;
-                    dismiss(summary, link);
+                    dismiss_pull_request(summary, key);
                 }
                 (groups, count, total - count)
             })
@@ -632,25 +620,6 @@ fn complete_lines(output: &CommandOutput) -> String {
 
 fn pull_request_error(error: Error) -> RpcError {
     error.rpc("pull_request")
-}
-
-fn persist_link(
-    thread: &mut ThreadSummary,
-    link: ThreadPullRequestLink,
-) -> &mut ThreadPullRequestLink {
-    let key = link.identity.key.clone();
-    let saved = thread.pull_requests.iter().position(|saved| {
-        saved.source != ThreadPullRequestLinkSource::StackDismissed
-            && saved.identity.key.matches(&key)
-    });
-    let index = saved.unwrap_or_else(|| {
-        thread
-            .pull_requests
-            .retain(|saved| !saved.identity.key.matches(&key));
-        thread.pull_requests.push(link);
-        thread.pull_requests.len() - 1
-    });
-    &mut thread.pull_requests[index]
 }
 
 fn store_snapshot(
@@ -681,16 +650,6 @@ fn store_snapshot(
         }
         link.snapshot = Some(snapshot);
     }
-}
-
-fn dismiss(summary: &mut ThreadSummary, mut link: ThreadPullRequestLink) {
-    summary
-        .pull_requests
-        .retain(|existing| !existing.identity.key.matches(&link.identity.key));
-    link.source = ThreadPullRequestLinkSource::StackDismissed;
-    link.watch = None;
-    link.merge_wait = None;
-    summary.pull_requests.push(link);
 }
 
 pub(crate) fn parse_link(value: &str) -> Result<PullRequestIdentity, RpcError> {

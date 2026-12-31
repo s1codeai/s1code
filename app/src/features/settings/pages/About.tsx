@@ -79,9 +79,8 @@ function AppRow() {
   const now = runClock();
   const description = () => {
     const view = updates();
-    if (!view.canSwitchChannel) return t("settings.about.version");
     const checked = view.checkedAt;
-    if (checked == null) return t("settings.about.upToDate");
+    if (!view.canSwitchChannel || checked == null) return t("settings.about.version");
     return now() - checked < 60_000
       ? t("settings.about.checkedNow")
       : t("settings.about.checkedAgo", { time: formatAge(checked, now()) });

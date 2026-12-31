@@ -94,7 +94,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
   );
 }
 
-type ControlRow = { entry: SettingEntry; title?: string; label?: string; description?: string; status?: Status | null; disabled?: boolean };
+type ControlRow = { entry: SettingEntry; title?: string; label?: string; description?: string; status?: Status | null; disabled?: boolean; busy?: boolean };
 
 export function SwitchRow(props: ControlRow & { testID: string; checked: boolean; save: (checked: boolean) => Saving }) {
   return (
@@ -104,6 +104,7 @@ export function SwitchRow(props: ControlRow & { testID: string; checked: boolean
         label={props.label ?? props.entry.label()}
         checked={props.checked}
         disabled={props.disabled}
+        busy={props.busy}
         onChange={(checked) => persist(props.save(checked))}
       />
     </Row>
@@ -116,6 +117,7 @@ export function SelectRow<V extends string>(props: ControlRow & { testID: string
       <Select
         testID={props.testID}
         disabled={props.disabled}
+        busy={props.busy}
         label={props.label ?? props.entry.label()}
         value={props.value}
         mixed={props.mixed ? t("settings.mixed") : undefined}

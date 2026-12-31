@@ -23,6 +23,7 @@ import { isExpanded, toggleExpanded } from "./expanded";
 import { downloadFile, openFile, type WorkspaceSubject } from "./openFile";
 import { downloads, FileMenu } from "../workbench/FileItems";
 import { CodeBlock } from "../../ui/CodeBlock";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { Markdown } from "../../ui/Markdown";
 import { answerSummary } from "../composer/questions";
 import { isRunning, isSilent, shownOutput, type VisibleOutput } from "./commandOutput";
@@ -400,7 +401,9 @@ function CommandTail(props: { value: ItemView; output: VisibleOutput }) {
   const scope = ThreadScopeContext();
   const links = computed(() => outputLinks(`${props.output.head}\n${props.output.tail}`));
   return (
-    <>
+    <If when={!props.output.waiting} else={
+      <Skeleton class="h-5 justify-center" testID="command-output-loading"><SkeletonBar class="h-2 w-40" fill="soft" /></Skeleton>
+    }>
       <If when={isSilent(props.output)} else={<CommandOutput head={props.output.head} tail={props.output.tail} omitted={props.output.omitted} partial={props.output.partial} />}>
         <If when={!isRunning(props.value) && !props.output.error && !props.output.partial}>
           <Txt size="code" tone="4" italic>{t("detail.noOutput")}</Txt>
@@ -408,12 +411,12 @@ function CommandTail(props: { value: ItemView; output: VisibleOutput }) {
       </If>
       <If when={scope.selection()}>{(ref) => <WebLinks prefix="command-output" thread={ref()} urls={links()} />}</If>
       <If when={props.output.error}>{(error) => <Txt size="small" tone="warning">{failureText(error())}</Txt>}</If>
-    </>
+    </If>
   );
 }
 
-function CommandResult(props: { value: ItemView; output: VisibleOutput | undefined; command: boolean }) {
-  const tail = () => <If when={props.output}>{(output) => <CommandTail value={props.value} output={output()} />}</If>;
+function CommandResult(props: { value: ItemView; output: VisibleOutput; command: boolean }) {
+  const tail = () => <CommandTail value={props.value} output={props.output} />;
   return (
     <If when={props.command} else={tail()}>
       <DetailFrame padded>

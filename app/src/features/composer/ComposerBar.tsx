@@ -39,7 +39,7 @@ import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { createPickerPanel, MainPickerPanel, SidePickerPanel, type PickerPanel } from "./ModelPicker";
 import { mainScope, ThreadScopeContext } from "../thread/scope";
-import { machineSuggestions, modelSuggestions, pathSuggestion, sideCommands, sideQuestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type ProjectPart, type Suggestion } from "./mentions";
+import { machineSuggestions, modelSuggestions, pathMayMatch, pathSuggestion, sideCommands, sideQuestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type ProjectPart, type Suggestion } from "./mentions";
 import { partSuggestions, projectMentions, projectParts, type ProjectMenu } from "./projectMenu";
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
@@ -350,11 +350,21 @@ export function ComposerBar(props: {
     const done = pathSearch();
     return done && done.request === pathRequest() ? done.paths : undefined;
   };
-  const names = resource(() => trigger() === "mention" && narrowed() === null && props.envId, machineNames);
-  const linked = computed(() => new Map(names.loading() ? [] : names()?.links.map((item) => [item.envId, item.label])));
+  const shownPaths = computed(() => {
+    const now = pathRequest();
+    const done = pathSearch();
+    if (!now || !done || done.request.project !== now.project || done.request.threadId !== now.threadId) return [];
+    return done.request === now ? done.paths : done.paths.filter((entry) => pathMayMatch(now.needle, entry.detail));
+  });
+  const names = resource(() => trigger() === "mention" && narrowed() === null && props.envId, async (envId) => ({ envId, catalog: await machineNames(envId) }));
+  const named = () => {
+    const read = names();
+    return read?.envId === props.envId ? read.catalog : undefined;
+  };
+  const linked = computed(() => new Map(named()?.links.map((item) => [item.envId, item.label])));
   const machines = () => {
-    const catalog = names();
-    if (names.loading() || !catalog?.supported) return [];
+    const catalog = named();
+    if (!catalog?.supported) return [];
     return environments().flatMap((item) => {
       const envId = item.envId === LOCAL ? catalog.localId : item.envId;
       return envId && item.envId !== props.envId ? [{ envId, label: machineName(item), advertisedLabel: item.advertisedLabel }] : [];
@@ -407,11 +417,17 @@ export function ComposerBar(props: {
     const kept = project ? projectMentions(project, active.query) : [];
     return [
       ...kept,
-      ...threadSuggestions(project ? threads().filter((thread) => thread.parentThreadId !== project.project.threadId) : threads(), props.envId, active.query, (thread) => projectOf(thread)?.name, props.threadId ?? undefined, linked(), names()?.localId),
+      ...threadSuggestions(project ? threads().filter((thread) => thread.parentThreadId !== project.project.threadId) : threads(), props.envId, active.query, (thread) => projectOf(thread)?.name, props.threadId ?? undefined, linked(), named()?.localId),
       ...machineSuggestions(machines(), linked(), active.query, (known) => known ? t("peer.batchLinked") : t("peer.askToLink")),
       ...modelSuggestions(agentsIn(props.envId), active.query),
-      ...(searchedPaths() ?? []),
+      ...shownPaths(),
     ];
+  });
+  const awaited = computed((): "command" | "file" | undefined => {
+    if (!editor.mention()?.open || narrowed() !== null) return undefined;
+    if (trigger() === "slash") return source().loading() && !catalog() ? "command" : undefined;
+    const searches = props.project !== undefined && props.files !== false;
+    return searches && !searchedPaths() && shownPaths().length === 0 ? "file" : undefined;
   });
   const choose = (entry: Suggestion) => {
     summonedMenu.set(false);
@@ -438,7 +454,7 @@ export function ComposerBar(props: {
       } else entry.run?.();
     }
   };
-  const listOpen = () => suggestions().length > 0;
+  const listOpen = () => suggestions().length > 0 || awaited() !== undefined;
   const submit = (swap = false) => {
     if (editor.session.composing) return;
     const entry = suggestions()[highlighted()];
@@ -481,7 +497,7 @@ export function ComposerBar(props: {
         onFileDrop={dropFiles}
       >
         <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) dismiss(); }}>
-          <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} highlighted={highlighted()} onHighlight={highlighted.set} onChoose={choose} />
+          <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} awaited={awaited()} highlighted={highlighted()} onHighlight={highlighted.set} onChoose={choose} />
         </Popover>
         <Frame kind={frame()} testID={props.barID}>
           <If when={reply()}>

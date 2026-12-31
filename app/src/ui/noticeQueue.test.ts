@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { arrive, leave, noNotices, noticeLife, type Notice, type NoticeKind, type Notices } from "./noticeQueue";
+import { arrive, leave, noNotices, noticeLife, withdraw, type Notice, type NoticeKind, type Notices } from "./noticeQueue";
 
 const notice = (kind: NoticeKind, key: string = kind): Notice => ({
   kind, key, icon: "check", text: (count) => `${key} ${count}`, parts: [{}], left: noticeLife[kind],
@@ -30,6 +30,17 @@ test("a different undo ends the earlier one for good", () => {
   const { next, dropped } = arrive(after(notice("undo", "done"), notice("copied")), notice("undo", "draft"));
   expect(keys(next)).toEqual(["draft"]);
   expect(dropped.map((entry) => entry.key)).toEqual(["done"]);
+});
+
+test("an undo that no longer applies leaves the others alone", () => {
+  const [first, second] = [notice("undo", "done"), notice("undo", "done")];
+  const state = after(first, second);
+  const [gone, kept] = [first.parts[0] ?? {}, second.parts[0] ?? {}];
+  const one = withdraw(state, gone);
+  expect(one.shown?.parts).toEqual([kept]);
+  expect(keys(withdraw(one, kept))).toEqual([null]);
+  const covered = withdraw(withdraw(after(first, second, notice("failed")), gone), kept);
+  expect(keys(covered)).toEqual(["failed"]);
 });
 
 test("a background problem never interrupts, adds up and outlasts an undo", () => {

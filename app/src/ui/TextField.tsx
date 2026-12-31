@@ -12,6 +12,7 @@ import { Tip } from "./Tip";
 
 export type TextFieldProps = {
   value: string;
+  unsaved?: string | null;
   placeholder: string;
   label: string;
   mono?: boolean;
@@ -36,7 +37,8 @@ export function TextField(props: TextFieldProps) {
   const hold = HoldOpen();
   const original = signal<string | null>(null);
   const draft = signal<string | null>(null);
-  const text = () => draft() ?? props.value;
+  const written = () => draft() ?? props.unsaved ?? null;
+  const text = () => written() ?? props.value;
   watch(computed(() => original() !== null && text() !== original()), (edited) => { if (edited) return hold?.(); });
   const type = (value: string | null) => {
     draft.set(value);
@@ -49,7 +51,7 @@ export function TextField(props: TextFieldProps) {
     return props.submitOnly || submitDialog ? "submit" : "blurAndSubmit";
   };
   const commit = (submit = false) => {
-    const next = submit && props.submitOnly ? (draft() ?? props.value) : draft();
+    const next = submit && props.submitOnly ? text() : written();
     type(null);
     if (next !== null && (next !== props.value || (submit && props.submitOnly)) && (submit || !props.submitOnly)) pressing(failure, () => props.onCommit?.(next));
   };

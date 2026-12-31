@@ -1,4 +1,4 @@
-import { cleanup, context, inputModality, Keyboard, keymap, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, context, inputModality, Keyboard, keymap, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { copiesPictures } from "../lib/pictures";
 import { nextFrame, pending } from "../lib/timers";
@@ -190,7 +190,7 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
     }
     reader.set({ ...next, byKeyboard });
   };
-  watch(() => props.scope, clear);
+  watch(computed(() => props.scope), clear);
   cleanup(clear);
   return (
     <ResultContext.Provider value={{

@@ -8,7 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { ContextMenu } from "../../ui/Menu";
 import { Pop } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { StatusPill } from "../../ui/StatusPill";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -70,7 +70,7 @@ export function PullRequestHeader(props: {
           </>}
         </If>
         <If when={ageOf(props.panel?.updatedAt ?? props.updatedAt, "ago")}>{(age) => <Txt size="small" tone="3">{age()}</Txt>}</If>
-        <If when={props.panel} else={<If when={props.loading}><View class="h-6 justify-center"><SkeletonBar class="h-2 w-40" /></View></If>}>
+        <If when={props.panel} else={<If when={props.loading}><Skeleton class="h-6 justify-center"><SkeletonBar class="h-2 w-40" /></Skeleton></If>}>
           {(value) => <View class="-ml-1 min-w-0 max-w-full shrink flex-row items-center gap-0.5" testID="pr-branches">
             <BranchName name={value().headBranch} testID="pr-head-branch" />
             <Icon name="arrow-right" size={14} tone="4" />

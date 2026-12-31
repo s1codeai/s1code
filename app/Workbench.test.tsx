@@ -1,5 +1,5 @@
 import { expect, open, test, type App } from "nsh/test";
-import { missingKeys, started, wide } from "./LiveTestKit";
+import { appReady, missingKeys, wide } from "./LiveTestKit";
 import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
 import { diffLines, patchChunks } from "./src/features/forge/diffLines";
 import { reviewPrimary } from "./src/features/forge/PullRequestReview";
@@ -568,7 +568,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "压缩前先修解析器" : "Fix the parser before compacting";
-    await started(app);
+    await appReady(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");
@@ -836,7 +836,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: zh ? "web" : "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "看看用量" : "Check usage";
-    await started(app);
+    await appReady(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");

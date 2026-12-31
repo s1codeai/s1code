@@ -1,5 +1,5 @@
 import { View, type JSX } from "nsh";
-import { FailureMark, failureSlot, pressing } from "./failure";
+import { ControlMark, failureSlot, pressing } from "./failure";
 import { Icon } from "./Icon";
 import { ChoiceItem, fitMenuToTrigger, Menu, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
@@ -26,6 +26,7 @@ export type SelectProps<V extends string = string> = {
   mixed?: string;
   fill?: boolean;
   disabled?: boolean;
+  busy?: boolean;
   testID?: string;
   onChange: (value: V) => void;
 };
@@ -63,7 +64,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
   const failure = failureSlot();
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
-    <FailureMark slot={failure} testID={props.testID ? `${props.testID}-failed` : undefined} />
+    <ControlMark slot={failure} busy={props.busy} testID={props.testID} />
     <If when={!props.disabled} else={<SelectTrigger text={text()} texts={texts()} leading={current()?.leading} testID={props.testID} fill={props.fill} disabled />}>
       <Menu
         label={props.label}

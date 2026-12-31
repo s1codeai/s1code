@@ -14,8 +14,8 @@ type Target = { thread: ThreadView; issue: ThreadIssueView };
 export const issueReadKey = (props: Target) => JSON.stringify([props.thread.envId, props.thread.threadId, props.issue.url]);
 
 export function useIssueDetail(props: Target) {
-  const query = computed(() => isOnline(props.thread.envId) ? issueReadKey(props) : null);
-  return useIssueRead(query, (key) => loadIssue(props.thread, props.issue, key));
+  const query = computed(() => issueReadKey(props));
+  return useIssueRead(query, () => isOnline(props.thread.envId), (key) => loadIssue(props.thread, props.issue, key));
 }
 
 export function IssuePanel(props: Target) {

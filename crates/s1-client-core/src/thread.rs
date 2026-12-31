@@ -10,11 +10,14 @@ use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::message::substantial;
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
-use s1_protocol::ops::{HistoryWindow, ThreadSubscription, TurnSummary};
+use s1_protocol::ops::{
+    HistoryWindow, QueueAction, QueueUpdateParams, ThreadSubscription, TurnSummary,
+};
 
 use crate::change::{ItemDelta, advance, merge_unique};
 use crate::git_progress::GitActionProgressState;
 use crate::outbox::{Claimed, Outbox};
+use crate::queue::{Queue, client_msg_id, sent_message};
 use crate::thread_cache::{self, CachedThread};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +183,13 @@ impl ThreadChange {
         }
     }
 
+    fn turns_from(index: usize) -> Self {
+        Self {
+            turns_from: Some(index),
+            ..Self::default()
+        }
+    }
+
     fn item(id: &ItemId, added: bool) -> Self {
         Self {
             list_changed: added,
@@ -195,22 +205,19 @@ pub struct ThreadState {
     pub thread_id: Option<ThreadId>,
     pub last_seq: u64,
     pub has_more_before: bool,
+    read: bool,
+    behind: bool,
     order: Vec<ItemId>,
     hidden: usize,
     windowed: bool,
     lead: bool,
-    queued: Vec<Item>,
+    queue: Queue,
     items: HashMap<ItemId, Arc<Item>>,
     settling: HashMap<ItemId, Arc<Item>>,
     turns: Vec<TurnState>,
+    stopping: Option<(TurnId, Timestamp)>,
     permissions: Vec<PendingPermission>,
     git_progress: VecDeque<GitActionProgressState>,
-}
-
-#[derive(Debug)]
-pub struct WithdrawnMessage {
-    index: usize,
-    item: Item,
 }
 
 impl ThreadState {
@@ -221,23 +228,72 @@ impl ThreadState {
         }
     }
 
-    pub fn queued_messages(&self) -> &[Item] {
-        &self.queued
+    pub fn is_read(&self) -> bool {
+        self.read
     }
 
-    pub fn withdraw_queued(&mut self, id: &ItemId) -> Option<WithdrawnMessage> {
-        let index = self.queued.iter().position(|item| &item.item_id == id)?;
-        let item = self.queued.remove(index);
-        Some(WithdrawnMessage { index, item })
+    pub(crate) fn leave(&mut self) {
+        self.behind = true;
     }
 
-    pub fn return_queued(&mut self, WithdrawnMessage { index, item }: WithdrawnMessage) -> bool {
-        let id = &item.item_id;
-        if self.items.contains_key(id) || self.queued.iter().any(|known| &known.item_id == id) {
-            return false;
+    pub fn queued_messages(&self) -> Vec<Item> {
+        self.queue.shown()
+    }
+
+    pub(crate) fn begin_queue_change(
+        &mut self,
+        update: &QueueUpdateParams,
+        at: Timestamp,
+    ) -> Option<(u64, ThreadChange)> {
+        let ticket = self.queue.begin(update)?;
+        let mut change = ThreadChange {
+            queue_changed: true,
+            ..ThreadChange::default()
+        };
+        if matches!(update.action, QueueAction::Send | QueueAction::Steer)
+            && let Some(message) = self
+                .queue
+                .message(&update.item_id)
+                .and_then(|item| sent_message(&update.thread_id, item))
+        {
+            change.merge(self.outbox.initial(message, at));
         }
-        self.queued.insert(index.min(self.queued.len()), item);
-        true
+        Some((ticket, change))
+    }
+
+    pub(crate) fn finish_queue_change(
+        &mut self,
+        ticket: u64,
+        accepted: bool,
+    ) -> Option<ThreadChange> {
+        let refused = self.queue.finish(ticket, accepted)?;
+        let mut change = ThreadChange {
+            queue_changed: true,
+            ..ThreadChange::default()
+        };
+        let message = self.queue.message(&refused).and_then(client_msg_id);
+        if let Some(withdrawn) = message.and_then(|key| self.outbox.take_back(key)) {
+            change.merge(withdrawn);
+        }
+        Some(change)
+    }
+
+    pub(crate) fn begin_stop(&mut self, at: Timestamp) -> Option<(TurnId, ThreadChange)> {
+        let index = self.running_index().filter(|_| !self.behind)?;
+        let turn = &mut self.turns[index];
+        turn.ended_at = Some(at.max(turn.started_at));
+        turn.stop_reason = Some(StopReason::Cancelled);
+        self.stopping = Some((turn.turn_id.clone(), at));
+        Some((turn.turn_id.clone(), ThreadChange::turns_from(index)))
+    }
+
+    pub(crate) fn undo_stop(&mut self, turn_id: &TurnId) -> Option<ThreadChange> {
+        self.stopping.take_if(|(stopping, _)| stopping == turn_id)?;
+        let index = self.turns.iter().rposition(|t| &t.turn_id == turn_id)?;
+        let turn = &mut self.turns[index];
+        turn.ended_at = None;
+        turn.stop_reason = None;
+        Some(ThreadChange::turns_from(index))
     }
 
     fn is_queued(&self, item: &Item) -> bool {
@@ -359,9 +415,10 @@ impl ThreadState {
     pub fn cached(&self) -> Option<CachedThread> {
         let thread_id = self.thread_id.clone()?;
         let busy = self.running_turn().is_some()
+            || self.stopping.is_some()
             || !self.settling.is_empty()
             || !self.permissions.is_empty()
-            || !self.queued.is_empty()
+            || !self.queue.is_empty()
             || self.git_progress.iter().any(|action| action.running);
         if busy || self.last_seq == 0 || self.order.is_empty() {
             return None;
@@ -376,12 +433,16 @@ impl ThreadState {
         })
     }
 
+    fn running_index(&self) -> Option<usize> {
+        self.turns.iter().rposition(|t| t.ended_at.is_none())
+    }
+
     pub fn running_turn(&self) -> Option<&TurnState> {
-        self.turns.iter().rev().find(|t| t.ended_at.is_none())
+        self.running_index().map(|index| &self.turns[index])
     }
 
     pub fn settled_status(&self) -> Option<ThreadStatus> {
-        if self.running_turn().is_some() {
+        if self.behind || self.running_turn().is_some() {
             return None;
         }
         let last = self.turns.last()?;
@@ -389,6 +450,8 @@ impl ThreadState {
     }
 
     pub fn apply_subscription(&mut self, subscription: ThreadSubscription) -> ThreadChange {
+        self.read = true;
+        self.behind = false;
         match subscription {
             ThreadSubscription::Catchup { from_seq } => {
                 self.last_seq = self.last_seq.min(from_seq);
@@ -410,7 +473,7 @@ impl ThreadState {
                 self.outbox.drop_landed();
                 let (queued, items): (Vec<_>, Vec<_>) =
                     items.into_iter().partition(|item| self.is_queued(item));
-                self.queued = queued;
+                self.queue.restore(queued);
                 if !(has_more && self.keep_before(&items, &turns)) {
                     self.hidden = 0;
                     self.windowed = false;
@@ -424,6 +487,13 @@ impl ThreadState {
                 self.items
                     .extend(items.into_iter().map(|i| (i.item_id.clone(), Arc::new(i))));
                 self.turns.extend(turns.into_iter().map(TurnState::from));
+                if let Some((turn_id, at)) = self.stopping.take()
+                    && self
+                        .running_turn()
+                        .is_some_and(|turn| turn.turn_id == turn_id)
+                {
+                    self.begin_stop(at);
+                }
                 self.last_seq = snapshot_seq;
                 self.git_progress.clear();
                 for event in git_action_progress {
@@ -619,6 +689,7 @@ impl ThreadState {
         at: Timestamp,
         usage: &Usage,
     ) -> ThreadChange {
+        self.stopping.take_if(|(stopping, _)| stopping == turn_id);
         let position = self.turns.iter().rposition(|t| &t.turn_id == turn_id);
         if let Some(turn) = position.and_then(|i| self.turns.get_mut(i)) {
             turn.ended_at = Some(at);
@@ -673,7 +744,7 @@ impl ThreadState {
     }
 
     fn remove_queued_message(&mut self, item_id: &ItemId) -> ThreadChange {
-        let queue_changed = self.dequeue(item_id);
+        let queue_changed = self.queue.remove(item_id);
         let removed = self.items.remove(item_id).is_some();
         if removed {
             if self.order[..self.hidden].contains(item_id) {
@@ -750,23 +821,18 @@ impl ThreadState {
         Some(ThreadChange::item(id, false))
     }
 
-    fn dequeue(&mut self, id: &ItemId) -> bool {
-        let len = self.queued.len();
-        self.queued.retain(|item| &item.item_id != id);
-        len != self.queued.len()
-    }
-
     fn upsert(&mut self, mut item: Item) -> ThreadChange {
+        let queued = self.is_queued(&item);
+        if queued && self.queue.is_leaving(&item.item_id) {
+            self.queue.put(item);
+            return ThreadChange::default();
+        }
         let echo = self.outbox.reconcile(&item);
         let replaced = echo.is_some();
         let (claimed, outbox_freed) =
             echo.map_or_else(Default::default, |echo| (echo.claimed, echo.freed));
-        if self.is_queued(&item) {
-            if let Some(current) = self.queued.iter_mut().find(|i| i.item_id == item.item_id) {
-                *current = item;
-            } else {
-                self.queued.push(item);
-            }
+        if queued {
+            self.queue.put(item);
             return ThreadChange {
                 list_changed: replaced,
                 edit: replaced.then_some(TimelineEdit::Outbox),
@@ -777,7 +843,7 @@ impl ThreadState {
             };
         }
         let queue_changed =
-            matches!(item.body, ItemBody::UserMsg { .. }) && self.dequeue(&item.item_id);
+            matches!(item.body, ItemBody::UserMsg { .. }) && self.queue.remove(&item.item_id);
         let id = item.item_id.clone();
         let known = self.items.get(&id).map(|known| known.ordinal);
         if let Some(ordinal) = known {
@@ -900,6 +966,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_chat_counts_as_read_once_its_timeline_is_answered_even_when_it_is_empty() {
+        let mut state = ThreadState::new(ThreadId::new());
+        assert!(!state.is_read());
+        let change = state.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 0,
+            items: Vec::new(),
+            turns: Vec::new(),
+            has_more: false,
+            git_action_progress: Vec::new(),
+        });
+        assert!(state.is_read());
+        assert!(change.list_changed);
+    }
+
+    #[test]
     fn git_progress_restores_from_snapshot_and_folds_live_hook_results() {
         use s1_protocol::git_action::{
             GitActionProgressEvent, GitActionProgressKind, GitActionProgressStream,
@@ -972,9 +1053,8 @@ mod tests {
         assert!(!hook.running);
     }
 
-    #[test]
-    fn a_withdrawn_queued_message_returns_to_its_place_unless_the_host_moved_it_on() {
-        let pending = |text: &str| Item {
+    fn waiting(text: &str) -> Item {
+        Item {
             item_id: ItemId::from_raw(text),
             turn_id: TurnId::from_raw(text),
             status: ItemStatus::Pending,
@@ -992,30 +1072,217 @@ mod tests {
             ordinal: None,
             phase: None,
             omits_steps: false,
-        };
-        let messages = [pending("a"), pending("b"), pending("c")];
+        }
+    }
+
+    fn queue_of(messages: &[Item]) -> ThreadState {
         let mut thread = ThreadState::new(ThreadId::from_raw("chat"));
+        for item in messages {
+            thread.upsert(item.clone());
+        }
+        thread
+    }
+
+    fn update(item: &Item, action: QueueAction, text: Option<&str>) -> QueueUpdateParams {
+        QueueUpdateParams {
+            thread_id: ThreadId::from_raw("chat"),
+            item_id: item.item_id.clone(),
+            action,
+            text: text.map(str::to_owned),
+            target: None,
+        }
+    }
+
+    #[test]
+    fn a_queued_message_leaves_at_once_and_a_refusal_returns_it_to_its_place() {
+        let messages = [waiting("a"), waiting("b"), waiting("c")];
+        let rest = [messages[0].clone(), messages[2].clone()];
+        for (action, sent) in [
+            (QueueAction::Remove, false),
+            (QueueAction::Send, true),
+            (QueueAction::Steer, true),
+        ] {
+            let mut thread = queue_of(&messages);
+            let (ticket, change) = thread
+                .begin_queue_change(&update(&messages[1], action, None), 5)
+                .unwrap();
+            assert!(change.queue_changed);
+            assert_eq!(change.edit.is_some(), sent);
+            assert_eq!(thread.queued_messages(), rest);
+            assert_eq!(thread.outbox.ids().count(), usize::from(sent));
+
+            thread.upsert(messages[1].clone());
+            assert_eq!(thread.queued_messages(), rest);
+            assert_eq!(thread.outbox.ids().count(), usize::from(sent));
+
+            assert!(thread.finish_queue_change(ticket, false).is_some());
+            assert_eq!(thread.queued_messages(), messages);
+            assert_eq!(thread.outbox.ids().count(), 0);
+            assert!(thread.finish_queue_change(ticket, false).is_none());
+        }
+    }
+
+    #[test]
+    fn a_sent_queued_message_is_shown_once_while_and_after_it_lands() {
+        let messages = [waiting("a"), waiting("b")];
+        for reply_first in [true, false] {
+            let mut thread = queue_of(&messages);
+            let (ticket, _) = thread
+                .begin_queue_change(&update(&messages[0], QueueAction::Send, None), 5)
+                .unwrap();
+            if reply_first {
+                assert!(thread.finish_queue_change(ticket, true).is_none());
+                assert_eq!(thread.queued_messages(), messages[1..]);
+                assert_eq!(thread.outbox.ids().count(), 1);
+            }
+            thread.upsert(Item {
+                status: ItemStatus::Completed,
+                ..messages[0].clone()
+            });
+            if !reply_first {
+                assert!(thread.finish_queue_change(ticket, true).is_none());
+            }
+            assert_eq!(thread.queued_messages(), messages[1..]);
+            assert_eq!(thread.outbox.ids().count(), 0);
+            assert_eq!(thread.item_ids(), [messages[0].item_id.clone()]);
+        }
+    }
+
+    #[test]
+    fn a_message_the_host_puts_back_into_the_queue_is_shown_there_again() {
+        let messages = [waiting("a"), waiting("b")];
+        let mut thread = queue_of(&messages);
+        let (ticket, _) = thread
+            .begin_queue_change(&update(&messages[0], QueueAction::Steer, None), 5)
+            .unwrap();
+        thread.finish_queue_change(ticket, true);
+        assert_eq!(thread.queued_messages(), messages[1..]);
+        assert!(thread.upsert(messages[0].clone()).queue_changed);
+        assert_eq!(thread.queued_messages(), messages);
+        assert_eq!(thread.outbox.ids().count(), 0);
+    }
+
+    #[test]
+    fn an_edited_queued_message_reads_new_at_once_and_a_refusal_brings_the_old_text_back() {
+        let messages = [waiting("a"), waiting("b")];
+        let said = |thread: &ThreadState| -> Vec<String> {
+            thread
+                .queued_messages()
+                .into_iter()
+                .map(|item| match item.body {
+                    ItemBody::UserMsg { text, .. } => text,
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        let edited = |text: &str| {
+            let mut item = messages[0].clone();
+            if let ItemBody::UserMsg { text: old, .. } = &mut item.body {
+                *old = text.into();
+            }
+            item
+        };
+        let mut thread = queue_of(&messages);
+        let edit = |text| update(&messages[0], QueueAction::Edit, Some(text));
+        let (first, _) = thread.begin_queue_change(&edit("one"), 5).unwrap();
+        let (second, _) = thread.begin_queue_change(&edit("two"), 6).unwrap();
+        assert_eq!(said(&thread), ["two", "b"]);
+        thread.finish_queue_change(second, false);
+        assert_eq!(said(&thread), ["one", "b"]);
+        assert!(thread.finish_queue_change(first, true).is_none());
+        assert_eq!(said(&thread), ["one", "b"]);
+        thread.upsert(edited("one"));
+        thread.upsert(edited("from another window"));
+        assert_eq!(said(&thread), ["from another window", "b"]);
+    }
+
+    #[test]
+    fn a_removed_message_returns_at_once_when_it_is_restored() {
+        let messages = [waiting("a"), waiting("b"), waiting("c")];
+        let mut thread = queue_of(&messages);
+        let (removal, _) = thread
+            .begin_queue_change(&update(&messages[1], QueueAction::Remove, None), 5)
+            .unwrap();
+        thread.remove_queued_message(&messages[1].item_id);
+        thread.finish_queue_change(removal, true);
+        assert_eq!(thread.queued_messages().len(), 2);
+
+        let restore = update(&messages[1], QueueAction::Restore, None);
+        let (refused, _) = thread.begin_queue_change(&restore, 6).unwrap();
+        assert_eq!(thread.queued_messages(), messages);
+        thread.finish_queue_change(refused, false);
+        assert_eq!(thread.queued_messages().len(), 2);
+
+        let (restored, _) = thread.begin_queue_change(&restore, 7).unwrap();
+        for item in [&messages[0], &messages[2]] {
+            thread.remove_queued_message(&item.item_id);
+        }
         for item in &messages {
             thread.upsert(item.clone());
         }
-        let second = &messages[1];
-        let withdrawn = thread.withdraw_queued(&second.item_id).unwrap();
-        assert!(thread.withdraw_queued(&second.item_id).is_none());
-        assert_eq!(
-            thread.queued_messages(),
-            [messages[0].clone(), messages[2].clone()]
-        );
-        assert!(thread.return_queued(withdrawn));
+        thread.finish_queue_change(restored, true);
         assert_eq!(thread.queued_messages(), messages);
-
-        let withdrawn = thread.withdraw_queued(&second.item_id).unwrap();
-        thread.upsert(Item {
-            status: ItemStatus::Completed,
-            ..second.clone()
-        });
-        assert!(!thread.return_queued(withdrawn));
+        thread.remove_queued_message(&messages[1].item_id);
         assert_eq!(thread.queued_messages().len(), 2);
     }
+
+    fn running(turn: &str) -> ThreadState {
+        let mut thread = ThreadState::new(ThreadId::from_raw("chat"));
+        thread.start_turn(TurnId::from_raw(turn), TurnTrigger::User, 10);
+        thread
+    }
+
+    #[test]
+    fn a_stopped_turn_ends_at_once_and_runs_on_when_the_stop_is_refused() {
+        let mut thread = running("one");
+        let (turn, change) = thread.begin_stop(4).unwrap();
+        assert_eq!(change.turns_from, Some(0));
+        assert_eq!(thread.settled_status(), Some(ThreadStatus::Cancelled));
+        assert_eq!(thread.turns()[0].ended_at, Some(10));
+        assert!(thread.cached().is_none());
+        assert!(thread.begin_stop(5).is_none());
+
+        assert!(thread.undo_stop(&turn).is_some());
+        assert_eq!(thread.running_turn().unwrap().turn_id, turn);
+        assert_eq!(thread.running_turn().unwrap().stop_reason, None);
+        assert!(thread.undo_stop(&turn).is_none());
+    }
+
+    #[test]
+    fn the_host_has_the_last_word_on_a_stopped_turn() {
+        let mut thread = running("one");
+        let (turn, _) = thread.begin_stop(20).unwrap();
+        thread.end_turn(&turn, StopReason::EndTurn, 25, &Usage::default());
+        assert_eq!(thread.settled_status(), Some(ThreadStatus::Completed));
+        assert_eq!(thread.turns()[0].ended_at, Some(25));
+        assert!(thread.undo_stop(&turn).is_none());
+
+        thread.start_turn(TurnId::from_raw("two"), TurnTrigger::User, 30);
+        assert_eq!(thread.running_turn().unwrap().turn_id.as_str(), "two");
+    }
+
+    #[test]
+    fn a_stop_on_its_way_survives_a_fresh_copy_of_the_chat() {
+        for (still_running, expected) in [
+            (true, Some(ThreadStatus::Cancelled)),
+            (false, Some(ThreadStatus::Completed)),
+        ] {
+            let mut thread = running("one");
+            thread.begin_stop(20).unwrap();
+            let mut turn = thread.turns()[0].summary();
+            turn.ended_at = (!still_running).then_some(15);
+            turn.stop_reason = (!still_running).then_some(StopReason::EndTurn);
+            thread.apply_subscription(ThreadSubscription::Snapshot {
+                snapshot_seq: 9,
+                items: vec![],
+                turns: vec![turn],
+                has_more: false,
+                git_action_progress: vec![],
+            });
+            assert_eq!(thread.settled_status(), expected);
+        }
+    }
+
     use s1_protocol::event::PermissionOutcome;
     use s1_protocol::ids::RequestId;
     use s1_protocol::item::ActionCode;

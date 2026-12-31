@@ -770,15 +770,7 @@ impl Node {
     }
 }
 
-pub(crate) fn timestamp(millis: i64) -> String {
-    time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000)
-        .ok()
-        .and_then(|date| {
-            date.format(&time::format_description::well_known::Rfc3339)
-                .ok()
-        })
-        .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned())
-}
+pub(crate) use s1_protocol::model::format_timestamp as timestamp;
 
 impl Forge {
     pub(crate) async fn branch_pull_request(

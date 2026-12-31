@@ -13,11 +13,13 @@ import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { RowEnd, SettingGroup, SettingRow } from "../../ui/Setting";
-import { busyStatus, errorStatus, warningStatus } from "../../ui/Status";
+import { errorStatus, warningStatus } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { SelectRow, settingText, Target } from "../settings/rows";
 import { type HostAccess, refreshed } from "./Access";
 import { accessLabels, addLinkedMachine, BatchDialog, LinkDialog, linkQuietly, peerAction, peerLevels, peerRow, peerStatus, problems } from "./LinkedMachines";
+import { useAim } from "./waySwitches";
 import { machineIcon } from "./map/machineLink";
 import { type PeerDirection, peerHealth, peerKey, type PeerLists } from "./map/peerLines";
 
@@ -31,6 +33,7 @@ const policies: Record<AgentPolicy, () => string> = {
   never: () => t("peer.policy.never"),
 };
 
+type Level = PeerAccess | typeof NONE;
 type Direction = { source: string; target: string; link?: PeerDirection["link"] };
 type Editing = { source: string; target: string; level?: PeerAccess };
 
@@ -64,28 +67,47 @@ function DirectionRow(props: {
   };
   const problem = signal<string | null>(null);
   const manageable = () => hasPermission(props.direction.source, "accessWrite") && props.directory.read(props.direction.source)?.supported === true;
-  const change = task(async (choice: PeerAccess | typeof NONE) => {
+  const aim = useAim<Level>(link);
+  const next = signal<Level | null>(null);
+  const refuse = (reason: string) => {
+    aim.miss();
+    problem.set(reason);
+  };
+  const change = task(async (choice: Level) => {
     const { source, target } = props.direction;
     const held = link();
     problem.set(null);
+    if (choice === NONE && !held) return;
+    aim.at(choice);
     if (choice === NONE) {
-      if (!held) return;
-      const result = await props.directory.remove(source, held).catch(() => null);
-      if (result && "error" in result && result.error) problem.set(failureText(result.error));
-      else if (!result) problem.set(t("peer.unknown"));
+      const result = held && await props.directory.remove(source, held).catch(() => null);
+      if (result && "error" in result && result.error) refuse(failureText(result.error));
+      else if (!result) refuse(t("peer.unknown"));
       return props.refresh();
     }
     const result = await linkQuietly(source, target, choice, !!held);
-    if (result === "ask") return props.edit({ source, target, level: choice });
-    if (result.error) problem.set(problems[result.error]());
+    if (result === "ask") {
+      aim.miss();
+      return props.edit({ source, target, level: choice });
+    }
+    if (result.error) refuse(problems[result.error]());
     props.refresh();
+  });
+  const settling = () => change.busy() || props.directory.loading();
+  const choose = (choice: Level) => {
+    if (settling()) next.set(choice);
+    else void change(choice);
+  };
+  watch(computed(() => settling() ? null : next()), (choice) => {
+    if (choice === null) return;
+    next.set(null);
+    if (choice !== (link()?.access ?? NONE)) void change(choice);
   });
   const removing = () => {
     const held = link();
     return held ? props.directory.removing(props.direction.source, held) : false;
   };
   const status = () => {
-    if (change.busy() || removing()) return busyStatus(t("peer.linking"));
     const failed = problem();
     if (failed) return errorStatus(failed);
     const held = link();
@@ -112,9 +134,9 @@ function DirectionRow(props: {
       </If>
       <If when={props.blocked && !link()} else={
         <Select testID={`peer-level-${props.direction.source}-${props.direction.target}`} label={uses(name(props.direction.source), props.direction.target, target())}
-          value={link()?.access ?? NONE} disabled={!manageable() || change.busy() || removing()}
+          value={next() ?? aim.value() ?? link()?.access ?? NONE} busy={change.busy() || removing()} disabled={!manageable()}
           options={[{ value: NONE, label: t("peer.notAllowed") }, ...peerLevels.map((level) => ({ value: level, label: accessLabels[level]() }))]}
-          onChange={(choice: PeerAccess | typeof NONE) => void change(choice)} />
+          onChange={choose} />
       }>
         <Txt size="small" tone="3">{t("peer.neverHint", { target: target() })}</Txt>
       </If>
@@ -184,9 +206,11 @@ export function AgentAccess(props: { env: EnvironmentView; access: HostAccess; d
     props.refresh();
   };
   const save = (policy: AgentPolicy) => refreshed(setAgentPolicy(envId(), policy));
-  const shown = () => data()?.supported && hasPermission(envId(), "accessRead")
-    && (environments().length > 1 || directions().some((direction) => direction.link) || visitors().length > 0);
-  watch(envId, () => { editing.set(null); notice.set(null); batch.set(false); });
+  const several = () => environments().length > 1;
+  const waiting = () => !data() && props.directory.loading() && several();
+  const shown = () => (data()?.supported || waiting()) && hasPermission(envId(), "accessRead")
+    && (several() || directions().some((direction) => direction.link) || visitors().length > 0);
+  watch(computed(envId), () => { editing.set(null); notice.set(null); batch.set(false); });
   return (
     <If when={shown()}>
       <Target entry={peerRow}>
@@ -206,6 +230,7 @@ export function AgentAccess(props: { env: EnvironmentView; access: HostAccess; d
                 options={(["ask", "allow", "never"] as const).map((value) => ({ value, label: policies[value]() }))} save={save} />
             )}
           </If>
+          <If when={waiting()}><SkeletonRows look="setting" count={2} label={peerRow.label()} testID="peer-loading" /></If>
           <Each of={directions()} key={(direction) => `${direction.source}>${direction.target}`}>
             {(direction) => <DirectionRow direction={direction()} directory={props.directory} refresh={props.refresh} edit={editing.set}
               blocked={direction().target === envId() && blocked()} />}

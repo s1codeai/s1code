@@ -11,7 +11,7 @@ import { control, corner } from "../../ui/control";
 import { failureSlot } from "../../ui/failure";
 import { Pressable } from "../../ui/Pressable";
 import { ResultContext } from "../../ui/Result";
-import { SkeletonBar } from "../../ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import { DownloadButton, downloadFile, fileGallery, openFile, typeSize } from "../thread/openFile";
 import { FileMenu } from "../workbench/FileItems";
 import { ImagePreview } from "../../ui/ImagePreview";
@@ -292,7 +292,7 @@ function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSub
   };
   let trigger: ViewRef | undefined;
   const open = () => {
-    if (asset.offline()) return;
+    if (asset.offline() && !shown()) return;
     if (failed()) {
       broken.set(undefined);
       asset.retry();
@@ -332,7 +332,7 @@ function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSub
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
         tooltip={<Tip label={file().name} detail={mark() ? detail() : undefined} />}>
         <If when={!mark()} else={card()}>
-          <If when={shown()} else={<SkeletonBar class="h-3 w-3/5" />}>
+          <If when={shown()} else={<Skeleton class="h-full w-full items-center justify-center"><SkeletonBar class="h-3 w-3/5" /></Skeleton>}>
             {(value) => <Each of={[value()]} key={(url) => url}>{(url) => content(url())}</Each>}
           </If>
         </If>

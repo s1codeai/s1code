@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
-import { started, wide } from "./LiveTestKit";
+import { appReady, wide } from "./LiveTestKit";
 
 const start = async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
-  await started(app);
+  await appReady(app);
   await app.press("id:nav-add-project");
   await app.waitFor("id:add-project-source");
   return app;

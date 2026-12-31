@@ -288,6 +288,14 @@ impl BrowserSettings {
 
     #[cfg(feature = "ids")]
     pub fn apply(&mut self, patch: BrowserPatch) -> Result<(), &'static str> {
+        self.change(patch, Some(ulid::Ulid::generate().to_string()))
+    }
+
+    pub(crate) fn change(
+        &mut self,
+        patch: BrowserPatch,
+        new_profile: Option<String>,
+    ) -> Result<(), &'static str> {
         let mut next = self.clone();
         match patch {
             BrowserPatch::AgentAccess { enabled } => next.agent_access = enabled,
@@ -303,7 +311,7 @@ impl BrowserSettings {
                 }
             },
             BrowserPatch::AddProfile { name } => next.profiles.push(Profile {
-                id: ulid::Ulid::generate().to_string(),
+                id: new_profile.ok_or("profile")?,
                 name: name.trim().into(),
             }),
             BrowserPatch::RenameProfile { id, name } => {

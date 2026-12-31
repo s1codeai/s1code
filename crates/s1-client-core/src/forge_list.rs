@@ -109,31 +109,37 @@ impl EnvironmentListings {
         }
     }
 
-    pub fn invalidate(&mut self) {
-        for listing in self.listings.values_mut() {
-            listing.revision = listing.revision.wrapping_add(1);
-            if let Some(page) = listing.page.take() {
-                listing.cached = Some(page);
-            }
+    pub fn recheck(&mut self, env: &str) {
+        if let Some(listing) = self.listings.get_mut(env) {
+            listing.invalidate();
         }
+    }
+
+    pub fn invalidate(&mut self) {
+        self.listings
+            .values_mut()
+            .for_each(ForgeListing::invalidate);
     }
 
     pub fn begin(
         &mut self,
-        environments: Vec<(String, ForgeListFilters)>,
+        environments: Vec<(String, ForgeListFilters, bool)>,
         more: bool,
     ) -> Vec<(String, ForgeListStep)> {
         self.listings
-            .retain(|env_id, _| environments.iter().any(|(wanted, _)| wanted == env_id));
+            .retain(|env_id, _| environments.iter().any(|(wanted, _, _)| wanted == env_id));
         environments
             .into_iter()
-            .map(|(env_id, filters)| {
+            .filter_map(|(env_id, filters, online)| {
                 let listing = self.listings.entry(env_id.clone()).or_default();
-                let step = match listing.settled(&filters).filter(|_| more) {
-                    Some(page) => ForgeListStep::Settled(page),
-                    None => ForgeListStep::Read(Box::new(listing.begin(filters, more))),
+                let step = if !online {
+                    ForgeListStep::Settled(listing.last(&filters)?)
+                } else if let Some(page) = listing.settled(&filters).filter(|_| more) {
+                    ForgeListStep::Settled(page)
+                } else {
+                    ForgeListStep::Read(Box::new(listing.begin(filters, more)))
                 };
-                (env_id, step)
+                Some((env_id, step))
             })
             .collect()
     }
@@ -152,6 +158,24 @@ impl EnvironmentListings {
 }
 
 impl ForgeListing {
+    fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        if let Some(page) = self.page.take() {
+            self.cached = Some(page);
+        }
+    }
+
+    fn last(&self, filters: &ForgeListFilters) -> Option<ForgeListPage> {
+        if self.filters.as_ref() != Some(filters) {
+            return None;
+        }
+        let page = self.page.as_ref().or(self.cached.as_ref())?;
+        Some(ForgeListPage {
+            next_cursors: BTreeMap::new(),
+            ..page.clone()
+        })
+    }
+
     fn settled(&self, filters: &ForgeListFilters) -> Option<ForgeListPage> {
         if self.filters.as_ref() != Some(filters) {
             return None;
@@ -846,8 +870,8 @@ mod tests {
         let mut listings = EnvironmentListings::default();
         let wanted = || {
             vec![
-                ("local".to_owned(), filters("")),
-                ("machine-b".to_owned(), filters("")),
+                ("local".to_owned(), filters(""), true),
+                ("machine-b".to_owned(), filters(""), true),
             ]
         };
         for (env_id, step) in listings.begin(wanted(), false) {
@@ -877,8 +901,42 @@ mod tests {
             panic!("a reconnected machine must not reuse an old cursor");
         };
         assert!(reconnected.input.cursors.is_none());
-        let dropped = listings.begin(vec![("local".to_owned(), filters(""))], true);
+        let dropped = listings.begin(vec![("local".to_owned(), filters(""), true)], true);
         assert_eq!(dropped.len(), 1);
+    }
+
+    #[test]
+    fn a_machine_that_is_away_keeps_its_rows_until_it_answers_again() {
+        let mut lists = EnvironmentListings::default();
+        let mut start = |query: &str, online| {
+            lists
+                .begin(vec![("env".into(), filters(query), online)], false)
+                .pop()
+                .map(|(_, step)| step)
+        };
+        let Some(ForgeListStep::Read(read)) = start("", true) else {
+            panic!("a first page is always read");
+        };
+        assert!(start("", false).is_none());
+        lists.finish("env", *read, page(vec![issue("here", 1, "now")], true));
+        for reconnected in [false, true] {
+            if reconnected {
+                lists.recheck("env");
+            }
+            let mut steps = lists.begin(vec![("env".into(), filters(""), false)], false);
+            let Some((_, ForgeListStep::Settled(kept))) = steps.pop() else {
+                panic!("nothing is asked of a machine that is away");
+            };
+            assert_eq!(kept.entries, [issue("here", 1, "now")]);
+            assert!(kept.next_cursors.is_empty());
+        }
+        let other = lists.begin(vec![("env".into(), filters("other"), false)], false);
+        assert!(other.is_empty());
+        let mut again = lists.begin(vec![("env".into(), filters(""), true)], true);
+        let Some((_, ForgeListStep::Read(read))) = again.pop() else {
+            panic!("a reconnected machine is asked again");
+        };
+        assert!(read.input.cursors.is_none());
     }
 
     #[test]
@@ -886,7 +944,7 @@ mod tests {
         let mut lists = EnvironmentListings::default();
         let start = |lists: &mut EnvironmentListings, more| {
             let (_, step) = lists
-                .begin(vec![("env".into(), filters(""))], more)
+                .begin(vec![("env".into(), filters(""), true)], more)
                 .pop()
                 .unwrap();
             let ForgeListStep::Read(read) = step else {

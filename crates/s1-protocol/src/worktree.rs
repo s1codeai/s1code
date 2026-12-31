@@ -155,6 +155,24 @@ impl WorktreeCleanupRules {
         }
     }
 
+    pub fn check(&self) -> Result<(), &'static str> {
+        for (field, value, range) in [
+            ("worktree_after_days", self.worktree_after_days, 1..=3650),
+            (
+                "worktree_done_after_days",
+                self.worktree_done_after_days,
+                0..=3650,
+            ),
+            ("cache_after_days", self.cache_after_days, 1..=3650),
+            ("storage_budget_gb", self.storage_budget_gb, 1..=1_000_000),
+        ] {
+            if value.is_some_and(|value| !range.contains(&value)) {
+                return Err(field);
+            }
+        }
+        Ok(())
+    }
+
     pub fn automatic(&self) -> bool {
         self.auto && self.enabled()
     }

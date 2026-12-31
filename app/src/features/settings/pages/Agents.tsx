@@ -4,7 +4,7 @@ import { tn } from "../../../i18n/format";
 import { pending } from "../../../lib/timers";
 import { settingsSubpage } from "../../../shared/dialogs";
 import { persist } from "../../../shared/feedback";
-import { agentOf, agentsIn, hasPermission, settingsIn } from "../../../store/session";
+import { agentOf, agentsIn, hasPermission, settingsIn, unanswered } from "../../../store/session";
 import { refreshAgents, saveMaintenance, saveProvider } from "../../../store/settings";
 import type { AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
@@ -29,6 +29,7 @@ import { supportsLogin } from "../providers/Login";
 import { InstallButton } from "../providers/Setup";
 import { LinkRow, SelectRow, settingText, SwitchRow } from "../rows";
 import { ControlRow } from "../../../ui/ControlRow";
+import { SkeletonRows } from "../../../ui/Skeleton";
 import { settingsMachineChoice, SettingsScope } from "../SettingsScope";
 
 const rows = {
@@ -132,6 +133,9 @@ function AgentList() {
         }
       />
       <View class="gap-2.5 pt-5">
+        <If when={!groups().length && unanswered(env())}>
+          <SettingCard><SkeletonRows look="setting" count={4} label={t("settings.page.agents")} testID="agents-loading" /></SettingCard>
+        </If>
         <Each of={groups()} key={(group) => group.key}>
           {(group) => <AgentCard group={group()} now={now()} />}
         </Each>

@@ -1,4 +1,4 @@
-import { computed } from "nsh";
+import { computed, type Resource } from "nsh";
 import { browseForge, recentForgeList, refreshForge } from "../../store/forge";
 import { environments, projectKey, workspaces } from "../../store/session";
 import type { ForgeListKind, ForgeListOptions, ForgeListView } from "../../store/types";
@@ -31,36 +31,44 @@ class ListRefreshError extends Error {
 
 const failedPage = (page: ForgeListView) => Boolean(page.error || page.failures.length);
 
-type Loaded = { key: string; page: ForgeListView; continuationFailed: boolean };
+type Loaded = { scope: string; page: ForgeListView; continuationFailed: boolean };
 
 export function useForgeList(kind: ForgeListKind, options: () => ForgeListOptions | null) {
-  const request = computed(() => {
+  const scope = computed(() => {
     const value = options();
-    return value && anyOnline() ? JSON.stringify([value, onlineIds(),
-      workspaces().map((project) => [projectKey(project), project.workspaceRoot, project.name, project.cloneStatus?.phase])]) : null;
+    return value && JSON.stringify(value);
   });
+  const request = computed(() => scope() && anyOnline() ? JSON.stringify([scope(), onlineIds(),
+    workspaces().map((project) => [projectKey(project), project.workspaceRoot, project.name, project.cloneStatus?.phase])]) : null);
   const generation = latest();
   let invalidating = false;
   const snapshot = computed(() => {
     const key = request();
     return key ? recentForgeList(kind, key) : null;
   });
+  let read: Resource<Loaded> | undefined;
+  const held = () => {
+    const current = read?.();
+    return current && current.scope === scope() ? current.page : snapshot()?.value;
+  };
   const result = progressiveResource<Loaded>(request, async (key, info, show) => {
     generation();
+    const before = held();
     const wanted = options();
     if (!wanted) throw new Error("Missing list options");
+    const shown = JSON.stringify(wanted);
     const { pages } = pagesOf(wanted);
     const manual = invalidating;
     invalidating = false;
     const saved = snapshot();
-    if (saved?.fresh && !info.refetching && !manual) return { key, page: saved.value, continuationFailed: false };
+    if (saved?.fresh && !info.refetching && !manual) return { scope: shown, page: saved.value, continuationFailed: false };
     const progress = (page: ForgeListView) => {
-      if (!saved && !info.refetching) show({ key, page, continuationFailed: false });
+      if (!before && !info.refetching) show({ scope: shown, page, continuationFailed: false });
     };
     let page = await (manual ? refreshForge(wanted, key) : browseForge(wanted, key, false, progress));
     const transient = page.failures.every(({ reason }) => reason === "rateLimited" || reason === "unreachable")
       && (!page.error || page.error === "disconnected" || page.error === "remoteTimeout");
-    if ((info.refetching || saved) && !page.rows.length && transient && failedPage(page)) throw new ListRefreshError(page);
+    if ((info.refetching || before) && !page.rows.length && transient && failedPage(page)) throw new ListRefreshError(page);
     let continuationFailed = false;
     for (let index = 1; index < pages && page.hasMore && !info.signal.aborted; index++) {
       const next = await browseForge(wanted, key, true);
@@ -70,11 +78,11 @@ export function useForgeList(kind: ForgeListKind, options: () => ForgeListOption
         break;
       }
     }
-    return { key, page, continuationFailed };
+    return { scope: shown, page, continuationFailed };
   });
+  read = result;
   const data = (): ForgeListView | null => {
-    const current = result();
-    const page = current && current.key === request() ? current.page : snapshot()?.value;
+    const page = held();
     if (!page) return null;
     const failure = result.error();
     if (failure instanceof ListRefreshError) {
@@ -88,11 +96,12 @@ export function useForgeList(kind: ForgeListKind, options: () => ForgeListOption
     const previous = data();
     if (!key || !wanted || !previous?.hasMore || result.loading()) return;
     const current = generation();
+    const shown = JSON.stringify(wanted);
     const value = await browseForge(wanted, key, true);
     if (key !== request() || !current()) return;
     const continuationFailed = failedPage(value);
     if (!continuationFailed) pagesOf(wanted).pages++;
-    result.mutate({ key, page: value.error ? { ...previous, error: value.error } : value, continuationFailed });
+    result.mutate({ scope: shown, page: value.error ? { ...previous, error: value.error } : value, continuationFailed });
   });
   const enabled = () => request() !== null;
   const refresh = () => { if (enabled()) result.refetch(); };

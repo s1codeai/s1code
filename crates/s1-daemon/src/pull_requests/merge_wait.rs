@@ -8,12 +8,13 @@ use s1_protocol::pull_request::panel::{
 };
 use s1_protocol::pull_request::{
     PullRequestMergeStop, PullRequestMergeWait, PullRequestState, ThreadPullRequestKey,
-    ThreadPullRequestLinkSource, ThreadPullRequestSnapshot, visible_pull_requests,
+    ThreadPullRequestLinkSource, ThreadPullRequestSnapshot, upsert_pull_request,
+    visible_pull_requests,
 };
 use s1_protocol::{ProjectId, RpcError, ThreadId};
 
+use super::store_snapshot;
 use super::sweep::{Cooldowns, Failed, Poller, Sweep, folded};
-use super::{persist_link, store_snapshot};
 use crate::engine::Engine;
 use crate::forge::{Error, pull_requests::Repository};
 use crate::store::StoreResult;
@@ -225,7 +226,7 @@ impl Engine {
                 let link = visible_pull_requests(thread)
                     .into_iter()
                     .find(|link| link.identity.key.matches(key))?;
-                let link = persist_link(thread, link);
+                let link = upsert_pull_request(thread, link);
                 link.merge_wait = wait;
                 let snapshot = link.snapshot.as_ref();
                 Some(PullRequestPanelActionResult {

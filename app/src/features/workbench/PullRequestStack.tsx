@@ -1,6 +1,7 @@
-import { computed, resource, signal, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
+import { nothingSaved, snapshotResource } from "../../lib/snapshot";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { allThreads, isOnline } from "../../store/session";
@@ -17,11 +18,11 @@ import { prState } from "../thread/PullRequests";
 import { LinkRow, PullRequestRest, pullRequestLook, type PullRequestMarks } from "./LinkRow";
 
 export function usePullRequestStack(props: { thread: ThreadView; pr: PullRequestView }) {
-  const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([
-    props.thread.envId, props.thread.threadId, props.pr.url, props.pr.state, props.pr.isDraft,
-    props.thread.pullRequests.map((link) => [link.url, link.state, link.isDraft]),
-  ]) : null);
-  return resource(source, () => loadPullRequestStack(props.thread, props.pr));
+  const scope = computed(() => JSON.stringify([props.thread.envId, props.thread.threadId, props.pr.url]));
+  const source = computed(() => JSON.stringify([
+    scope(), props.pr.state, props.pr.isDraft, props.thread.pullRequests.map((link) => [link.url, link.state, link.isDraft]),
+  ]));
+  return snapshotResource(source, nothingSaved, () => loadPullRequestStack(props.thread, props.pr), { scope, online: () => isOnline(props.thread.envId) });
 }
 
 export function stackPin(stack: PullRequestPanelStackView | null | undefined, number: number, action: "merge" | "rebase"): StackPinView | undefined {

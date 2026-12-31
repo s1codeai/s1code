@@ -59,3 +59,17 @@ test("states that will not recover by themselves are interruptions at once", () 
   expect(time.waits()).toEqual([]);
   expect(recovery.interrupted("gone", undefined)).toBe(true);
 });
+
+test("a machine counts as unanswered until its first try ends or it was online once", () => {
+  const time = clock();
+  const recovery = recoveryTracker(time.after);
+  recovery.track("mac", "connecting");
+  expect(recovery.unanswered("mac", "connecting", false)).toBe(true);
+  time.elapse();
+  expect(recovery.unanswered("mac", "connecting", false)).toBe(true);
+  expect(recovery.unanswered("mac", "connecting", true)).toBe(false);
+  expect(recovery.unanswered("mac", "blocked", false)).toBe(false);
+  recovery.track("mac", "online");
+  recovery.track("mac", "reconnecting");
+  expect(recovery.unanswered("mac", "reconnecting", false)).toBe(false);
+});

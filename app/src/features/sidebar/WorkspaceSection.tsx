@@ -3,25 +3,7 @@ import { t } from "nsh/i18n";
 import { groupBy, toggled } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
 import {
-  allThreads,
-  allThreadsOf,
-  isScratchThread,
-  defaultEnvId,
-  NO_WORKSPACE,
-  scratchProjectIn,
-  scratchProjects,
-  source,
-  workspaces,
-  environmentOf,
-  hasPermission,
-  isLive,
-  isOnline,
-  LOCAL,
-  parentOf,
-  projectGroups,
-  projectGroup,
-  projectKey,
-  threadKey,
+  allThreads, allThreadsOf, defaultEnvId, environmentOf, hasPermission, isLive, isOnline, isScratchThread, LOCAL, NO_WORKSPACE, parentOf, projectGroup, projectGroups, projectKey, scratchProjectIn, scratchProjects, source, threadKey, unanswered, workspaces,
 } from "../../store/session";
 import { groupMachines, machineName, shortPath } from "../../shared/names";
 import { currentThread, preferredGroupProject } from "../../store/selection";
@@ -40,6 +22,7 @@ import { HintText, HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { glide, rowMotion, Spinner } from "../../ui/motion";
+import { SkeletonRows } from "../../ui/Skeleton";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { openAddProject } from "../newthread/actions";
 import { listedDrafts } from "../newthread/drafts";
@@ -459,7 +442,11 @@ export function WorkspaceSection() {
         }
       />
       <SectionBody open={sectionOpen()} count={workspaceRows()}>
-        <If when={workspaces().length > 0} else={<EmptyRow label={t("sidebar.noWorkspaces")} testID="workspaces-empty" />}>
+        <If when={workspaces().length > 0} else={
+          <If when={unanswered()} else={<EmptyRow label={t("sidebar.noWorkspaces")} testID="workspaces-empty" />}>
+            <SkeletonRows look="menu" count={3} label={t("sidebar.workspaces")} testID="workspaces-loading" />
+          </If>
+        }>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
             <View ref={groupsFlow} class="gap-0.5">
               <VirtualRows each={projectGroups()} keyExtractor={(group) => group.key} estimatedItemSize={isNarrow() ? 100 : 68} contentClass="gap-0.5">
