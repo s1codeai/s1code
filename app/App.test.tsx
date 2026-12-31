@@ -928,6 +928,7 @@ test("a subagent approval sits under its row with deny beside it and view behind
   await app.type("id:new-input", "Coordinate the crew");
   await app.press("id:new-send");
   await app.waitFor("id:tools-next >> text:Allow once", { timeout: 15000 });
+  await app.waitFor("id:tools-panel >> text:Needs reply", { timeout: 15000 });
   expect(app.shows("id:tools-git-action-primary")).toBe(false);
   expect(app.shows("id:tools-next-crew-deny")).toBe(true);
   await app.rightClick("id:tools-next-crew-allow");
