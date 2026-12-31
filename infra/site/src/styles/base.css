@@ -160,15 +160,15 @@ input:focus-visible {
 }
 .wm {
   display: inline-flex;
-  align-items: flex-end;
-  gap: 3px;
+  align-items: baseline;
+  gap: 0.154em;
   font: 600 18px/22px var(--ui);
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
 }
 .wm svg {
-  height: 16px;
-  width: 16px;
-  margin-bottom: 3px;
+  height: 0.846em;
+  width: 0.846em;
+  translate: 0 0.038em;
   fill: currentColor;
 }
 .btn {
