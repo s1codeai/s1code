@@ -1302,10 +1302,6 @@ new.addProject:
   en: "Add workspace"
   zh-CN: "添加工作区"
 
-new.addProjectOn:
-  en: "Add a workspace on %{name}"
-  zh-CN: "在 %{name} 上添加工作区"
-
 addProject.title:
   en: "New workspace"
   zh-CN: "新建工作区"

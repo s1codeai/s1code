@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { observePeer, startPeer } from "./daemon";
-import { addWithLink, closeAddMachine, openLinkWay } from "./pairing";
+import { addWithLink, closeAddMachine, openLinkWay, openMachines } from "./pairing";
 
 const alpha = "/work/alpha";
 const beta = "/work/beta";
+const linkedMachine = /^env-map-node-[0-9a-f]{8}-/;
 
 function project(path: string) {
   return { project_id: path === alpha ? "proj_alpha" : "proj_beta", name: path.split("/").at(-1), workspace_root: path, created_at: 1, updated_at: 1 };
@@ -86,12 +87,22 @@ test("the first page keeps the machine form one click away and leaves without br
   await expect(page.getByTestId("welcome-skip")).toBeVisible();
   await skipFirstRun(page);
   await page.reload();
-  await expect(page.getByTestId("empty-add-project")).toBeVisible();
+  await expect(page.getByTestId("workspaces-empty")).toBeVisible();
   await expect(page.getByTestId("welcome-layer")).toHaveCount(0);
-  await page.getByTestId("empty-add-machine").click();
+  await openMachines(page);
+  await page.getByTestId("machines-add").click();
   await expect(await openLinkWay(page)).toBeFocused();
   await closeAddMachine(page);
   expect(fixture.created).toEqual([]);
+});
+
+test("without workspaces the sidebar shows one line, level with the text of its heading", async ({ page }) => {
+  await history(page, true);
+  await page.goto("/");
+  await skipFirstRun(page);
+  const left = async (row: string, text: string) => (await page.getByTestId(row).getByText(text, { exact: true }).boundingBox())!.x;
+  await expect(page.getByTestId("nav-add-project")).toBeVisible();
+  await expect.poll(async () => await left("workspaces-empty", "No workspaces yet") - await left("workspaces-toggle", "Workspaces")).toBe(0);
 });
 
 test("adding a project on the computer that just joined ends the first run", async ({ page }) => {
@@ -137,7 +148,8 @@ test("losing the inviter after pairing still finishes in a browser that only con
     await expect(id("add-machine-error")).toHaveCount(0);
     await closeAddMachine(page);
     await skipFirstRun(page);
-    await expect(page.getByTestId(/^empty-machine-/)).toBeVisible();
+    await openMachines(page);
+    await expect(page.getByTestId(linkedMachine)).toBeVisible();
   } finally {
     owner.close();
     await peer.stop();
@@ -195,21 +207,14 @@ test("a fresh browser can accept an invitation without offering its host for ret
     await skipFirstRun(page);
     expect((await answer).address).toBeNull();
     expect(fixture.created).toEqual([]);
-    const machine = page.getByTestId(/^empty-machine-/);
-    await expect(machine).toContainText("Desktop in studio");
-    await expect(machine).toContainText("Online");
-    const add = page.getByTestId(/^empty-remote-project-/);
-    await add.click();
-    await expect(id("add-project-machine")).toContainText("Desktop in studio");
-    await id("add-project").getByTestId("dialog-close").click();
-    await expect(id("add-project")).toHaveCount(0);
     await expect(id("settings")).toHaveCount(0);
     await page.reload();
     await expect(id("nav-settings")).toBeVisible();
     await expect(id("welcome-layer")).toHaveCount(0);
-    await expect(machine).toContainText("Online");
-    await machine.click();
+    await openMachines(page);
+    await page.getByTestId(linkedMachine).click();
     await expect(id("env-map-details")).toContainText("Desktop in studio");
+    await expect(id("env-map-details")).toContainText("Connected");
     await id("machine-add-project").click();
     await expect(id("add-project-machine")).toContainText("Desktop in studio");
   } finally {
@@ -230,11 +235,7 @@ test("a read-only computer stays visible without offering to create projects the
     await expect(id("add-machine-next")).toHaveCount(0);
     await closeAddMachine(page);
     await skipFirstRun(page);
-    const machine = page.getByTestId(/^empty-machine-/);
-    await expect(machine).toContainText("Read-only laptop");
-    await expect(machine).toContainText("Online");
-    await expect(page.getByTestId(/^empty-remote-project-/)).toHaveCount(0);
-    await id("empty-add-project").click();
+    await id("nav-add-project").click();
     await id("add-project-machine").click();
     const readOnly = page.getByTestId(/^add-project-machine-(?!local$|list$)/).filter({ hasText: "Read-only laptop" });
     await expect(readOnly).toContainText("Read only");
@@ -242,8 +243,10 @@ test("a read-only computer stays visible without offering to create projects the
     await expect(id("add-project-machines")).toHaveCount(0);
     await id("add-project").getByTestId("dialog-close").click();
     await expect(id("add-project")).toHaveCount(0);
-    await machine.click();
+    await openMachines(page);
+    await page.getByTestId(linkedMachine).click();
     await expect(id("env-map-details")).toContainText("Read-only laptop");
+    await expect(id("env-map-details")).toContainText("Connected");
     await expect(id("machine-add-project")).toHaveCount(0);
   } finally {
     await peer.stop();
