@@ -561,10 +561,7 @@ pub fn item(env_id: &str, i: &Item) -> ItemView {
             input,
             result,
             ..
-        } => {
-            view.input = input_fields(input.as_ref());
-            generic_tool(&mut view, tool, result.as_ref());
-        }
+        } => generic_tool(&mut view, tool, input.as_ref(), result.as_ref()),
         ItemBody::ContextReset { handoff, .. } => {
             if let Some(transfer) = handoff {
                 view.handoff_from = Some(transfer.from.clone().into());
@@ -818,11 +815,13 @@ pub(super) fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> V
         .collect()
 }
 
-fn input_fields(input: Option<&serde_json::Value>) -> Vec<ToolFieldView> {
-    input.map(tool_result::fields).unwrap_or_default().bridge()
-}
-
-fn generic_tool(view: &mut ItemView, tool: &str, result: Option<&serde_json::Value>) {
+fn generic_tool(
+    view: &mut ItemView,
+    tool: &str,
+    input: Option<&serde_json::Value>,
+    result: Option<&serde_json::Value>,
+) {
+    view.input = input.map(tool_result::fields).unwrap_or_default().bridge();
     view.tool_search = tool_result::is_tool_search(tool);
     if let Some(result) = result {
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
