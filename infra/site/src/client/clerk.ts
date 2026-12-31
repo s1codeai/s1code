@@ -47,8 +47,17 @@ export const clerk = new Promise<LoadedClerk>((resolve, reject) => {
 });
 clerk.catch(() => {});
 
-type Problem = { errors?: { code: string }[] };
-export const codeOf = (error: unknown) => (error as Problem | null)?.errors?.[0]?.code ?? "";
+type Problem = { code?: string; errors?: { code: string }[] };
+export const codeOf = (error: unknown) => {
+  const problem = error as Problem | null;
+  return problem?.errors?.[0]?.code ?? problem?.code ?? "";
+};
+
+const refused = () =>
+  pick(
+    "This sign-in looked unusual and was refused. Try another way to sign in.",
+    "这次登录看起来异常，已被拒绝。请换一种方式登录。",
+  );
 
 const MESSAGES: Record<string, () => string> = {
   form_code_incorrect: () =>
@@ -65,6 +74,10 @@ const MESSAGES: Record<string, () => string> = {
       "Too many tries. This account is paused for an hour.",
       "尝试次数太多，这个账号暂停登录一小时。",
     ),
+  protect_check_failed: () =>
+    pick("The security check did not pass. Try again.", "安全检查没有通过，请再试一次。"),
+  action_blocked: refused,
+  device_blocked: refused,
   oauth_access_denied: () =>
     pick("You cancelled, and nothing changed.", "你取消了，什么都没有改变。"),
 };

@@ -4,25 +4,58 @@
   const calls = (window.calls = []);
   const record = (name, value) => calls.push([name, value]);
   const fail = (code) => Promise.reject({ errors: [{ code }] });
-  const verified = (code) =>
-    code === "482913"
-      ? { status: "complete", createdSessionId: "sess_1" }
-      : fail("form_code_incorrect");
+  const done = { status: "complete", createdSessionId: "sess_1", protectCheck: null };
+  const checked = (step, resource, after = {}) => {
+    if (plan.check === step) {
+      delete plan.check;
+      resource.protectCheck = {
+        status: "pending",
+        token: step,
+        sdkUrl: "https://check.protect.clerk.com/v1.js",
+      };
+      resource.submitProtectCheck = async ({ proofToken }) =>
+        proofToken === `${step} passed`
+          ? Object.assign(resource, plan.stubborn ? {} : { protectCheck: null, ...after })
+          : fail("protect_check_invalid");
+      return resource;
+    }
+    return Object.assign(resource, { protectCheck: null }, after);
+  };
+  const verified = (step, resource, code) =>
+    code === "482913" ? checked(step, resource, done) : fail("form_code_incorrect");
   const signIn = {
+    protectCheck: null,
+    createdSessionId: null,
     firstFactorVerification: { error: plan.returnedWith ? { code: plan.returnedWith } : null },
-    supportedFirstFactors: [{ strategy: "email_code", emailAddressId: "idn_1" }],
     create: async (request) => {
       record("signIn.create", request);
-      return plan.newcomer ? fail("form_identifier_not_found") : signIn;
+      if (plan.newcomer) return fail("form_identifier_not_found");
+      return checked("signIn.create", signIn, {
+        supportedFirstFactors: [{ strategy: "email_code", emailAddressId: "idn_1" }],
+      });
     },
-    prepareFirstFactor: async (request) => record("signIn.prepare", request),
-    attemptFirstFactor: async ({ code }) => verified(code),
-    authenticateWithRedirect: async (request) => record("signIn.redirect", request),
+    prepareFirstFactor: async (request) => {
+      record("signIn.prepare", request);
+      return checked("signIn.prepare", signIn);
+    },
+    attemptFirstFactor: async ({ code }) => verified("signIn.attempt", signIn, code),
+    authenticateWithRedirect: async (request) => {
+      record("signIn.redirect", request);
+      if (checked("signIn.redirect", signIn).protectCheck) throw { code: "protect_check_required" };
+    },
   };
   const signUp = {
-    create: async (request) => (record("signUp.create", request), signUp),
-    prepareEmailAddressVerification: async (request) => record("signUp.prepare", request),
-    attemptEmailAddressVerification: async ({ code }) => verified(code),
+    protectCheck: null,
+    createdSessionId: null,
+    create: async (request) => {
+      record("signUp.create", request);
+      return checked("signUp.create", signUp, request.transfer ? done : {});
+    },
+    prepareEmailAddressVerification: async (request) => {
+      record("signUp.prepare", request);
+      return checked("signUp.prepare", signUp);
+    },
+    attemptEmailAddressVerification: async ({ code }) => verified("signUp.attempt", signUp, code),
   };
   const signedIn = { id: "user_1", primaryEmailAddress: { emailAddress: "mia@example.com" } };
   window.Clerk = {
@@ -39,6 +72,13 @@
     buildUrlWithAuth: (url) => url,
     handleRedirectCallback: async (request, navigate) => {
       record("callback", request);
+      if (plan.newcomer) signIn.firstFactorVerification.status = "transferable";
+      if (checked("callback", signIn, plan.newcomer ? {} : done).protectCheck) {
+        return navigate(request.signInProtectCheckUrl);
+      }
+      if (plan.newcomer && (await signUp.create({ transfer: true })).protectCheck) {
+        return navigate(request.signUpProtectCheckUrl);
+      }
       await navigate(request.signInForceRedirectUrl);
     },
     oauthApplication: {
