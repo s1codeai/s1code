@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { batch, signal, type ScrollEvent } from "nsh";
 import type { Row } from "./rows";
-import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, rowText, shiftWithinRow } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, returnTo, rowText, shiftWithinRow } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
@@ -149,4 +149,11 @@ test("opening estimates allow for long replies without inflating short chat tail
   expect(openingRowSize(turn, long)).toBe(240);
   expect(openingRowSize(turn, reply("Done"))).toBe(80);
   expect(openingRowSize([...turn, ...Array.from({ length: 50 }, () => turn[0])], long)).toBe(80);
+});
+
+test("a chat returns to a row that is measured before the first frame", () => {
+  expect(returnTo(4, { offset: 30, height: 200 }, 9, 600)).toEqual({ index: 5, viewOffset: 170 });
+  expect(returnTo(4, { offset: 900, height: 2400 }, 9, 600)).toEqual({ index: 4, viewOffset: -900, rowSize: 2400 });
+  expect(returnTo(8, { offset: 30, height: 200 }, 9, 600)).toEqual({ index: 8, viewOffset: -30, rowSize: 200 });
+  expect(returnTo(4, { offset: 30 }, 9, 600)).toEqual({ index: 4, viewOffset: -30, rowSize: undefined });
 });

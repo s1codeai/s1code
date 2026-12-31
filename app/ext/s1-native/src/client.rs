@@ -36,7 +36,7 @@ use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
-use crate::assets::{AssetAction, AssetInput, AssetView};
+use crate::assets::{AssetAction, AssetInput, AssetView, RecentAsset};
 use crate::attachments::{self, AttachOutcome, AttachmentInput, RejectedAttachment};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::{ActionResult, Bridge};
@@ -3282,12 +3282,19 @@ impl Client {
         kind.into()
     }
 
+    pub fn recent_asset(
+        input: AssetInput,
+        purpose: crate::codes::AssetPurpose,
+    ) -> Option<RecentAsset> {
+        crate::assets::recent(input, purpose.into())
+    }
+
     pub async fn asset_url(
         input: AssetInput,
         purpose: crate::codes::AssetPurpose,
-        refresh: bool,
+        renew: bool,
     ) -> Option<AssetView> {
-        crate::assets::view(input, purpose.into(), refresh).await
+        crate::assets::view(input, purpose.into(), renew).await
     }
 
     pub async fn asset_action(input: AssetInput, action: AssetAction) -> ActionResult {

@@ -37,6 +37,7 @@ pub mod shell;
 pub mod source_control;
 pub mod task;
 pub mod terminal;
+pub mod tool_result;
 pub mod update;
 pub mod version;
 pub mod wake;

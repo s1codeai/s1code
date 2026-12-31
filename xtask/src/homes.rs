@@ -110,6 +110,15 @@ const HOMES: &[Home] = &[
         fix: "fade content under a side panel with SideVeil from app/src/ui/SideVeil.tsx",
     },
     Home {
+        name: "video",
+        pattern: r"<Video\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/VideoPlayer.tsx", "app/src/ui/VideoStill.tsx"],
+        fix: "play a video with VideoPlayer from app/src/ui/VideoPlayer.tsx and show its first picture with VideoStill from app/src/ui/VideoStill.tsx, which keep the place and the picture when the view comes back",
+    },
+    Home {
         name: "avatar",
         pattern: r"\bfunction \w*Avatar\b",
         scan: APP,
@@ -2138,6 +2147,7 @@ mod tests {
             ("landing-sentence", "export function ReturnKey(props) {}"),
             ("landing-sentence", "function createPen() {}"),
             ("checkout-removal", "await removeWorktree(path, envId);"),
+            ("video", "<Video src={url()} controls />"),
             (
                 "review-draft-submit",
                 "async function submitReviewDraft() {}",

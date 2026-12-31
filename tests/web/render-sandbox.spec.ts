@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, type Frame, type Page, type Request } from "@playwright/test";
+import { expect, type Frame, type Locator, type Page, type Request } from "@playwright/test";
 import { scenarioTest as test } from "./scenarios";
 import { hostThatLeaves } from "./outage";
 
@@ -278,3 +278,64 @@ test("a pending HTML result opens in the workbench and shares its first read", a
   }
   expect(reads).toBe(1);
 });
+
+const pages = [
+  { name: "short", tallest: 200, end: false },
+  { name: "long", tallest: 3000, end: true },
+  { name: "fixed", tallest: 260, end: true },
+  { name: "panes", tallest: 260, end: true },
+  { name: "viewport", tallest: 400, end: true },
+  { name: "overlay", tallest: 260, end: true },
+];
+
+for (const { name, tallest, end } of pages) {
+  test(`the ${name} page fills the panel and the enlarged view and scrolls to its end there`, async ({ page, startChat }) => {
+    await startChat("render", `Render page-only page=docs/pages/${name}.html`);
+    const chat = page.getByTestId("render-frame");
+    const title = chat.frameLocator("iframe").locator("h1, header").first();
+    await expect(title).toBeVisible();
+    await expect(page.getByTestId("copy-answer")).toBeVisible();
+    const tall = async () => (await chat.boundingBox())!.height;
+    await expect.poll(tall).toBeLessThanOrEqual(tallest);
+    await expect.poll(tall).toBeGreaterThanOrEqual(name === "short" ? 80 : 230);
+    const transcript = page.getByTestId("conversation");
+    await transcript.hover();
+    await page.mouse.wheel(0, -20000);
+    await expect(title).toBeInViewport();
+    const place = (await title.boundingBox())!.y;
+
+    const readsToTheEnd = async (frame: Locator, area: Locator, byKey: boolean) => {
+      const content = frame.frameLocator("iframe");
+      await expect(frame.locator("iframe")).toHaveCSS("opacity", "1");
+      const [inner, outer] = [(await frame.boundingBox())!, (await area.boundingBox())!];
+      expect(inner.height).toBeGreaterThan(outer.height - 70);
+      if (!end) return;
+      const last = content.locator("#end");
+      if (byKey) {
+        await content.locator("h1, header").first().click();
+        if (name === "panes" || name === "overlay") await content.locator("main").focus();
+        await page.keyboard.press("End");
+      } else {
+        await page.mouse.move(inner.x + inner.width / 2, inner.y + inner.height / 2);
+        await page.mouse.wheel(0, 20000);
+      }
+      await expect(last).toBeInViewport();
+    };
+
+    await title.hover();
+    await page.getByTestId("render-enlarge").click();
+    const viewer = page.getByTestId("render-preview");
+    await readsToTheEnd(page.getByTestId("render-enlarged"), viewer, false);
+    await page.getByTestId("dialog-close").click();
+    await expect(viewer).toHaveCount(0);
+    await expect.poll(async () => Math.abs((await title.boundingBox())!.y - place)).toBeLessThan(1);
+
+    await title.hover();
+    await page.getByTestId("render-open-panel").click();
+    const panel = page.getByTestId("render-panel");
+    await readsToTheEnd(page.getByTestId("render-panel-frame"), panel, false);
+    await page.getByTestId("render-panel-frame").hover();
+    await page.mouse.wheel(0, -20000);
+    await readsToTheEnd(page.getByTestId("render-panel-frame"), panel, true);
+  });
+}

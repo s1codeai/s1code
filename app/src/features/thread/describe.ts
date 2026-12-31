@@ -1,13 +1,13 @@
 import { t } from "nsh/i18n";
-import { formatWholeSeconds, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
+import { formatWholeSeconds, joinList, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
 import { currentThread } from "../../store/selection";
 import { threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
-import type { ActionCode, ApprovalView, DelegationStatus, ItemLayout, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
-import { agentName } from "../../shared/names";
+import type { ActionCode, ApprovalView, ChatOutcomeView, DelegationStatus, ItemLayout, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
+import { agentName, threadTitle } from "../../shared/names";
 import { canKeepLive, isLive, traceNames } from "./rows";
 import { baseName, relativePath } from "./paths";
-import { s1ToolName, s1ToolText } from "./s1tools";
+import { showsInput, toolText } from "./toolText";
 
 export type TrailerTone = "4" | "destructive";
 
@@ -134,9 +134,27 @@ function compactionVerb(status: ItemView["status"], live: boolean): string {
   return status === "cancelled" ? t("step.compactStopped") : t("step.compacted");
 }
 
-function toolName(tool: string): string {
-  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
-  return mcp ? `${mcp[1]}/${mcp[2]}` : tool;
+export function outcomeTitle(outcome: ChatOutcomeView, envId?: string): string {
+  if (outcome.title) return outcome.title;
+  const child = threadOf(outcome.threadId, envId);
+  return child ? threadTitle(child) : tn("delegation.group", 1);
+}
+
+function wakeText(item: ItemView): StepText {
+  const outcomes = item.wokenBy;
+  const text = plainContextText(item.text);
+  const expandable = text.length > 0;
+  if (!outcomes.length) return { verb: t("step.wakeUpdate"), object: firstLine(text), live: false, expandable };
+  const envId = currentThread()?.envId;
+  const object = joinList(outcomes.map((outcome) => outcomeTitle(outcome, envId)));
+  if (outcomes.every((outcome) => outcome.status == null)) return { verb: t("step.subtaskAsks"), object, live: false, expandable };
+  const ended = outcomes.flatMap(({ status }) => status && !activeStatuses.has(status) ? [status] : []);
+  const missed = ended.find((status) => status !== "completed");
+  const status = missed && delegationStatus(missed);
+  return {
+    verb: ended.length ? t("step.delegationResult") : t("step.wakeUpdate"),
+    object, trailer: status?.text, trailerTone: status?.tone, live: false, expandable,
+  };
 }
 
 function editObject(item: ItemView, path: (name: string) => string): string {
@@ -231,29 +249,21 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       };
     }
     case "generic": {
-      const s1 = s1ToolName(item.tool, item.target || undefined);
-      if (s1) {
-        return {
-          verb: s1ToolText(s1, live, item.browserShown),
-          trailer: outcome,
-          trailerTone: outcomeTone,
-          live,
-          expandable: !!item.viewedImage || item.preview.length > 0 || item.images.length > 0 || item.webResults.length > 0,
-        };
-      }
       if (item.tool === "context_compaction") {
         return { verb: compactionVerb(item.status, live), object: item.status === "failed" ? item.preview || undefined : undefined, live, expandable: false };
       }
       const call = (item.action ?? "call") === "call" && item.tool.length > 0;
-      const target = item.target && item.target !== item.tool ? workspacePath(item.target) : undefined;
+      const tool = call ? toolText(item, live) : undefined;
+      const object = tool ? tool.object : item.target;
       return {
-        verb: actionVerb(item.action, live),
-        who: call ? toolName(item.tool) : undefined,
-        object: call ? target : workspacePath(item.target),
-        trailer: outcome,
+        verb: tool?.verb ?? actionVerb(item.action, live),
+        who: tool?.who,
+        object: object && workspacePath(object),
+        trailer: outcome ?? (tool?.none ? t("step.noTools") : undefined),
         trailerTone: outcomeTone,
         live,
-        expandable: !!item.viewedImage || item.preview.length > 0 || item.images.length > 0 || item.webResults.length > 0,
+        expandable: !!item.viewedImage || item.parts.length > 0 || item.images.length > 0 || item.webResults.length > 0 ||
+          !!item.foundTools?.length || showsInput(item, object),
       };
     }
     case "question": {
@@ -278,10 +288,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         expandable: false,
       };
     }
-    case "userMsg": {
-      const text = plainContextText(item.text);
-      return { verb: t("step.delegationResult"), object: expanded ? text : firstLine(text), live: false, expandable: text.length > 0 };
-    }
+    case "userMsg":
+      return wakeText(item);
     case "delegation": {
       const child = childStatus(item);
       const live = child === "running" || child === "starting";

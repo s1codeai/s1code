@@ -12,7 +12,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import type { FeedRow } from "./feed";
 import { createFeed, type FeedState } from "./feedState";
-import { NearContext, nearScroll } from "./near";
+import { NearContext, nearScroll } from "../../lib/near";
 import { Empty, Filtered, PaneBar, PaneInset, PaneScroll, Waiting } from "./parts";
 import { PostCard } from "./PostCard";
 

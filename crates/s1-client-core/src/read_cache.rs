@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-const RETENTION: Duration = Duration::from_secs(300);
+const IDLE: Duration = Duration::from_secs(300);
 
 struct Entry<K, V> {
     key: K,
     value: V,
-    verified: Duration,
+    verified: Option<Duration>,
     touched: Duration,
     weight: usize,
 }
@@ -15,6 +15,7 @@ pub struct ReadCache<K, V> {
     entries: VecDeque<Entry<K, V>>,
     capacity: usize,
     budget: usize,
+    idle: Option<Duration>,
 }
 
 impl<K: PartialEq, V> ReadCache<K, V> {
@@ -23,7 +24,12 @@ impl<K: PartialEq, V> ReadCache<K, V> {
             entries: VecDeque::new(),
             capacity,
             budget,
+            idle: Some(IDLE),
         }
+    }
+
+    pub fn until_full(self) -> Self {
+        Self { idle: None, ..self }
     }
 
     pub fn get(&mut self, key: &K, now: Duration, fresh_for: Duration) -> Option<(&V, bool)> {
@@ -38,21 +44,24 @@ impl<K: PartialEq, V> ReadCache<K, V> {
     ) -> Option<(&V, bool)> {
         let index = self.entries.iter().position(|item| matches(&item.key))?;
         let mut entry = self.entries.remove(index)?;
-        if now.checked_sub(entry.touched)? >= RETENTION {
+        if self
+            .idle
+            .is_some_and(|idle| now.saturating_sub(entry.touched) >= idle)
+        {
             return None;
         }
-        let fresh = now.checked_sub(entry.verified)? < fresh_for;
+        let fresh = entry
+            .verified
+            .is_some_and(|at| now.saturating_sub(at) < fresh_for);
         entry.touched = now;
         self.entries.push_back(entry);
         self.entries.back().map(|entry| (&entry.value, fresh))
     }
 
     pub fn put(&mut self, key: K, value: V, now: Duration, weight: usize) {
+        let idle = self.idle;
         self.entries.retain(|entry| {
-            entry.key != key
-                && now
-                    .checked_sub(entry.touched)
-                    .is_some_and(|age| age < RETENTION)
+            entry.key != key && idle.is_none_or(|idle| now.saturating_sub(entry.touched) < idle)
         });
         if weight > self.budget || self.capacity == 0 {
             return;
@@ -67,10 +76,16 @@ impl<K: PartialEq, V> ReadCache<K, V> {
         self.entries.push_back(Entry {
             key,
             value,
-            verified: now,
+            verified: Some(now),
             touched: now,
             weight,
         });
+    }
+
+    pub fn expire(&mut self, stale: impl Fn(&K) -> bool) {
+        for entry in self.entries.iter_mut().filter(|entry| stale(&entry.key)) {
+            entry.verified = None;
+        }
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
@@ -91,6 +106,21 @@ mod tests {
         assert_eq!(cache.get(&"a", secs(30), secs(30)), Some((&"", false)));
         assert_eq!(cache.get(&"a", secs(320), secs(30)), Some((&"", false)));
         assert_eq!(cache.get(&"a", secs(620), secs(30)), None);
+    }
+
+    #[test]
+    fn a_cache_kept_until_full_forgets_by_size_and_not_by_age() {
+        let mut cache = ReadCache::new(8, 8).until_full();
+        let day = Duration::from_secs(86_400);
+        cache.put("a", 1, Duration::ZERO, 4);
+        assert_eq!(cache.get(&"a", day, Duration::MAX), Some((&1, true)));
+        cache.expire(|key| *key == "a");
+        assert_eq!(cache.get(&"a", day, Duration::MAX), Some((&1, false)));
+        cache.put("b", 2, day, 4);
+        assert_eq!(cache.get(&"a", day * 2, day), Some((&1, false)));
+        cache.put("c", 3, day * 2, 4);
+        assert_eq!(cache.get(&"b", day * 2, day), None);
+        assert_eq!(cache.get(&"a", day * 2, day), Some((&1, false)));
     }
 
     #[test]

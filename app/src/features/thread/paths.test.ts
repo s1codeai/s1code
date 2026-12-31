@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { compactPaths, imageSource } from "./paths";
+import { besideFile, compactPaths, imageSource } from "./paths";
 
 test("compact paths keep only the suffix needed to distinguish different files", () => {
   const paths = ["src/chat/Message.tsx", "test/chat/Message.tsx", "src/files/Message.tsx", "Message.tsx", "src/index.ts"];
@@ -25,4 +25,14 @@ test("markdown images never resolve network shares, home paths, or other schemes
   for (const src of ["", "#top", "?q", "~/a.png", "\\\\server\\share\\a.png", "file://server/share/a.png", "javascript:alert(1)", "s1-thread://v1/thr"]) {
     expect(imageSource(src)).toBeNull();
   }
+});
+
+test("links and pictures of a document start at its folder and stay inside the workspace", () => {
+  expect(besideFile("formats.md#keys", "docs")).toBe("docs/formats.md#keys");
+  expect(besideFile("./a%20b.md", "docs/guide")).toBe("docs/guide/a b.md");
+  expect(besideFile("../README.md", "docs")).toBe("README.md");
+  expect(besideFile("../../outside.md", "docs")).toBe("../../outside.md");
+  expect(besideFile("shots/a.md", "/tmp/run")).toBe("/tmp/run/shots/a.md");
+  expect(imageSource("../img/a.png", "docs/guide")).toEqual({ path: "docs/img/a.png" });
+  for (const address of ["#keys", "https://example.org/a", "/tmp/a.md", "~/a.md", "mailto:a@example.org", ""]) expect(besideFile(address, "docs")).toBe(address);
 });

@@ -57,6 +57,20 @@ struct Opened {
 }
 
 impl Opened {
+    fn revision(&self) -> io::Result<String> {
+        let modified = self
+            .metadata
+            .modified()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        Ok(format!(
+            "{}-{}-{}",
+            self.identity,
+            self.metadata.len(),
+            modified.as_nanos()
+        ))
+    }
+
     fn image_mime(&mut self) -> Option<&'static str> {
         let mut head = [0; 12];
         self.file.read_exact(&mut head).ok()?;
@@ -106,7 +120,7 @@ impl Engine {
         let session = self.caller()?.session;
         let local = session.is_none();
         let engine = self.clone();
-        let (grant, kind, size_bytes) =
+        let (grant, kind, size_bytes, revision) =
             blocking(move || engine.asset_grant(params, session.as_deref())).await??;
         let payload =
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&grant).map_err(RpcError::internal)?);
@@ -129,6 +143,7 @@ impl Engine {
             mime_type: grant.mime,
             size_bytes,
             expires_at: grant.expires_at,
+            revision: Some(revision),
             local_path: (local && grant.download)
                 .then(|| grant.path.to_string_lossy().into_owned()),
         })
@@ -138,7 +153,7 @@ impl Engine {
         &self,
         params: AssetUrlParams,
         session: Option<&str>,
-    ) -> Result<(Grant, PreviewKind, u64), RpcError> {
+    ) -> Result<(Grant, PreviewKind, u64, String), RpcError> {
         let workspace = matches!(params.subject, AssetSubject::Workspace { .. });
         let (path, name, hint) = match params.subject {
             AssetSubject::Workspace { thread_id, path } => {
@@ -186,6 +201,7 @@ impl Engine {
         {
             actual.clone_into(&mut mime);
         }
+        let revision = file.revision().map_err(RpcError::internal)?;
         let download = params.purpose == AssetPurpose::Download;
         let grant = Grant {
             name: name.to_owned(),
@@ -196,7 +212,7 @@ impl Engine {
             download,
             dependencies: workspace && kind == PreviewKind::Html && !download,
         };
-        Ok((grant, kind, file.metadata.len()))
+        Ok((grant, kind, file.metadata.len(), revision))
     }
 
     fn open_asset(&self, target: &str) -> Option<(Grant, Opened)> {
@@ -328,7 +344,7 @@ async fn respond(
     let stamp = modified
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    let etag = format!("\"{}-{size}-{}\"", file.identity, stamp.as_nanos());
+    let etag = format!("\"{}\"", file.revision()?);
     let date = httpdate::fmt_http_date(std::time::UNIX_EPOCH + stamp);
     response = response
         .header(header::ACCEPT_RANGES, "bytes")

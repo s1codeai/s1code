@@ -215,7 +215,7 @@ for (const locale of ["en", "zh-CN"]) {
       [searchRow, page.getByTestId("tool-web-results"), "web-search"],
       [imageRow, page.getByTestId("viewed-image"), "workspace-image"],
       [page.getByRole("button", { name: /https:\/\/example.com\/parser/ }), page.getByText("Parser reference", { exact: true }), "web-fetch"],
-      [page.getByRole("button", { name: /images\/preview/ }), page.getByTestId("tool-image"), "mcp-image"],
+      [page.getByRole("button", { name: /images · preview/ }), page.getByTestId("tool-image"), "mcp-image"],
     ] as const) {
       await expect(detail).toHaveCount(0);
       await row.click();
@@ -248,7 +248,7 @@ for (const locale of ["en", "zh-CN"]) {
       await row.click();
       await expect(detail).toHaveCount(0);
     }
-    const compare = page.getByRole("button", { name: /images\/compare/ });
+    const compare = page.getByRole("button", { name: /images · compare/ });
     await compare.click();
     const images = page.getByTestId("tool-output-image");
     await expect(images).toHaveCount(2);
@@ -265,7 +265,7 @@ for (const locale of ["en", "zh-CN"]) {
     expect(toolReads()).toEqual(first);
     await compare.click();
     await expect(images).toHaveCount(0);
-    const lookup = page.getByRole("button", { name: /docs\/lookup parser references/ });
+    const lookup = page.getByRole("button", { name: /docs · lookup parser references/ });
     await expect(lookup).toBeVisible();
     await lookup.click();
     await expect(page.getByText("Two matches", { exact: false }).filter({ visible: true }).last()).toBeVisible();

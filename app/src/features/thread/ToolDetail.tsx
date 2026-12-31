@@ -22,40 +22,6 @@ export function stripAnsi(text: string, separateCursorMoves = false): string {
     sequence.startsWith("\u001b[") && /[A-HJKSTdf]$/.test(sequence) ? " " : "");
 }
 
-function parsedJson(text: string): string | undefined {
-  const trimmed = text.trim();
-  if (!((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]")))) return undefined;
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    return undefined;
-  }
-}
-
-export function splitStructured(text: string): { prose: string; json?: string } {
-  const trimmed = text.trimEnd();
-  if (trimmed.endsWith("}") || trimmed.endsWith("]")) {
-    const whole = parsedJson(trimmed);
-    if (whole) return { prose: "", json: whole };
-    const marker = trimmed.endsWith("}") ? "\n{" : "\n[";
-    for (let index = trimmed.lastIndexOf(marker); index > 0; index = trimmed.lastIndexOf(marker, index - 1)) {
-      const json = parsedJson(trimmed.slice(index + 1));
-      if (json) return { prose: trimmed.slice(0, index).trim(), json };
-    }
-  }
-  return { prose: text.replace(/\n$/, "") };
-}
-
-export function StructuredOutput(props: { text: string }) {
-  const parts = computed(() => splitStructured(props.text));
-  return (
-    <>
-      <If when={parts().prose.length > 0}><CodeText text={parts().prose} /></If>
-      <If when={parts().json}>{(json) => <CodeBlock code={json()} language="json" />}</If>
-    </>
-  );
-}
-
 export function languageOf(path: string): string | undefined {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");

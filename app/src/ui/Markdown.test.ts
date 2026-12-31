@@ -26,9 +26,27 @@ test("long text keeps its block order, title spacing and inline links across pag
   expect(pages?.flatMap(page => page.blocks)).toEqual(doc.blocks);
 });
 
-test("footnotes stay in one document and nested controls remain outside recycled pages", () => {
+test("a heading that a link names starts its own part and keeps the room above it", () => {
+  const heading = (text: string, level: 1 | 2 = 2): TextViewBlock => ({ type: "heading", level, anchor: text.toLowerCase(), content: [{ type: "text", text }] });
+  const short: TextViewDocument = { blocks: [heading("Guide", 1), block(1), heading("Usage"), block(2), heading("Notes"), block(3)] };
+  expect(markdownSections(short)).toBeUndefined();
+  expect(markdownSections(short, new Set(["guide"]))).toBeUndefined();
+  const parts = markdownSections(short, new Set(["notes"]))?.flat();
+  expect(parts?.map((part) => part.blocks.length)).toEqual([4, 2]);
+  expect(parts?.map((part) => part.room)).toEqual([undefined, 20.75]);
+  const long = longText();
+  long.blocks[30] = heading("Notes");
+  const pages = markdownSections(long, new Set(["notes"]))?.flat();
+  expect(pages?.some((page) => page.blocks[0] === long.blocks[30])).toBe(true);
+  expect(pages?.flatMap((page) => page.blocks)).toEqual(long.blocks);
+});
+
+test("footnotes follow long text as their own part and nested controls remain outside recycled pages", () => {
   const doc = longText();
-  expect(markdownSections({ ...doc, footnotes: [{ label: "a", index: 1, children: [block(0)] }] })).toBeUndefined();
+  const footnotes = [{ label: "a", index: 1, children: [block(0)] }];
+  const noted = markdownSections({ ...doc, footnotes });
+  expect(noted?.some(Array.isArray)).toBe(true);
+  expect(noted?.at(-1)).toEqual({ blocks: [], footnotes });
   const details: TextViewBlock = { type: "details", summary: [], children: [block(0)] };
   doc.blocks[22] = { type: "blockquote", children: [{ type: "list", items: [{ children: [details] }] }] };
   const parts = markdownSections(doc);

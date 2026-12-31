@@ -1,9 +1,11 @@
 import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
-import type { ApprovalView, ItemView, ThreadView } from "../../store/types";
+import s1Catalog from "../../../../docs/orchestration-tools.json";
+import type { ApprovalView, ChatOutcomeView, ItemView, ThreadView } from "../../store/types";
 import { childStatus, describeItem, exploredSummary as summarize, subagentActive, thoughtLine, workedSummary } from "./describe";
 import { traceNames } from "./rows";
+import { describesS1Tool } from "./s1tools";
 
 function withLocale<T>(locale: string, run: () => T): T {
   setLocale(locale);
@@ -21,6 +23,10 @@ function read(action: ItemView["action"], target: string, status: ItemView["stat
 function exploredSummary(items: ItemView[], approval?: ApprovalView, tail = false, open = false, root?: string) {
   return summarize(items, item => item, approval, tail, open, root);
 }
+
+const generic = (extra: Partial<ItemView>) => ({
+  kind: "generic", action: "call", status: "completed", tool: "lookup", target: "", preview: "", images: [], webResults: [], input: [], parts: [], ...extra,
+} as unknown as ItemView);
 
 test("a folded exploration reads details only for the step it actually names", () => {
   const items = Array.from({ length: 1000 }, (_, i) => ({ ...read("read", "src/" + i, "completed"), itemId: String(i) }));
@@ -67,7 +73,7 @@ test("a command row names the command alone and says it failed only once opened"
 
 test("a call that did not happen says so without being opened", () => {
   const edit = { kind: "editDiff", action: "edit", path: "a.txt", hunks: [], status: "failed" } as unknown as ItemView;
-  const call = { kind: "generic", action: "call", tool: "lookup", target: "docs", preview: "", images: [], webResults: [], status: "failed" } as unknown as ItemView;
+  const call = { kind: "generic", action: "call", tool: "lookup", target: "docs", preview: "", images: [], webResults: [], input: [], parts: [], status: "failed" } as unknown as ItemView;
   for (const item of [read("read", "a.txt", "failed"), edit, call]) {
     expect(describeItem(item, undefined)).toMatchObject({ trailer: "failed", trailerTone: "destructive" });
   }
@@ -90,7 +96,7 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
 
 test("web search uses search verbs and counts in both locales", () => {
   const web = (action: ItemView["action"], status: ItemView["status"]) => ({
-    kind: "generic", action, status, tool: "web_search", webSearch: true, target: "Rust Tokio", preview: "", images: [], webResults: [],
+    kind: "generic", action, status, tool: "web_search", webSearch: true, target: "Rust Tokio", preview: "", images: [], webResults: [], input: [], parts: [],
   } as unknown as ItemView);
   for (const [locale, running, searched, count, fetched] of [
     ["en", "Searching", "Searched", "Searched the web 2 times", "Fetched"],
@@ -108,16 +114,19 @@ test("web search uses search verbs and counts in both locales", () => {
 });
 
 test("a tool call names the tool and its server", () => {
-  const call = (tool: string, target: string) => describeItem({
-    kind: "generic", action: "call", status: "completed", tool, target, preview: "", images: [], webResults: [],
-  } as unknown as ItemView, undefined);
+  const call = (tool: string, target: string, extra: Partial<ItemView> = {}) => describeItem(generic({ tool, target, ...extra }), undefined);
   const pick = (label: ReturnType<typeof describeItem>) => [label.who, label.object];
-  expect(pick(call("create_issue", "github"))).toEqual(["create_issue", "github"]);
-  expect(pick(call("mcp__docs__lookup", "parser"))).toEqual(["docs/lookup", "parser"]);
+  expect(pick(call("create_issue", "github"))).toEqual(["create issue", "github"]);
+  expect(pick(call("lookup", "parser", { server: "docs" }))).toEqual(["docs · lookup", "parser"]);
+  const input = [{ name: "labels", text: "bug", json: false }, { name: "title", text: "Parser keeps spaces", json: false }];
+  const issue = call("createIssue", "acme_tracker_acme", { server: "acme_acme_tracker", input });
+  expect(pick(issue)).toEqual(["acme tracker · create issue", "Parser keeps spaces"]);
+  expect(issue).toMatchObject({ verb: "Called", expandable: true });
+  withLocale("zh-CN", () => expect(call("create_issue", "github", { status: "running", server: "github" }).verb).toBe("正在调用"));
   expect(call("context_compaction", "").verb).toBe(t("step.compacted"));
   expect(pick(call("context_compaction", ""))).toEqual([undefined, undefined]);
   const failed = describeItem({
-    kind: "generic", action: "call", status: "failed", tool: "context_compaction", preview: "Nothing to compact", images: [], webResults: [],
+    kind: "generic", action: "call", status: "failed", tool: "context_compaction", preview: "Nothing to compact", images: [], webResults: [], input: [], parts: [],
   } as unknown as ItemView, undefined);
   expect([failed.verb, failed.object]).toEqual([t("step.compactFailed"), "Nothing to compact"]);
 });
@@ -262,8 +271,8 @@ test("zh-CN trace labels compose full lines cleanly across step kinds", () => {
       kind: "delegation", agentId: "fake", target: "Review parser", taskStatus: "interrupted",
     } as ItemView, undefined)).toMatchObject({ verb: "委派", object: "Review parser", trailer: "已中断" });
     expect(describeItem({
-      kind: "userMsg", text: "Reviewed all cases.", wake: true,
-    } as ItemView, undefined)).toMatchObject({ verb: "收到子任务结果", object: "Reviewed all cases." });
+      kind: "userMsg", text: "Reviewed all cases.", wake: true, wokenBy: [{ threadId: "a", title: "Review", status: "failed", text: "" }],
+    } as unknown as ItemView, undefined)).toMatchObject({ verb: "收到子任务结果", object: "Review", trailer: "失败" });
     expect(describeItem({
       kind: "question", status: "cancelled", questions: [{ id: "q", header: "Scope", question: "Which tests?", options: [], multiSelect: false }], answers: [],
     } as unknown as ItemView, undefined)).toMatchObject({ verb: "提问", object: "Which tests?", trailer: "已取消" });
@@ -286,12 +295,12 @@ test("dispatch completion and task completion have distinct states", () => {
 });
 
 test("s1 orchestration tools read as one sentence without the tool name", () => {
-  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [], webResults: [] } as unknown as ItemView;
+  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [], webResults: [], input: [], parts: [] } as unknown as ItemView;
   const text = describeItem(item, undefined);
   expect([text.verb, text.object]).toEqual(["Got orchestration capabilities", undefined]);
   const claude = { ...item, tool: "s1_thread_list", target: "s1code", status: "running" } as ItemView;
   expect(describeItem(claude, undefined).verb).toBe("Listing chats");
-  const browser = { ...item, tool: "mcp__s1code__preview_open" };
+  const browser = { ...item, tool: "preview_open", server: "s1code" };
   withLocale("en", () => expect(describeItem(browser, undefined).verb).toBe("Opened a browser tab"));
   withLocale("zh-CN", () => expect(describeItem(browser, undefined).verb).toBe("已打开浏览器标签页"));
   withLocale("en", () => expect(describeItem({ ...browser, browserShown: true }, undefined).verb).toBe("Showed a page"));
@@ -352,4 +361,50 @@ test("a question step names every question", () => {
   ];
   expect(describeItem({ kind: "question", status: "running", questions, answers: [] } as unknown as ItemView, undefined).object)
     .toBe("Which cases? · What else?");
+});
+
+test("a tool search says what it looked for and what it found", () => {
+  const search = (query: string, names: string[], extra: Partial<ItemView> = {}) => describeItem(generic({
+    tool: "ToolSearch", toolSearch: true, target: query, foundTools: names.map((name) => ({ server: "acme_tracker", name })), ...extra,
+  }), undefined);
+  expect(search("issue tracker", ["create_issue"])).toMatchObject({ verb: "Searched for tools", object: "issue tracker", trailer: undefined, expandable: true });
+  expect(search("quantum", [])).toMatchObject({ object: "quantum", trailer: "none found", expandable: false });
+  expect(search("select:mcp__acme_tracker__create_issue", ["create_issue"])).toMatchObject({ verb: "Loaded tools", object: "acme tracker · create issue" });
+  const running = { status: "running", foundTools: undefined } as const;
+  expect(search("select:Read,mcp__s1code__s1_thread_read", [], running)).toMatchObject({ verb: "Loading tools", object: "read, s1code · thread read" });
+  expect(search("s1code", ["ci_logs"], { tool: "tool_search" })).toMatchObject({ verb: "Searched for tools", object: undefined });
+  withLocale("zh-CN", () => expect(search("议题", [])).toMatchObject({ verb: "搜索工具", trailer: "没有找到" }));
+});
+
+test("every s1code tool has its own sentence", () => {
+  const vague = s1Catalog.map(({ name }) => name).filter((name) => !["tool_search", "tool_call"].includes(name) && !describesS1Tool(name));
+  expect(vague).toEqual([]);
+  const post = generic({ tool: "project_post", server: "s1code", target: "s1code", input: [{ name: "title", text: "Shipped", json: false }] });
+  expect(describeItem(post, undefined)).toMatchObject({ verb: "Posted a project update", object: "Shipped" });
+  withLocale("zh-CN", () => expect(describeItem(post, undefined).verb).toBe("已发布项目动态"));
+});
+
+test("an agent's own helper tools read as sentences", () => {
+  const verb = (tool: string) => describeItem(generic({ tool }), undefined).verb;
+  expect(["Skill", "TaskStop", "job_output", "CronCreate"].map(verb)).toEqual([
+    "Used a skill", "Requested a stop for a background task", "Read background output", "Created a scheduled run",
+  ]);
+  expect(describeItem(generic({ tool: "Skill", target: "verify" }), undefined).object).toBe("verify");
+  expect(describeItem(generic({ tool: "ExitWorktree", preview: "{}" }), undefined).expandable).toBe(false);
+  expect(describeItem(generic({ tool: "ExitWorktree" }), undefined)).toMatchObject({ verb: "Called", who: "exit worktree" });
+});
+
+test("a message that woke the chat says why it arrived", () => {
+  const wake = (wokenBy: Partial<ChatOutcomeView>[], text = "Update") => describeItem({
+    kind: "userMsg", wake: true, text, wokenBy: wokenBy.map((outcome) => ({ threadId: "missing", title: "Review", text: "", ...outcome })),
+  } as unknown as ItemView, undefined);
+  expect(wake([{ status: "completed" }, { status: "completed", title: "Test" }])).toMatchObject({
+    verb: "Delegated results arrived", object: "Review and Test", trailer: undefined, expandable: true,
+  });
+  for (const [status, trailer] of [["failed", "failed"], ["cancelled", "stopped"], ["interrupted", "interrupted"]] as const) {
+    expect(wake([{ status: "completed" }, { status }])).toMatchObject({ trailer, trailerTone: "destructive" });
+  }
+  expect(wake([{ title: "" }])).toMatchObject({ verb: "A subtask needs an answer", object: "1 subagent" });
+  expect(wake([{ status: "running" }]).verb).toBe("Continued after an update");
+  expect(wake([], "The routine is due.")).toMatchObject({ verb: "Continued after an update", object: "The routine is due." });
 });

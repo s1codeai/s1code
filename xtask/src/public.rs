@@ -12,6 +12,7 @@ use crate::source::{LineIndex, files, relative};
 
 const VENDORED: &[&str] = &[
     "app/.nsh",
+    "app/assets/emoji",
     "app/assets/file-icons",
     "app/assets/logos",
     "app/assets/mermaid",

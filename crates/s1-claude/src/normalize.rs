@@ -694,18 +694,20 @@ impl Turn {
                 continue;
             }
             let content = result.get("content");
-            let image_result = content
-                .and_then(Value::as_array)
-                .is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "image"));
+            let blocks = content.and_then(Value::as_array);
+            let image_result =
+                blocks.is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "image"));
+            let typed = blocks.is_some_and(|blocks| {
+                s1_protocol::tool_result::mcp_name(&self.tools[id].name).is_some()
+                    || blocks.iter().any(|block| block["type"] == "tool_reference")
+            });
             let outcome = ToolOutcome {
                 image_result,
                 is_error: result.get("is_error").and_then(Value::as_bool) == Some(true),
                 text: tool_result_text(result.get("content")),
-                structured: structured.clone().or_else(|| {
-                    (image_result && crate::tools::is_mcp_tool(&self.tools[id].name).is_some())
-                        .then(|| content.cloned())
-                        .flatten()
-                }),
+                structured: structured
+                    .clone()
+                    .or_else(|| typed.then(|| content.cloned()).flatten()),
             };
             let executed = non_execution_kind(frame, id).is_none();
             let status = tool_result_status(frame, result, self.interrupted);
@@ -1592,6 +1594,45 @@ mod tests {
             |event| matches!(event, DriverEvent::Tool { status: ItemStatus::Completed, body, .. }
             if serde_json::to_value(body).unwrap()["viewed_image_path"] == "mockup.png")
         ));
+    }
+
+    #[test]
+    fn parallel_calls_keep_the_tools_a_search_found_and_typed_mcp_blocks() {
+        let mut f = Fixture::new();
+        f.feed(json!({"type": "assistant", "message": {"id": "m", "role": "assistant", "content": [
+            {"type": "tool_use", "id": "search", "name": "ToolSearch", "input": {"query": "issue"}},
+            {"type": "tool_use", "id": "call", "name": "mcp__tracker__read_issue", "input": {"id": 48}}
+        ]}, "parent_tool_use_id": null, "uuid": "u1"}));
+        let found = json!([{"type": "tool_reference", "tool_name": "mcp__tracker__read_issue"}]);
+        let issue = json!([{"type": "text", "text": "Issue 48"}]);
+        f.take();
+        f.feed(
+            json!({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "search", "content": found},
+            {"type": "tool_result", "tool_use_id": "call", "content": issue}
+        ]}, "parent_tool_use_id": null, "uuid": "u2"}),
+        );
+        let bodies: Vec<_> = f
+            .take()
+            .into_iter()
+            .filter_map(|event| match event {
+                DriverEvent::Tool { body, .. } => Some(body),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            bodies,
+            [
+                ItemBody::generic(
+                    ActionCode::Call,
+                    "ToolSearch",
+                    Some("issue".into()),
+                    Some(found)
+                )
+                .with_input(&json!({"query": "issue"})),
+                ItemBody::mcp("tracker", "read_issue", &json!({"id": 48}), Some(issue)),
+            ]
+        );
     }
 
     #[test]

@@ -59,6 +59,15 @@ export function readingOffset(
   return Math.abs(offset - measured) <= listSlack ? offset : measured;
 }
 
+export type Return = { index: number; viewOffset: number; rowSize?: number };
+
+export function returnTo(index: number, saved: { offset: number; height?: number }, count: number, viewport: number): Return {
+  const { offset, height } = saved;
+  const below = height === undefined ? undefined : height - offset;
+  if (below !== undefined && below < viewport && index + 1 < count) return { index: index + 1, viewOffset: below };
+  return { index, viewOffset: -offset, rowSize: height };
+}
+
 type Visible = { first: number; last: number };
 type Position = { index: number; offset: number };
 

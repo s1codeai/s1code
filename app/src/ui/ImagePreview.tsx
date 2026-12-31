@@ -5,6 +5,7 @@ import { Pressable } from "./Pressable";
 import { PageReady, ResultActions, ResultContext, type ReaderPage } from "./Result";
 import { scrollbarTheme } from "./scrollbar";
 import { SkeletonBar } from "./Skeleton";
+import { steadyImage } from "./steadyImage";
 import { Txt } from "./Txt";
 
 type Dimensions = { width: number; height: number };
@@ -19,6 +20,7 @@ export function LargeImage(props: { src: string | null | undefined; name: string
   const zoomed = signal(false);
   const broken = signal<string | null>(null);
   const source = () => props.src && props.src === broken() ? null : props.src;
+  const steady = steadyImage(() => props.name, source);
   const fitted = () => {
     const { width, height } = props.area;
     const shape = ratio() ?? width / height;
@@ -33,10 +35,11 @@ export function LargeImage(props: { src: string | null | undefined; name: string
         <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} centerContent
           style={zoomed() ? { width: props.area.width, height: props.area.height } : fitted()} contentStyle={fitted()}
           onScroll={({ zoomScale }) => zoomed.set(zoomScale > 1.001)}>
-          <Image src={src()} accessibilityLabel={props.name} role="image"
+          <Image src={src()} placeholder={steady.placeholder()} accessibilityLabel={props.name} role="image"
             onError={() => { broken.set(src()); props.onError?.(); }}
             onLoad={({ size }) => {
               if (size.height && size.width) ratio.set(size.width / size.height);
+              steady.done();
               ready();
             }}
             class="h-full w-full object-contain" />

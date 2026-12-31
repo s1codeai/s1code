@@ -411,17 +411,20 @@ impl ThreadState {
                 let (queued, items): (Vec<_>, Vec<_>) =
                     items.into_iter().partition(|item| self.is_queued(item));
                 self.queued = queued;
-                self.hidden = 0;
-                self.windowed = false;
-                self.order = items.iter().map(|i| i.item_id.clone()).collect();
+                if !(has_more && self.keep_before(&items, &turns)) {
+                    self.hidden = 0;
+                    self.windowed = false;
+                    self.order.clear();
+                    self.items.clear();
+                    self.turns.clear();
+                    self.has_more_before = has_more;
+                }
                 self.settling.clear();
-                self.items = items
-                    .into_iter()
-                    .map(|i| (i.item_id.clone(), Arc::new(i)))
-                    .collect();
-                self.turns = turns.into_iter().map(TurnState::from).collect();
+                self.order.extend(items.iter().map(|i| i.item_id.clone()));
+                self.items
+                    .extend(items.into_iter().map(|i| (i.item_id.clone(), Arc::new(i))));
+                self.turns.extend(turns.into_iter().map(TurnState::from));
                 self.last_seq = snapshot_seq;
-                self.has_more_before = has_more;
                 self.git_progress.clear();
                 for event in git_action_progress {
                     GitActionProgressState::apply(&mut self.git_progress, event);
@@ -433,6 +436,33 @@ impl ThreadState {
                 }
             }
         }
+    }
+
+    fn keep_before(&mut self, items: &[Item], turns: &[TurnSummary]) -> bool {
+        let Some(end) = items
+            .first()
+            .and_then(|first| self.order.iter().position(|id| *id == first.item_id))
+        else {
+            return false;
+        };
+        let arriving: HashSet<_> = items.iter().map(|item| &item.item_id).collect();
+        let earlier = &self.order[..end];
+        if earlier.iter().any(|id| {
+            arriving.contains(id)
+                || self.settling.contains_key(id)
+                || !self.items[id].status.is_terminal()
+        }) {
+            return false;
+        }
+        let kept: HashSet<_> = earlier.iter().cloned().collect();
+        self.order.truncate(end);
+        self.items.retain(|id, _| kept.contains(id));
+        self.hidden = self.hidden.min(end);
+        let shown: HashSet<_> = self.items.values().map(|item| &item.turn_id).collect();
+        self.turns.retain(|turn| {
+            shown.contains(&turn.turn_id) && turns.iter().all(|next| next.turn_id != turn.turn_id)
+        });
+        true
     }
 
     pub fn prepend_history(
@@ -1333,6 +1363,44 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         assert!(state.visible_ids().is_empty());
+    }
+
+    #[test]
+    fn a_later_snapshot_keeps_the_earlier_pages_it_continues() {
+        let snapshot = |from: usize, to: usize, seq| ThreadSubscription::Snapshot {
+            snapshot_seq: seq,
+            items: (from..to)
+                .map(|n| msg(&format!("m{n}"), &TurnId::from_raw(format!("t{n}")), "x"))
+                .collect(),
+            turns: Vec::new(),
+            has_more: from > 0,
+            git_action_progress: Vec::new(),
+        };
+        let ids = |state: &ThreadState| -> Vec<String> {
+            state
+                .visible_ids()
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        let mut state = ThreadState::default();
+        state.apply_subscription(snapshot(0, 4, 4));
+        state.apply_subscription(snapshot(2, 6, 9));
+        assert_eq!(ids(&state), ["m0", "m1", "m2", "m3", "m4", "m5"]);
+        assert!(!state.has_more_before);
+        assert_eq!(state.last_seq, 9);
+        state.apply_subscription(snapshot(8, 9, 20));
+        assert_eq!(ids(&state), ["m8"]);
+        assert!(state.has_more_before);
+
+        let mut running = ThreadState::default();
+        running.apply_subscription(snapshot(0, 4, 4));
+        let mut step = msg("m0", &TurnId::from_raw("t0"), "x");
+        step.status = ItemStatus::Running;
+        running.apply(5, ThreadEvent::for_item(step));
+        running.apply_subscription(snapshot(2, 6, 9));
+        assert_eq!(ids(&running), ["m2", "m3", "m4", "m5"]);
+        assert!(running.has_more_before);
     }
 
     #[test]

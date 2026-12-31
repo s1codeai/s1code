@@ -165,6 +165,8 @@ pub struct AssetLocation {
     pub size_bytes: u64,
     pub expires_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
 }
 

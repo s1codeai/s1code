@@ -46,7 +46,7 @@ function Entry(props: { item: ItemView }) {
     if (props.item.kind === "agentMsg" || props.item.kind === "sentMessage") return t("peer.agent");
     if (props.item.kind === "handoffRequest") return t("move.request");
     const step = describeItem(props.item, undefined);
-    return [step.verb, step.object, step.trailer].filter(Boolean).join(" ");
+    return [step.verb, step.who, step.object, step.trailer].filter(Boolean).join(" ");
   };
   const fold = () => props.item.kind === "execCommand" || props.item.kind === "thought" || props.item.kind === "generic";
   const expanded = signal(false);

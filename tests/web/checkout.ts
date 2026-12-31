@@ -47,3 +47,23 @@ export async function activeThread(page: Page, origin: string) {
 export async function activeCheckout(page: Page, origin: string) {
   return (await activeThread(page, origin)).root;
 }
+
+export type FixtureThread = {
+  thread_id: string;
+  title: string;
+  archived?: boolean;
+  parent_thread_id?: string;
+  created_at: number;
+  updated_at: number;
+  latest_user_message_at?: number;
+};
+
+export function includeChats(threads: FixtureThread[] | undefined, chats: { id: string; title: string }[]) {
+  const seed = threads?.find((chat) => !chat.archived && !chat.parent_thread_id);
+  if (!threads || !seed) return;
+  const latest = threads.reduce((at, chat) => Math.max(at, chat.created_at, chat.updated_at, chat.latest_user_message_at ?? 0), 0);
+  for (const [i, { id, title }] of chats.entries()) {
+    const at = latest + i + 1;
+    threads.push({ ...seed, thread_id: id, title, created_at: at, updated_at: at, latest_user_message_at: at });
+  }
+}

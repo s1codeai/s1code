@@ -40,6 +40,19 @@ export function compactPaths(paths: string[]): Map<string, string> {
   return names;
 }
 
+export function besideFile(url: string, folder: string): string {
+  const address = safeDecode(url.trim());
+  if (!address || /^(?:[a-z][a-z0-9+.-]*:|[/\\#~])/i.test(address)) return address;
+  const parts: string[] = [];
+  for (const part of `${folder}/${address}`.split("/")) {
+    if (part === "..") {
+      if (!parts.length) return address;
+      parts.pop();
+    } else if (part && part !== ".") parts.push(part);
+  }
+  return `${folder.startsWith("/") ? "/" : ""}${parts.join("/")}`;
+}
+
 export type ImageSource = { url: string } | { path: string };
 
 const DIRECT_IMAGE = /^(?:https?:|data:|blob:)/i;
@@ -58,5 +71,5 @@ export function imageSource(src: string, base?: string): ImageSource | null {
   if (!path || /^[\\/]{2}/.test(path) || path.startsWith("~")) return null;
   const drive = isDrivePath(path);
   if (URI_SCHEME.test(path) && !drive) return null;
-  return { path: base && !drive && !path.startsWith("/") ? `${base}/${path}` : path };
+  return { path: base && !drive ? besideFile(path, base) : path };
 }

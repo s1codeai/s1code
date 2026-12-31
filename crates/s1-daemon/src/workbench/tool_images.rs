@@ -213,6 +213,8 @@ mod tests {
                 tool: "preview".into(),
                 target: None,
                 viewed_image_path: None,
+                server: None,
+                input: None,
                 result: Some(result),
             },
             created_at: 1,
