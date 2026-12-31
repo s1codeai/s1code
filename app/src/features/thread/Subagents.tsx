@@ -24,6 +24,7 @@ import { webLinks } from "./WebLinks";
 import { ThreadScopeContext } from "./scope";
 import { ObjectRow } from "./ObjectRow";
 import { StepLine } from "./StepLine";
+import { SubagentMenu } from "./SubagentMenu";
 
 function providerId(fallbackAgentId: string, value?: ItemView, child?: ThreadView): string {
   return child?.agentId || value?.agentId || (value?.kind === "generic" ? fallbackAgentId : "") || "";
@@ -145,7 +146,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       </View>
     </ObjectRow>
   );
-  return (
+  const hinted = () => (
     <If when={!isNarrow()} else={row()}>
       <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open)} trigger={row()}
         content={() => (
@@ -154,6 +155,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
         )} />
     </If>
   );
+  return <If when={child()} else={hinted()}>{(thread) => <SubagentMenu thread={thread()} result={result} trigger={hinted()} />}</If>;
 }
 
 export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: boolean }) {

@@ -58,9 +58,9 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   expect(app.layout("id:linked-items >> text:Repair parser")!.y).toBeLessThan(app.layout("id:linked-items >> text:Reject empty keys")!.y);
   await app.hover("id:linked-issue-3");
   await app.press("id:linked-options-issue-s1-test/demo-3");
-  await app.waitFor("text:Linked by you");
+  await app.waitFor("id:linked-unlink");
   await app.keyboard.press("escape");
-  await app.waitFor("text:Linked by you", { state: "gone" });
+  await app.waitFor("id:linked-unlink", { state: "gone" });
   await app.hover("id:linked-issue-3");
   await app.press("id:linked-options-issue-s1-test/demo-3");
   await app.press("id:linked-unlink");
@@ -122,15 +122,14 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.waitFor("id:pr-chat >> text:What does the parser reject?");
   await app.press("id:pr-chat-hide");
   await app.waitFor("id:pr-chat", { state: "gone" });
-  await app.press("id:pr-panel-options");
-  await app.waitFor("id:pr-guide-menu >> text:Rewrite guide");
-  await app.press("id:pr-guide-menu");
   await app.press("id:pr-tab-summary");
+  await app.waitFor("id:pr-guide-write >> text:Rewrite guide");
+  await app.press("id:pr-guide-write");
   await app.waitFor("id:pr-guide-stop >> text:Follow the parser", { timeout: 10000 });
   expect(missingKeys(app.texts())).toEqual([]);
 }, 45000);
 
-test("a Chinese guide can be opened from the menu and disabled while selected", async () => {
+test("a Chinese guide can be written and then turned off in Settings", async () => {
   const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "macos", storage: { locale: "zh-CN" } });
   const settings = async () => {
     await app.press("id:nav-settings");
@@ -151,10 +150,8 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.press("id:thread-pr-chip");
   await app.waitFor("id:pr-guide");
   await app.waitFor("id:pr-review-activity >> text:1 项检查中 1 项通过");
-  await app.press("id:pr-panel-options");
-  await app.waitUntil(() => app.enabled("id:pr-guide-menu"));
-  await app.press("id:pr-guide-menu");
-  await app.waitFor("id:pr-guide-menu", { state: "gone" });
+  await app.waitUntil(() => app.enabled("id:pr-guide-write"));
+  await app.press("id:pr-guide-write");
   await app.waitFor("id:pr-guide-excerpt", { timeout: 10000 });
   await app.waitFor("text:需要核对的契约");
   expect(missingKeys(app.texts())).toEqual([]);
@@ -163,7 +160,5 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.press("id:settings-back");
   await app.waitFor("id:pr-description");
   expect(app.shows("id:pr-guide")).toBe(false);
-  await app.press("id:pr-panel-options");
-  await app.waitFor("id:pr-copy-checkout");
-  expect(app.shows("id:pr-guide-menu")).toBe(false);
+  expect(app.shows("id:pr-guide-write")).toBe(false);
 }, 45000);

@@ -4,7 +4,7 @@ import { moving } from "../../ui/motion";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Result";
 import { resultNavigation } from "./resultNavigation";
-import { resultExcerpt } from "./ThreadResults";
+import { resultExcerpt } from "./quote";
 import { EdgeFade } from "./EdgeFade";
 import { IconButton } from "../../ui/IconButton";
 import { pending } from "../../lib/timers";

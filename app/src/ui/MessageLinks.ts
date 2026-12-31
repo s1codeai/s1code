@@ -1,11 +1,19 @@
 import type { JSX } from "nsh";
-import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
+import { TextView, type TextViewContextMenuSelectEvent, type TextViewDocument, type TextViewInline, type TextViewMenuItem } from "nsh/base";
+import { t } from "nsh/i18n";
 import { eachInline } from "./textDocument";
 
 export type MessageLinks = {
   address: (url: string, label: string) => string | undefined;
   render: (address: string, label: string) => JSX.Element;
+  items: () => TextViewMenuItem[];
+  choose: (id: string, url: string) => void;
 };
+
+export const linkMenu = (links: MessageLinks | undefined) => ({
+  contextMenu: links?.items() ?? [{ id: "openLink", label: t("files.open") }, { id: "copyLink", label: t("browser.copy") }],
+  onContextMenuSelect: ({ id, url }: TextViewContextMenuSelectEvent) => { if (url) links?.choose(id, url); },
+});
 
 export const HOST_LINK = "hostLink";
 

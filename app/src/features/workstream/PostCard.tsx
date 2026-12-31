@@ -1,6 +1,7 @@
-import { createMotion, View, type ViewRef } from "nsh";
+import { createMotion, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { formatClock } from "../../i18n/format";
+import { confirmAndRun } from "../../shared/confirm";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { threadTitle } from "../../shared/names";
 import { projectAim, reachedProjectAim, showProjectChat, showProjectPage } from "../../shared/projectPanel";
@@ -16,7 +17,7 @@ import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { ThumbButton } from "../../ui/ThumbButton";
 import { Tip } from "../../ui/Tip";
@@ -146,15 +147,25 @@ function LessonLine(props: CardProps) {
   );
 }
 
+const removeAsked = (project: ThreadView, post: PostView) => confirmAndRun({
+  title: t("feed.removeTitle"),
+  body: t("feed.removeBody"),
+  action: t("feed.remove"),
+  destructive: true,
+}, () => removePost(project, post.postId));
+
 function PostMenu(props: { project: ThreadView; post: PostView }) {
-  const chat = () => props.post.threadId === props.project.threadId ? undefined : threadOf(props.post.threadId, props.project.envId);
+  const { chat, sourced } = untracked(() => ({
+    chat: props.post.threadId === props.project.threadId ? undefined : threadOf(props.post.threadId, props.project.envId),
+    sourced: !!props.post.source,
+  }));
   return (
     <>
-      <If when={chat()}>{(thread) => <MenuItem icon="chat" label={t("feed.openChat")} testID="feed-menu-open" onSelect={() => showProjectChat(props.project, thread())} />}</If>
-      <If when={props.post.source}><MenuItem icon="bell" label={t("feed.openSource")} testID="feed-menu-source" onSelect={() => showSource(props.project, props.post)} /></If>
+      <If when={chat}>{(thread) => <MenuItem icon="chat" label={t("feed.openChat")} testID="feed-menu-open" onSelect={() => showProjectChat(props.project, thread())} />}</If>
+      <If when={sourced}><MenuItem icon="bell" label={t("feed.openSource")} testID="feed-menu-source" onSelect={() => showSource(props.project, props.post)} /></If>
       <MenuItem icon="copy" label={t("feed.copyText")} testID="feed-menu-copy" onSelect={() => copyText(postText(props.post), null)} />
       <MenuSeparator />
-      <MenuItem icon="trash" destructive label={t("feed.remove")} testID="feed-menu-remove" onSelect={() => void reportAsync(removePost(props.project, props.post.postId))} />
+      <MenuItem icon="trash" destructive label={t("feed.remove")} asks testID="feed-menu-remove" onSelect={() => void removeAsked(props.project, props.post)} />
     </>
   );
 }
@@ -207,7 +218,7 @@ export function PostCard(props: CardProps) {
     });
   });
   const card = () => ({ project: props.project, feed: props.feed, post: props.post });
-  return (
+  const face = () => (
     <View ref={(target) => { view = target; }} testID={`feed-post-${id()}`} class="w-full border-b border-line-1 px-4 pb-2 pt-3.5" style={motion.style}>
       <If when={props.post.basis}>{(basis) => <BasisLine project={props.project} post={props.post} basis={basis()} />}</If>
       <View class="w-full flex-row gap-3">
@@ -240,5 +251,6 @@ export function PostCard(props: CardProps) {
       </View>
     </View>
   );
+  return <ContextMenu area trigger={face()}><PostMenu project={props.project} post={props.post} /></ContextMenu>;
 }
 

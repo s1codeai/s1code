@@ -12,7 +12,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { MenuHeader, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ChoiceItem, MenuHeader, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { FoldSwap, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
@@ -22,11 +22,13 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { claimReviewCancel, reviewConfirmation } from "../forge/confirmation";
 import { failingCheck } from "../forge/handoff";
+import { LinkMenu, pullThing } from "../forge/LinkItems";
 import { automaticText, deleteMergedBranch, mergeLabel, mergeStopLabel, waitLabel, writeLabel } from "../forge/PullRequestActions";
 import { CheckMark, checksHeadline, checksState, skippedChecks, sortedChecks } from "../forge/PullRequestContent";
 import { awaitsChecks, usePanelPolling } from "../forge/pullRequestReads";
 import { ReviewInput } from "../forge/ReviewFields";
 import { reviewDraft, submitReviewDraft, updateReviewDraft } from "../forge/reviewDrafts";
+import { pullRequestUrl } from "../forge/targets";
 import { runReviewWrite } from "../forge/writes";
 import { markDoneWithUndo } from "../shell/done";
 import { checkLooks } from "../sidebar/LinkLines";
@@ -85,8 +87,9 @@ function PullHead(props: Props & { step: PullStep }) {
   const title = () => shown().title || t("pr.number", { number: props.pr.number });
   const added = () => shown().additions;
   const removed = () => shown().deletions;
-  return (
-    <Pressable shape="row" label={title()} testID="details-pr-open" onPress={() => openPullRequest(props.thread, props.pr)}>
+  const open = () => openPullRequest(props.thread, props.pr);
+  const head = () => (
+    <Pressable shape="row" label={title()} testID="details-pr-open" onPress={open}>
       <View class="gap-0.5 px-2 pb-1.5 pt-1">
         <View class="h-5 flex-row items-center gap-2">
           <SummaryIcon>
@@ -115,6 +118,7 @@ function PullHead(props: Props & { step: PullStep }) {
       </View>
     </Pressable>
   );
+  return <LinkMenu thing={pullThing(props.pr)} thread={props.thread} open={open} trigger={head()} />;
 }
 
 const SHOWN_FAILURES = 3;
@@ -207,7 +211,7 @@ function branchGate(step: PullStep): Gate {
   const { decisions } = step;
   const panel = step.panel();
   const base = decisions.pin()?.base ?? step.current().baseBranch ?? "";
-  const target = decisions.confirm.value()?.target ?? decisions.action.target();
+  const target = decisions.confirm.value() ?? decisions.action.target();
   if (target) {
     return { id: "branch", ...mark("merged", "3"), label: t("pull.into", { base }), note: `${methodHint[target.method]()} · ${target.head.slice(0, 7)}` };
   }
@@ -315,7 +319,7 @@ export function MethodItems(props: { step: PullStep }) {
       <MenuHeader label={t("pr.mergeMethod")} />
       <Each of={decisions.methods()} key={(method) => method}>
         {(method) => (
-          <MenuItem label={mergeLabel[method()]()} checkable checked={decisions.selected() === method()} testID={`pull-method-${method()}`}
+          <ChoiceItem label={mergeLabel[method()]()} checked={decisions.selected() === method()} testID={`pull-method-${method()}`}
             trailing={<Txt size="small" tone="3">{methodHint[method()]()}</Txt>} onSelect={() => decisions.chooseMethod(method())} />
         )}
       </Each>
@@ -327,7 +331,7 @@ function DeleteItem(props: { step: PullStep; ruled: boolean }) {
   return (
     <If when={props.step.decisions.offersDelete()}>
       <If when={props.ruled}><MenuSeparator /></If>
-      <MenuItem label={t("pull.deleteAfter")} checkable="multiple" checkSlot checked={deleteMergedBranch()} closeOnSelect={false} testID="pull-delete-after"
+      <ChoiceItem label={t("pull.deleteAfter")} many checked={deleteMergedBranch()} testID="pull-delete-after"
         onSelect={() => deleteMergedBranch.update((value) => !value)} />
     </If>
   );
@@ -337,7 +341,7 @@ function MergeNow(props: { step: PullStep }) {
   const { decisions } = props.step;
   return (
     <If when={decisions.canMerge()}>
-      <MenuItem label={t("pull.mergeNow")} testID="pull-merge-now" disabled={!decisions.mergeTarget()} onSelect={() => decisions.merge("primary")} />
+      <MenuItem icon="merged" label={t("pull.mergeNow")} testID="pull-merge-now" disabled={!decisions.mergeTarget()} onSelect={decisions.merge} />
     </If>
   );
 }
@@ -346,9 +350,9 @@ function ReviewItems(props: { review: Review }) {
   const { review } = props;
   return (
     <>
-      <MenuItem label={t("pull.approve")} testID="pull-approve" onSelect={() => review.confirm.arm("approve")} />
-      <MenuItem label={t("pull.requestChanges")} testID="pull-request-changes" onSelect={() => review.composing.set("requestChanges")} />
-      <MenuItem label={t("pull.comment")} testID="pull-comment" onSelect={() => review.composing.set("comment")} />
+      <MenuItem icon="check-circle" label={t("pull.approve")} testID="pull-approve" onSelect={() => review.confirm.arm("approve")} />
+      <MenuItem icon="alert-circle" label={t("pull.requestChanges")} asks testID="pull-request-changes" onSelect={() => review.composing.set("requestChanges")} />
+      <MenuItem icon="chat" label={t("pull.comment")} asks testID="pull-comment" onSelect={() => review.composing.set("comment")} />
     </>
   );
 }
@@ -361,7 +365,7 @@ function PullMenu(props: Props & { step: PullStep; action: PullAction; review: R
       <MethodItems step={step} />
       <If when={now ? decisions.canMerge() : decisions.canWait()}>
         <If when={decisions.methods().length > 1}><MenuSeparator /></If>
-        <If when={now} else={<MenuItem label={waitLabel(step.panel())} testID="pull-merge-later" onSelect={decisions.wait} />}><MergeNow step={step} /></If>
+        <If when={now} else={<MenuItem icon="zap" label={waitLabel(step.panel())} testID="pull-merge-later" onSelect={decisions.wait} />}><MergeNow step={step} /></If>
       </If>
       <DeleteItem step={step} ruled={decisions.methods().length > 1 && !(now ? decisions.canMerge() : decisions.canWait())} />
       <If when={props.review.offered()}><MenuSeparator /><ReviewItems review={props.review} /></If>
@@ -372,17 +376,17 @@ function PullMenu(props: Props & { step: PullStep; action: PullAction; review: R
     wait: () => merging(true),
     fix: () => (
       <>
-        <MenuItem label={t("pull.rerun")} testID="pull-rerun" onSelect={decisions.rerun} />
-        <MenuItem label={t("pull.allChecks")} onSelect={() => openPullRequestAt(props.thread, props.pr, "checks")} />
+        <MenuItem icon="refresh" label={t("pull.rerun")} testID="pull-rerun" onSelect={decisions.rerun} />
+        <MenuItem icon="check-circle" label={t("pull.allChecks")} onSelect={() => openPullRequestAt(props.thread, props.pr, "checks")} />
         <MergeNow step={step} />
       </>
     ),
-    address: () => <MenuItem label={t("pull.readComments")} onSelect={() => openPullRequestAt(props.thread, props.pr, "reviews")} />,
-    resolve: () => <MenuItem label={t("git.action.reviewConflicts")} onSelect={() => openPullRequestAt(props.thread, props.pr, "changes")} />,
+    address: () => <MenuItem icon="chat" label={t("pull.readComments")} onSelect={() => openPullRequestAt(props.thread, props.pr, "reviews")} />,
+    resolve: () => <MenuItem icon="diff" label={t("git.action.reviewConflicts")} onSelect={() => openPullRequestAt(props.thread, props.pr, "changes")} />,
     update: () => (
       <>
-        <MenuItem label={t("pull.updateMerge", { base: step.current().baseBranch ?? "" })} testID="pull-update-merge" onSelect={() => decisions.update("merge")} />
-        <MenuItem label={t("pull.updateRebase", { base: step.current().baseBranch ?? "" })} testID="pull-update-rebase" onSelect={() => decisions.update("rebase")} />
+        <ChoiceItem label={t("pull.updateMerge", { base: step.current().baseBranch ?? "" })} testID="pull-update-merge" onSelect={() => decisions.update("merge")} />
+        <ChoiceItem label={t("pull.updateRebase", { base: step.current().baseBranch ?? "" })} testID="pull-update-rebase" onSelect={() => decisions.update("rebase")} />
       </>
     ),
     ready: () => undefined,
@@ -457,7 +461,7 @@ function PullFooter(props: Props & { step: PullStep; review: Review }) {
     },
     confirm: () => ({
       label: t("pr.confirmMerge"), testID: "details-pr-confirm", solid: true, steady: true, disabled: !step.settled(),
-      cancel: cancel("details-pr-confirm-cancel", decisions.confirm.clear), press: () => decisions.merge("primary"),
+      cancel: cancel("details-pr-confirm-cancel", decisions.confirm.clear), press: decisions.merge,
     }),
     handed: () => ({ label: t("pull.handed"), testID: "details-pr-handed", success: true, disabled: true }),
     merged: () => ({
@@ -530,7 +534,7 @@ function StackLines(props: Props & { step: PullStep }) {
           <SummaryDivider />
           <Each of={layers()} key={(layer) => layer.number}>
             {(layer) => (
-              <PullLine number={layer().number} title={layer().title ?? layer().headBranch} look={layer()} status={layer().state === "open" && !layer().isDraft ? undefined : prState(layer())} tone="3"
+              <PullLine thread={props.thread} url={pullRequestUrl(props.pr, layer().number)} number={layer().number} title={layer().title ?? layer().headBranch} look={layer()} status={layer().state === "open" && !layer().isDraft ? undefined : prState(layer())} tone="3"
                 testID={`pull-layer-${layer().number}`} open={() => openStackLayer({ thread: props.thread, pr: props.pr, stack: value() }, layer().number)} />
             )}
           </Each>
@@ -541,9 +545,9 @@ function StackLines(props: Props & { step: PullStep }) {
 }
 
 export function PullLine(props: {
-  number: number; title: string; look: Pick<PullRequestView, "state" | "isDraft">; status?: string; tone: Tone; testID: string; open: () => void;
+  thread: ThreadView; url: string; number: number; title: string; look: Pick<PullRequestView, "state" | "isDraft">; status?: string; tone: Tone; testID: string; open: () => void;
 }) {
-  return (
+  const line = () => (
     <SummaryItem label={props.title} testID={props.testID} onPress={props.open}>
       <SummaryIcon><Icon name={pullRequestIcon(props.look)} size={16} tone={pullRequestTone(props.look)} /></SummaryIcon>
       <Txt size="small" tone="3" tabular>{t("pr.number", { number: props.number })}</Txt>
@@ -551,6 +555,7 @@ export function PullLine(props: {
       <If when={props.status}>{(status) => <Txt size="small" tone={props.tone} lines={1}>{status()}</Txt>}</If>
     </SummaryItem>
   );
+  return <LinkMenu thing={pullThing(props)} thread={props.thread} open={props.open} trigger={line()} />;
 }
 
 export function PullCard(props: Props) {

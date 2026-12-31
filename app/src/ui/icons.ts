@@ -17,7 +17,9 @@ import checkCircle from "../../assets/icons/check-circle.svg";
 import chevronDown from "../../assets/icons/chevron-down.svg";
 import chevronLeft from "../../assets/icons/chevron-left.svg";
 import chevronRight from "../../assets/icons/chevron-right.svg";
+import clear from "../../assets/icons/clear.svg";
 import close from "../../assets/icons/close.svg";
+import closeMany from "../../assets/icons/close-many.svg";
 import cloud from "../../assets/icons/cloud.svg";
 import code from "../../assets/icons/code.svg";
 import collapseAll from "../../assets/icons/collapse-all.svg";
@@ -36,16 +38,21 @@ import folder from "../../assets/icons/folder.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
 import fullAccess from "../../assets/icons/full-access.svg";
 import history from "../../assets/icons/history.svg";
+import image from "../../assets/icons/image.svg";
 import info from "../../assets/icons/info.svg";
 import keyboard from "../../assets/icons/keyboard.svg";
 import laptop from "../../assets/icons/laptop.svg";
+import link from "../../assets/icons/link.svg";
 import loader from "../../assets/icons/loader.svg";
 import maximize from "../../assets/icons/maximize.svg";
+import mention from "../../assets/icons/mention.svg";
 import merged from "../../assets/icons/merged.svg";
 import minimize from "../../assets/icons/minimize.svg";
 import model from "../../assets/icons/model.svg";
 import more from "../../assets/icons/more.svg";
+import move from "../../assets/icons/move.svg";
 import newChat from "../../assets/icons/new-chat.svg";
+import paste from "../../assets/icons/paste.svg";
 import pause from "../../assets/icons/pause.svg";
 import pending from "../../assets/icons/pending.svg";
 import persistent from "../../assets/icons/persistent.svg";
@@ -66,6 +73,7 @@ import refresh from "../../assets/icons/refresh.svg";
 import rename from "../../assets/icons/rename.svg";
 import reply from "../../assets/icons/reply.svg";
 import returnKey from "../../assets/icons/return-key.svg";
+import screenshot from "../../assets/icons/screenshot.svg";
 import search from "../../assets/icons/search.svg";
 import settings from "../../assets/icons/settings.svg";
 import shield from "../../assets/icons/shield.svg";
@@ -82,7 +90,10 @@ import thumbUp from "../../assets/icons/thumb-up.svg";
 import thumbUpOn from "../../assets/icons/thumb-up-on.svg";
 import tool from "../../assets/icons/tool.svg";
 import trash from "../../assets/icons/trash.svg";
+import turnOff from "../../assets/icons/turn-off.svg";
+import unlink from "../../assets/icons/unlink.svg";
 import unpin from "../../assets/icons/unpin.svg";
+import unread from "../../assets/icons/unread.svg";
 import usage from "../../assets/icons/usage.svg";
 import web from "../../assets/icons/web.svg";
 import workbench from "../../assets/icons/workbench.svg";
@@ -90,6 +101,7 @@ import workbenchOn from "../../assets/icons/workbench-on.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
 import worktree from "../../assets/icons/worktree.svg";
 import zap from "../../assets/icons/zap.svg";
+import zoom from "../../assets/icons/zoom.svg";
 import microCheck from "../../assets/icons/micro/check.svg";
 import microChevronDown from "../../assets/icons/micro/chevron-down.svg";
 import microChevronLeft from "../../assets/icons/micro/chevron-left.svg";
@@ -119,7 +131,9 @@ export const icons = {
   "chevron-down": chevronDown,
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
+  clear,
   close,
+  "close-many": closeMany,
   cloud,
   code,
   "collapse-all": collapseAll,
@@ -138,16 +152,21 @@ export const icons = {
   "folder-open": folderOpen,
   "full-access": fullAccess,
   history,
+  image,
   info,
   keyboard,
   laptop,
+  link,
   loader,
   maximize,
+  mention,
   merged,
   minimize,
   model,
   more,
+  move,
   "new-chat": newChat,
+  paste,
   pause,
   pending,
   persistent,
@@ -168,6 +187,7 @@ export const icons = {
   rename,
   reply,
   "return-key": returnKey,
+  screenshot,
   search,
   settings,
   shield,
@@ -184,7 +204,10 @@ export const icons = {
   "thumb-up-on": thumbUpOn,
   tool,
   trash,
+  "turn-off": turnOff,
+  unlink,
   unpin,
+  unread,
   usage,
   web,
   workbench,
@@ -192,6 +215,7 @@ export const icons = {
   "workspace-add": workspaceAdd,
   worktree,
   zap,
+  zoom,
 };
 
 export const microIcons = {

@@ -62,8 +62,7 @@ test("a cloud task looks like a subagent and takes messages while it runs", asyn
   await expect(title).toContainText("Connection test on Windows");
   await title.click({ button: "right" });
   await expect(page.getByTestId("thread-menu-cloud")).toBeVisible();
-  await expect(page.getByTestId("thread-menu-handoff")).toHaveCount(0);
-  await expect(page.getByTestId("thread-menu-move-worktree")).toHaveCount(0);
+  await expect(page.getByTestId("thread-menu-move")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("thread-menu-cloud")).toHaveCount(0);
   await page.getByTestId("nav-search").click();

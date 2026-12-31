@@ -1,4 +1,4 @@
-import { HOST_LINK, mayHaveHostLinks, routeLinks, type MessageLinks } from "./MessageLinks";
+import { HOST_LINK, linkMenu, mayHaveHostLinks, routeLinks, type MessageLinks } from "./MessageLinks";
 import { ImagePreview } from "./ImagePreview";
 import { computed, Image, signal, untracked, View, type JSX, type ListRef, type Modifiers, type ViewRef } from "nsh";
 import { rememberRecent } from "../lib/collections";
@@ -10,7 +10,7 @@ import { codeText } from "./appearance";
 import { codeLook, CodeResult, TableActions, type CodeLook } from "./MarkdownResult";
 import { readableMarkdown } from "./markdownSource";
 import { MERMAID, MermaidBlock } from "./Mermaid";
-import { ResultContext } from "./Result";
+import { ResultContext, SelectedText } from "./Result";
 import { steadyImage } from "./steadyImage";
 import { VirtualRows } from "./VirtualRows";
 import { bodyText, well } from "./styles";
@@ -22,6 +22,8 @@ export type MarkdownImageResolver = (src: () => string) => {
   src: () => string | null | undefined;
   download?: () => void;
   materialize?: () => Promise<string>;
+  copyPath?: () => void;
+  reveal?: { label: string; run: () => void };
 };
 
 export type MarkdownProps = {
@@ -75,7 +77,7 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
   };
   const steady = steadyImage(identity, shown);
   return (
-    <ImagePreview src={shown()} download={loaded.download} materialize={loaded.materialize} name={props.image.alt ?? ""} unavailable={props.image.alt ?? undefined} testID="markdown-image"
+    <ImagePreview src={shown()} download={loaded.download} materialize={loaded.materialize} copyPath={loaded.copyPath} reveal={loaded.reveal} name={props.image.alt ?? ""} unavailable={props.image.alt ?? undefined} testID="markdown-image"
       placeholder={<View class="max-w-full rounded-(--radius-box) bg-surface-1" style={imageStyle(props.image, size())} />}>
       {(url) => (
         <Image
@@ -157,9 +159,10 @@ export function markdownParts(small = false): TextViewClasses {
 
 function CodeFence(props: { code: string; language: string; small: boolean }) {
   const results = ResultContext();
+  const around = SelectedText();
   return (
     <TextView
-      selectable
+      selectable={!around}
       document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code }] }}
       class={`text-prose ${props.small ? "text-[12px] leading-[18px]" : bodyText()}`}
       codeBlockActions={results ? [] : [{ id: "copy", label: t("thread.copy") }]}
@@ -377,10 +380,12 @@ export function Markdown(props: MarkdownProps) {
     }
     if (!frame.waiting()) show();
   });
+  const around = SelectedText();
   const text = (part?: () => TextViewDocument) => (
     <TextView
       testID={part ? undefined : props.testID}
-      selectable
+      selectable={!around}
+      {...linkMenu(props.hostLinks)}
       markdown={part || parsed() ? undefined : markdown()}
       document={part ? part() : parsed()}
       options={options()}

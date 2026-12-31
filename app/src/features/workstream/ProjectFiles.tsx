@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinDots, storageSize, tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
@@ -13,17 +13,20 @@ import { composerDrafts, type Chosen } from "../../store/threads";
 import type { MemoryEntryView, ThreadView, WorkstreamFileView, WorkstreamUploadView } from "../../store/types";
 import { addFiles, dismissFileUpload, makeFolder, moveFile, pinFile, removeFile, workstreamBook } from "../../store/workstreams";
 import { corner } from "../../ui/control";
+import { ControlRow } from "../../ui/ControlRow";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
+import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { failureSlot, pressedSlot } from "../../ui/failure";
+import { FailureMark, failureSlot, pressedSlot, type FailureSlot } from "../../ui/failure";
 import { Spinner } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { Pressable } from "../../ui/Pressable";
+import { rowHold, RowHold } from "../../ui/RowHold";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
@@ -58,19 +61,32 @@ function removeAsked(project: ThreadView, file: WorkstreamFileView) {
 function FileMenuItems(props: Shelved) {
   const subject = () => projectFile(props.project, props.file.file);
   const online = () => isOnline(props.project.envId);
+  const { single, local } = untracked(() => ({ single: !props.file.folder, local: props.project.envId === LOCAL }));
   return (
     <>
-      <If when={!props.file.folder}><MenuItem icon="chat" label={t("talk.short")} testID="project-file-talk" onSelect={() => talkAbout(props.project, fileItem(props.file))} /></If>
       <MenuItem icon={props.file.pinned ? "unpin" : "pin"} label={props.file.pinned ? t("thread.unpin") : t("thread.pin")} disabled={!online()} testID="project-file-pin"
         onSelect={() => void reportAsync(pinFile(props.project, props.file.path, !props.file.pinned))} />
       <MenuItem icon="rename" label={t("more.rename")} disabled={!online()} testID="project-file-rename" onSelect={() => props.onRename(props.file.path)} />
-      <If when={!props.file.folder}><MenuItem icon="download" label={t("files.download")} testID="project-file-download" onSelect={() => void downloadFile(subject())} /></If>
-      <If when={props.project.envId === LOCAL}>
+      <If when={local}>
         <MenuItem icon="folder-open" label={desktopText("files.revealInFinder")} testID="project-file-reveal" onSelect={() => reveal(props.file.file)} />
       </If>
       <MenuSeparator />
-      <MenuItem icon="trash" destructive label={t("files.project.remove")} disabled={!online()} testID="project-file-remove" onSelect={() => void removeAsked(props.project, props.file)} />
+      <If when={single}>
+        <MenuItem icon="mention" label={t("files.addToChat")} testID="project-file-talk" onSelect={() => talkAbout(props.project, fileItem(props.file))} />
+        <MenuItem icon="download" label={t("files.download")} testID="project-file-download" onSelect={() => void downloadFile(subject())} />
+      </If>
+      <MenuSeparator />
+      <MenuItem icon="trash" destructive label={t("files.project.remove")} asks disabled={!online()} testID="project-file-remove" onSelect={() => void removeAsked(props.project, props.file)} />
     </>
+  );
+}
+
+function FileMore(props: Shelved & { failure: FailureSlot }) {
+  return (
+    <Menu label={t("files.more")} align="end" failure={props.failure}
+      trigger={<MenuIconTrigger icon="more" variant="row" testID={`project-file-more-${props.file.path}`} />}>
+      <FileMenuItems {...props} />
+    </Menu>
   );
 }
 
@@ -88,8 +104,10 @@ function NameEditor(props: Shelved) {
 
 function PageCard(props: Shelved) {
   const failure = failureSlot();
+  const hold = rowHold();
+  const covered = () => !isNarrow();
   return (
-    <View class="min-w-0 w-1/2 px-1.5 pb-3" testID={`project-page-${props.file.path}`}>
+    <View class="group min-w-0 w-1/2 px-1.5 pb-3" testID={`project-page-${props.file.path}`}>
       <ContextMenu failure={failure} trigger={
         <Pressable shape="card" label={baseName(props.file.path)} testID={`project-page-open-${props.file.path}`} onPress={props.onOpen}>
           <View class={`w-full overflow-hidden border border-line-1 hover:border-line-2 ${corner.card}`}>
@@ -99,11 +117,19 @@ function PageCard(props: Shelved) {
       }>
         <FileMenuItems {...props} />
       </ContextMenu>
-      <View class="h-7 flex-row items-center gap-1 px-0.5 pt-1">
+      <View class="relative h-7 flex-row items-center gap-1 px-0.5 pt-1">
         <If when={!props.renaming} else={<NameEditor {...props} />}>
           <If when={props.file.pinned}><Icon name="pin" size={14} tone="3" /></If>
           <Txt lines={1} grow>{baseName(props.file.path).replace(/\.html?$/i, "")}</Txt>
-          <Txt size="small" tone="4" lines={1} tabular>{stamp(props.file.modifiedAt)}</Txt>
+          <FailureMark slot={failure} />
+          <View class="shrink-0" classList={{ "group-hover:opacity-0 group-focus-within:opacity-0": covered(), "opacity-0": covered() && hold.pinned() }}>
+            <Txt size="small" tone="4" lines={1} tabular>{stamp(props.file.modifiedAt)}</Txt>
+          </View>
+          <RowHold hold={hold}>
+            <ControlRow height={24} place={covered() ? "overlay" : "flow"} class={covered() && !hold.pinned() ? "opacity-0 focus-within:opacity-100 group-hover:opacity-100" : ""}>
+              <FileMore {...props} failure={failure} />
+            </ControlRow>
+          </RowHold>
         </If>
       </View>
     </View>
@@ -117,7 +143,7 @@ function FileRow(props: Shelved & { found: boolean; count: number }) {
   const detail = () => {
     const place = props.found && parentOf(props.file.path);
     const size = props.file.folder ? tn("files.project.items", props.count) : storageSize(props.file.sizeBytes);
-    return joinDots([place || "", author(), size].filter(Boolean));
+    return joinDots([place || "", author(), size, isNarrow() ? stamp(props.file.modifiedAt) : ""].filter(Boolean));
   };
   return (
     <ContextMenu failure={failure} trigger={
@@ -125,8 +151,11 @@ function FileRow(props: Shelved & { found: boolean; count: number }) {
         editor={renaming() ? <NameEditor {...props} /> : undefined}
         leading={props.file.folder ? <Icon name="folder" size={16} tone="3" /> : <FileIcon path={props.file.path} size={16} />}
         description={<Txt size="small" tone="3" lines={1}>{detail()}</Txt>}
+        accessory={<FailureMark slot={failure} />}
         trailing={props.file.pinned ? <Icon name="pin" size={14} tone="3" /> : undefined}
         trailingLabel={<Txt size="small" tone="4" lines={1} tabular>{stamp(props.file.modifiedAt)}</Txt>}
+        actionsOverlay
+        actions={<FileMore {...props} failure={failure} />}
         onPress={props.onOpen} />
     }>
       <FileMenuItems {...props} />

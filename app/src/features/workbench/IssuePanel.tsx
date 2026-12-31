@@ -1,15 +1,12 @@
 import { computed } from "nsh";
-import { t } from "nsh/i18n";
 import { openPullRequest } from "../../shared/panes";
 import { canWriteSourceControl, isOnline } from "../../store/session";
 import { loadIssue, loadIssueComments } from "../../store/threads";
 import type { ThreadIssueView, ThreadView } from "../../store/types";
-import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { IssueDetail, useIssueRead } from "../forge/IssueDetail";
-import { IssueLinkItem, LinkedThreadsButton, useLinkedForgeThreads } from "../forge/LinkedThreads";
+import { UnlinkItem } from "../forge/LinkItems";
+import { LinkedThreadsButton, useLinkedForgeThreads } from "../forge/LinkedThreads";
 import { pullRequestFromUrl } from "../forge/targets";
-import { openForgePage } from "../shell/navigation";
-import { showIssues } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
 
 type Target = { thread: ThreadView; issue: ThreadIssueView };
@@ -38,12 +35,7 @@ export function IssuePanel(props: Target) {
       }}
       slots={{
         actions: () => <LinkedThreadsButton count={linked().length} url={props.issue.url} />,
-        menu: () => <>
-          <MenuSeparator />
-          <IssueLinkItem thread={props.thread} url={props.issue.url} />
-          <MenuItem label={t("issue.manage")} testID="issue-panel-manage" onSelect={() => showIssues(props.thread)} />
-          <MenuItem label={t("forge.viewAllIssues")} testID="issue-view-all" onSelect={() => openForgePage("issues")} />
-        </>,
+        linkItem: () => <UnlinkItem thread={props.thread} link={props.issue} />,
       }} />
   );
 }

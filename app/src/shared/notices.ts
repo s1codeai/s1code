@@ -4,7 +4,8 @@ import { showNotice } from "../ui/TopNotice";
 import type { IconName } from "../ui/icons";
 
 export type CopiedThing =
-  | "address" | "branch" | "command" | "contents" | "details" | "diagnostics" | "link" | "message" | "number" | "output" | "path" | "relativePath" | "title";
+  | "address" | "branch" | "command" | "contents" | "details" | "diagnostics" | "hash" | "image" | "link" | "message" | "number" | "output" | "part" | "path" | "relativePath"
+  | "text" | "title";
 
 const copied: Record<CopiedThing, () => string> = {
   address: () => t("notice.copied.address"),
@@ -13,12 +14,16 @@ const copied: Record<CopiedThing, () => string> = {
   contents: () => t("notice.copied.contents"),
   details: () => t("notice.copied.details"),
   diagnostics: () => t("notice.copied.diagnostics"),
+  hash: () => t("notice.copied.hash"),
+  image: () => t("notice.copied.image"),
   link: () => t("notice.copied.link"),
   message: () => t("notice.copied.message"),
   number: () => t("notice.copied.number"),
   output: () => t("notice.copied.output"),
+  part: () => t("notice.copied.part"),
   path: () => t("notice.copied.path"),
   relativePath: () => t("notice.copied.relativePath"),
+  text: () => t("toast.copied"),
   title: () => t("notice.copied.title"),
 };
 
@@ -50,7 +55,7 @@ export function noticeFailed(text: () => string) {
 }
 
 export type Undoable = {
-  key: "done" | "draft" | "queue" | "unlink";
+  key: "done" | "draft" | "queue" | "unlink" | "view";
   icon: IconName;
   text: (count: number) => string;
   undo: () => void;

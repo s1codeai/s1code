@@ -1,6 +1,7 @@
 import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
+import { offerUndo } from "../../shared/notices";
 import { loadFilterCandidates } from "../../store/forge";
 import type { ForgeEntryView, ForgeFilterKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView, ReviewScope } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -9,7 +10,7 @@ import { Txt } from "../../ui/Txt";
 import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
 import { labelCandidate, LabelDot, type Candidate } from "./ReviewFields";
-import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { pending } from "../../lib/timers";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
@@ -47,10 +48,9 @@ function FilterSelect<T extends string>(props: {
   name: (value: T) => string;
   onSelect: (value: T) => void;
 }) {
-  return <SubMenu label={props.label} value={props.name(props.value)} values={props.options.map(props.name)} testID={props.testID}>
+  return <SubMenu icon={null} label={props.label} value={props.name(props.value)} values={props.options.map(props.name)} testID={props.testID}>
     <Each of={props.options} key={(option) => option}>
-      {(option) => <MenuItem compact label={props.name(option())}
-        checkable checked={props.value === option()} onSelect={() => props.onSelect(option())} />}
+      {(option) => <ChoiceItem compact label={props.name(option())} checked={props.value === option()} onSelect={() => props.onSelect(option())} />}
     </Each>
   </SubMenu>;
 }
@@ -89,21 +89,19 @@ function SearchFilter(props: {
           timer.after(250, () => query.set(value.trim()));
         }} onSubmit={() => { if (props.freeInput && typed()) choose(typed()); }} />
     </View>
-    <MenuItem compact label={props.anyLabel ?? t("forge.any")} testID="forge-filter-any" checked={!props.picked.length}
-      checkable closeOnSelect={props.single} onSelect={() => props.choose([])} />
+    <ChoiceItem compact label={props.anyLabel ?? t("forge.any")} testID="forge-filter-any" checked={!props.picked.length} closeOnSelect={props.single === true} onSelect={() => props.choose([])} />
     <Each of={rows().slice(0, 12)} key={(candidate) => candidate.value}>
-      {(candidate) => <MenuItem compact label={candidate().value} description={candidate().detail}
+      {(candidate) => <ChoiceItem compact label={candidate().value} description={candidate().detail}
         leading={candidate().labelColor ? <LabelDot color={candidate().labelColor} /> : undefined}
         trailing={candidate().count ? <MenuCount count={candidate().count ?? 0} /> : undefined}
-        checkable={props.single ? true : "multiple"} checked={props.picked.includes(candidate().value)}
-        closeOnSelect={props.single} onSelect={() => choose(candidate().value)} />}
+        many={!props.single} checked={props.picked.includes(candidate().value)} onSelect={() => choose(candidate().value)} />}
     </Each>
     <If when={props.freeInput && typed() && !rows().some(({ value }) => value.toLowerCase() === typed().toLowerCase())}>
-      <MenuItem compact label={t("forge.useFilter", { value: typed() })} closeOnSelect={props.single} onSelect={() => choose(typed())} />
+      <ChoiceItem label={t("forge.useFilter", { value: typed() })} closeOnSelect={props.single === true} onSelect={() => choose(typed())} />
     </If>
     <If when={remote.loading()}><MenuNote text={props.loadingLabel ?? t("forge.loadingFilters")} /></If>
     <If when={remote.error() || remote()?.error}>
-      <MenuItem compact label={t("forge.retry")} closeOnSelect={false} onSelect={() => remote.refetch()} />
+      <ChoiceItem label={t("forge.retry")} closeOnSelect={false} onSelect={() => remote.refetch()} />
     </If>
     <If when={props.loaded !== undefined}><MenuNote text={tn("forge.loadedFromRows", props.loaded ?? 0)} /></If>
   </>;
@@ -225,18 +223,18 @@ export function FilterMenu(props: {
       <FilterSelect label={t("forge.sort")} testID="forge-sort" value={props.filter.sort}
         options={sorts[props.scope]} name={(value) => sortLabels[value]()} onSelect={(sort) => props.onChange({ sort })} />
       <MenuSeparator />
-      <SubMenu wide label={t("forge.author")} value={props.filter.author ?? t("forge.everyone")} values={[t("forge.everyone")]} testID="forge-author">
+      <SubMenu wide icon={null} label={t("forge.author")} value={props.filter.author ?? t("forge.everyone")} values={[t("forge.everyone")]} testID="forge-author">
         <SearchFilter label={t("forge.author")} picked={props.filter.author ? [props.filter.author] : []}
           single freeInput anyLabel={t("forge.everyone")} candidates={authors()} loaded={props.rows.length}
           loadingLabel={t("forge.loadingPeople")} load={(query) => filterCandidates(groups(), "authors", query)}
           choose={([author]) => props.onChange({ author })} />
       </SubMenu>
-      <SubMenu wide label={t("issue.assignees")} value={props.filter.assignee ?? t("forge.any")} values={[t("forge.any")]} testID="forge-assignee">
+      <SubMenu wide icon={null} label={t("issue.assignees")} value={props.filter.assignee ?? t("forge.any")} values={[t("forge.any")]} testID="forge-assignee">
         <SearchFilter label={t("issue.assignees")} picked={props.filter.assignee ? [props.filter.assignee] : []}
           single candidates={[]} load={(query) => filterCandidates(groups(), "assignees", query)}
           loadingLabel={t("forge.loadingPeople")} choose={([assignee]) => props.onChange({ assignee })} />
       </SubMenu>
-      <SubMenu wide label={t("issue.labels")} value={props.filter.labels.join(", ") || t("forge.any")} values={[t("forge.any")]} testID="forge-label">
+      <SubMenu wide icon={null} label={t("issue.labels")} value={props.filter.labels.join(", ") || t("forge.any")} values={[t("forge.any")]} testID="forge-label">
         <SearchFilter label={t("issue.labels")} picked={props.filter.labels} limit={labelLimit}
           candidates={labels()} freeInput loaded={props.rows.length}
           loadingLabel={t("review.loadingLabels")} load={(query) => filterCandidates(groups(), "labels", query)}
@@ -253,22 +251,22 @@ export function FilterMenu(props: {
           onSelect={(checks) => props.onChange({ checks: checks || undefined })} />
       </If>
       <MenuSeparator />
-      <SubMenu wide label={t("forge.projects")} value={projectsLabel(props.filter, props.repositories)}
+      <SubMenu wide icon={null} label={t("forge.projects")} value={projectsLabel(props.filter, props.repositories)}
         values={[t("forge.allProjects"), t("forge.projectCount", { count: props.repositories.length })]} testID="forge-project">
         <ProjectFilter filter={props.filter} repositories={props.repositories} onChange={props.onChange} />
       </SubMenu>
       <If when={hosts().length > 1}>
-        <SubMenu label={t("forge.host")} value={props.filter.host ?? t("forge.all")} values={[t("forge.all"), ...hosts()]} testID="forge-host">
-          <MenuItem label={t("forge.all")} checkable checked={!props.filter.host} onSelect={() => props.onChange({ host: undefined })} />
+        <SubMenu icon={null} label={t("forge.host")} value={props.filter.host ?? t("forge.all")} values={[t("forge.all"), ...hosts()]} testID="forge-host">
+          <ChoiceItem label={t("forge.all")} checked={!props.filter.host} onSelect={() => props.onChange({ host: undefined })} />
           <Each of={hosts()} key={(host) => host}>
-            {(host) => <MenuItem label={host()} checkable checked={host() === props.filter.host} onSelect={() => props.onChange({ host: host() })} />}
+            {(host) => <ChoiceItem label={host()} checked={host() === props.filter.host} onSelect={() => props.onChange({ host: host() })} />}
           </Each>
         </SubMenu>
       </If>
-      <SubMenu label={t("forge.views")} value={views.current()} testID="forge-views">{views.items()}</SubMenu>
+      <SubMenu icon={null} label={t("forge.views")} value={views.current()} testID="forge-views">{views.items()}</SubMenu>
       <If when={isFiltered(props.filter)}>
         <MenuSeparator />
-        <MenuItem compact label={t("forge.clearFilters")} testID="forge-clear-filters"
+        <ChoiceItem label={t("forge.clearFilters")} testID="forge-clear-filters"
           onSelect={() => props.onChange({ ...clearedFilter, query: props.filter.query, sort: props.filter.sort })} />
       </If>
     </Menu>
@@ -297,10 +295,10 @@ function ProjectFilter(props: { filter: ReviewFilter; repositories: ForgeReposit
   return <>
     <View class="px-1.5 py-1"><Input value={query()} onChange={query.set}
       placeholder={t("review.findCandidates", { label: t("forge.projects") })} /></View>
-    <MenuItem compact label={t("forge.allProjects")} checkable checked={!props.filter.projectId && !props.filter.excludedProjects.length}
+    <ChoiceItem compact label={t("forge.allProjects")} checked={!props.filter.projectId && !props.filter.excludedProjects.length}
       onSelect={() => props.onChange({ projectId: undefined, excludedProjects: [] })} />
     <Each of={matches()} key={repositoryKey}>
-      {(repo) => <MenuItem compact label={repositoryLabel(repo())} checkable="multiple" closeOnSelect={false}
+      {(repo) => <ChoiceItem compact label={repositoryLabel(repo())} many
         checked={included(repositoryKey(repo()))} onSelect={() => toggle(repositoryKey(repo()))} />}
     </Each>
   </>;
@@ -339,22 +337,29 @@ function useViews(props: { scope: ReviewScope; filter: ReviewFilter; onApply: (v
     items: () => <>
       <If when={!reviewViews().length}><MenuNote text={t("forge.noViews")} /></If>
       <Each of={reviewViews()} key={(view) => view.id}>
-        {(view) => <MenuItem label={view().name} testID="forge-saved-view" checkable checked={view().id === selected()?.id && !modified()}
+        {(view) => <ChoiceItem label={view().name} testID="forge-saved-view" checked={view().id === selected()?.id && !modified()}
           onSelect={() => { applied.set(view().id); props.onApply(view()); }} />}
       </Each>
       <MenuSeparator />
-      <MenuItem label={t("forge.saveView")} icon="plus" onSelect={() => start("new")} />
+      <MenuItem asks label={t("forge.saveView")} icon="plus" onSelect={() => start("new")} />
       <If when={selected()}>
         {(view) => <>
           <If when={modified()}>
             <MenuItem label={t("forge.updateView")} icon="check" onSelect={() => updateReviewViews((all) =>
               all.map((entry) => entry.id === view().id ? { ...entry, scope: props.scope, filter: props.filter } : entry))} />
           </If>
-          <MenuItem label={t("forge.renameView")} icon="rename" onSelect={() => start(view())} />
-          <MenuItem label={t("forge.deleteView")} icon="trash" onSelect={() => {
-            const { id } = view();
-            updateReviewViews((all) => all.filter((entry) => entry.id !== id));
+          <MenuItem asks label={t("forge.renameView")} icon="rename" onSelect={() => start(view())} />
+          <MenuItem label={t("forge.deleteView")} icon="trash" destructive onSelect={() => {
+            const removed = view();
+            const place = reviewViews().indexOf(removed);
+            updateReviewViews((all) => all.filter((entry) => entry.id !== removed.id));
             applied.set(null);
+            offerUndo({
+              key: "view",
+              icon: "trash",
+              text: (count) => count > 1 ? t("notice.view.many", { count }) : t("notice.view.one", { title: removed.name }),
+              undo: () => updateReviewViews((all) => [...all.slice(0, place), removed, ...all.slice(place)]),
+            });
           }} />
         </>}
       </If>

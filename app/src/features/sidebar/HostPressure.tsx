@@ -5,7 +5,7 @@ import { hostPressures } from "../../store/hostPressure";
 import { environmentOf, isOnline, LOCAL } from "../../store/session";
 import type { HostPressureKind, HostPressureView } from "../../store/types";
 import { environmentName } from "../../shared/names";
-import { Menu, MenuHeader, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuHeader, MenuIconTrigger, MenuSeparator } from "../../ui/Menu";
 import { Pop } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -152,7 +152,7 @@ export function HostPressureButton() {
           <MenuSeparator />
           <MenuHeader label={t("host.hide")} />
           <Each of={hideChoices} key={(item) => item.choice}>{(item) => (
-            <MenuItem testID={`host-pressure-hide-${item().choice}`} label={item().label()} compact onSelect={() => choose(item().choice)} />
+            <ChoiceItem testID={`host-pressure-hide-${item().choice}`} label={item().label()} compact onSelect={() => choose(item().choice)} />
           )}</Each>
         </Menu>
       </Pop>

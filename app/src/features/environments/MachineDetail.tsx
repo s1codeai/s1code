@@ -6,7 +6,7 @@ import { bridged } from "../../lib/reactive";
 import { answered, connectionDetail, needsReconnect } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
 import { machineName } from "../../shared/names";
-import { agentsIn, hasPermission, isLive, localEnvironment, localOnline, LOCAL, settings, workspacesIn } from "../../store/session";
+import { agentsIn, hasPermission, localEnvironment, localOnline, LOCAL, settings, workspacesIn } from "../../store/session";
 import { recovering } from "../../store/recovery";
 import { deviceCode } from "../../store/connect";
 import { saveMaintenance } from "../../store/settings";
@@ -15,13 +15,13 @@ import { Button } from "../../ui/Button";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuIconTrigger } from "../../ui/Menu";
 import { HeadEnd, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { startProjectIn } from "../newthread/actions";
-import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../settings/daemon";
+import { currentDaemonInfo, restartingDaemon } from "../settings/daemon";
 import { openSetting } from "../settings/navigation";
 import { LinkRow, Row, settingText, type SettingsLocale, SwitchRow, Target } from "../settings/rows";
 import { UpdateSubtitle } from "../updates/SettingsUpdates";
@@ -29,14 +29,14 @@ import type { PeerLists } from "./map/peerLines";
 import { DeviceAccess, useHostAccess } from "./Access";
 import { refreshAccess } from "./accessRevision";
 import { AgentAccess } from "./AgentAccess";
-import { askAgain, canRetry, copyDiagnostics, forget, openSignInAgain, retry, saveSshAlias, sshAvailable, toggleEnabled, togglePinned } from "./actions";
+import { askAgain, canRetry, openSignInAgain, retry, saveSshAlias, sshAvailable, toggleEnabled } from "./actions";
 import { restartingHere } from "./connectHost";
 import { Connections } from "./Connections";
+import { MachineItems } from "./MachineItems";
 import { machineIcon } from "./map/machineLink";
 import { ConnectionPermissions } from "./Permissions";
 import { agentsText, canAsk, isBarred, isRetrying, signInRecovery } from "./presentation";
 import { RemoteStatus } from "./RemoteStatus";
-import { openRenameDialog } from "./RenameDialog";
 import { ComputerRole } from "./Sharing";
 
 const rows = {
@@ -131,23 +131,10 @@ function LocalStatus(props: { env: EnvironmentView }) {
 }
 
 function MachineMenu(props: { env: EnvironmentView }) {
-  const local = () => props.env.envId === LOCAL;
-  const blocked = () => !isLive() || !localOnline() || restartingDaemon() || Boolean(currentDaemonInfo()?.restartUnavailable);
   return (
     <Menu label={t("remote.more")} align="end"
       trigger={<MenuIconTrigger icon="more" label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
-      <MenuItem icon="rename" label={t("env.rename.action")} disabled={props.env.renameBlocked != null} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
-      <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} testID={`env-remote-pin-${props.env.envId}`} />
-      <If when={!local()} else={
-        <MenuItem icon="refresh" label={t("settings.env.restart")} disabled={blocked()} onSelect={restartLocalDaemon} testID="env-restart" />
-      }>
-        <MenuItem icon="copy" label={t("remote.copyDiagnostics")} onSelect={() => copyDiagnostics(props.env)} />
-        <MenuSeparator />
-        <If when={props.env.enabled}>
-          <MenuItem label={t("machines.turnOff")} description={t("machines.turnOffHint")} onSelect={() => toggleEnabled(props.env)} testID={`env-remote-switch-${props.env.envId}`} />
-        </If>
-        <MenuItem icon="trash" label={t("remote.forget.menu")} onSelect={() => void forget(props.env)} testID={`env-remote-forget-${props.env.envId}`} />
-      </If>
+      <MachineItems env={props.env} />
     </Menu>
   );
 }

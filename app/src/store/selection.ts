@@ -4,7 +4,7 @@ import { mainFeed, sideFeed } from "./feed";
 import { launchHolding, launchOf } from "./launches";
 import { newDrafts } from "./newDrafts";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, environmentOf, hasPermission, isDone, hostKey, LOCAL, movedCopy, NO_WORKSPACE, onThreadsArrived, parentOf, scratchProjectIn, settingsIn, workEnvId, workspacesIn } from "./session";
+import { agentsIn, allThreads, connect, environmentOf, hasPermission, isDone, hostKey, LOCAL, movedCopy, NO_WORKSPACE, onThreadsArrived, parentOf, projectOf, scratchProjectIn, settingsIn, workEnvId, workspacesIn } from "./session";
 import type { ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ReviewScope, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ReviewScope | null>(null);
@@ -173,15 +173,21 @@ export function startNewThreadHere() {
   startNewThread(thread ? { envId: thread.envId, projectId: thread.projectId } : undefined);
 }
 
-export function startNewThreadOnBranch(thread: ThreadView) {
+const holds = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`) || path.startsWith(`${folder}\\`);
+
+export function startNewThreadOnBranch(thread: ThreadView, place: { branch?: string | null; path?: string | null } = {
+  branch: thread.gitStatus?.branch ?? thread.branch, path: thread.worktreePath,
+}) {
+  const main = projectOf(thread)?.workspaceRoot;
+  const path = place.path && main && holds(place.path, main) ? null : place.path;
   batch(() => {
     startNewThread({ envId: thread.envId, projectId: thread.projectId });
     workspaceSeed.set({
       projectId: thread.projectId,
       request: {
-        mode: thread.worktreePath ? "existingWorktree" : "root",
-        path: thread.worktreePath,
-        branch: thread.gitStatus?.branch ?? thread.branch,
+        mode: path ? "existingWorktree" : "root",
+        path,
+        branch: place.branch,
         startFromOrigin: false,
       },
     });

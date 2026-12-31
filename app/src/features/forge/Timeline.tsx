@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import type { ForgeReactionView, SetReactionView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
-import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Spinner } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
@@ -57,7 +57,7 @@ export function useActivityFilter<Filter extends string, Kind extends string>(la
     menu: () => <Menu label={t("pr.filterActivity")} align="end"
       trigger={<MenuIconTrigger icon="filter" size="small" label={t("pr.filterActivity")} active={filter() !== "all"} testID="pr-activity-filter" />}>
       <Each of={choices} key={(value) => value}>
-        {(value) => <MenuItem label={labels[value()]()} checkable checked={filter() === value()} onSelect={() => filter.set(value())} />}
+        {(value) => <ChoiceItem label={labels[value()]()} checked={filter() === value()} onSelect={() => filter.set(value())} />}
       </Each>
     </Menu>,
   };

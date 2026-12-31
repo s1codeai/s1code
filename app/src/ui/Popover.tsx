@@ -73,3 +73,21 @@ export function Popover(props: PopoverProps) {
     </BasePopover>
   );
 }
+
+export type PassivePopoverProps = {
+  anchor: ViewRef;
+  onPosition: () => void;
+  onEscape: () => void;
+  onClose: () => void;
+  children: JSX.Element;
+};
+
+export function PassivePopover(props: PassivePopoverProps) {
+  const open = signal(true);
+  return (
+    <BasePopover open={open()} anchor={props.anchor} placement="top" align="start" offset={6} margin={8} closeOnPressOutside={false}
+      onPosition={props.onPosition} onCancel={() => open.set(false)} onOpenChange={props.onEscape} onClose={props.onClose}>
+      {props.children}
+    </BasePopover>
+  );
+}

@@ -19,6 +19,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { Swap } from "../../ui/motion";
 import type { IconName } from "../../ui/icons";
+import { LinkMenu, pullThing } from "../forge/LinkItems";
 
 const target = signal<ThreadRef | null>(null);
 
@@ -30,7 +31,7 @@ export function PullRequestChip(props: { thread: ThreadView }) {
   const links = () => props.thread.pullRequests;
   return (
     <If when={links()[0]}>
-      {(primary) => (
+      {(primary) => <LinkMenu disabled={links().length > 1} thing={pullThing(primary())} thread={props.thread} open={() => openThreadPullRequests(props.thread)} trigger={
         <Pressable shape="chip" testID="thread-pr-chip" label={links().length === 1 ? t("pr.openPanel") : t("pr.chipCount", { count: links().length })}
           onPress={() => openThreadPullRequests(props.thread)}>
           <View class="flex-row items-center gap-1.5">
@@ -42,7 +43,7 @@ export function PullRequestChip(props: { thread: ThreadView }) {
               : t("pr.chipCount", { count: links().length })}</Txt>
           </View>
         </Pressable>
-      )}
+      } />}
     </If>
   );
 }

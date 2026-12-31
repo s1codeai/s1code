@@ -5,7 +5,7 @@ import { DiffCounts } from "../../shared/DiffCounts";
 import { diffPrefs } from "../../shared/diffPrefs";
 import { detailsRowVisible } from "../../shared/layout";
 import { shortRef } from "../../shared/names";
-import { openWorkbench } from "../../shared/panes";
+import { openFileInWorkbench, openWorkbench } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -13,6 +13,7 @@ import { gitDiff } from "../../store/workbench";
 import { watch } from "../../lib/reactive";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
+import { ContextMenu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
@@ -22,6 +23,7 @@ import { ChangesFooter } from "./ChangesFooter";
 import { SummaryBody, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 import { baseName } from "../thread/paths";
 import { requestDiffScope, selectDiffBase } from "./diff";
+import { ChangedFileItems } from "./FileItems";
 import { hasGitAction, ThreadGit } from "./GitActions";
 import { gitRevision, refreshGit, summaryOf } from "./git";
 
@@ -86,7 +88,7 @@ const previews = signal<Map<string, Awaited<ReturnType<typeof gitDiff>>>>(new Ma
 
 function FileLine(props: { thread: ThreadView; file: Listed }) {
   const folder = () => props.file.path.slice(0, Math.max(0, props.file.path.lastIndexOf("/")));
-  return (
+  const line = () => (
     <SummaryItem label={props.file.path} testID={`changes-summary-file-${props.file.path}`}
       onPress={() => openChanges(props.thread, props.file.path)}>
       <SummaryIcon><FileIcon path={props.file.path} size={16} /></SummaryIcon>
@@ -98,6 +100,13 @@ function FileLine(props: { thread: ThreadView; file: Listed }) {
         <Txt size="small" tone="warning">{t("git.action.conflictedFile")}</Txt>
       </If>
     </SummaryItem>
+  );
+  return (
+    <ContextMenu trigger={line()}>
+      <ChangedFileItems path={props.file.path} deleted={props.file.status === "deleted"}
+        subject={{ kind: "workspace", envId: props.thread.envId, threadId: props.thread.threadId, path: props.file.path }}
+        open={() => openFileInWorkbench(props.file.path)} />
+    </ContextMenu>
   );
 }
 

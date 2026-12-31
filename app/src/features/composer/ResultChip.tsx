@@ -7,13 +7,14 @@ import { threadOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
 import type { ResultFormat, SelectionContextView } from "../../store/types";
 import { Mention, type MentionKind } from "../../ui/Mention";
-import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
-import { ResultContext } from "../../ui/Result";
+import { ResultContext, type ResultQuote } from "../../ui/Result";
 import { Txt } from "../../ui/Txt";
 import { ThreadScopeContext } from "../thread/scope";
 import { ResultJump } from "../thread/resultNavigation";
 import { isSideChat } from "../workbench/actions";
+import { TextItems } from "../workbench/SelectionMenu";
 
 const kinds: Record<ResultFormat, MentionKind> = {
   code: "code",
@@ -67,6 +68,10 @@ export function ResultChip(props: { label: string; contextId: string; draftKey?:
       ),
     });
   };
+  const again = (take: ((quote: ResultQuote) => void) | undefined) => {
+    const { record } = props;
+    return record && take && (() => take({ itemId: record.sourceItemId ?? "", title: record.title, value: record.excerpt, format: record.resultFormat ?? "text" }));
+  };
   const locate = () => {
     const record = context();
     const other = elsewhere();
@@ -85,7 +90,9 @@ export function ResultChip(props: { label: string; contextId: string; draftKey?:
         <Mention kind={kind()} place={props.record ? "message" : "composer"} label={props.label} copyText={props.label} />
       </Pressable>
     }>
-      <MenuItem label={t("result.snapshot")} testID="result-snapshot" onSelect={preview} />
+      <MenuItem icon="file" label={t("result.snapshot")} testID="result-snapshot" onSelect={preview} />
+      <MenuSeparator />
+      <TextItems selected={() => context()?.excerpt ?? ""} chat={again(host?.quote)} side={again(host?.aside)} testID="result-chip" />
     </ContextMenu>
   );
 }

@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { CodeView } from "./CodeView";
 import { IconButton } from "./IconButton";
 import { Popover } from "./Popover";
-import { ResultActions } from "./Result";
+import { ResultActions, ResultFrame, ResultItems, type ResultProps } from "./Result";
 import { well } from "./styles";
 import { Switch } from "./Switch";
 import { Txt } from "./Txt";
@@ -21,7 +21,9 @@ export const codeLook = (block: TextViewCodeBlock): CodeLook => ({ wrap: signal(
 
 export function CodeResult(props: { block: TextViewCodeBlock; look: CodeLook; small: boolean }) {
   const options = signal(false);
-  const title = () => resultTitle(t("result.code"), props.block.language);
+  const result = (): ResultProps => ({
+    title: resultTitle(t("result.code"), props.block.language), format: "code", testID: "code-block", text: () => props.block.code,
+  });
   const body = (enlarged = false) => (
     <View class={`overflow-hidden py-2.5 ${well}`} classList={{ "pl-2": !props.look.numbers() }}>
       <CodeView
@@ -31,28 +33,28 @@ export function CodeResult(props: { block: TextViewCodeBlock; look: CodeLook; sm
         enlarged={enlarged}
         lineNumbers={props.look.numbers()}
         wrap={props.look.wrap()}
+        menu={(selected) => <ResultItems {...result()} selected={selected} />}
       />
     </View>
   );
   return (
-    <View class="group relative my-1 w-full" testID="code-block">
-      {body()}
-      <ResultActions raised title={title()} format="code" testID="code-block" text={() => props.block.code} preview={() => body(true)} pinned={options()}>
-        <Popover open={options()} onOpenChange={options.set} align="end" size="small" offset={5}
-          trigger={<IconButton opensPopup testID="code-block-options" label={t("result.codeOptions")} icon="preferences" selected={options()} />}>
-          <View class="gap-3 px-3 py-2.5">
-            <View class="flex-row items-center gap-5">
-              <Txt grow>{t("files.wrap")}</Txt>
-              <Switch testID="code-block-wrap" label={t("files.wrap")} checked={props.look.wrap()} onChange={props.look.wrap.set} />
-            </View>
-            <View class="flex-row items-center gap-5">
-              <Txt grow>{t("result.lineNumbers")}</Txt>
-              <Switch testID="code-block-numbers" label={t("result.lineNumbers")} checked={props.look.numbers()} onChange={props.look.numbers.set} />
-            </View>
+    <ResultFrame {...result()} raised class="my-1 w-full" frameID="code-block" preview={() => body(true)} pinned={options()} buttons={
+      <Popover open={options()} onOpenChange={options.set} align="end" size="small" offset={5}
+        trigger={<IconButton opensPopup testID="code-block-options" label={t("result.codeOptions")} icon="preferences" selected={options()} />}>
+        <View class="gap-3 px-3 py-2.5">
+          <View class="flex-row items-center gap-5">
+            <Txt grow>{t("files.wrap")}</Txt>
+            <Switch testID="code-block-wrap" label={t("files.wrap")} checked={props.look.wrap()} onChange={props.look.wrap.set} />
           </View>
-        </Popover>
-      </ResultActions>
-    </View>
+          <View class="flex-row items-center gap-5">
+            <Txt grow>{t("result.lineNumbers")}</Txt>
+            <Switch testID="code-block-numbers" label={t("result.lineNumbers")} checked={props.look.numbers()} onChange={props.look.numbers.set} />
+          </View>
+        </View>
+      </Popover>
+    }>
+      {body()}
+    </ResultFrame>
   );
 }
 

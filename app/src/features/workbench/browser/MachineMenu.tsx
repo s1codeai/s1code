@@ -6,7 +6,7 @@ import { EnvIndicator } from "../../../shared/EnvIndicator";
 import { environmentName } from "../../../shared/names";
 import { environmentOf, LOCAL } from "../../../store/session";
 import type { EnvironmentView } from "../../../store/types";
-import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../../ui/Menu";
+import { ChoiceItem, Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../../ui/Menu";
 import { Tip } from "../../../ui/Tip";
 import { Txt } from "../../../ui/Txt";
 
@@ -37,7 +37,7 @@ export function MachineMenu(props: Place & { machines: EnvironmentView[]; mapped
           tooltip={<Tip label={nameOf(props.machine)} detail={props.note} />} />
       }>
         <Each of={props.machines} key={(env) => env.envId}>
-          {(env) => <MenuItem checkable checked={env().envId === props.machine} leading={<EnvIndicator envId={env().envId} size={16} />}
+          {(env) => <ChoiceItem checked={env().envId === props.machine} leading={<EnvIndicator envId={env().envId} size={16} />}
             label={environmentName(env())} hint={away(env()) ? connectionDetail(env()) : undefined}
             description={denied(env()) ? t("browser.forwardDenied") : undefined} disabled={away(env()) || denied(env())}
             testID={`browser-machine-${env().envId}`} onSelect={() => props.choose(env().envId)} />}

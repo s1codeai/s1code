@@ -94,7 +94,7 @@ The main chat of a project is messages, cards and one status line, drawn by `app
 | Needs the user (sign in, incompatible version, refused) | One line with the reason and the action |
 | Nothing was ever read | One sentence in the empty panel. Never an endless "Loading" |
 
-A short reconnect has a grace period. Afterwards check that data is fresh and controls work: old text can still be on screen.
+A short reconnect has a grace period.
 
 ## Feedback
 
@@ -109,6 +109,7 @@ A short reconnect has a grace period. Afterwards check that data is fresh and co
 
 - Panels (sidebar, workbench, tool rail, floating chats) close only by their own control, their shortcut or `Esc`.
 - Popovers and menus close on an outside press or `Esc`, and close only themselves.
+- A right click that closes a popover opens no menu. `PassivePopover` lets it through.
 - A dialog closes on an outside press unless something would be lost. Pass `sticky` for that. Cancel and `Esc` always work.
 
 ## Style
@@ -158,15 +159,16 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 - Menus fit their content between 160 and 320 px. Other popups take `small`, `medium` or `large` from `panelWidths`.
 - An open menu keeps its place, width and row count. Pass `wide` if rows arrive later, `values` or `labels` if a text changes.
 - Each menu level lights one row, for pointer and keys alike. Gaps, separators and labels keep it lit.
-- A row stays lit while its menu is open. A context menu around a whole panel takes `area`.
-- In one menu every row has an icon or none does.
+- A row stays lit while its menu is open.
+- A thing has one list of rows for right click, `…`, title and card. Each row also has a visible control.
+- Every action (`MenuItem`) has its own icon, a choice (`ChoiceItem`) only a check. Agents, machines and files show their own mark.
+- Leave out what cannot work now. `…` ends a row that asks first. Red is for what cannot be undone, and comes last.
 - A tooltip has two lines at most. A trigger with a hover card gets no tooltip.
 - A trigger with a context menu uses the read-only `HoverCard` from `Tip`, because an interactive one swallows the right click.
 
 ### Settings
 
 - A page covers one topic in a column of 760 px. A row is one title and one control on one line.
-- The machine picker sits beside the title, only where there is a choice.
 
 ### Motion
 
@@ -179,7 +181,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 - A key says what the text is for (`approval.allowOnce`). One sentence is one key. Never join pieces in code.
 - Short words, no jargon, no internal names. If a title needs a second sentence, rewrite the title.
-- Counts use `.one` and `.other`. Times come from `app/src/i18n`.
+- Times come from `app/src/i18n`.
 
 ## NSH traps
 

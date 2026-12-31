@@ -8,10 +8,12 @@ import type { EnvironmentView, PeerListView } from "../../../store/types";
 import { dialogShown } from "../../../ui/Dialog";
 import { corner } from "../../../ui/control";
 import { Icon } from "../../../ui/Icon";
+import { ContextMenu } from "../../../ui/Menu";
 import { motionEnabled, travelPhase } from "../../../ui/motion";
 import { Pressable } from "../../../ui/Pressable";
 import { focusRing, rowHover } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
+import { MachineItems } from "../MachineItems";
 import { PeerDirections } from "./PeerDirections";
 import { PeerPaths } from "./PeerPaths";
 import { pathAt, peerLayout } from "./peerLayout";
@@ -116,7 +118,7 @@ function MachineCard(props: {
     return count ? t("map.outgoing", { count }) : note().text;
   };
   const strong = () => props.target || props.checked || props.match;
-  return (
+  const card = () => (
     <View class={`h-full relative border bg-raised ${corner.box}`}
       onKeyDown={(event) => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") props.focus(event.key === "ArrowDown" ? 1 : -1);
@@ -145,6 +147,7 @@ function MachineCard(props: {
       </View>
     </View>
   );
+  return <ContextMenu trigger={card()}><MachineItems env={props.env} /></ContextMenu>;
 }
 
 function FoldCard(props: { label: string; testID: string; expanded: boolean; onPress: () => void }) {

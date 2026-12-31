@@ -1,4 +1,4 @@
-import { Scroll, View, type JSX } from "nsh";
+import { Scroll, untracked, View, type JSX } from "nsh";
 import { copyText } from "../../shared/feedback";
 import { openBrowserPane, workbenchPanes } from "../../shared/panes";
 import { nativeBrowser } from "../../store/browser";
@@ -61,21 +61,42 @@ export function webLinks(thread?: ThreadRef | null, size: "body" | "small" = "bo
       return href && (bare(label) === bare(url) || forwarded(href)) ? href : undefined;
     },
     render: (url, label) => <InlineWebLink thread={thread ?? undefined} label={label} url={url} size={size} />,
+    items: () => [
+      ...(opensPanel(thread ?? undefined) ? [{ id: "panel", label: t("browser.openPanel"), linkSchemes: webSchemes }] : []),
+      { id: "external", label: t("browser.externalOpen"), linkSchemes: webSchemes },
+      { id: "copyLink", label: t("browser.copy") },
+    ],
+    choose: (id, url) => {
+      if (id === "panel" && thread) openRecentBrowser(thread, url);
+      if (id === "external") void openExternal(url, thread ?? undefined);
+    },
   };
 }
 
-function WebLinkMenu(props: { thread?: ThreadRef; url: string; children: JSX.Element }) {
+const webSchemes = ["http", "https"];
+const opensPanel = (thread?: ThreadRef) =>
+  nativeBrowser && !!thread && !browserBlocked(thread) && !threadOf(thread.threadId, thread.envId)?.archived;
+
+export function WebLinkItems(props: { thread?: ThreadRef; url: string }) {
+  const { panel, external } = untracked(() => ({
+    panel: opensPanel(props.thread) ? props.thread : undefined,
+    external: !props.thread || externalAllowed(props.thread, props.url),
+  }));
   return (
-    <ContextMenu trigger={props.children}>
-      <If when={nativeBrowser ? props.thread : undefined}>
-        {(ref) => <MenuItem icon="workbench" label={t("browser.openPanel")} disabled={!!browserBlocked(ref()) || threadOf(ref().threadId, ref().envId)?.archived}
-          onSelect={() => openRecentBrowser(ref(), props.url)} />}
+    <>
+      <If when={panel}>
+        {(ref) => <MenuItem icon="workbench" label={t("browser.openPanel")} testID="link-open-panel" onSelect={() => openRecentBrowser(ref(), props.url)} />}
       </If>
-      <MenuItem icon="external" label={t("browser.externalOpen")} disabled={!!props.thread && !externalAllowed(props.thread, props.url)}
-        onSelect={() => void openExternal(props.url, props.thread)} />
-      <MenuItem icon="copy" label={t("browser.copy")} onSelect={() => copyText(props.url, "link")} />
-    </ContextMenu>
+      <If when={external}>
+        <MenuItem icon="external" label={t("browser.externalOpen")} testID="link-open-external" onSelect={() => void openExternal(props.url, props.thread)} />
+      </If>
+      <MenuItem icon="copy" label={t("browser.copy")} testID="link-copy" onSelect={() => copyText(props.url, "link")} />
+    </>
   );
+}
+
+function WebLinkMenu(props: { thread?: ThreadRef; url: string; children: JSX.Element }) {
+  return <ContextMenu trigger={props.children}><WebLinkItems thread={props.thread} url={props.url} /></ContextMenu>;
 }
 
 function InlineWebLink(props: { thread?: ThreadRef; url: string; label: string; size: "body" | "small" }) {

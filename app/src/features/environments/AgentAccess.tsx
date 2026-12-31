@@ -18,6 +18,7 @@ import { Txt } from "../../ui/Txt";
 import { SelectRow, settingText, Target } from "../settings/rows";
 import { type HostAccess, refreshed } from "./Access";
 import { accessLabels, addLinkedMachine, BatchDialog, LinkDialog, linkQuietly, peerAction, peerLevels, peerRow, peerStatus, problems } from "./LinkedMachines";
+import { machineIcon } from "./map/machineLink";
 import { type PeerDirection, peerHealth, peerKey, type PeerLists } from "./map/peerLines";
 
 const policyRow = settingText("peer.policy", { aliases: ["peer.title"], keywords: ["agent", "ask", "allow", "智能体"] });
@@ -141,17 +142,17 @@ function VisitorRow(props: { envId: string; client: AuthorizedClientView; manage
 function AddMenu(props: { env: EnvironmentView; blocked: boolean; candidates: EnvironmentView[]; edit: (editing: Editing) => void; batch?: () => void }) {
   return (
     <Menu label={t("peer.add")} align="end" trigger={<MenuIconTrigger icon="plus" label={t("peer.add")} testID="peer-add-menu" />}>
-      <MenuItem label={t("peer.addOut", { source: machineName(props.env) })} onSelect={() => props.edit({ source: props.env.envId, target: "" })} testID="peer-add" />
+      <MenuItem icon="agent" label={t("peer.addOut", { source: machineName(props.env) })} asks onSelect={() => props.edit({ source: props.env.envId, target: "" })} testID="peer-add" />
       <If when={!props.blocked}>
         <Each of={props.candidates} key={(env) => env.envId}>
-          {(env) => <MenuItem label={uses(machineName(env()), props.env.envId, machineName(props.env))} onSelect={() => props.edit({ source: env().envId, target: props.env.envId })} testID={`peer-allow-${env().envId}`} />}
+          {(env) => <MenuItem icon={machineIcon(env())} asks label={uses(machineName(env()), props.env.envId, machineName(props.env))} onSelect={() => props.edit({ source: env().envId, target: props.env.envId })} testID={`peer-allow-${env().envId}`} />}
         </Each>
       </If>
       <If when={props.batch}>
         {(batch) => (
           <>
             <MenuSeparator />
-            <MenuItem label={t("map.batch")} onSelect={() => batch()()} testID="peer-batch" />
+            <MenuItem icon="link" label={t("map.batch")} asks onSelect={() => batch()()} testID="peer-batch" />
           </>
         )}
       </If>

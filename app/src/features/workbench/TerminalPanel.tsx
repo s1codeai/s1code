@@ -1,6 +1,6 @@
 import { corner } from "../../ui/control";
 import { outputLinks, WebLinks } from "../thread/WebLinks";
-import { Clipboard, effect, platform, signal, View, type Point } from "nsh";
+import { Clipboard, effect, platform, signal, untracked, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
 import { latest } from "../../lib/reactive";
@@ -13,16 +13,41 @@ import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
 import { copyText } from "../../shared/feedback";
 import { noticeFailed } from "../../shared/notices";
-import { SelectionMenu, selectionActions } from "./SelectionMenu";
+import { AddItems, nativeAddItems, recordActions, SelectionMenu } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
 import type { TerminalPane } from "./tabs";
 
 type Exit = { code: number | null };
 
+function TerminalItems(props: {
+  text: string; record: () => SelectionRecord | null; closed: boolean; copyAll: () => void; paste: () => void; clear: () => void;
+}) {
+  const text = untracked(() => props.text);
+  const paste = () => <MenuItem icon="paste" label={t("terminal.paste")} testID="terminal-paste" disabled={props.closed} onSelect={props.paste} />;
+  return (
+    <>
+      <If when={text} else={
+        <>
+          {paste()}
+          <MenuItem icon="copy" label={t("terminal.copyAll")} testID="terminal-copy" onSelect={props.copyAll} />
+        </>
+      }>
+        <MenuItem icon="copy" label={t("thread.copy")} testID="terminal-copy-selection" onSelect={() => copyText(text, "text")} />
+        {paste()}
+        <MenuSeparator />
+        <AddItems {...recordActions(props.record)} testID="terminal" />
+        <MenuSeparator />
+      </If>
+      <MenuItem icon="clear" label={t("terminal.clear")} testID="terminal-clear" onSelect={props.clear} />
+    </>
+  );
+}
+
 export function TerminalPanel(props: { envId: string; threadId: string; pane: TerminalPane; terminalNumber: number }) {
   const exit = signal<Exit | null>(null);
   const selection = signal<SelectionRecord | null>(null);
+  const picked = signal("");
   const actionSelection = signal<SelectionRecord | null>(null);
   const contextSelection = signal<SelectionRecord | null>(null);
   const web = platform.os === "web";
@@ -47,6 +72,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
   const select = (text: string, start?: number | null) => {
     const fresh = selectionTurn();
     selection.set(null);
+    picked.set(text);
     if (!text) {
       const clearAction = () => {
         if (!fresh()) return;
@@ -71,6 +97,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
     selectionTurn();
     actionPress = null;
     selection.set(null);
+    picked.set("");
     actionSelection.set(null);
   };
   const startActionPress = () => {
@@ -145,10 +172,10 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
   const nativeSelectionMenu = (): NativeMenuItem[] => {
     const record = selection();
     return [
-      ...selectionActions(() => record),
-      { type: "separator" },
-      { label: t("terminal.copyAll"), onSelect: copyAll },
       { label: t("terminal.paste"), onSelect: paste, disabled: exit() !== null },
+      { type: "separator" },
+      ...nativeAddItems(recordActions(() => record)),
+      { type: "separator" },
       { label: t("terminal.clear"), onSelect: clear },
     ];
   };
@@ -179,12 +206,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
         onOpenChange={changeContextMenu}
         trigger={web ? undefined : terminal()}
       >
-        <SelectionMenu record={contextSelection} testID="terminal" />
-        <MenuSeparator />
-        <MenuItem label={t("terminal.copyAll")} testID="terminal-copy" onSelect={copyAll} />
-        <MenuItem label={t("terminal.paste")} testID="terminal-paste" disabled={exit() !== null} onSelect={paste} />
-        <MenuSeparator />
-        <MenuItem label={t("terminal.clear")} testID="terminal-clear" onSelect={clear} />
+        <TerminalItems text={picked()} record={contextSelection} closed={exit() !== null} copyAll={copyAll} paste={paste} clear={clear} />
       </ContextMenu>
       <If when={!!actionSelection()}>
         <View

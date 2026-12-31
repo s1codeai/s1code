@@ -1,4 +1,4 @@
-import { computed, resource, signal, View } from "nsh";
+import { computed, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { latest, task, watch } from "../../../lib/reactive";
@@ -25,6 +25,7 @@ import { corner } from "../../../ui/control";
 import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
+import { ContextMenu, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { SkeletonBar } from "../../../ui/Skeleton";
 import { SettingGroup, SettingRow, SettingRows } from "../../../ui/Setting";
 import { settingsTarget } from "../../environments/target";
@@ -34,7 +35,7 @@ import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
 import { pressedSlot, type FailureSlot } from "../../../ui/failure";
 import { confirmAndRun } from "../../../shared/confirm";
-import { report, reveal, type FailureWording } from "../../../shared/feedback";
+import { copyText, report, reveal, type FailureWording } from "../../../shared/feedback";
 import { setSettingsOpen } from "../../../shared/dialogs";
 import { shortRef, threadTitle } from "../../../shared/names";
 import { protectionText, removeCheckout } from "../worktreeProtection";
@@ -63,7 +64,9 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused
     return !cache ? storageSize(total)
       : t("worktree.storage.rowWithCache", { total: storageSize(total), cache: storageSize(cache) });
   };
-  return (
+  const removes = () => entry().removalIncomplete || badge() == null;
+  const cleans = () => (entry().reclaimableBytes ?? 0) > 0 && entry().cacheProtection == null;
+  const row = () => (
     <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? (entry().branchVerified ? t("envbar.detached") : t("worktree.branchUnknown"))} description={entry().path}
       detail={
         <View class="items-start gap-1">
@@ -90,7 +93,7 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused
         </View>
       }>
       <If when={props.envId === LOCAL}>
-        <IconButton icon="external" label={desktopText("settings.workspace.reveal")} onPress={() => reveal(entry().path)} />
+        <IconButton icon="folder-open" label={desktopText("files.revealInFinder")} onPress={() => reveal(entry().path)} />
       </If>
       <If when={(entry().reclaimableBytes ?? 0) > 0}>
         <Button variant="outline" label={t("worktree.cache.clear")}
@@ -101,8 +104,24 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; focused
       <Button variant="outline"
         testID={`${entry().removalIncomplete ? "retry-worktree" : "remove-worktree"}-${entry().path}`}
         label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")} labels={[t("worktree.retryRemoval"), t("worktree.remove")]}
-        disabled={props.busy || (!entry().removalIncomplete && badge() != null) || !canWriteSourceControlIn(props.envId)} onPress={props.remove} />
+        disabled={props.busy || !removes() || !canWriteSourceControlIn(props.envId)} onPress={props.remove} />
     </SettingRow>
+  );
+  return (
+    <ContextMenu trigger={row()}>
+      <If when={props.envId === LOCAL}>
+        <MenuItem icon="folder-open" label={desktopText("files.revealInFinder")} testID="worktree-reveal" onSelect={() => reveal(entry().path)} />
+      </If>
+      <MenuItem icon="copy" label={t("files.copyPath")} testID="worktree-copy-path" onSelect={() => copyText(entry().path, "path")} />
+      <MenuSeparator />
+      <If when={untracked(cleans)}>
+        <MenuItem icon="clear" label={t("worktree.cache.clear")} testID="worktree-clear-cache" disabled={props.busy || !hasPermission(props.envId, "maintain")} onSelect={props.clearCache} />
+      </If>
+      <If when={untracked(removes)}>
+        <MenuItem icon="trash" label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")} asks={!entry().removalIncomplete} destructive testID="worktree-remove"
+          disabled={props.busy || !canWriteSourceControlIn(props.envId)} onSelect={props.remove} />
+      </If>
+    </ContextMenu>
   );
 }
 

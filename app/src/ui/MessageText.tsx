@@ -1,16 +1,17 @@
 import type { JSX, Modifiers } from "nsh";
 import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewInline } from "nsh/base";
 import { bodyText } from "./styles";
-import { HOST_LINK, inlineText, routeLinks, type MessageLinks } from "./MessageLinks";
+import { HOST_LINK, linkMenu, inlineText, routeLinks, type MessageLinks } from "./MessageLinks";
 import { markdownParts } from "./Markdown";
 import { eachInline } from "./textDocument";
 import { Mention, type MentionHint, type MentionKind } from "./Mention";
+import { SelectedText } from "./Result";
 
 export type MessagePart =
   | { kind: "custom"; copyText: string; render: () => JSX.Element }
   | { kind: "attachment"; attachmentId: string; token: string; copyText: string; render: () => JSX.Element }
   | { kind: "text"; text: string }
-  | { kind: "mention"; mention: MentionKind; label: string; copyText: string; agentKind?: string; hint?: MentionHint; onPress?: () => void };
+  | { kind: "mention"; mention: MentionKind; label: string; copyText: string; agentKind?: string; hint?: MentionHint; onPress?: () => void; menu?: (trigger: JSX.Element) => JSX.Element };
 
 const options = { preserveLineBreaks: true, html: false, images: false };
 
@@ -74,6 +75,7 @@ export function referDocument(doc: TextViewDocument, references: Pick<MessageRef
 }
 
 export function MessageText(props: { parts: MessagePart[]; testID?: string; hostLinks?: MessageLinks; references?: MessageReferences; onLinkPress?: (url: string, modifiers: Modifiers) => void }) {
+  const around = SelectedText();
   const mention = (index: string | undefined) => {
     const part = props.parts[Number(index)];
     return part?.kind === "text" ? undefined : part;
@@ -91,7 +93,8 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string; host
       <If when={mention(node.attributes?.index)}>
         {(part) => {
           const value = part();
-          return value.kind !== "mention" ? value.render() : (
+          if (value.kind !== "mention") return value.render();
+          const shown = (
             <Mention
               kind={value.mention}
               agentKind={value.agentKind}
@@ -102,6 +105,7 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string; host
               onPress={value.onPress}
             />
           );
+          return value.menu?.(shown) ?? shown;
         }}
       </If>
     );
@@ -109,7 +113,8 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string; host
   return (
     <TextView
       testID={props.testID}
-      selectable
+      selectable={!around}
+      {...linkMenu(props.hostLinks)}
       document={document()}
       class={`text-fg-1 ${bodyText()}`}
       classes={{ ...markdownParts(), root: "text-fg-1", paragraph: "text-fg-1" }}

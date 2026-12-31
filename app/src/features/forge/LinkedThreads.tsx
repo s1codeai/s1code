@@ -12,7 +12,7 @@ import { canManageLinks } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { pressedSlot } from "../../ui/failure";
 import { report } from "../../shared/feedback";
-import { MenuItem, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, SubMenu } from "../../ui/Menu";
 import { issueError } from "../thread/Issues";
 import { Button } from "../../ui/Button";
 import { openSearch } from "../search/SearchPalette";
@@ -32,7 +32,7 @@ export function LinkedThreadsButton(props: { count: number; url: string }) {
   </If>;
 }
 
-async function changeIssueLink(thread: ThreadView, url: string) {
+export async function changeIssueLink(thread: ThreadView, url: string) {
   if (!canManageLinks(thread)) return;
   const slot = pressedSlot();
   const current = thread.issues.find((link) => link.url.toLowerCase() === url.toLowerCase());
@@ -44,17 +44,12 @@ async function changeIssueLink(thread: ThreadView, url: string) {
 
 const linkedIn = (thread: ThreadView, url: string) => thread.issues.some((link) => link.url.toLowerCase() === url.toLowerCase());
 
-export function IssueLinkItem(props: { thread: ThreadView; url: string }) {
-  return <MenuItem label={linkedIn(props.thread, props.url) ? t("issue.unlink") : t("issue.link")} testID="issue-link-toggle"
-    disabled={!canManageLinks(props.thread)} onSelect={() => void changeIssueLink(props.thread, props.url)} />;
-}
-
 export function IssueLinkMenu(props: { candidates: ThreadView[]; url: string }) {
   const toggle = task((thread: ThreadView) => changeIssueLink(thread, props.url));
   return <If when={props.candidates.length}>
-    <SubMenu label={t("review.linkToThread")} testID="issue-link-menu">
+    <SubMenu icon="link" label={t("review.linkToThread")} testID="issue-link-menu">
       <Each of={props.candidates} key={(thread) => thread.threadId}>
-        {(thread) => <MenuItem label={threadTitle(thread())} checkable checked={linkedIn(thread(), props.url)} disabled={toggle.busy()} onSelect={() => void toggle(thread())} />}
+        {(thread) => <ChoiceItem label={threadTitle(thread())} checked={linkedIn(thread(), props.url)} disabled={toggle.busy()} onSelect={() => void toggle(thread())} />}
       </Each>
     </SubMenu>
   </If>;

@@ -62,6 +62,7 @@ test("paging through images too large to cache does not read them again", async 
     });
   });
   await startChat("tools-rich", "Page through large images");
+  await expect(page.getByTestId("worked")).toBeVisible();
   const thumbnail = page.getByTestId("viewed-image-thumbnail").filter({ visible: true });
   await thumbnail.click();
   const count = page.getByTestId("result-page");

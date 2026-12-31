@@ -244,7 +244,7 @@ test("Automatic pull respects the project override and reports the fast-forward"
     const menu = id("workspace-menu-auto-pull");
     await workspace.click({ button: "right" });
     await menu.hover();
-    await expect(id("workspace-auto-pull-default")).toHaveText("Use default (On)");
+    await expect(id("workspace-auto-pull-default")).toHaveText("Default · On");
     await id("workspace-auto-pull-off").click();
     await expect(menu).toBeHidden();
     await workspace.click({ button: "right" });

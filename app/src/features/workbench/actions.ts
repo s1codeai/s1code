@@ -37,7 +37,7 @@ import {
 } from "../../shared/panes";
 import { appendDraftContext, draftAttachments, draftOf, draftPlace, draftsChanged, setDraft, requestDraftFocus, threadDraftKey, type DraftPlace } from "../../shared/drafts";
 import { sideScope } from "../thread/scope";
-import { appendQuote } from "../thread/ThreadResults";
+import { appendQuote } from "../thread/quote";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
@@ -57,7 +57,7 @@ const entries: LauncherEntry[] = [
   { kind: "terminal", icon: "terminal", label: () => t("workbench.terminal"), key: "t", shortcut: shortcuts.terminal },
   { kind: "browser", icon: "web", label: () => t("browser.title"), key: "b" },
   { kind: "pr", icon: "pull-request", label: () => t("workbench.pr"), key: "p" },
-  { kind: "linked", icon: "pull-request", label: () => t("workbench.linked"), key: "l" },
+  { kind: "linked", icon: "link", label: () => t("workbench.linked"), key: "l" },
   { kind: "crew", icon: "subagents", label: () => t("tools.crew"), key: "c" },
   { kind: "side", icon: "chat", label: () => t("workbench.sideChat"), key: "s", shortcut: shortcuts.sideChat },
 ];
@@ -367,14 +367,17 @@ export function addToChat(record: SelectionRecord) {
   if (thread) addSelection(draftPlace(thread), record);
 }
 
-export function sideChatTarget(alwaysNew = false): DraftPlace | undefined {
+export function sideChatTarget(alwaysNew = false): (DraftPlace & { agentId: string }) | undefined {
   const parent = currentThread();
   if (!parent || launcherBlocked("side")) return;
   const last = recentlyFocusedChats().find((pane) => isSideDraft(pane) ? !launchOf(pane.launch()) : sideChatOf(paneThread(pane), parent));
   const existing = alwaysNew || !last ? undefined : paneThread(last);
-  if (!existing) return { envId: parent.envId, draftKey: openSideDraft(parent) };
+  if (!existing) {
+    const draftKey = openSideDraft(parent);
+    return { envId: parent.envId, draftKey, agentId: (unsentSideDraft()?.model() ?? parent).agentId };
+  }
   openSideChat(existing.threadId, parent.envId, parent.threadId);
-  return draftPlace(existing);
+  return { ...draftPlace(existing), agentId: existing.agentId };
 }
 
 export function addToSideChat(record: SelectionRecord, alwaysNew = false) {

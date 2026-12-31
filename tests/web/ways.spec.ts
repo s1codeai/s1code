@@ -143,12 +143,12 @@ test("arrow keys and the menu move a connection too, and the handle keeps the fo
 
   await id("way-tailnet").hover();
   await id("way-tailnet-menu").click();
-  await expect(id("way-tailnet-first")).not.toBeChecked();
   await id("way-tailnet-first").click();
   await expect.poll(order).toEqual(["way-tailnet", "way-lan"]);
   await expect(id("way-tailnet")).toContainText("In use");
   await id("way-tailnet-menu").click();
-  await expect(id("way-tailnet-first")).toBeChecked();
+  await expect(id("way-tailnet-stop")).toBeVisible();
+  await expect(id("way-tailnet-first")).toHaveCount(0);
   await expect.poll(() => shown("order")).toEqual(["lan,tailnet", "tailnet,lan", "lan,tailnet", "tailnet,lan"]);
   await expect.poll(async () => (await shown("status")).every((text) => text.startsWith("Connected · "))).toBe(true);
 });

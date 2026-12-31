@@ -11,12 +11,13 @@ import { markDoneWithUndo } from "../shell/done";
 import { confirmAndRun, confirmAndRunIf } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
 import { renamed, endRename } from "../../shared/rename";
-import { setDrawerOpen } from "../../shared/dialogs";
+import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { threadTitle } from "../../shared/names";
 import { deletionNote, inProject } from "../workstream/actions";
 
 export function newChat(target?: ProjectTarget) {
   setDrawerOpen(false);
+  setSettingsOpen(false);
   if (target) startNewThread(target);
   else startNewThreadHere();
 }
@@ -53,9 +54,11 @@ export function finishThreadRename(thread: ThreadView, value: string | null) {
   if (title) reportAsync(renameThread(thread, title));
 }
 
+export const asksToDelete = (thread: ThreadView) => prefs().confirmDelete || !!deletionNote(thread);
+
 export async function deleteWithConfirm(thread: ThreadView) {
   let worktree: string | null | undefined;
-  const choice = await confirmAndRunIf(prefs().confirmDelete || !!deletionNote(thread), {
+  const choice = await confirmAndRunIf(asksToDelete(thread), {
     title: thread.workstream ? t("workstream.deleteTitle") : t("thread.deleteTitle"),
     target: { icon: "chat", name: threadTitle(thread) },
     body: deletionNote(thread) ?? (inProject(thread) ? t("workstream.chatDeleteBody") : t("thread.deleteBody")),

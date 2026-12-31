@@ -1,4 +1,4 @@
-import { computed, resource, View } from "nsh";
+import { computed, resource, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
 import { persist } from "../../../shared/feedback";
@@ -177,6 +177,16 @@ function githubProblem(github: SourceControlGitHubView): string {
   return github.cli.installed ? t("settings.git.signedOutLogin") : t("settings.git.signedOutInstall");
 }
 
+function GitHubRow(props: { github: SourceControlGitHubView; again: JSX.Element }) {
+  const signedIn = computed(() => props.github.auth === "authenticated");
+  return (
+    <Row entry={rows.github} testID="settings-source-control-github" description={signedIn() ? githubSource(props.github) : undefined}
+      status={signedIn() ? null : warningStatus(githubProblem(props.github))}>
+      {signedIn() ? undefined : props.again}
+    </Row>
+  );
+}
+
 function GitHubGroup(props: { envId: string }) {
   const online = () => isOnline(props.envId);
   const scan = resource(online, (ready) => ready ? discoverSourceControl(props.envId) : undefined);
@@ -209,11 +219,7 @@ function GitHubGroup(props: { envId: string }) {
       <If when={result()?.github}>{(github) => (
         <>
           <If when={!github().appSession}>
-            <Row entry={rows.github} testID="settings-source-control-github"
-              description={github().auth === "authenticated" ? githubSource(github()) : undefined}
-              status={github().auth === "authenticated" ? null : warningStatus(githubProblem(github()))}>
-              {github().auth === "authenticated" ? undefined : again()}
-            </Row>
+            <GitHubRow github={github()} again={again()} />
           </If>
           <If when={github().appSignIn || github().appSession} else={
             <If when={targetRow() === githubAppEntry.id}>

@@ -14,7 +14,7 @@ import { report, type FailureWording } from "./feedback";
 
 export type ConfirmRequest = {
   title: string;
-  target?: { icon: "branch" | "chat" | "cloud" | "folder" | "laptop" | "terminal" | "web"; name: string };
+  target?: { icon: "branch" | "chat" | "cloud" | "folder" | "laptop" | "pull-request" | "terminal" | "web"; name: string };
   body: string;
   action: string;
   secondary?: string;

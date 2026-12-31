@@ -534,7 +534,7 @@ test("files picked during launch follow the draft when the thread opens before t
   await page.getByTestId("launch-input").locator("textarea").fill("Describe this");
   await page.getByTestId("launch-plus-menu").click();
   const picking = page.waitForEvent("filechooser");
-  await page.getByText("Add images", { exact: true }).click();
+  await page.getByText("Add images…", { exact: true }).click();
   const chooser = await picking;
   start.forward();
   await expect(page.getByTestId("composer-input")).toContainText("Describe this");

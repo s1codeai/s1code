@@ -37,7 +37,7 @@ export function describePane(pane: WorkbenchPane): PaneLook {
     case "workstream":
       return { icon: "details", label: t("workstream.title"), testID: "tab-workstream" };
     case "linked":
-      return { icon: "pull-request", label: t("workbench.linked"), testID: "tab-linked" };
+      return { icon: "link", label: t("workbench.linked"), testID: "tab-linked" };
     case "pr":
       return { icon: "pull-request", label: t("pr.number", { number: pane.number }), testID: "tab-pr" };
     case "issue":

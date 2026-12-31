@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { persist } from "../../shared/feedback";
 import { saveAutoDone } from "../../store/settings";
-import { Menu, MenuHeader, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuHeader, MenuIconTrigger, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { ruleForEveryMachine } from "../environments/everyMachine";
 import { StatusGlyph, stateLabel } from "./StatusGlyph";
 import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden, type Grouping, type Ordering } from "./view";
@@ -45,20 +45,20 @@ function AutoDoneMenu() {
   const chosen = (days: number | null) => !afterDays().mixed && (afterDays().value ?? null) === days;
   const save = (change: Parameters<typeof saveAutoDone>[1]) => persist(doneRules.save((envId) => saveAutoDone(envId, change)));
   return (
-    <SubMenu label={t("sidebar.autoDone")} value={doneRule()} values={doneRuleTexts()} testID="sidebar-auto-done">
-      <MenuItem compact checkable="multiple" checkSlot closeOnSelect={false} testID="sidebar-auto-merge"
+    <SubMenu icon={null} label={t("sidebar.autoDone")} value={doneRule()} values={doneRuleTexts()} testID="sidebar-auto-done">
+      <ChoiceItem many testID="sidebar-auto-merge"
         label={t("sidebar.autoDone.merge")} checked={merge()} disabled={disabled()}
         onSelect={() => save({ onMerge: !merge() })} />
       <MenuSeparator />
       <MenuHeader label={t("sidebar.autoDone.byTime")} />
       <Each of={inactivityDays}>
         {(day) => (
-          <MenuItem compact checkable closeOnSelect={false} testID={`sidebar-auto-days-${day()}`}
+          <ChoiceItem closeOnSelect={false} testID={`sidebar-auto-days-${day()}`}
             label={tn("sidebar.autoDone.days", day())} checked={chosen(day())} disabled={disabled()}
             onSelect={() => save({ afterDays: day() })} />
         )}
       </Each>
-      <MenuItem compact checkable closeOnSelect={false} testID="sidebar-auto-never"
+      <ChoiceItem closeOnSelect={false} testID="sidebar-auto-never"
         label={t("sidebar.autoDone.never")} checked={chosen(null)} disabled={disabled()}
         onSelect={() => save({ afterDays: null })} />
       <If when={doneRules.note()}>
@@ -82,11 +82,10 @@ export function OptionsMenu() {
         <MenuIconTrigger icon="filter" active={filtersActive()} testID="sidebar-options" />
       }
     >
-      <SubMenu label={t("sidebar.grouping")} value={groupings[sidebarView().grouping].label()} values={groupingOrder.map((grouping) => groupings[grouping].label())} testID="sidebar-grouping">
+      <SubMenu icon={null} label={t("sidebar.grouping")} value={groupings[sidebarView().grouping].label()} values={groupingOrder.map((grouping) => groupings[grouping].label())} testID="sidebar-grouping">
         <Each of={groupingOrder}>
           {(grouping) => (
-            <MenuItem compact
-              checkable
+            <ChoiceItem
               checked={sidebarView().grouping === grouping()}
               label={groupings[grouping()].label()}
               onSelect={() => setSidebarView({ grouping: grouping() })}
@@ -95,21 +94,20 @@ export function OptionsMenu() {
           )}
         </Each>
       </SubMenu>
-      <SubMenu label={t("sidebar.ordering")} value={orderings[sidebarView().ordering]()} values={orderingOrder.map((ordering) => orderings[ordering]())} testID="sidebar-ordering">
+      <SubMenu icon={null} label={t("sidebar.ordering")} value={orderings[sidebarView().ordering]()} values={orderingOrder.map((ordering) => orderings[ordering]())} testID="sidebar-ordering">
         <Each of={orderingOrder}>
           {(ordering) => (
-            <MenuItem compact checkable checked={sidebarView().ordering === ordering()} label={orderings[ordering()]()} onSelect={() => setSidebarView({ ordering: ordering() })} />
+            <ChoiceItem checked={sidebarView().ordering === ordering()} label={orderings[ordering()]()} onSelect={() => setSidebarView({ ordering: ordering() })} />
           )}
         </Each>
       </SubMenu>
-      <SubMenu label={t("sidebar.status")} testID="sidebar-status"
+      <SubMenu icon={null} label={t("sidebar.status")} testID="sidebar-status"
         value={statusCount(rowStates.length - sidebarView().hidden.length)} values={[statusCount(rowStates.length), statusCount(0)]}>
         <Each of={rowStates}>
           {(state) => (
-            <MenuItem
+            <ChoiceItem
               testID={`sidebar-status-${state()}`}
-              compact checkable="multiple" checkSlot
-              closeOnSelect={false}
+              many
               checked={!sidebarView().hidden.includes(state())}
               leading={<StatusGlyph state={state()} />}
               label={stateLabel(state())}
@@ -121,8 +119,8 @@ export function OptionsMenu() {
       <MenuSeparator />
       <AutoDoneMenu />
       <MenuSeparator />
-      <MenuItem compact testID="sidebar-mark-read" label={t("sidebar.markAllRead")} onSelect={markAllRead} />
-      <MenuItem compact testID="sidebar-filters-reset" label={t("sidebar.reset")} onSelect={resetFilters} />
+      <ChoiceItem testID="sidebar-mark-read" label={t("sidebar.markAllRead")} onSelect={markAllRead} />
+      <ChoiceItem testID="sidebar-filters-reset" label={t("sidebar.reset")} onSelect={resetFilters} />
     </Menu>
   );
 }

@@ -6,6 +6,7 @@ import { MachineMenu } from "./src/features/workbench/browser/MachineMenu";
 import { restoreLocale } from "./src/i18n/locale";
 import { restoreTheme } from "./src/ui/appearance";
 import { BrowserAddress } from "./src/ui/BrowserControls";
+import { MenuItem } from "./src/ui/Menu";
 import { Txt } from "./src/ui/Txt";
 
 restoreLocale();
@@ -24,6 +25,7 @@ export default mount(() => (
     <View class="h-full bg-background p-6">
       <View class="w-[600px] flex-row items-center gap-1">
         <BrowserAddress url="http://localhost:3000/review" disabled={false} focus={() => {}} navigate={() => {}}
+          items={<MenuItem icon="copy" label={t("browser.copy")} />}
           machine={<MachineMenu machine={machine()} machines={machines} compact={false} mapped={mapped()}
             note={mapped() ? t("browser.forwarded", { address: mapped() ?? "" }) : undefined} choose={machine.set} />} />
       </View>

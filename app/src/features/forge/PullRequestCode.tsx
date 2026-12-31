@@ -2,12 +2,13 @@ import { computed, resource, signal, View, type JSX, type KeyEvent } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { loadPullRequestDiff, loadPullRequestFilesViewed, pullRequestSetFilesViewed } from "../../store/forge";
+import type { WorkspaceSubject } from "../../store/assets";
 import type { FileViewedState, PullRequestFileView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
-import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
+import { ChoiceItem, Menu, MenuTrigger } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { fieldFocus, insetCard, textFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
@@ -15,6 +16,8 @@ import { openWebLink } from "../thread/open";
 import { diffPrefs } from "../../shared/diffPrefs";
 import { DiffFileList, fileSelectionRecord, keepUnchanged, patchFiles, startsClosed, useDiffFiles, type DiffNote, type FileSelection, type PaneFile } from "../workbench/DiffFiles";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "../workbench/DiffOptions";
+import { ChangedFileItems } from "../workbench/FileItems";
+import { SelectionMenu } from "../workbench/SelectionMenu";
 import { isTestPath } from "./diffLines";
 import type { PullRequestReview } from "./PullRequestReview";
 import { ReviewThread } from "./ReviewTimeline";
@@ -36,6 +39,7 @@ function commitPatch(file: PullRequestFileView) {
 type CodeProps = {
   files: PaneFile[]; envId: string; review: PullRequestReview; active: boolean; width: number; bottomInset?: number;
   head?: string; canResolve?: boolean; jump?: GuideJump; onOpen: (path: string) => void;
+  subject: (path: string) => WorkspaceSubject | undefined;
 };
 
 function useViewed(props: CodeProps, paths: () => string[]) {
@@ -228,9 +232,9 @@ export function PullRequestCode(props: CodeProps) {
       <If when={commits().length} else={<View class="pl-2"><Txt size="small" tone="3">{t("review.allCommits")}</Txt></View>}>
         <Menu label={t("review.commitScope")} trigger={<MenuTrigger variant="toolbar"
           label={scope()?.slice(0, 7) ?? t("review.allCommits")} testID="pr-commit-scope" />}>
-          <MenuItem label={t("review.allCommits")} checkable checked={!scope()} onSelect={() => scope.set(null)} />
+          <ChoiceItem label={t("review.allCommits")} checked={!scope()} onSelect={() => scope.set(null)} />
           <Each of={commits()} key={(commit) => commit.sha}>
-            {(commit) => <MenuItem label={commit().title} trailing={<Txt size="code" tone="3">{commit().sha.slice(0, 7)}</Txt>} checkable checked={scope() === commit().sha}
+            {(commit) => <ChoiceItem label={commit().title} trailing={<Txt size="code" tone="3">{commit().sha.slice(0, 7)}</Txt>} checked={scope() === commit().sha}
               onSelect={() => scope.set(commit().sha)} />}
           </Each>
         </Menu>
@@ -259,6 +263,8 @@ export function PullRequestCode(props: CodeProps) {
         colorScheme={diffPrefs().colorScheme} selection={anchor()} bottomInset={props.bottomInset}
         onSelection={(range) => { if (canComment()) anchor.set(range); }} addLabel={canComment() ? t("review.addLineComment") : undefined}
         notes={(path) => notes().get(path) ?? []} trailing={(file) => checkbox(file.path)}
+        fileItems={(file) => <ChangedFileItems path={file.path} deleted={file.status === "deleted"} subject={props.subject(file.path)} open={() => props.onOpen(file.path)} />}
+        lineItems={(record) => <SelectionMenu record={() => record} testID="pr-line" adding={{ chat: props.review.ask && (() => props.review.ask?.("", record)) }} />}
         tree={treePanel()} onOpen={props.onOpen} />
     </If>
   </View>;

@@ -9,7 +9,8 @@ import { watch } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead, recentHtml } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
-import { dismissResult, framePointer, ResultActions } from "../../ui/Result";
+import { MenuItem } from "../../ui/Menu";
+import { dismissResult, framePointer, ResultFrame } from "../../ui/Result";
 import { clampHeight, RENDER_MAX_FIT_HEIGHT, renderDocument } from "../../ui/renderPage";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -87,8 +88,25 @@ export function HtmlRenderBlock(props: { itemId: string }) {
       {t("render.pageUnavailable", { title: title() })}
     </Txt>
   );
+  const openPanel = () => {
+    const ref = scope.selection();
+    const id = render()?.attachmentId;
+    if (ref && id) openRenderedPage(ref, id, title());
+  };
   return (
-    <View testID={scopedTestId(scope, `render-${props.itemId}`)} class="group relative w-full">
+    <ResultFrame frameID={scopedTestId(scope, `render-${props.itemId}`)} class="w-full" shown={!!identity() && !page.error()}
+      title={title()} format="html" testID={scopedTestId(scope, "render")} pinned={pointer.hovered()}
+      download={() => void downloadFile(htmlFile(scope.envId() ?? "", scope.threadId() ?? "", render()?.attachmentId ?? "", title()))}
+      quoteText={quote}
+      preview={size => (
+        <If when={document()} else={<If when={page.error()}>{unavailable()}</If>}>
+          {(html) => <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
+            height={size().height} fill scrollable onEscape={dismissResult} fallback={unavailable()} />}
+        </If>
+      )}
+      buttons={<IconButton icon="workbench" label={t("browser.openPanel")} size="small" testID={scopedTestId(scope, "render-open-panel")} onPress={openPanel} />}
+      items={<MenuItem icon="workbench" label={t("browser.openPanel")} testID={scopedTestId(scope, "render-menu-open-panel")} onSelect={openPanel} />}
+    >
       <If
         when={document()}
         else={
@@ -119,24 +137,6 @@ export function HtmlRenderBlock(props: { itemId: string }) {
           />
         )}
       </If>
-      <If when={identity() && !page.error()}>
-        <ResultActions title={title()} format="html" testID={scopedTestId(scope, "render")} pinned={pointer.hovered()}
-          download={() => void downloadFile(htmlFile(scope.envId() ?? "", scope.threadId() ?? "", render()?.attachmentId ?? "", title()))}
-          quoteText={quote}
-          preview={size => (
-            <If when={document()} else={<If when={page.error()}>{unavailable()}</If>}>
-              {(html) => <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
-                height={size().height} fill scrollable onEscape={dismissResult} fallback={unavailable()} />}
-            </If>
-          )}>
-          <IconButton icon="workbench" label={t("browser.openPanel")} size="small" testID={scopedTestId(scope, "render-open-panel")}
-            onPress={() => {
-              const ref = scope.selection();
-              const id = render()?.attachmentId;
-              if (ref && id) openRenderedPage(ref, id, title());
-            }} />
-        </ResultActions>
-      </If>
-    </View>
+    </ResultFrame>
   );
 }

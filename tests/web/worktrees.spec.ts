@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, type Snapshot } from "./checkout";
 import { call } from "./daemon";
-import { clickAndWaitForHistory, pickScenario } from "./scenarios";
+import { chooseScenario, clickAndWaitForHistory, pickScenario } from "./scenarios";
 
 async function openWorktrees(page: Page) {
   await page.getByTestId("nav-search").click();
@@ -62,9 +62,12 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await page.getByTestId("new-send").click();
   await expect(page.getByText(/"profile":"fake"/).filter({ visible: true }).last()).toBeVisible();
   const row = page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+  await expect(page.getByTestId("stop")).toHaveCount(0);
   await page.getByTestId("thread-title").click({ button: "right" });
+  await page.getByTestId("thread-menu-move").click();
   await page.getByTestId("thread-menu-move-worktree").click();
   await page.getByTestId("confirm-accept").click();
+  await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
   await row.hover();
   const hint = page.getByTestId("hint-text");
   await expect(hint.getByTestId("thread-hint-detail")).toContainText("Clean");
@@ -149,9 +152,21 @@ test("picking a branch that lives in another worktree turns the Worktree toggle 
     await expect(picker).toHaveCount(0);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(branch).toHaveText("web/existing");
-    await toggle.click();
+    await chooseScenario(page, "markdown");
+    await page.getByTestId("new-input").locator("textarea").fill("Work in the other checkout");
+    await page.getByTestId("new-send").click();
+    await expect(page.getByTestId("copy-answer")).toBeVisible();
+    const startFrom = async (name: string) => {
+      await page.getByTestId("composer-branch-picker").click();
+      await page.getByTestId(`branch-picker-ref-${name}`).filter({ visible: true }).first().click({ button: "right" });
+      await page.getByTestId("branch-new-chat").click();
+      await expect(branch).toHaveText(name);
+    };
+    await startFrom("web/existing");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("nav-back").click();
+    await startFrom("main");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(branch).toHaveText("main");
   } finally {
     git(root, "worktree", "remove", "--force", path);
     git(root, "branch", "-D", "web/existing");

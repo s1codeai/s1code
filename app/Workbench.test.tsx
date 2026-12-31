@@ -1,5 +1,5 @@
 import { expect, open, test, type App } from "nsh/test";
-import { missingKeys, wide } from "./LiveTestKit";
+import { missingKeys, started, wide } from "./LiveTestKit";
 import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
 import { diffLines, patchChunks } from "./src/features/forge/diffLines";
 import { reviewPrimary } from "./src/features/forge/PullRequestReview";
@@ -365,14 +365,17 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.press("id:file-recent-src/parser.rs");
   await app.waitFor("id:tab-file-src/parser.rs");
   await app.press("id:file-more-trigger");
-  await app.waitFor("id:file-line-numbers");
+  await app.waitFor("id:file-show");
   expect(app.shows("id:file-recents")).toBe(false);
+  await app.press("id:file-show");
   await app.press("id:file-line-numbers");
   await app.waitUntil(() => app.storage()["files-line-numbers"] === "0");
   await app.press("id:file-wrap");
   await app.waitUntil(() => app.storage()["files-wrap"] === "1");
   await app.keyboard.press("Escape");
   await app.waitFor("id:file-wrap", { state: "gone" });
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:file-show", { state: "gone" });
   await app.press("id:files-back");
   await app.waitFor("id:tab-files");
   await app.press("id:files-forward");
@@ -505,9 +508,9 @@ test("a file tree mention starts an unsent side draft and becomes a transcript c
   await app.press("id:file-dir-src");
   await app.waitFor("id:file-tree-src/parser.rs");
   await app.rightClick("id:file-tree-src/parser.rs");
-  await app.waitFor("id:file-tree-add-to-chat");
-  expect(app.enabled("id:file-tree-add-to-chat")).toBe(true);
-  await app.press("id:file-tree-add-to-side-chat");
+  await app.waitFor("id:file-add-to-chat");
+  expect(app.enabled("id:file-add-to-chat")).toBe(true);
+  await app.press("id:file-add-to-side-chat");
   await app.waitFor("id:side-composer-input >> text:parser.rs");
   expect(app.shows("id:composer-input >> text:parser.rs")).toBe(false);
   expect(app.shows("id:side-chat >> id:selection-context-chip")).toBe(false);
@@ -527,7 +530,7 @@ test("removing a file context chip drops its persisted payload", async () => {
   await app.press("id:file-dir-src");
   await app.waitFor("id:file-tree-src/parser.rs");
   await app.rightClick("id:file-tree-src/parser.rs");
-  await app.press("id:file-tree-add-to-chat");
+  await app.press("id:file-add-to-chat");
   await app.waitFor("id:composer-input >> text:parser.rs");
   await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("src/parser.rs"));
   await app.keyboard.press("mod+a");
@@ -565,7 +568,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "压缩前先修解析器" : "Fix the parser before compacting";
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await started(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");
@@ -833,7 +836,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: zh ? "web" : "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "看看用量" : "Check usage";
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await started(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");

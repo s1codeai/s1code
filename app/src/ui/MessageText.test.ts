@@ -30,7 +30,7 @@ test("chips stay in order on a line of their own and next to each other", () => 
 test("a routed link becomes one piece that keeps its whole text, and other links stay as they are", () => {
   const doc = routeLinks(messageDocument([text("See https://x.ai/cli, [the **docs**](https://x.ai/docs) and [mail](mailto:a@b.co)")]), {
     address: (url) => url.startsWith("https:") ? url : undefined,
-    render: () => null,
+    render: () => null, items: () => [], choose: () => {},
   });
   const [only] = doc.blocks;
   expect(only?.type === "paragraph" && only.content.filter((item) => item.type !== "text")).toEqual([

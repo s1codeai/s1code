@@ -6,6 +6,7 @@ import { Txt } from "../../ui/Txt";
 import { ScrollRows } from "../../ui/VirtualRows";
 import type { Tone } from "../../ui/styles";
 import { Icon } from "../../ui/Icon";
+import { ContextMenu, OwnItems } from "../../ui/Menu";
 import { groupDiffFiles } from "./fileTree";
 
 export const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
@@ -18,7 +19,7 @@ export const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone 
 
 type TreeFile = Pick<DiffFile, "path" | "status">;
 
-export function DiffFileTree<T extends TreeFile>(props: { files: T[]; place: string; onPick: (path: string) => void; accessory?: (file: T) => JSX.Element }) {
+export function DiffFileTree<T extends TreeFile>(props: { files: T[]; place: string; onPick: (path: string) => void; accessory?: (file: T) => JSX.Element; items: (file: T) => JSX.Element }) {
   const rows = computed(() => groupDiffFiles(props.files));
   return (
     <ScrollRows testID="diff-tree" each={rows()} keyExtractor={(row) => row.kind === "directory" ? `dir:${row.path}` : `file:${row.file.path}`}
@@ -36,13 +37,17 @@ export function DiffFileTree<T extends TreeFile>(props: { files: T[]; place: str
           <If when={item()}>
             {(entry) => <View class="min-w-0 flex-row items-center" classList={{ "pr-1.5": props.accessory !== undefined }}>
               <View class="min-w-0 flex-1">
-                <Pressable shape="row" label={entry().file.path} tooltip={<Tip label={entry().file.path} />}
-                  testID={`diff-tree-${entry().file.path}`} onPress={() => props.onPick(entry().file.path)}>
-                  <View class="h-7 min-w-0 flex-row items-center gap-2 pl-8 pr-2">
-                    <Txt size="small" lines={1} middle grow>{entry().name}</Txt>
-                    <Txt size="small" tone={fileMarks[entry().file.status].tone}>{fileMarks[entry().file.status].letter}</Txt>
-                  </View>
-                </Pressable>
+                <ContextMenu trigger={
+                  <Pressable shape="row" label={entry().file.path} tooltip={<Tip label={entry().file.path} />}
+                    testID={`diff-tree-${entry().file.path}`} onPress={() => props.onPick(entry().file.path)}>
+                    <View class="h-7 min-w-0 flex-row items-center gap-2 pl-8 pr-2">
+                      <Txt size="small" lines={1} middle grow>{entry().name}</Txt>
+                      <Txt size="small" tone={fileMarks[entry().file.status].tone}>{fileMarks[entry().file.status].letter}</Txt>
+                    </View>
+                  </Pressable>
+                }>
+                  <OwnItems of={entry().file} items={props.items} />
+                </ContextMenu>
               </View>
               {props.accessory?.(entry().file)}
             </View>}

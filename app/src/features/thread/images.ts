@@ -1,9 +1,25 @@
 import { computed } from "nsh";
+import { desktopText } from "../../i18n/locale";
+import { isPicture } from "../../lib/pictures";
+import { copyText } from "../../shared/feedback";
 import { assetResource, fileKey, fileKind, type WorkspaceSubject } from "../../store/assets";
+import { absolutePath, threadOf } from "../../store/session";
 import type { MarkdownImageResolver } from "../../ui/Markdown";
+import type { ResultProps } from "../../ui/Result";
 import { MAX_IMAGE_BYTES } from "../composer/quotedFile";
+import { hasFileManager, openInEditor } from "../workbench/editors";
 import { downloadFile } from "./openFile";
 import { imageSource } from "./paths";
+
+export function imagePlace({ envId, threadId, path }: Omit<WorkspaceSubject, "kind">): Pick<ResultProps, "copyPath" | "reveal"> {
+  const thread = threadId ? threadOf(threadId, envId) : undefined;
+  return {
+    copyPath: () => copyText(absolutePath(thread, path), "path"),
+    reveal: thread && hasFileManager(thread)
+      ? { label: desktopText("files.revealInFinder"), run: () => openInEditor(thread, "finder", path) }
+      : undefined,
+  };
+}
 
 export function threadImageResolver(envId: string | null | undefined, threadId: string | null | undefined, base?: string, revision?: string): MarkdownImageResolver {
   return (src) => {
@@ -23,6 +39,10 @@ export function threadImageResolver(envId: string | null | undefined, threadId: 
       if (current === undefined) return asset.offline() ? null : undefined;
       return current?.kind === "image" ? current.url : null;
     };
+    const place = () => {
+      const current = subject();
+      return current ? imagePlace(current) : undefined;
+    };
     const materialize = async () => {
       const current = asset.value();
       if (!current || current.kind !== "image" || current.sizeBytes > MAX_IMAGE_BYTES) throw new Error("Image unavailable");
@@ -41,7 +61,9 @@ export function threadImageResolver(envId: string | null | undefined, threadId: 
         const current = subject();
         return current ? () => void downloadFile(current) : undefined;
       },
-      get materialize() { return subject() ? materialize : undefined; },
+      get materialize() { return isPicture(asset.value()?.mimeType) ? materialize : undefined; },
+      get copyPath() { return place()?.copyPath; },
+      get reveal() { return place()?.reveal; },
     };
   };
 }

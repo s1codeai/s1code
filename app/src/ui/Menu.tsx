@@ -1,4 +1,4 @@
-import { cleanup, context, platform, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type ViewRef } from "nsh";
+import { cleanup, context, platform, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
@@ -162,6 +162,8 @@ export type ContextMenuProps = {
   anchorPoint?: Point | null;
   open?: boolean;
   area?: boolean;
+  class?: string;
+  disabled?: boolean;
   failure?: FailureSlot;
   children: JSX.Element;
   onOpenChange?: (open: boolean) => void;
@@ -176,7 +178,8 @@ export function ContextMenu(props: ContextMenuProps) {
       <AroundMenu.Provider value={props.area ? null : shown}>
         <BaseContextMenu
           open={props.open}
-          class={props.anchorPoint !== undefined ? "absolute left-0 top-0" : undefined}
+          disabled={props.disabled}
+          class={props.anchorPoint !== undefined ? "absolute left-0 top-0" : props.class}
           offset={2}
           margin={popupMargin()}
           trigger={props.trigger ?? <View class="absolute size-0 pointer-events-none" style={{ left: props.anchorPoint?.x, top: props.anchorPoint?.y }} />}
@@ -199,6 +202,26 @@ export function ContextMenu(props: ContextMenuProps) {
       </AroundMenu.Provider>
     </TriggerContext.Provider>
   );
+}
+
+export function menuAtPoint() {
+  const open = signal(false);
+  const point = signal<Point | null>(null);
+  return {
+    open: () => open(),
+    show(at: Point) {
+      if (open()) return;
+      point.set(at);
+      open.set(true);
+    },
+    menu: (items: () => JSX.Element) => (
+      <ContextMenu area open={open()} anchorPoint={point()} onOpenChange={open.set}>{items()}</ContextMenu>
+    ),
+  };
+}
+
+export function OwnItems<T>(props: { of: T; items: (of: T) => JSX.Element }) {
+  return untracked(() => props.items(props.of));
 }
 
 export const claimMenuFailure = () => TriggerContext().claim();
@@ -391,37 +414,47 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   );
 }
 
-export type MenuItemProps = {
+type RowProps = {
   label: string;
+  asks?: boolean;
   labels?: readonly string[];
-  icon?: IconName;
-  leading?: JSX.Element;
   trailing?: JSX.Element;
-  destructive?: boolean;
   closeOnSelect?: boolean;
   description?: string;
   path?: string;
   hint?: string;
-  checked?: boolean;
-  checkable?: boolean | "multiple";
-  checkSlot?: boolean;
   disabled?: boolean;
   testID?: string;
   onSelect?: () => void;
   compact?: boolean;
 };
 
-function useIconSlot(marked: () => boolean): () => boolean {
-  const level = menuLevel();
+export type MenuItemProps = RowProps & { icon: IconName; on?: boolean; destructive?: boolean };
+export type ChoiceItemProps = RowProps & { checked?: boolean; many?: boolean; icon?: IconName; leading?: JSX.Element };
+
+type LevelRowProps = RowProps & {
+  icon?: IconName;
+  leading?: JSX.Element;
+  checked?: boolean;
+  destructive?: boolean;
+  role: "menuitem" | "menuitemradio" | "menuitemcheckbox";
+};
+
+function countMark(count: Signal<number>, marked: () => boolean) {
   watch(marked, (on) => {
     if (!on) return;
-    level.icons.update((count) => count + 1);
-    return () => level.icons.update((count) => count - 1);
+    count.update((value) => value + 1);
+    return () => count.update((value) => value - 1);
   });
-  return () => !marked() && level.icons() > 0;
 }
 
-function Lead(props: MenuItemProps) {
+function useIconSlot(marked: () => boolean): () => boolean {
+  const { icons } = menuLevel();
+  countMark(icons, marked);
+  return () => !marked() && icons() > 0;
+}
+
+function Lead(props: LevelRowProps) {
   const reserved = useIconSlot(() => props.icon !== undefined || props.leading !== undefined);
   return (
     <If when={props.leading === undefined} else={<LineMark wide>{props.leading}</LineMark>}>
@@ -434,7 +467,10 @@ function Lead(props: MenuItemProps) {
   );
 }
 
-function ItemBody(props: MenuItemProps & { probe: boolean; onClip: (clipped: boolean) => void }) {
+function ItemBody(props: LevelRowProps & { probe: boolean; onClip: (clipped: boolean) => void }) {
+  const { checks } = menuLevel();
+  const checkable = () => props.checked !== undefined;
+  countMark(checks, checkable);
   return (
     <>
       <View class="min-w-0 flex-1 gap-0.5">
@@ -447,7 +483,7 @@ function ItemBody(props: MenuItemProps & { probe: boolean; onClip: (clipped: boo
       <If when={props.trailing}>
         <View class="shrink-0 flex-row items-center gap-1.5 self-center pl-2">{props.trailing}</View>
       </If>
-      <If when={props.checkable === true || props.checkSlot === true}>
+      <If when={checkable() || (props.trailing !== undefined && checks() > 0)}>
         <View class="w-4 shrink-0 items-center justify-center self-center">
           <If when={props.checked === true}>
             <Icon name="check" size={12} tone="1" />
@@ -484,36 +520,33 @@ function RowLight(props: { level: Level; row: MenuRow; testID?: string }) {
   );
 }
 
-export function MenuItem(props: MenuItemProps) {
+function LevelRow(props: LevelRowProps) {
   const level = menuLevel();
+  const label = () => props.asks ? `${props.label}…` : props.label;
   const menu = TriggerContext();
   const off = () => props.disabled === true || level.inPlace() !== null;
   const row = menuRow(level, () => off() ? "off" : "plain");
   const asked = signal(false);
   const clipped = signal(false);
   const compact = () => props.compact === true && (props.description ?? props.path) !== undefined;
-  const role = () => {
-    if (props.checkable === "multiple") return "menuitemcheckbox";
-    return props.checkable ? "menuitemradio" : "menuitem";
-  };
   return (
     <BaseMenuItem
       testID={props.testID}
-      checked={props.checkable ? props.checked === true : undefined}
-      role={role()}
+      checked={props.checked}
+      role={props.role}
       disabled={off()}
-      closeOnSelect={props.closeOnSelect}
+      closeOnSelect={props.closeOnSelect ?? props.role !== "menuitemcheckbox"}
       onSelect={() => {
         noteInput();
         const slot = menu.failure();
         if (slot) pressing(slot, () => props.onSelect?.());
         else props.onSelect?.();
       }}
-      accessibilityLabel={props.label}
+      accessibilityLabel={label()}
       accessibilityDescription={props.description ?? props.path}
       tooltip={props.hint
         ? <Tip label={props.hint} placement="left" />
-        : <Tip label={props.label} placement="left" shown={[props.label]} clipped={clipped()} onOpenChange={asked.set} />}
+        : <Tip label={label()} placement="left" shown={[label()]} clipped={clipped()} onOpenChange={asked.set} />}
       indicatorClass="hidden"
       class={rowLook}
       classList={rowStates(level, "start", compact())}
@@ -522,9 +555,21 @@ export function MenuItem(props: MenuItemProps) {
     >
       <RowLight level={level} row={row} testID={props.testID} />
       <Lead {...props} />
-      <ItemBody {...props} probe={asked()} onClip={clipped.set} />
+      <ItemBody {...props} label={label()} probe={asked()} onClip={clipped.set} />
     </BaseMenuItem>
   );
+}
+
+export function MenuItem(props: MenuItemProps) {
+  return <LevelRow {...props} checked={props.on} role={props.on === undefined ? "menuitem" : "menuitemcheckbox"} />;
+}
+
+export function ChoiceItem(props: ChoiceItemProps) {
+  const role = () => {
+    if (props.checked === undefined) return "menuitem";
+    return props.many ? "menuitemcheckbox" : "menuitemradio";
+  };
+  return <LevelRow {...props} role={role()} />;
 }
 
 export function MenuSeparator(props: { testID?: string }) {
@@ -561,7 +606,7 @@ export function MenuNote(props: { text: string; tone?: "3" | "warning"; leading?
 
 export type SubMenuProps = {
   label: string;
-  icon?: IconName;
+  icon: IconName | null;
   value?: string;
   values?: readonly string[];
   wide?: boolean;
@@ -571,7 +616,7 @@ export type SubMenuProps = {
 };
 
 function SubRow(props: SubMenuProps) {
-  const reserved = useIconSlot(() => props.icon !== undefined);
+  const reserved = useIconSlot(() => props.icon !== null);
   return (
     <>
       <If when={props.icon} else={<If when={reserved()}><View class="w-4 shrink-0" /></If>}>

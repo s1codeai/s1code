@@ -76,7 +76,7 @@ export function ConnectButton(props: { list?: ConnectListView }) {
         <MenuItem icon="cloud" label={t("connect.account")} description={summary()} onSelect={openAccount} testID="connect-account-open" />
         <MenuItem icon="refresh" label={t("connect.refresh")} onSelect={refreshList} testID="connect-card-refresh" />
         <MenuSeparator />
-        <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
+        <MenuItem icon="turn-off" label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
       </Menu>
     </If>
   );

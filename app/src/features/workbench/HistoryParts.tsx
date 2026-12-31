@@ -3,8 +3,10 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import type { FailureCode, GitDiffFileView, GitFileStatus, GitHistoryCommitView, GitHistorySync, HistoryRowView } from "../../store/types";
 import { DiffCounts } from "../../shared/DiffCounts";
+import { openFileInWorkbench } from "../../shared/panes";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
+import { ContextMenu } from "../../ui/Menu";
 import { Spinner } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
@@ -14,7 +16,10 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
+import { CommitMenu } from "./CommitMenu";
+import { ChangedFileItems } from "./FileItems";
 import { gitLetter } from "./fileTree";
+import { workspaceFile } from "./FileView";
 import { chipKey, commitAge, type HistoryChip } from "./history";
 
 const colors = ["chart-1", "chart-4", "chart-2", "chart-3"] as const;
@@ -180,10 +185,10 @@ export function TimeCell(props: { text: string }) {
 
 export function CommitRow(props: {
   item: GitHistoryCommitView; lanes: Lanes; head: boolean; dirty: number | null;
-  chips: HistoryChip[]; keep: number; narrow: boolean; now: number; expanded: boolean; onPress: () => void;
+  chips: HistoryChip[]; keep: number; narrow: boolean; now: number; expanded: boolean; onPress: () => void; onOpen: () => void;
 }) {
   const subject = () => props.item.commit.subject || t("history.noMessage");
-  return (
+  const line = () => (
     <Pressable shape="row" label={t("history.commitDetails", { subject: subject() })} expanded={props.expanded} selected={props.expanded}
       tooltip={<Tip label={subject()} />} testID={`history-commit-${props.item.commit.short}`} onPress={props.onPress}>
       <View class="h-7 min-w-0 flex-row items-center gap-1 pr-1.5">
@@ -196,6 +201,7 @@ export function CommitRow(props: {
       </View>
     </Pressable>
   );
+  return <CommitMenu sha={props.item.commit.sha} title={subject()} open={props.onOpen} trigger={line()} />;
 }
 
 export function DirtyRow(props: { row: HistoryRowView; lanes: Lanes; files: number; onPress: () => void }) {
@@ -288,7 +294,7 @@ const statusTones: Record<GitFileStatus, Tone> = {
 export function FileRow(props: { file: GitDiffFileView; onPress: () => void }) {
   const letter = () => gitLetter(props.file.status);
   const name = () => baseName(props.file.path);
-  return (
+  const line = () => (
     <Pressable shape="row" label={props.file.path} tooltip={<Tip label={t("history.openFileTip")} />}
       testID={`history-file-${props.file.path}`} onPress={props.onPress}>
       <View class="h-7 min-w-0 flex-row items-center gap-1.5 pr-1.5 pl-3">
@@ -302,6 +308,12 @@ export function FileRow(props: { file: GitDiffFileView; onPress: () => void }) {
         <DiffCounts added={props.file.additions} removed={props.file.deletions} compact />
       </View>
     </Pressable>
+  );
+  return (
+    <ContextMenu trigger={line()}>
+      <ChangedFileItems path={props.file.path} deleted={props.file.status === "deleted"} subject={workspaceFile(props.file.path)}
+        open={() => openFileInWorkbench(props.file.path)} />
+    </ContextMenu>
   );
 }
 

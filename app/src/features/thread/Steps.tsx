@@ -20,7 +20,8 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { isExpanded, toggleExpanded } from "./expanded";
-import { openFile } from "./openFile";
+import { downloadFile, openFile, type WorkspaceSubject } from "./openFile";
+import { downloads, FileMenu } from "../workbench/FileItems";
 import { CodeBlock } from "../../ui/CodeBlock";
 import { Markdown } from "../../ui/Markdown";
 import { answerSummary } from "../composer/questions";
@@ -30,7 +31,7 @@ import { DelegatedResults } from "./DelegatedResults";
 import { FoundTools, ToolInput, ToolOutput } from "./ToolCall";
 import { CodeText, CommandOutput, DetailFrame, FileHeader, languageOf, ShellCommand, ToolDetail, ToolResult } from "./ToolDetail";
 import { DiffBlock, diffText } from "./DiffBlock";
-import { threadImageResolver } from "./images";
+import { imagePlace, threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { hasImage, itemKey, isProviderFailure } from "./rows";
 import { browserSettings } from "../workbench/browser/state";
@@ -137,19 +138,19 @@ function ReadResult(props: { value: ItemView }) {
                 const path = () => relativePath(location().path, root());
                 const label = () => locationLabel(path(), location().line);
                 const canOpen = () => !path().startsWith("/");
+                const subject = (): WorkspaceSubject => ({
+                  kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: path(), line: location().line ?? undefined,
+                });
+                const open = () => openFile({ host, testID: "tool-location", subject: subject() });
                 return (
                   <If when={canOpen()} else={<CodeText text={label()} />}>
-                    <Pressable
-                      shape="reference"
-                      label={label()}
-                      onPress={() => openFile({ host, testID: "tool-location", subject: {
-                        kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: path(), line: location().line ?? undefined,
-                      } })}
-                    >
-                      <Txt size="code" tone="reference">
-                        {label()}
-                      </Txt>
-                    </Pressable>
+                    <FileMenu subject={subject()} open={open} trigger={
+                      <Pressable shape="reference" label={label()} onPress={open}>
+                        <Txt size="code" tone="reference">
+                          {label()}
+                        </Txt>
+                      </Pressable>
+                    } />
                   </If>
                 );
               }}
@@ -162,7 +163,7 @@ function ReadResult(props: { value: ItemView }) {
 }
 
 type ImageSource = { itemId: string } | { itemId: string; index: number; updatedAt: number };
-type ImageEntry = { key: string; label: string; description?: string; source: ImageSource };
+type ImageEntry = { key: string; label: string; description?: string; path?: string; source: ImageSource };
 
 const THUMB_HEIGHT = 112;
 
@@ -173,7 +174,7 @@ function imageTarget(source: ImageSource, envId: string | null, threadId: string
 
 function imageEntries(items: ItemView[]): ImageEntry[] {
   return items.flatMap(({ itemId, updatedAt, images, viewedImage }) => [
-    ...(viewedImage ? [{ key: `${itemId}:viewed`, label: viewedImage, source: { itemId } }] : []),
+    ...(viewedImage ? [{ key: `${itemId}:viewed`, label: viewedImage, path: viewedImage, source: { itemId } }] : []),
     ...images.map((image, index) => ({
       key: `${itemId}:${index}`,
       label: t("detail.toolOutputImageNumber", { index: index + 1 }),
@@ -221,13 +222,21 @@ function OutputImage(props: { entry: ImageEntry; testID: string; thumbnail?: boo
   const scope = ThreadScopeContext();
   const { src } = chatImage(() => imageTarget(props.entry.source, scope.envId(), scope.threadId()));
   const ratio = signal(4 / 3);
+  const file = () => {
+    const [path, envId] = [props.entry.path, scope.envId()];
+    return path && envId ? { kind: "workspace" as const, envId, threadId: scope.threadId(), path: relativePath(path, rootOf(scope.thread())) } : undefined;
+  };
+  const place = () => {
+    const subject = file();
+    return subject && { ...imagePlace(subject), download: downloads(subject) ? () => void downloadFile(subject) : undefined };
+  };
   return (
     <View
       class="min-w-0 justify-center"
       classList={{ [`shrink-0 shadow-md ${corner.box}`]: props.thumbnail === true, "h-64 w-full": !props.thumbnail }}
       style={props.thumbnail ? { height: THUMB_HEIGHT, width: Math.round(THUMB_HEIGHT * ratio()) } : undefined}
     >
-      <ImagePreview src={src()} name={props.entry.label} testID={scopedTestId(scope, props.testID)} fill gallery={props.gallery}>
+      <ImagePreview src={src()} name={props.entry.label} testID={scopedTestId(scope, props.testID)} fill gallery={props.gallery} {...place()}>
         {(image) => (
           <Image
             testID={scopedTestId(scope, props.testID)}
@@ -246,7 +255,7 @@ function OutputImage(props: { entry: ImageEntry; testID: string; thumbnail?: boo
 }
 
 function ViewedImage(props: { itemId: string; path: string }) {
-  return <OutputImage entry={{ key: `${props.itemId}:viewed`, label: props.path, source: { itemId: props.itemId } }} testID="viewed-image" />;
+  return <OutputImage entry={{ key: `${props.itemId}:viewed`, label: props.path, path: props.path, source: { itemId: props.itemId } }} testID="viewed-image" />;
 }
 
 function ImageStrip(props: { entries: ImageEntry[]; testID: string; gallery: () => ReaderPage[] }) {
@@ -462,8 +471,15 @@ function TasksRow(props: { text: StepText; testID: string; open: boolean; onTogg
   );
 }
 
+function stepFile(item: ItemView, scope: ReturnType<typeof ThreadScopeContext>): WorkspaceSubject | undefined {
+  const named = item.kind === "editDiff" && item.action !== "delete" ? item.newPath ?? item.path : undefined;
+  const path = item.kind === "readSearch" && item.action === "read" ? item.target : named;
+  return path ? { kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: relativePath(path, rootOf(scope.thread())) } : undefined;
+}
+
 export function ItemStep(props: { itemId: string; tail: boolean; names?: ReadonlyMap<string, string> }) {
   const scope = ThreadScopeContext();
+  const host = ResultContext();
   const value = () => scope.item(props.itemId);
   return (
     <If when={value()}>
@@ -475,10 +491,14 @@ export function ItemStep(props: { itemId: string; tail: boolean; names?: Readonl
         const shown = () => open() && text().expandable;
         const testID = () => scopedTestId(scope, `step-${props.itemId}`);
         const toggle = () => text().expandable ? () => toggleExpanded(scope.threadId(), key()) : undefined;
+        const line = () => <StepLine testID={testID()} text={text()} active={props.tail} open={shown()} onToggle={toggle()} />;
+        const file = computed(() => stepFile(current(), scope));
         return (
           <View class="w-full">
             <If when={current().kind === "plan" && !text().waiting} else={
-              <StepLine testID={testID()} text={text()} active={props.tail} open={shown()} onToggle={toggle()} />
+              <If when={file()} else={line()}>
+                {(subject) => <FileMenu subject={subject()} trigger={line()} open={() => openFile({ host, testID: "step-file", subject: subject() })} />}
+              </If>
             }>
               <TasksRow testID={testID()} text={text()} open={shown()} onToggle={toggle()} />
             </If>

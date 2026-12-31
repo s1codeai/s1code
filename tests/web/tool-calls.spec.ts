@@ -122,6 +122,12 @@ test("results that subtasks send back open below their line, also after leaving 
   await reveal();
   await finished.click();
   await expect(notes).toContainText("Diagnostics keep the original line number");
-  await notes.getByTestId("delegated-result-open").click();
+  const name = notes.getByTestId("delegated-result-open");
+  await name.click({ button: "right" });
+  await expect(page.getByTestId("subagent-open-main")).toBeVisible();
+  await expect(page.getByTestId("subagent-copy")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await name.click();
   await expect(page.getByTestId("workbench").getByTestId("side-chat-title")).toContainText("Review the notes");
 });

@@ -25,6 +25,7 @@ export type Level = {
   inPlace: Signal<number | null>;
   span: Signal<Span | null>;
   icons: Signal<number>;
+  checks: Signal<number>;
   rules: Rules;
   light: Light;
 };
@@ -192,6 +193,7 @@ export function levelOf(sheet: () => boolean, around?: Level): Level {
     inPlace: signal<number | null>(null),
     span: signal<Span | null>(null),
     icons: signal(0),
+    checks: signal(0),
     rules: rulesOf(),
     light: lightOf(around),
   };

@@ -140,7 +140,7 @@ export function gitLook(controls: GitControls, diffPane = false) {
   };
   const offersPush = () => git.info()?.hasRemote === true;
   const offersPr = () => offersPush() && thread().gitStatus?.pr?.state !== "open";
-  const offersPublish = () => git.info()?.canPublish === true;
+  const offersPublish = () => !offersPush() && git.info()?.canPublish === true;
   const notice = () => {
     if (git.choice() === "detached") return t("git.menu.detachedNotice");
     return git.choice() === "pull" ? t("git.menu.behindNotice") : undefined;
@@ -174,7 +174,7 @@ export function GitMenuItems(props: { controls: GitControls; scope: "changes" | 
   };
   return (
     <>
-      <MenuItem testID={id("action-commit-only")} icon="commit" label={t("git.action.commit")} disabled={git.busy() || !git.info()?.canCommit}
+      <MenuItem testID={id("action-commit-only")} icon="commit" label={t("git.action.commit")} asks disabled={git.busy() || !git.info()?.canCommit}
         hint={commitHint()}
         onSelect={() => void git.commitOnly()} />
       <If when={look.offersPush()}>
@@ -189,7 +189,7 @@ export function GitMenuItems(props: { controls: GitControls; scope: "changes" | 
           onSelect={() => void git.createPr()} />
       </If>
       <If when={look.offersPublish()}>
-        <MenuItem testID={id("action-publish")} icon="push" label={t("repository.publish")}
+        <MenuItem testID={id("action-publish")} icon="push" label={t("repository.publish")} asks
           disabled={git.busy()} onSelect={props.controls.openPublish} />
       </If>
       <If when={look.notice()}>
@@ -197,7 +197,7 @@ export function GitMenuItems(props: { controls: GitControls; scope: "changes" | 
       </If>
       <If when={git.output()}>
         <MenuSeparator />
-        <MenuItem testID={id("push-output")} label={t("git.action.output")} onSelect={() => props.controls.pushOutputOpen.set(true)} />
+        <MenuItem testID={id("push-output")} icon="terminal" label={t("git.action.output")} onSelect={() => props.controls.pushOutputOpen.set(true)} />
       </If>
     </>
   );

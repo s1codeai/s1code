@@ -27,6 +27,8 @@ function forgeReference(url: string, kind: ForgeListKind): ForgeReference | unde
   return { host, repository, number };
 }
 
+export const sameLink = (a: string, b: string) => a.replace(/\/+$/, "").toLowerCase() === b.replace(/\/+$/, "").toLowerCase();
+export const pullRequestUrl = (place: Pick<ForgeTargetView, "host" | "repository">, number: number) => `https://${place.host}/${place.repository}/pull/${number}`;
 export const pullRequestFromUrl = (url: string) => forgeReference(url, "pullRequests");
 export const issueFromUrl = (url: string) => forgeReference(url, "issues");
 

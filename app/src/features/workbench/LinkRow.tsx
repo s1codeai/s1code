@@ -4,6 +4,7 @@ import type { PullRequestChecksState, PullRequestReviewDecision, PullRequestStat
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { ListItem } from "../../ui/ListItem";
+import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import type { Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -18,7 +19,9 @@ export type LinkRowProps = {
   title: string;
   detail?: string;
   rest?: JSX.Element;
-  menu?: JSX.Element;
+  items: JSX.Element;
+  menuLabel?: string;
+  menuID: string;
   rail?: boolean;
   current?: boolean;
   edge?: "content";
@@ -28,8 +31,7 @@ export type LinkRowProps = {
 };
 
 export function LinkRow(props: LinkRowProps) {
-  return (
-    <View class={props.edge === "content" ? "px-1" : "px-2"}>
+  const row = () => (
       <ListItem
         edge={props.edge}
         label={props.title}
@@ -52,9 +54,15 @@ export function LinkRow(props: LinkRowProps) {
           </View>
         )}
         trailingLabel={props.rest}
-        actions={props.menu}
+        actions={(
+          <Menu label={props.menuLabel ?? t("thread.more")} align="end" trigger={<MenuIconTrigger icon="more" testID={props.menuID} />}>{props.items}</Menu>
+        )}
         onPress={props.onPress}
       />
+  );
+  return (
+    <View class={props.edge === "content" ? "px-1" : "px-2"}>
+      <ContextMenu trigger={row()}>{props.items}</ContextMenu>
     </View>
   );
 }

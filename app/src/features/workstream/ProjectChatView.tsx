@@ -15,6 +15,7 @@ import { Menu, MenuIconTrigger } from "../../ui/Menu";
 import { PanelBar } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
 import { ThreadPicker } from "../composer/Composer";
+import { LinkItems, pullThing } from "../forge/LinkItems";
 import { createPickerPanel, SidePickerPanel } from "../composer/ModelPicker";
 import { chatDisplay } from "../thread/chatDisplay";
 import { Conversation } from "../thread/Conversation";
@@ -40,7 +41,8 @@ function ChatPullRequests(props: { project: ThreadView; chat: ThreadView }) {
       {(pr) => (
         <LinkRow edge="content" testID={`project-chat-pr-${pr().number}`} icon={pullRequestLook(pr()).icon} tone={pullRequestLook(pr()).tone}
           reference={`#${pr().number}`} title={pr().title ?? t("pr.number", { number: pr().number })} detail={pullState(pr())}
-          rest={<Txt size="small" tone="3" lines={1}>{pullState(pr())}</Txt>} onPress={() => showProjectPull(props.project, props.chat, pr())} />
+          rest={<Txt size="small" tone="3" lines={1}>{pullState(pr())}</Txt>} onPress={() => showProjectPull(props.project, props.chat, pr())}
+          items={<LinkItems thing={pullThing(pr())} thread={props.chat} open={() => showProjectPull(props.project, props.chat, pr())} />} menuID={`project-chat-pr-menu-${pr().number}`} />
       )}
     </Each>
   );

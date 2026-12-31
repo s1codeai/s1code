@@ -10,7 +10,8 @@ import { webLinks } from "./WebLinks";
 import { failureSlot, FailureMark } from "../../ui/failure";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { ResultContext } from "../../ui/Result";
-import { FileMenu } from "./openFile";
+import { LinkMenu } from "../forge/LinkItems";
+import { FileMenu } from "../workbench/FileItems";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, forgeReference, threadHint } from "./references";
@@ -56,10 +57,14 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
       <FailureMark slot={failure} />
     </Mention>
   );
+  const open = () => openLink(url(), undefined, scope.thread(), host);
   return (
-    <If when={file()} else={mention()}>
-      {(target) => <FileMenu subject={{ kind: "workspace", envId: props.envId, threadId: scope.threadId(), ...target() }}
-        trigger={mention()} failure={failure} open={() => openLink(url(), undefined, scope.thread(), host)} />}
+    <If when={forge()} else={
+      <If when={file()} else={mention()}>
+        {(target) => <FileMenu subject={{ kind: "workspace", envId: props.envId, threadId: scope.threadId(), ...target() }} trigger={mention()} failure={failure} open={open} />}
+      </If>
+    }>
+      {(thing) => <LinkMenu thing={thing()} thread={scope.thread()} trigger={mention()} open={open} />}
     </If>
   );
 }

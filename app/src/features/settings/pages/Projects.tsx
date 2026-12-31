@@ -9,6 +9,7 @@ import { updateSettingsIn } from "../../../store/settings";
 import type { ProjectView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
+import { ContextMenu } from "../../../ui/Menu";
 import { SettingGroup, SettingRow, SettingsHeader, RowArrow } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -18,6 +19,7 @@ import { addProjectIn } from "../../newthread/actions";
 import { openSubpage } from "../navigation";
 import { ownSettings } from "../projects/overrides";
 import { ProjectPage, projectRows } from "../projects/ProjectPage";
+import { WorkspaceMenu } from "../../sidebar/WorkspaceMenu";
 import { openImport } from "../../welcome/importVisit";
 import { LinkRow, Row, settingText, SwitchRow, Target } from "../rows";
 import { SettingsScope } from "../SettingsScope";
@@ -36,7 +38,7 @@ export const projectsRows = () => [...Object.values(rows), ...projects().flatMap
 function ProjectRow(props: { project: ProjectView }) {
   const own = () => ownSettings(props.project).length;
   return (
-    <SettingRow
+    <ContextMenu trigger={<SettingRow
       testID={`workspace-${props.project.projectId}`}
       title={props.project.name}
       detail={<Txt size="small" tone="3" lines={1} middle>{shortPath(props.project.workspaceRoot)}</Txt>}
@@ -45,7 +47,9 @@ function ProjectRow(props: { project: ProjectView }) {
     >
       <If when={own() > 0}><Txt size="small" tone="3" lines={1}>{tn("settings.project.own", own())}</Txt></If>
       <RowArrow />
-    </SettingRow>
+    </SettingRow>}>
+      <WorkspaceMenu project={props.project} renameIn="settings" />
+    </ContextMenu>
   );
 }
 

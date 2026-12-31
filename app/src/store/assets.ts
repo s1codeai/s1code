@@ -4,6 +4,7 @@ import { watch } from "../lib/reactive";
 import { snapshotResource } from "../lib/snapshot";
 import { pending } from "../lib/timers";
 import { hasPermission, isOnline, LOCAL, rootOf, threadOf } from "./session";
+import { workspaceFileRead } from "./threads";
 import type { ActionResult, AssetAction, AssetInput, AssetView, AttachmentView, PreviewKind } from "./types";
 import { openedWebAsset, webAsset } from "./webAssets";
 import { isUploading, watchUploads } from "./uploads";
@@ -113,6 +114,29 @@ export function assetResource(source: () => FileSubject | null) {
   };
   const local = () => uploads()[id() ?? ""]?.local === true;
   return { value, local, denied, loading: result.loading, retry, offline: () => !!env() && !isOnline(env() ?? "") };
+}
+
+const textLimit = 4 * 1024 * 1024;
+
+export async function fileText(subject: FileSubject): Promise<{ text: string; partial: boolean }> {
+  if (subject.kind === "workspace") {
+    if (!subject.threadId) throw new Error("Missing file target");
+    const file = await workspaceFileRead({ envId: subject.envId, threadId: subject.threadId }, subject.path);
+    if (file.error || file.binary) throw new Error(file.error ?? "Not a text file");
+    return { text: file.text, partial: file.truncated };
+  }
+  const asset = await mint(subject, false, true);
+  if (!asset) throw new Error("File unavailable");
+  if (!asset.sizeBytes) return { text: "", partial: false };
+  const reply = await fetch(asset.url, { headers: { Range: `bytes=0-${textLimit - 1}` } });
+  if (!reply.ok) throw new Error("File unavailable");
+  return { text: await reply.text(), partial: asset.sizeBytes > textLimit };
+}
+
+export async function storedPath(subject: AttachmentSubject): Promise<string> {
+  const path = await Client.assetPath(input(subject));
+  if (!path) throw new Error("File unavailable");
+  return path;
 }
 
 declare const parent: {

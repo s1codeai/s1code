@@ -30,7 +30,6 @@ const desktopLabels = {
   "editor.finder": { windows: (options) => t("editor.explorer", options), linux: (options) => t("editor.fileManager", options), mac: (options) => t("editor.finder", options) },
   "files.revealInFinder": { windows: revealInExplorer, linux: revealInFileManager, mac: (options) => t("files.revealInFinder", options) },
   "settings.env.reveal": { windows: revealInExplorer, linux: revealInFileManager, mac: (options) => t("settings.env.reveal", options) },
-  "settings.workspace.reveal": { windows: revealInExplorer, linux: revealInFileManager, mac: (options) => t("settings.workspace.reveal", options) },
 } satisfies Record<string, Record<Desktop, Label>>;
 
 export function desktopText(key: keyof typeof desktopLabels, locale?: LocaleTag): string {

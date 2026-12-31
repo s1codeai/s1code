@@ -10,7 +10,7 @@ import type { ActionResult, BrowserIssue, BrowserRuntimeView, BrowserSource } fr
 import { pressedSlot } from "../../../ui/failure";
 import { Button } from "../../../ui/Button";
 import { Dialog, DialogField, DialogNotice } from "../../../ui/Dialog";
-import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
+import { ChoiceItem, Menu, MenuTrigger } from "../../../ui/Menu";
 import { SettingRow } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -88,7 +88,7 @@ function SourceDialog(props: { kind: CustomSource; env: string; disabled: boolea
         <Menu label={t("browser.detected")} wide
           trigger={<MenuTrigger variant="picker" label={t("browser.detected")} testID="browser-detected" />}>
           <Each of={props.candidates} key={(path) => path}>
-            {(path) => <MenuItem label={path()} onSelect={() => edit(path())} />}
+            {(path) => <ChoiceItem label={path()} onSelect={() => edit(path())} />}
           </Each>
         </Menu>
       </If>

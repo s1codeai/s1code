@@ -1,20 +1,20 @@
-import { computed, keymap, openUrl, resource, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
+import { computed, resource, signal, untracked, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { keptOpen } from "../../lib/kept";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { copyText } from "../../shared/feedback";
+import { CopyMenu } from "../../shared/CopyMenu";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { openFileInWorkbench } from "../../shared/panes";
+import type { WorkspaceSubject } from "../../store/assets";
 import { recentPullRequest } from "../../store/forge";
 import { isOnline, settingsIn } from "../../store/session";
 import type { ForgeTargetView, PullRequestPanelLoad, PullRequestPanelTab, PullRequestPanelView, PullRequestView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Clamp } from "../../ui/Clamp";
 import { Icon } from "../../ui/Icon";
-import { Kbd } from "../../ui/Kbd";
 import { Markdown } from "../../ui/Markdown";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuSeparator } from "../../ui/Menu";
 import { Reveal } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { PanelBar } from "../../ui/PanelBar";
@@ -25,9 +25,10 @@ import { availableCheckout } from "../workbench/git";
 import { sectionOf, selectSection } from "../workbench/pullRequestStatus";
 import { openWebLink } from "../thread/open";
 import { failureMessage } from "./failures";
-import { GuideMenuItem, GuideSection } from "./guide/Guide";
+import { GuideSection } from "./guide/Guide";
 import type { GuideJump } from "./guide/position";
 import { useGuideWriter } from "./guide/writer";
+import { bindCopyKeys, OpenOnHostItem, pullThing, thingEntries } from "./LinkItems";
 import { PullRequestCard, type CardSection } from "./PullRequestCard";
 import { ReviewChat, useReviewChat } from "./ReviewChat";
 import { PullRequestCode } from "./PullRequestCode";
@@ -65,12 +66,10 @@ export type PullRequestDetailSlots = {
   hasOutcome?: () => boolean;
   checkout?: { button: () => JSX.Element; menu: () => JSX.Element };
   actions?: (state: PullRequestDetailState) => JSX.Element;
-  linkMenu?: (state: PullRequestDetailState) => JSX.Element;
-  writeMenu?: (state: PullRequestDetailState) => JSX.Element;
-  closingMenu?: (state: PullRequestDetailState) => JSX.Element;
+  changeItems?: () => JSX.Element;
+  linkItem?: () => JSX.Element;
   refresh?: () => void;
   handoff?: (message: string) => void;
-  onMenuClose?: () => void;
   hasStack?: () => boolean;
   stack?: (state: PullRequestDetailState) => JSX.Element;
   blockMerge?: () => boolean;
@@ -114,7 +113,7 @@ const loadedFiles = new Map<string, PaneFile[]>();
 
 function PullRequestPatch(props: {
   envId: string; read: PullRequestReader; cacheKey: string | null; online: boolean; head?: string; review: PullRequestReview; canResolve?: boolean;
-  jump?: GuideJump; active: boolean; width: number; onOpen: (path: string) => void;
+  jump?: GuideJump; active: boolean; width: number; onOpen: (path: string) => void; subject: (path: string) => WorkspaceSubject | undefined;
 }) {
   const source = computed(() => props.online ? props.cacheKey : null);
   const data = resource(source, async (scope, info) => {
@@ -162,7 +161,7 @@ function PullRequestPatch(props: {
       </If>
     }>
       {(value) => <PullRequestCode envId={props.envId} files={value()} review={props.review} head={props.head} canResolve={props.canResolve}
-        jump={props.jump} active={props.active} width={props.width} bottomInset={chatRoom} onOpen={props.onOpen} />}
+        jump={props.jump} active={props.active} width={props.width} bottomInset={chatRoom} onOpen={props.onOpen} subject={props.subject} />}
     </If>
   );
 }
@@ -255,12 +254,16 @@ export function PullRequestDetail(props: DetailProps) {
     jump.set(location);
     selectSection(props.scopeKey, "changes");
   };
-  const openFile = (path: string) => {
+  const localFile = (path: string): WorkspaceSubject | undefined => {
     const thread = props.chatParent;
-    const { host, repository } = props.target;
     const branch = panel()?.headBranch;
-    if (branch && availableCheckout(thread) && thread?.gitStatus?.branch === branch) openFileInWorkbench(path);
-    else openWebLink(`https://${host}/${repository}/blob/${pinned() ?? branch}/${path.split("/").map(encodeURIComponent).join("/")}`);
+    return thread && branch && availableCheckout(thread) && thread.gitStatus?.branch === branch
+      ? { kind: "workspace", envId: thread.envId, threadId: thread.threadId, path } : undefined;
+  };
+  const openFile = (path: string) => {
+    if (localFile(path)) return openFileInWorkbench(path);
+    const { host, repository } = props.target;
+    openWebLink(`https://${host}/${repository}/blob/${pinned() ?? panel()?.headBranch}/${path.split("/").map(encodeURIComponent).join("/")}`);
   };
   const actions = props.useActions?.(detail);
   const chat = useReviewChat(props);
@@ -328,9 +331,8 @@ export function PullRequestDetail(props: DetailProps) {
   const labels = () => review.hasReviewData() ? review.labels() : props.labels ?? [];
   const added = () => panel()?.additions ?? props.additions;
   const removed = () => panel()?.deletions ?? props.deletions;
-  const number = () => t("pr.number", { number: props.target.number });
-  keymap.bind("mod+shift+c", () => copyText(props.url, "link"));
-  keymap.bind("mod+shift+k", () => copyText(number(), "number"));
+  const thing = () => pullThing({ url: props.url, number: props.target.number });
+  bindCopyKeys(thing);
 
   const primary = () => (
     <If when={review.draft().lines.length && review.permission() && panel()?.state === "open"} else={
@@ -339,7 +341,7 @@ export function PullRequestDetail(props: DetailProps) {
       <ReviewSubmit review={review} trigger="primary" />
     </If>
   );
-  const tightPrimary = () => tight() && Boolean(panel()) && (legacy() || review.hasPrimary());
+  const tightPrimary = computed(() => tight() && Boolean(panel()) && (legacy() || review.hasPrimary()));
   const card = () => <If when={panel()}>
     {(value) => <PullRequestCard panel={value()} review={review} labels={labels()} bare={wide()} notes={!wide() && !tight()}
       open={isOpen} toggle={toggle} rowRef={(section, row) => { places[section] = row; }} />}
@@ -405,25 +407,18 @@ export function PullRequestDetail(props: DetailProps) {
             refreshing={online() && state.asked()} staleSince={data.staleSince() ?? review.activityStaleSince()}
             onPress={() => { state.asked.set(true); if (actions?.refresh) actions.refresh(); else detail.refresh(true); }} />
         </View>
-        <Menu label={t("pr.options")} align="end"
-          onOpenChange={(open) => { if (!open) { actions?.onMenuClose?.(); review.menuClosed(); } }}
-          trigger={<MenuIconTrigger icon="more" label={t("pr.options")} testID="pr-panel-options" />}>
-          <MenuItem label={t("pr.openOnGitHub")} onSelect={() => void openUrl(props.url)} />
-          <MenuItem label={t("pr.copyLink")} testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
-          <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />
-          <MenuItem label={t("forge.copyCheckout")} testID="pr-copy-checkout" onSelect={() => copyText(`gh pr checkout ${props.target.number}`, "command")} />
-          <If when={!full()}>{props.slots.checkout?.menu()}</If>
-          <MenuSeparator />
-          <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
-          <GuideMenuItem writer={writer} onWrite={() => reveal("guide")} />
-          {actions?.closingMenu?.(detail)}
-          {props.slots.writeMenu?.(detail)}
-          {review.writeMenu()}
-          {props.slots.linkMenu?.(detail)}
-          {actions?.linkMenu?.(detail)}
-          {props.slots.closingMenu?.(detail)}
-          {review.closingMenu()}
+        <Menu label={t("pr.options")} align="end" trigger={<MenuIconTrigger icon="more" label={t("pr.options")} testID="pr-panel-options" />}>
+          <OpenOnHostItem url={props.url} />
           <HideListItem />
+          <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
+          <CopyMenu entries={thingEntries(thing(), true)} />
+          <If when={untracked(() => !full())}>{props.slots.checkout?.menu()}</If>
+          <MenuSeparator />
+          {actions?.changeItems?.()}
+          {review.changeItems()}
+          {(actions?.linkItem ?? props.slots.linkItem)?.()}
+          <MenuSeparator />
+          {review.endItems()}
         </Menu>
         <If when={!tight()}><View class="shrink-0 pl-1">{primary()}</View></If>
       </DetailBar>
@@ -447,7 +442,7 @@ export function PullRequestDetail(props: DetailProps) {
           <View class="absolute inset-0" classList={{ invisible: view() !== "changes" }} disabled={view() !== "changes"} accessibilityElementsHidden={view() !== "changes"}>
             <PullRequestPatch jump={jump()} envId={props.target.envId} read={props.read} online={online()} head={pinned() ?? undefined} review={review}
               cacheKey={pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null} canResolve={panel()?.permissions?.canResolve}
-              active={view() === "changes"} width={width()} onOpen={openFile} />
+              active={view() === "changes"} width={width()} onOpen={openFile} subject={localFile} />
           </View>
         </If>
       </View>

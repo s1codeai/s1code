@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { IconButton } from "../../ui/IconButton";
 import { Reveal, Swap } from "../../ui/motion";
+import { Switch } from "../../ui/Switch";
 import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
 import type { IconName } from "../../ui/icons";
@@ -147,6 +148,11 @@ export function PullRequestCard(props: {
         open={props.open("checks")} toggle={() => props.toggle("checks")} rowRef={(view) => props.rowRef("checks", view)} />
       <LabelsRow testID="pr-labels" labels={props.labels} colors={review.labelColors()} allowed={review.canLabel()} load={review.loadLabels} save={review.saveLabels}
         bare={props.bare} open={props.open("labels")} toggle={() => props.toggle("labels")} />
+      <If when={review.maintainers.offered()}>
+        <CardRow testID="pr-maintainers" bare={props.bare} label={t("review.maintainerEdits")} lead={<Icon name="person" size={16} tone="3" />}
+          tail={<Switch testID="pr-maintainers-switch" label={t("review.maintainerEdits")} checked={review.maintainers.edit()} disabled={!review.writable()}
+            onChange={(allow) => void review.maintainers.toggle(allow)} />} />
+      </If>
     </CardPanel>
   );
 }

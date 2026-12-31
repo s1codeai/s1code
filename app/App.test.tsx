@@ -1,9 +1,9 @@
 import { expect, open, test, type App } from "nsh/test";
-import { missingKeys, wide } from "./LiveTestKit";
+import { missingKeys, started, wide } from "./LiveTestKit";
 
 async function newChatInSandbox(app: App, zh: boolean) {
   const command = zh ? "在 sandbox 中新建对话" : "New chat in sandbox";
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-search");
   await app.type("id:search-command", "sandbox");
   await app.press(`id:search-dialog >> text:${command}`);
@@ -427,12 +427,10 @@ test("a parent starts with its subagents folded, keeps urgent children visible, 
   await app.waitFor("id:sidebar >> text:Sandbox approvals");
   expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
   await app.waitUntil(() => JSON.parse(app.storage()["sidebar.expanded"] ?? "[]").length === 1);
-  await app.rightClick("id:sidebar >> text:Delegate the review");
-  await app.press("id:thread-menu-fold");
+  await app.press("label:Collapse subagents");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
   await app.waitUntil(() => JSON.parse(app.storage()["sidebar.expanded"] ?? "[]").length === 0);
-  await app.rightClick("id:sidebar >> text:Delegate the review");
-  await app.press("id:thread-menu-fold");
+  await app.press("label:Expand subagents");
   await app.waitFor("id:sidebar >> text:Sandbox approvals");
   await app.press("id:sidebar >> text:Sandbox approvals");
   await app.waitFor("id:side-chat");
@@ -524,7 +522,7 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts().some((line) => line.includes(zh ? "未知分支" : "Unknown branch"))).toBe(false);
     await app.rightClick(row);
     await app.waitFor("id:thread-menu-archive");
-    expect(app.shows("id:thread-menu-worktree-settings")).toBe(false);
+    expect(app.shows("id:thread-menu-move")).toBe(false);
     await app.keyboard.press("escape");
     await app.waitFor("id:thread-menu-archive", { state: "gone" });
     await app.waitFor("id:details-location", { timeout: 10000 });
@@ -540,7 +538,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a new chat starts in the project of the chat being viewed", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
   await app.press("id:nav-new");
@@ -562,7 +560,7 @@ for (const locale of ["en", "zh-CN"]) {
   test(`rewinding to a message returns its prompt to the composer in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const prompt = zh ? "回退测试的问题" : "Question to rewind";
-    const entry = `label:${zh ? "回退到这条消息之前" : "Rewind to before this message"}`;
+    const entry = `label:${zh ? "回退到这条消息之前…" : "Rewind to before this message…"}`;
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await newChatInSandbox(app, zh);
     await app.type("id:new-input", prompt);
@@ -639,7 +637,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const prompt = zh ? "标为完成前委派的任务" : "Delegate before marking done";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await started(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");
@@ -674,7 +672,7 @@ for (const locale of ["en", "zh-CN"]) {
     const zh = locale === "zh-CN";
     const prompt = zh ? "委派并等待提问" : "Delegate and wait for a question";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
-    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await started(app);
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
     await app.press("id:picker-open-search");
@@ -701,7 +699,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a grandchild approval docks in the root thread and is approved there", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");
@@ -721,7 +719,7 @@ test("a grandchild approval docks in the root thread and is approved there", asy
 
 test("a queued approval waits for a fresh decision", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {}, clock: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");
@@ -769,7 +767,7 @@ async function askQuestion(app: App, prompt: string, model = "question") {
 
 test("a question pages through numbered options and submits every answer", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await askQuestion(app, "Review parser cases");
   const first = app.texts();
   for (const expected of ["Cases", "Which parser cases should we investigate?", "Choose any that apply", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next"]) {
@@ -806,7 +804,7 @@ test("a question pages through numbered options and submits every answer", async
 
 test("question drafts belong to the displayed request", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   for (const prompt of ["Review first parser", "Review second parser"]) {
     await askQuestion(app, prompt);
   }
@@ -829,7 +827,7 @@ test("question drafts belong to the displayed request", async () => {
 
 test("a question answered by message outlives its turn, starts the next one, or is dismissed", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await askQuestion(app, "Pick a chart color", "question-message");
   await app.waitFor("text:I will wait for your answer.", { timeout: 15000 });
   expect(app.shows("id:question-dock >> text:Which color should the chart use?")).toBe(true);
@@ -851,7 +849,7 @@ test("a question answered by message outlives its turn, starts the next one, or 
 });
 
 async function askSecret(app: App, prompt: string) {
-  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await started(app);
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");

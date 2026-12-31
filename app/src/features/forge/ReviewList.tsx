@@ -11,6 +11,7 @@ import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
+import { ContextMenu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Tip } from "../../ui/Tip";
@@ -25,7 +26,7 @@ import { ForgeChecks } from "./ForgeChecks";
 import { issueStateName, issueStatus } from "./IssueStatus";
 import { ageOf } from "./PullRequestContent";
 import { repositoryOf, reviewEntryKey, reviewReference, rowEntry, type ReviewEntry } from "./targets";
-import { PullRequestSpeedActions, usePullRequestSpeedActions } from "./PullRequestSpeedActions";
+import { PullRequestSpeedActions, ReviewRowItems, usePullRequestSpeedActions } from "./PullRequestSpeedActions";
 import { anyOnline, useForgeList, type ForgeList } from "./forgeList";
 import { boundFilterText, emptyFilter, filterFor, filterKey, isFiltered, listedKinds, listOptions, machineLabel, repositoryKey, reviewFilter, type ReviewFilter } from "./preferences";
 import { attentionLook, rowGroups, rowId, useHeldRow } from "./reviewRows";
@@ -160,7 +161,7 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
   };
   const place = () => [props.many ? props.row.target.repository : null, machineLabel(props.row.target.envId)].flatMap((part) => part ?? []);
   const status = computed(() => rowStatus(props.row));
-  return (
+  const line = () => (
     <View class={rowShell}
       classList={{ [rowSelected]: props.selected }} testID="forge-row" onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
@@ -186,6 +187,7 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
       <PullRequestSpeedActions row={props.row} group={props.group} speed={props.speed} />
     </View>
   );
+  return <ContextMenu trigger={line()}><ReviewRowItems row={props.row} speed={props.speed} /></ContextMenu>;
 }
 
 const needsSignIn = (reason: ForgeListFailureReason) => reason === "missingTool" || reason === "unauthenticated";

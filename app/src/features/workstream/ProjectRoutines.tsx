@@ -3,14 +3,11 @@ import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
-import { startRename, endRename, isRenaming } from "../../shared/rename";
-import { showProjectChat } from "../../shared/projectPanel";
-import { isOnline, threadOf } from "../../store/session";
+import { isOnline } from "../../store/session";
 import type { RoutineChange, RoutineRunStatus, RoutineRunView, RoutineScheduleView, RoutineView, ThreadView } from "../../store/types";
-import { removeRoutine, runRoutine, saveRoutine, workstreamBook } from "../../store/workstreams";
+import { runRoutine, saveRoutine, workstreamBook } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
-import { InlineInput } from "../../ui/InlineInput";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { SettingRow, SettingRows } from "../../ui/Setting";
 import { Switch } from "../../ui/Switch";
@@ -22,6 +19,7 @@ import type { Tone } from "../../ui/styles";
 import { routineItem } from "./items";
 import { PageBar, PaneScroll, Waiting } from "./parts";
 import { readTime, repeatOf, repeatOptions, scheduleFor, MORNING, type Repeat } from "./routine";
+import { renamingRoutine, RoutineItems, RoutineName } from "./RoutineItems";
 import { talkAbout } from "./talk";
 
 const runLabels: Record<RoutineRunStatus, { tone: Tone; text: () => string }> = {
@@ -65,27 +63,13 @@ function Runs(props: { runs: RoutineRunView[] }) {
 function RoutineDetail(props: { project: ThreadView; routine: RoutineView; onBack: () => void }) {
   const online = () => isOnline(props.project.envId);
   const save = (change: RoutineChange) => reportAsync(saveRoutine(props.project, props.routine.routineId, change));
-  const key = () => `routine:${props.routine.routineId}`;
-  const renaming = computed(() => isRenaming(key(), "panel"));
-  const chat = () => props.routine.threadId ? threadOf(props.routine.threadId, props.project.envId) : undefined;
+  const renaming = computed(() => renamingRoutine(props.routine));
   return (
     <PaneScroll project={props.project} testID="routine-detail" class="px-4 pb-8 pt-4" head={
-      <PageBar project={props.project} title={props.routine.name} editor={renaming() ? (
-        <InlineInput testID="routine-name-input" value={props.routine.name} label={t("more.rename")} onDone={(value) => {
-          endRename();
-          const name = value?.trim();
-          if (name && name !== props.routine.name) void save({ name });
-        }} />
-      ) : undefined} actions={<>
+      <PageBar project={props.project} title={props.routine.name} editor={renaming() ? <RoutineName project={props.project} routine={props.routine} /> : undefined} actions={<>
         <Button variant="outline" icon="play" label={t("routine.runNow")} disabled={!online()} testID="routine-run" onPress={() => void reportAsync(runRoutine(props.project, props.routine.routineId))} />
         <Menu label={t("routine.more")} align="end" trigger={<MenuIconTrigger icon="more" label={t("routine.more")} testID="routine-more" />}>
-          <If when={chat()}>{(thread) => <MenuItem icon="chat" label={t("feed.openChat")} testID="routine-chat" onSelect={() => showProjectChat(props.project, thread())} />}</If>
-          <MenuItem icon="rename" label={t("more.rename")} disabled={!online()} testID="routine-rename" onSelect={() => startRename(key(), "panel")} />
-          <MenuSeparator />
-          <MenuItem icon="trash" destructive label={t("routine.remove")} disabled={!online()} testID="routine-remove" onSelect={() => {
-            props.onBack();
-            void reportAsync(removeRoutine(props.project, props.routine.routineId));
-          }} />
+          <RoutineItems project={props.project} routine={props.routine} />
         </Menu>
       </>} />
     }>
