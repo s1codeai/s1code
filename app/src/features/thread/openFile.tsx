@@ -16,6 +16,7 @@ import { CodeView } from "../../ui/CodeView";
 import { FileIcon } from "../../ui/FileIcon";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { LargeImage } from "../../ui/ImagePreview";
+import { steadyImage } from "../../ui/steadyImage";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { MermaidBlock } from "../../ui/Mermaid";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
@@ -232,10 +233,11 @@ export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
 
 function Thumb(props: { subject: FileSubject }) {
   const image = assetResource(() => fileKind(props.subject) === "image" ? props.subject : null);
+  const steady = steadyImage(() => fileKey(props.subject), () => image.value()?.url);
   return (
     <View class="h-full w-full items-center justify-center bg-surface-2">
       <If when={image.value()} else={<FileIcon path={fileName(props.subject)} size={24} />}>
-        {(file) => <Image src={file().url} class="h-full w-full object-cover" />}
+        {(file) => <Image src={file().url} placeholder={steady.placeholder()} onLoad={steady.done} class="h-full w-full object-cover" />}
       </If>
     </View>
   );

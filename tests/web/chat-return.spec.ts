@@ -64,10 +64,11 @@ async function machine(page: Page) {
     Date.now = () => clocks.day() + skipped;
     Object.assign(window, { later: (ms: number) => { skipped += ms; } });
   });
-  const files = { version: 1, urls: [] as string[], reads: [] as string[], histories: 0, catchups: 0, reachable: true, drop: () => Promise.resolve() };
-  await page.route("http://127.0.0.1:1/api/assets/**", (route) => {
+  const files = { version: 1, urls: [] as string[], reads: [] as string[], histories: 0, catchups: 0, reachable: true, held: Promise.resolve(), drop: () => Promise.resolve() };
+  await page.route("http://127.0.0.1:1/api/assets/**", async (route) => {
     const name = new URL(route.request().url()).pathname.split("/").at(-1)!;
     files.reads.push(name);
+    await files.held;
     if (name === "clip.webm") return route.fulfill({ contentType: "video/webm", body: clip });
     return route.fulfill({ contentType: "image/png", headers: { "cache-control": "private, no-store" }, body: png(600, 420 / files.version, files.version * 60) });
   });
@@ -126,7 +127,7 @@ function look(): Frame {
     .flatMap((picture) => visible(picture) && (picture as HTMLImageElement).naturalWidth ? [`${(picture as HTMLImageElement).src.split("/").at(-1)} ${visible(picture)}`] : []);
   const videos = all('[data-testid^="attachments-"] video')
     .flatMap((video) => visible(video) && (video as HTMLVideoElement).readyState >= 2 ? [`${(video as HTMLVideoElement).src.split("/").at(-1)} ${visible(video)}`] : []);
-  return { rows: rows.sort(), pictures: [...pictures, ...videos].sort() };
+  return { rows: rows.sort(), pictures: [...new Set([...pictures, ...videos])].sort() };
 }
 
 const shown = (page: Page) => page.evaluate(look);
@@ -225,14 +226,18 @@ test("a picture whose file changed is replaced after the chat is back", async ({
   await row(page, 1).click();
   const other = await settled(page);
   const reads = files.reads.length;
+  const held = Promise.withResolvers<void>();
   files.version = 2;
+  files.held = held.promise;
   await later(page, 600_000);
   const back = await framesOf(page, async () => {
     await row(page, 0).click();
     await expect.poll(() => files.reads.length).toBe(reads + 1);
+    expect(await settled(page)).toEqual(left);
+    held.resolve();
     await expect.poll(async () => (await shown(page)).pictures.join()).not.toBe(left.pictures.join());
   });
   expect(back.slice(0, 2)).toEqual([other, left]);
-  expect(back.every((frame) => [0, 3].includes(frame.pictures.length))).toBe(true);
+  expect(back.filter((frame) => ![0, 3].includes(frame.pictures.length))).toEqual([]);
   expect(files.reads.slice(reads)).toEqual(["result.png"]);
 });

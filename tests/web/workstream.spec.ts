@@ -315,7 +315,7 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   const top = async () => (await toggle.boundingBox())!.y;
   const closed = await top();
   await toggle.click();
-  const steps = page.getByRole("button", { name: "Used an S1 tool" });
+  const steps = page.getByRole("button", { name: /^Posted a project update/ });
   await expect(steps.first()).toBeVisible();
   await expect.poll(top).toBeCloseTo(closed, 0);
   await toggle.click();

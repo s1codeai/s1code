@@ -11,6 +11,7 @@ import { CodeResult, TableActions } from "./MarkdownResult";
 import { readableMarkdown } from "./markdownSource";
 import { MERMAID, MermaidBlock } from "./Mermaid";
 import { ResultContext } from "./Result";
+import { steadyImage } from "./steadyImage";
 import { VirtualRows } from "./VirtualRows";
 import { bodyText, well } from "./styles";
 
@@ -72,6 +73,7 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
     const url = loaded.src();
     return url === failed() ? null : url;
   };
+  const steady = steadyImage(identity, shown);
   return (
     <ImagePreview src={shown()} download={loaded.download} materialize={loaded.materialize} name={props.image.alt ?? ""} unavailable={props.image.alt ?? undefined} testID="markdown-image"
       placeholder={<View class="max-w-full rounded-(--radius-box) bg-surface-1" style={imageStyle(props.image, size())} />}>
@@ -79,11 +81,12 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
         <Image
           testID="markdown-image"
           src={url()}
+          placeholder={steady.placeholder()}
           role="image"
           accessibilityLabel={props.image.alt ?? ""}
           class="max-w-full rounded-(--radius-box) object-contain"
           style={imageStyle(props.image, size())}
-          onLoad={({ size }) => measure(size)}
+          onLoad={({ size }) => { measure(size); steady.done(); }}
           onError={() => failed.set(url())}
         />
       )}

@@ -13,6 +13,7 @@ import { Icon } from "../../ui/Icon";
 import { AssetFrame } from "../../ui/RenderFrame";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
+import { steadyImage } from "../../ui/steadyImage";
 import { Txt } from "../../ui/Txt";
 import { VideoPlayer } from "../../ui/VideoPlayer";
 import { openLink } from "../thread/open";
@@ -57,9 +58,10 @@ function FileCard(props: { project: ThreadView; file: PostFileView; onOpen: () =
 
 function Picture(props: { subject: FileSubject; label: string }) {
   const image = assetResource(() => props.subject);
+  const steady = steadyImage(() => fileKey(props.subject), () => image.value()?.url);
   return (
     <View class="h-56 w-full bg-surface-1">
-      <If when={image.value()}>{(asset) => <Image src={asset().url} accessibilityLabel={props.label} class="h-full w-full object-contain" />}</If>
+      <If when={image.value()}>{(asset) => <Image src={asset().url} placeholder={steady.placeholder()} onLoad={steady.done} accessibilityLabel={props.label} class="h-full w-full object-contain" />}</If>
     </View>
   );
 }
