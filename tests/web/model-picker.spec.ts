@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { changesTo } from "./changes";
 import { afterFirstRun } from "./checkout";
 import { call } from "./daemon";
 import { pickScenario } from "./scenarios";
@@ -16,6 +17,11 @@ test("a narrow permission menu opens inside the picker and leaves it open", asyn
   await expect(mode).toBeHidden();
   await expect(page.getByTestId("picker-card")).toBeInViewport({ ratio: 1 });
 });
+
+const fixture = {
+  driver: "acp", display_name: "Fixture",
+  config: { binary_path: resolve("../../crates/s1-daemon/tests/fixtures/acp-registry/agent.py"), launch_args: "--picker" },
+};
 
 async function useProvider(origin: string, id: string, instance: object, run: () => Promise<void>) {
   const mutate = async (change: object) => {
@@ -77,10 +83,7 @@ test("a long Claude catalog reopens at the selected model and preserves its own 
 
 for (const locale of ["en", "zh-CN"]) {
   test(`model and reasoning stay independent across browsing and resizing in ${locale}`, async ({ page, baseURL }, testInfo) => {
-    await useProvider(baseURL!, "picker-fixture", {
-      driver: "acp", display_name: "Fixture",
-      config: { binary_path: resolve("../../crates/s1-daemon/tests/fixtures/acp-registry/agent.py"), launch_args: "--picker" },
-    }, async () => {
+    await useProvider(baseURL!, "picker-fixture", fixture, async () => {
       await page.addInitScript((lang) => {
         localStorage.setItem("nsh:dev.s1code.app:locale", lang);
         localStorage.setItem("nsh:dev.s1code.app:theme", lang === "en" ? "light" : "dark");
@@ -154,9 +157,8 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a crowded provider row scrolls under faded edges and keeps the chosen one in view", async ({ page, baseURL }, testInfo) => {
   const names = ["North", "South", "East", "West", "Upper", "Lower", "Inner", "Outer", "Final"];
-  const config = { binary_path: resolve("../../crates/s1-daemon/tests/fixtures/acp-registry/agent.py"), launch_args: "--picker" };
   const within = (index: number, run: () => Promise<void>): Promise<void> => index === names.length ? run()
-    : useProvider(baseURL!, `crowd-${index}`, { driver: "acp", display_name: names[index], config }, () => within(index + 1, run));
+    : useProvider(baseURL!, `crowd-${index}`, { ...fixture, display_name: names[index] }, () => within(index + 1, run));
   await within(0, async () => {
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
@@ -201,10 +203,7 @@ test("a crowded provider row scrolls under faded edges and keeps the chosen one 
 });
 
 test("a dragged level previews on the card and commits where it is released", async ({ page, baseURL }) => {
-  await useProvider(baseURL!, "picker-fixture", {
-    driver: "acp", display_name: "Fixture",
-    config: { binary_path: resolve("../../crates/s1-daemon/tests/fixtures/acp-registry/agent.py"), launch_args: "--picker" },
-  }, async () => {
+  await useProvider(baseURL!, "picker-fixture", fixture, async () => {
     await page.goto("/");
     const id = (name: string) => page.getByTestId(name);
     await id("nav-new").click();
@@ -335,3 +334,91 @@ test("a model chosen from a picker opened before workspace hydration belongs to 
   await page.getByTestId("model-inbox").click();
   await expect(page.getByTestId("new-agent-menu")).toContainText("inbox");
 });
+
+const placeOf = (ids: Record<string, string>) => {
+  const box = (id?: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+  const [panel, button] = [box(ids.panel), box(ids.button)];
+  if (!panel || !button) return "gone";
+  return { left: Math.round(panel.left), edge: Math.round(panel.bottom <= button.top ? panel.bottom : panel.top) };
+};
+
+async function changeEverything(page: Page, button: string, { agent, beside }: { agent?: string; beside?: string }) {
+  const id = (name: string) => page.getByTestId(name);
+  await id(button).click();
+  await expect(id("picker-card")).toBeInViewport({ ratio: 1 });
+  const places = await changesTo(page, placeOf, { panel: "picker-panel", button });
+  if (agent) {
+    await id(agent).click();
+    await expect(id(button)).toContainText("Fixture Model");
+    await pressLevel(page, "deliberate");
+    await expect(id(button)).toContainText("Think longer");
+  }
+  await id("picker-open-search").click();
+  await id("picker-search").locator("input").fill("tools-rich");
+  await id("picker-models").getByTestId("model-tools-rich").click();
+  await expect(id(button)).toContainText("tools-rich");
+  if (beside) await expect(id(beside)).toBeVisible();
+  await expect(id("picker-reel").and(page.locator(":focus-within"))).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(id(button)).not.toContainText("tools-rich");
+  const star = id("picker-favorite");
+  for (const name of ["Remove from favorites", "Favorite model"]) {
+    await star.click();
+    await expect(star).toHaveAccessibleName(name);
+  }
+  await id("picker-open-search").click();
+  await expect(id("picker-catalog")).toBeVisible();
+  await id("picker-back").click();
+  await expect(id("picker-card")).toBeVisible();
+  expect.soft(await places(), `${button} moves its open panel`).toHaveLength(1);
+  const panel = (await id("picker-panel").boundingBox())!;
+  await page.keyboard.press("Escape");
+  await expect(id("picker-panel")).toBeHidden();
+  return panel;
+}
+
+for (const width of [1200, 400]) {
+  test(`the open panel of a new project hangs from its button through every choice at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await afterFirstRun(page);
+    await useProvider(baseURL!, "picker-fixture", fixture, async () => {
+      const id = (name: string | RegExp) => page.getByTestId(name);
+      await page.goto("/");
+      if (width < 600) await id("open-drawer").click();
+      await id(/^workspace-prj_/).first().hover();
+      await id(/^workspace-new-prj_/).first().click();
+      await id("workspace-menu-new-project").click();
+      for (const [button, beside] of [["new-workstream-model"], ["new-workstream-fallback", "new-workstream-fallback-clear"]] as const) {
+        const panel = await changeEverything(page, button, { agent: `${button}-agent-picker-fixture`, beside });
+        const field = (await id("new-workstream-goal").boundingBox())!;
+        expect.soft(Math.abs(panel.x - field.x), `${button} opens away from its left edge`).toBeLessThanOrEqual(1);
+        expect.soft(panel.x + panel.width).toBeLessThanOrEqual(field.x + field.width);
+      }
+    });
+  });
+
+  test(`the open panel of a settings row stays put when a reset button joins the row at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await afterFirstRun(page);
+    await useProvider(baseURL!, "picker-fixture", fixture, async () => {
+      const id = (name: string) => page.getByTestId(name);
+      try {
+        await page.goto("/");
+        if (width < 600) await id("open-drawer").click();
+        await id("nav-settings").click();
+        await id("settings-nav-chat").click();
+        await changeEverything(page, "setting-start-with", { agent: "setting-start-with-agent-picker-fixture", beside: "settings-row-settings.start-reset" });
+        await changeEverything(page, "setting-text-model", { beside: "settings-row-settings.titlesBy-reset" });
+        if (width < 600) await id("settings-narrow-back").click();
+        await id("settings-nav-git").click();
+        await changeEverything(page, "setting-commit-writer-model", { beside: "settings-row-settings.commit.writer-reset" });
+      } finally {
+        const cleared = await call(baseURL!, "settings.update", {
+          chat_defaults: { agent_id: null }, agent_model_patch: { agent_id: "fake", default_model: "", default_effort: "" },
+          text_generation_model_selection: null, source_control_writer_model_selection: null,
+        });
+        expect(cleared.ok).toBe(true);
+      }
+    });
+  });
+}

@@ -58,13 +58,13 @@ export function GeneralPage(props: { project: ThreadView }) {
               if (title) void reportAsync(renameThread(props.project, title));
             }} />
         </SettingRow>
-        <SettingRow title={t("workstream.model")}><ModelField envId={props.project.envId} model={own()} testID="project-model" onChoose={chooseOwn} /></SettingRow>
-        <SettingRow title={t("workstream.childModel")}>
-          <ModelField envId={props.project.envId} model={stream()?.childModel ?? undefined} suggested={own()} unset={t("workstream.anyModel")} clearLabel={t("workstream.anyModel")} testID="project-child-model"
+        <SettingRow reserve title={t("workstream.model")}><ModelField envId={props.project.envId} model={own()} align="end" testID="project-model" onChoose={chooseOwn} /></SettingRow>
+        <SettingRow reserve title={t("workstream.childModel")}>
+          <ModelField envId={props.project.envId} model={stream()?.childModel ?? undefined} suggested={own()} unset={t("workstream.anyModel")} clearLabel={t("workstream.anyModel")} align="end" testID="project-child-model"
             onChoose={(childModel) => change({ childModel })} onClear={() => void change({ inheritModel: true })} />
         </SettingRow>
-        <SettingRow title={t("workstream.fallback")} description={t("workstream.fallbackHint")}>
-          <ModelField envId={props.project.envId} model={stream()?.fallbackModel ?? undefined} suggested={own()} unset={t("workstream.noFallback")} clearLabel={t("workstream.noFallback")} testID="project-fallback-model"
+        <SettingRow reserve title={t("workstream.fallback")} description={t("workstream.fallbackHint")}>
+          <ModelField envId={props.project.envId} model={stream()?.fallbackModel ?? undefined} suggested={own()} unset={t("workstream.noFallback")} clearLabel={t("workstream.noFallback")} align="end" testID="project-fallback-model"
             onChoose={(fallbackModel) => change({ fallbackModel })} onClear={() => void change({ noFallback: true })} />
         </SettingRow>
         <SettingRow title={t("workstream.permission")}>
