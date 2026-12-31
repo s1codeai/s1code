@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::process::capture::{self, Captured, ExchangeError, Limits, Observe};
 use crate::process::{configure_group, configure_no_window, kill_group};
 use crate::sync::LockExt;
+use s1_provider::BoxFuture;
 use tokio::process::{Child, Command};
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -57,7 +58,7 @@ struct Question {
 type Answers = Mutex<HashMap<Question, Arc<OnceCell<GitOutput>>>>;
 
 pub(crate) async fn asking_once<T>(reads: impl Future<Output = T>) -> T {
-    ANSWERS.scope(Answers::default(), reads).await
+    ANSWERS.scope(Answers::default(), Box::pin(reads)).await
 }
 
 #[cfg(test)]
@@ -395,12 +396,13 @@ impl GitCommand {
 
     pub async fn run(self) -> Result<GitOutput, GitProcessError> {
         let Some(answer) = self.shared_answer() else {
-            return self.run_with_progress(None).await;
+            return self.start().await;
         };
-        answer
-            .get_or_try_init(|| self.run_with_progress(None))
-            .await
-            .cloned()
+        answer.get_or_try_init(|| self.start()).await.cloned()
+    }
+
+    fn start(self) -> BoxFuture<Result<GitOutput, GitProcessError>> {
+        Box::pin(self.run_with_progress(None))
     }
 
     fn shared_answer(&self) -> Option<Arc<OnceCell<GitOutput>>> {
@@ -717,6 +719,12 @@ mod tests {
 
     fn text(bytes: &[u8]) -> String {
         String::from_utf8_lossy(bytes).trim().to_owned()
+    }
+
+    #[test]
+    fn a_command_stays_small_in_the_reads_that_wait_for_it() {
+        let size = size_of_val(&GitCommand::new(Path::new(".")).run());
+        assert!(size <= 1024, "{size}");
     }
 
     #[test]
