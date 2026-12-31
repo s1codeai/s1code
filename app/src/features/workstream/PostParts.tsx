@@ -1,8 +1,8 @@
-import { Image, signal, Video, View, type JSX } from "nsh";
+import { Image, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { joinDots, joinList, tn } from "../../i18n/format";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { assetResource, fileKind, filePath, type FileSubject } from "../../store/assets";
+import { assetResource, fileKey, fileKind, filePath, type FileSubject } from "../../store/assets";
 import type { PostFileView, PostLinkView, PostView, PullRequestView, SurroundingsView, ThreadView } from "../../store/types";
 import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
@@ -14,13 +14,14 @@ import { AssetFrame } from "../../ui/RenderFrame";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
+import { VideoPlayer } from "../../ui/VideoPlayer";
 import { openLink } from "../thread/open";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
 import { pullRequestStatus } from "../workbench/pullRequestStatus";
 import { pullStep, type PullAction } from "../workbench/pullStep";
 import { linkNumber } from "./feed";
-import { nearView } from "./near";
+import { nearView } from "../../lib/near";
 import { projectFile, showProjectFile, showProjectPull } from "./viewer";
 
 const frame = `w-full overflow-hidden border border-line-1 hover:border-line-2 ${corner.card}`;
@@ -67,7 +68,7 @@ function Clip(props: { subject: FileSubject; label: string }) {
   const video = assetResource(() => props.subject);
   return (
     <View class={`h-56 bg-surface-1 ${frame}`}>
-      <If when={video.value()}>{(asset) => <Video src={asset().url} controls paused muted accessibilityLabel={props.label} class="h-full w-full object-contain" />}</If>
+      <If when={video.value()}>{(asset) => <VideoPlayer src={asset().url} place={fileKey(props.subject)} paused muted label={props.label} />}</If>
     </View>
   );
 }

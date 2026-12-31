@@ -1,9 +1,10 @@
 use s1_protocol::ids::{TaskId, ThreadId};
 use s1_protocol::item::{DelegationStatus, ItemBody};
+use s1_protocol::tool_result::failure_text;
 use s1_protocol::wake::structured;
 use serde_json::Value;
 
-const SERVERS: [&str; 2] = ["s1code", "s1code-direct"];
+pub(crate) const SERVERS: [&str; 2] = ["s1code", "s1code-direct"];
 const TOOL: &str = "delegate_task";
 
 fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -55,10 +56,10 @@ pub fn delegation_body(
             .and_then(|value| text_of(value, "status"))
             .and_then(DelegationStatus::parse)
             .unwrap_or(DelegationStatus::Starting),
-        conclusion: parsed
-            .as_ref()
-            .and_then(|value| text_of(value, "summary"))
-            .map(str::to_owned),
+        conclusion: match &parsed {
+            Some(value) => text_of(value, "summary").map(str::to_owned),
+            None => result.and_then(failure_text),
+        },
     })
 }
 
@@ -106,6 +107,11 @@ mod tests {
         assert_eq!(task, "Review auth");
         assert_eq!(task_status, DelegationStatus::Running);
         assert_eq!(conclusion, None);
+        let refused = json!([{ "type": "text", "text": "{\"code\":\"invalid_params\",\"message\":\"No such agent\"}" }]);
+        assert!(matches!(
+            delegation_body("s1code", "delegate_task", &input, Some(&refused)),
+            Some(ItemBody::Delegation { conclusion: Some(reason), .. }) if reason == "No such agent"
+        ));
         assert!(delegation_body("github", "delegate_task", &input, None).is_none());
         assert!(matches!(
             delegation_body("s1code", "delegate_task", &input, None),

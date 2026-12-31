@@ -5,6 +5,8 @@ use s1_provider::json::{owned_text_of, text_of};
 use s1_provider::tool::{ShellCall, ToolCall, ToolOutput, shell_action};
 use serde_json::{Value, json};
 
+use crate::policy::{MOUNT_DIGITS, MOUNT_PREFIX};
+
 pub fn parse_model_ref(model: &str, effort: Option<&str>) -> Option<Value> {
     let (provider_id, id) = model.split_once('/')?;
     let mut obj = json!({
@@ -121,7 +123,14 @@ pub fn classify_tool(name: &str, input: &Value) -> ActionCode {
     }
 }
 
+fn own_tool(name: &str) -> Option<&str> {
+    let (mount, tool) = name.strip_prefix(MOUNT_PREFIX)?.split_once('_')?;
+    (mount.len() == MOUNT_DIGITS && mount.bytes().all(|b| b.is_ascii_hexdigit())).then_some(tool)
+}
+
 pub fn tool_body(name: &str, input: &Value, output: ToolOutput<'_>) -> ItemBody {
+    let own = own_tool(name).map(|tool| format!("mcp__s1code__{tool}"));
+    let name = own.as_deref().unwrap_or(name);
     let shell = matches!(name, "bash" | "shell").then(|| ShellCall {
         command: input["command"].as_str().unwrap_or_default(),
         cwd: input["workdir"].as_str().or_else(|| input["cwd"].as_str()),
@@ -135,8 +144,9 @@ pub fn tool_body(name: &str, input: &Value, output: ToolOutput<'_>) -> ItemBody 
             .or_else(|| input["path"].as_str())
             .or_else(|| input["pattern"].as_str())
             .or_else(|| input["url"].as_str()),
-        exit_code: output.exit_code(),
-        output: output.value().and_then(extract_content_text),
+        input,
+        output,
+        text: output.value().and_then(extract_content_text),
     })
 }
 
@@ -236,6 +246,20 @@ mod tests {
             "resources": resources, "save": save,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_mounted_s1code_tool_reads_as_itself() {
+        let input = json!({"query": "parser"});
+        let body = |name| tool_body(name, &input, ToolOutput::Pending);
+        assert_eq!(
+            body("s1code-0123456789abcdef_s1_thread_search"),
+            ItemBody::mcp("s1code", "s1_thread_search", &input, None)
+        );
+        assert!(matches!(
+            body("s1code-tools_search"),
+            ItemBody::Generic { server: None, tool, .. } if tool == "s1code-tools_search"
+        ));
     }
 
     #[test]

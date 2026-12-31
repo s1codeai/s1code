@@ -18,7 +18,7 @@ export function chatOf(turnId: string, startedAt: number, stopReason?: TurnView[
     sends: (threadId: string) => item("delegation", { childThreadId: threadId, target: threadId }),
     follows: (threadId: string) => item("generic", { childThreadId: threadId, tool: "mcp__s1code__s1_thread_send" }),
     wakes: (...results: [threadId: string, text: string][]) =>
-      item("userMsg", { wake: true, wokenBy: results.map(([threadId, text]) => ({ threadId, text, status: "completed" as const })) }),
+      item("userMsg", { wake: true, wokenBy: results.map(([threadId, text]) => ({ threadId, title: threadId, text, status: "completed" as const })) }),
     runs: (status: ItemLayout["status"] = "completed") => item("execCommand", { status, target: "cargo test" }),
     reads: (status: ItemLayout["status"] = "completed") => item("readSearch", { status, action: "read", target: "src/rows.ts" }),
   };

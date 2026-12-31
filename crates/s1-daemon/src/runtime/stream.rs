@@ -602,12 +602,13 @@ impl Runtime {
         else {
             return;
         };
-        if let ItemBody::Generic {
-            result: Some(result),
-            ..
-        } = &mut body
-        {
-            crate::workbench::tool_images::retain_served_bytes(result);
+        if let ItemBody::Generic { input, result, .. } = &mut body {
+            if let Some(input) = input {
+                crate::workbench::tool_input::bound(input);
+            }
+            if let Some(result) = result {
+                crate::workbench::tool_images::retain_served_bytes(result);
+            }
         }
         if matches!(&body, ItemBody::Generic { tool, .. } if tool == s1_protocol::item::COMPACTION_TOOL)
             && let Some(conn) = &mut self.conn

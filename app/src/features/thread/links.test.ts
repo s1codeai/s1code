@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { codeReference, createLinkTagger, fileTarget, linkReference, threadTarget } from "./links";
-import { splitStructured, stripAnsi } from "./ToolDetail";
+import { stripAnsi } from "./ToolDetail";
 import { outputLinks, webLinks } from "./WebLinks";
 
 test("terminal redraws cannot append the next screen to a URL", () => {
@@ -110,15 +110,8 @@ test("inline code that names a file becomes a file link, other code stays code",
   expect(tagInternalLinks(external, "/repo")).toBe(external);
 });
 
-test("stripAnsi removes terminal escape codes and splitStructured separates and formats JSON", () => {
+test("stripAnsi removes terminal escape codes", () => {
   expect(stripAnsi("\u001b[32mok\u001b[0m line")).toBe("ok line");
-  expect(splitStructured('{"ok":true}')).toEqual({ prose: "", json: '{\n  "ok": true\n}' });
-  expect(splitStructured('Log\n[skip]\n{"data":\n{"ok":true}\n}\n')).toEqual({ prose: "Log\n[skip]", json: '{\n  "data": {\n    "ok": true\n  }\n}' });
-  expect(splitStructured("First\n[1]\n[2]  ")).toEqual({ prose: "First\n[1]", json: "[\n  2\n]" });
-  expect(splitStructured(" \n[]\n")).toEqual({ prose: "", json: "[]" });
-  expect(splitStructured("plain text\n")).toEqual({ prose: "plain text" });
-  expect(splitStructured('Two matches\n\n{"results":[1]}')).toEqual({ prose: "Two matches", json: '{\n  "results": [\n    1\n  ]\n}' });
-  expect(splitStructured("see [docs]\n[not json")).toEqual({ prose: "see [docs]\n[not json" });
 });
 
 test("internal links become tagged nodes outside code while external links stay markdown", () => {

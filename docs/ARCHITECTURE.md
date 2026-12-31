@@ -20,9 +20,8 @@ claude · codex · agy · grok · dsh · pi · opencode · any ACP agent
 - The daemon is one binary without a GUI dependency. It owns threads, agent processes, git and the database.
 - Business state lives in Rust. TSX keeps view state only: open panels, scroll positions, language, theme.
 - A local and a remote machine (an "environment") use the same protocol, state machine and sync.
-- Rust sends typed codes and parameters, never sentences. TSX turns them into text.
 - A subscription is state. After a reconnect or a gap, fetch a snapshot, subscribe again and reattach.
-- HTML written by an agent renders in a sandboxed WebView with no network and no navigation.
+- HTML written by an agent renders in a sandboxed WebView with no network and no navigation. Markdown never runs HTML.
 
 ## Crates
 
@@ -109,9 +108,9 @@ s1-daemon → drivers → s1-provider → s1-protocol
 
 ### Local first
 
-The client core shows the result of an action at once. The daemon's receipt only confirms it or takes it back. Do not wait for a receipt before you navigate, close a panel or move a row: a remote machine takes hundreds of milliseconds, and previews and tests on this machine hide the delay.
+The client core shows the result of an action at once and the daemon's receipt only confirms it or takes it back. A remote machine takes hundreds of milliseconds. Local previews hide that.
 
-- Thread edits go through the edit preview in `s1-client-core`. `Edit::show` destructures every field of `ThreadUpdateParams`, so a new field does not compile until you decide how it shows.
+- Thread edits go through the edit preview in `s1-client-core`.
 - Client and daemon share one implementation of each rule, for example `Organization::mark_done`.
 - If the daemon may refuse, such as marking a running chat as done, wait for the answer.
 - Creating a thread and deleting one need data from the machine. Show progress on the pressed control and leave the page in place.
@@ -120,7 +119,7 @@ The client core shows the result of an action at once. The daemon's receipt only
 ## Workspaces and git
 
 - `workspace.*` takes relative paths and checks the resolved path. Absolute paths and `~/` are readable with `filesystem:read`, except network shares and the data directory, where only `worktrees`, `scratch`, `attachments` and the thread's own folder are open.
-- Files are served from a separate loopback port with signed URLs that expire after an hour and are bound to path, device and purpose.
+- Files are served from a separate loopback port with signed URLs that expire after an hour and are bound to path, device and purpose. The client keeps a URL while the file's `revision` is unchanged, because image caches use the URL as their key.
 - Git runs only through `GitCommand`. Reads never write the index. A directory is "not a repository" only when git says so. A broken checkout is an error, not an offer to run `git init`.
 - Every write to a pull request rechecks the commit the user saw. A missing page, an unknown version or an unclear review means "cannot merge".
 - "Merge when checks pass" uses GitHub's auto-merge where the repository allows it, otherwise a row in the daemon. A new commit, a failed check, a conflict or a requested change cancels it.
@@ -148,7 +147,7 @@ Rules for every driver:
 - Use the vendor's official interface. ACP agents follow the [ACP specification](https://agentclientprotocol.com/). The shared ACP session code has no vendor branches; vendor extensions live in their own module.
 - Declare only capabilities that work. A declared capability that fails at runtime is our bug.
 - Background probes are passive: no model request, no user MCP servers, no hooks, no sign-in.
-- Prove behaviour with recorded sessions ([evals/tool-trace](../evals/tool-trace/README.md)). Unit tests are for pure logic and failures a real agent cannot produce on demand.
+- Prove behaviour with recorded sessions ([evals/tool-trace](../evals/tool-trace/README.md)).
 
 | Agent | Process | Worth knowing |
 | :--- | :--- | :--- |
@@ -165,6 +164,7 @@ Rules for every driver:
 - **Accounts.** Each account of an agent is a provider instance with a stable ID, its own configuration directory, probe cache and process. The app never switches accounts by itself.
 - **Questions** become `Question` items on every agent that can ask. Some arrive as a message and stay open after the turn ends.
 - **Steering.** A message that misses the running turn comes back as `SteerRejected` and opens the next one. It is never dropped.
+- **Tool calls** go through `s1_provider::tool::mcp_body`, which also sees through the `tool_call` proxy. The daemon shortens arguments and hides secrets before storing them.
 - **Items** carry codes and data. Status comes from structured fields, never from words in the output.
 
 ### Subagents and cloud agents
@@ -233,10 +233,11 @@ One SQLite file in WAL mode. Tables and migrations are in `crates/s1-daemon/src/
 
 ## Client
 
-- Actions return `{ ok, code, id }`, where `code` is a `FailureCode`. Status, category and permission values cross the bridge as typed enums, so a new variant fails to compile on both sides until it is handled.
+- Actions return `{ ok, code, id }`, where `code` is a `FailureCode`. Status, category and permission values cross the bridge as typed enums.
 - `app/src/store` is the only importer of `s1-native`. Start subscriptions at module level or in `watch`, never in an event handler: they end with the scope that started them.
 - A thread of your own must not touch a `Signal`. It compiles and panics at runtime. Send data through a channel to an engine task. A module function that spawns takes `&mut ModuleCx`.
 - Cached results may outlive a panel. Reopening shows the old value and reads again. A denied or failed read never counts as "unchanged".
+- A chat seen in this run is back in one frame: selection, rows, picture URLs and reading position change in the same turn. Memory is limited by size and recency, never by time.
 - Drafts are one stored snapshot. If it cannot be read, keep the new text in memory and stop writing, so an empty set never replaces real drafts.
 - `t(key, params)` is reactive. Call it where the text is shown. Agent answers, file names and commands are content and stay untranslated.
 - Web is for development only.

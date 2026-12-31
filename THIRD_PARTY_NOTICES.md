@@ -40,6 +40,8 @@ SOFTWARE.
 | :--- | :--- | :--- |
 | Catppuccin Icons | MIT | [app/assets/file-icons/LICENSE](app/assets/file-icons/LICENSE) |
 | Mermaid | MIT | [app/assets/mermaid/LICENSE](app/assets/mermaid/LICENSE), [THIRD_PARTY_NOTICES](app/assets/mermaid/THIRD_PARTY_NOTICES) |
+| Gemoji names | MIT | [app/assets/emoji/LICENSE](app/assets/emoji/LICENSE) |
+| elkjs, inside Mermaid | EPL-2.0 | [Source](https://github.com/kieler/elkjs), [app/assets/mermaid/README.md](app/assets/mermaid/README.md) |
 | Simple Icons | CC0 | [app/assets/logos/README.md](app/assets/logos/README.md) |
 
 Vendor names and logos belong to their owners.

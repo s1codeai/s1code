@@ -26,10 +26,13 @@ use crate::upload::Held;
 use crate::workspace::{WorktreeOptions, worktree_options};
 use crate::workstream::Workstreams;
 
+const KEPT_TIMELINES: usize = 50;
+
 #[derive(Clone, Debug, Default)]
 pub struct ClientStore {
     env: EnvState,
     threads: BTreeMap<ThreadId, ThreadState>,
+    opened: Vec<ThreadId>,
     refs: BTreeMap<ProjectId, ProjectWorktreeRefs>,
     pub sides: SideLaunches,
     pub workstreams: Workstreams,
@@ -432,6 +435,24 @@ impl ClientStore {
         if let Some(thread) = self.threads.get_mut(id) {
             thread.open_timeline(lead);
         }
+        self.opened.retain(|known| known != id);
+        self.opened.push(id.clone());
+    }
+
+    pub fn forget_oldest_timelines(&mut self, watched: impl Fn(&ThreadId) -> bool) {
+        let mut spare = self.opened.len().saturating_sub(KEPT_TIMELINES);
+        let threads = &mut self.threads;
+        self.opened.retain(|id| {
+            let idle = threads
+                .get(id)
+                .is_none_or(|state| state.outbox.is_empty() && !watched(id));
+            if spare == 0 || !idle {
+                return true;
+            }
+            spare -= 1;
+            threads.remove(id);
+            false
+        });
     }
 
     pub fn insert_turn(&mut self, id: &ThreadId, items: Vec<Item>) -> Option<FrameChange> {
@@ -684,6 +705,22 @@ mod tests {
         assert_eq!(opened.thread(&long).unwrap().visible_ids().len(), 75);
         assert!(opened.reveal_earlier(&long).is_some());
         assert_eq!(opened.thread(&long).unwrap().visible_ids().len(), 200);
+    }
+
+    #[test]
+    fn only_the_chats_opened_last_stay_in_memory_besides_the_one_on_screen() {
+        let mut store = ClientStore::default();
+        let id = |n: usize| ThreadId::from_raw(format!("thr_{n}"));
+        for n in 0..KEPT_TIMELINES + 3 {
+            store.apply_frame(&delta(&id(n), 1, "Hello"));
+            store.open_timeline(&id(n));
+        }
+        store.open_timeline(&id(1));
+        store.forget_oldest_timelines(|thread| *thread == id(0));
+        let gone: Vec<_> = (0..KEPT_TIMELINES + 3)
+            .filter(|n| store.thread(&id(*n)).is_none())
+            .collect();
+        assert_eq!(gone, [2, 3, 4]);
     }
 
     #[test]

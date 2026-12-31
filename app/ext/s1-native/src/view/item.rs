@@ -9,10 +9,12 @@ use s1_protocol::item::{
 };
 use s1_protocol::message::substantial;
 
+use s1_protocol::tool_result::{self, FoundTool, Part};
+
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, MessagePhase,
-    PlanEntryStatus, ProjectItemKind, ResultFormat, SecretStatus, SystemCode,
+    PlanEntryStatus, ProjectItemKind, ResultFormat, SecretStatus, SystemCode, ToolPartKind,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -124,6 +126,67 @@ pub struct WebResultView {
 }
 
 view_from!(WebResult => WebResultView { title, url, snippet });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct FoundToolView {
+    pub server: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+view_from!(FoundTool => FoundToolView { server, name, description });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ToolFieldView {
+    pub name: String,
+    pub text: String,
+    pub json: bool,
+}
+
+view_from!(tool_result::Field => ToolFieldView { name, text, json });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ToolPartView {
+    pub kind: ToolPartKind,
+    pub text: String,
+    pub fields: Vec<ToolFieldView>,
+    pub title: Option<String>,
+    pub uri: Option<String>,
+    pub mime_type: Option<String>,
+}
+
+impl From<Part> for ToolPartView {
+    fn from(part: Part) -> Self {
+        let of = |kind, text| Self {
+            kind,
+            text,
+            fields: Vec::new(),
+            title: None,
+            uri: None,
+            mime_type: None,
+        };
+        match part {
+            Part::Text(text) => of(ToolPartKind::Text, text),
+            Part::Markdown(text) => of(ToolPartKind::Markdown, text),
+            Part::Json(text) => of(ToolPartKind::Json, text),
+            Part::Error(text) => of(ToolPartKind::Error, text),
+            Part::Fields(fields) => Self {
+                fields: fields.bridge(),
+                ..of(ToolPartKind::Fields, String::new())
+            },
+            Part::Link {
+                title,
+                uri,
+                mime_type,
+            } => Self {
+                title: Some(title),
+                uri,
+                mime_type,
+                ..of(ToolPartKind::Link, String::new())
+            },
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SelectionContextView {
@@ -257,6 +320,7 @@ pub struct MoveOriginView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatOutcomeView {
     pub thread_id: String,
+    pub title: String,
     pub status: Option<DelegationStatus>,
     pub text: String,
 }
@@ -286,6 +350,11 @@ pub struct ItemView {
     pub browser_shown: bool,
     pub browser_unavailable: bool,
     pub tool: String,
+    pub server: Option<String>,
+    pub tool_search: bool,
+    pub input: Vec<ToolFieldView>,
+    pub parts: Vec<ToolPartView>,
+    pub found_tools: Option<Vec<FoundToolView>>,
     pub images: Vec<ImageView>,
     pub viewed_image: Option<String>,
     pub web_results: Vec<WebResultView>,
@@ -347,6 +416,7 @@ pub struct ItemLayout {
     pub viewed_image: Option<String>,
     pub images: Vec<ImageView>,
     pub tool: String,
+    pub server: Option<String>,
     pub web_search: bool,
     pub task_status: Option<DelegationStatus>,
     pub child_thread_id: Option<String>,
@@ -381,6 +451,7 @@ pub fn layout(i: &Item) -> ItemLayout {
         viewed_image: view.viewed_image,
         images: view.images,
         tool: view.tool,
+        server: view.server,
         web_search: view.web_search,
         task_status: view.task_status,
         child_thread_id: view.child_thread_id,
@@ -477,7 +548,20 @@ pub fn item(i: &Item) -> ItemView {
             view.agent_id.clone_from(agent_id);
             view.conclusion.clone_from(conclusion);
         }
-        ItemBody::Generic { tool, result, .. } => generic_tool(&mut view, tool, result.as_ref()),
+        ItemBody::Generic {
+            tool,
+            input,
+            result,
+            ..
+        } => {
+            view.tool_search = tool_result::is_tool_search(tool);
+            view.input = input
+                .as_ref()
+                .map(tool_result::fields)
+                .unwrap_or_default()
+                .bridge();
+            generic_tool(&mut view, tool, result.as_ref());
+        }
         ItemBody::ContextReset { handoff, .. } => {
             if let Some(transfer) = handoff {
                 view.handoff_from = Some(transfer.from.clone().into());
@@ -580,6 +664,7 @@ fn shared_fields(i: &Item) -> ItemView {
         }
         ItemBody::Generic {
             tool,
+            server,
             target,
             result,
             ..
@@ -588,8 +673,13 @@ fn shared_fields(i: &Item) -> ItemView {
             if view.web_search && view.action == Some(ActionCode::Fetch) {
                 view.action = Some(ActionCode::Search);
             }
-            view.tool.clone_from(tool);
-            view.target.clone_from(target.as_ref().unwrap_or(tool));
+            let named = tool_result::mcp_name(tool);
+            view.server = server
+                .clone()
+                .or_else(|| named.map(|(server, _)| server.to_owned()));
+            view.tool = named.map_or(tool.as_str(), |(_, tool)| tool).to_owned();
+            view.target
+                .clone_from(target.as_ref().unwrap_or(&view.tool));
             if let Some(result) = result {
                 view.images = result_images(result);
                 if tool.ends_with("s1_thread_send")
@@ -622,6 +712,7 @@ fn shared_fields(i: &Item) -> ItemView {
                 view.woken_by = s1_protocol::wake::outcomes(text)
                     .map(|outcome| ChatOutcomeView {
                         thread_id: outcome.thread_id.to_owned(),
+                        title: outcome.title.to_owned(),
                         status: outcome.status.map(DelegationStatus::from),
                         text: outcome.text.to_owned(),
                     })
@@ -714,8 +805,17 @@ fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerVi
 fn generic_tool(view: &mut ItemView, tool: &str, result: Option<&serde_json::Value>) {
     if let Some(result) = result {
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
+        if view.tool_search {
+            view.found_tools = tool_result::found_tools(result).map(Bridge::bridge);
+        }
         if view.web_results.is_empty() {
             view.preview = generic_preview(result);
+            if view.found_tools.is_none() {
+                view.parts = tool_result::parts(result, view.status == ItemStatus::Failed)
+                    .into_iter()
+                    .map(Into::into)
+                    .collect();
+            }
             let structured = result
                 .get("structuredContent")
                 .filter(|data| data.is_object());
@@ -1051,6 +1151,25 @@ mod tests {
         let fetched = generic(serde_json::json!({"status": 200, "text": "Parser reference"}));
         assert_eq!(fetched.preview, "Parser reference");
         assert_eq!(fetched.tool, "lookup");
+        let listed = tool_result(
+            "ToolSearch",
+            serde_json::json!({"matches": ["mcp__docs__read"], "query": "docs"}),
+        );
+        assert!(listed.tool_search && listed.parts.is_empty());
+        assert_eq!(
+            listed.found_tools,
+            Some(vec![FoundToolView {
+                server: Some("docs".into()),
+                name: "read".into(),
+                description: None,
+            }])
+        );
+        let named = tool_result("mcp__docs__read", serde_json::json!("Done"));
+        assert_eq!(
+            (named.server.as_deref(), named.tool.as_str()),
+            (Some("docs"), "read")
+        );
+        assert_eq!(named.parts[0].kind, ToolPartKind::Text);
         assert_eq!(fetched.target, "docs");
         let combined = generic(serde_json::json!({
             "content": [{"type": "text", "text": "Two matches"}],

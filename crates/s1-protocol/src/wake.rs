@@ -9,6 +9,7 @@ const PLACES: [&str; 3] = [" in child thread ", " in thread ", "threadId "];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome<'a> {
     pub thread_id: &'a str,
+    pub title: &'a str,
     pub status: Option<DelegationStatus>,
     pub text: &'a str,
 }
@@ -27,19 +28,24 @@ pub fn remote_place(child: &ThreadId, environment: &str) -> String {
 
 fn outcome(part: &str) -> Option<Outcome<'_>> {
     let (head, rest) = part.split_once('\n').unwrap_or((part, ""));
-    let thread_id = PLACES.iter().find_map(|place| {
-        let (_, after) = head.split_once(&format!("{place}{}", ThreadId::PREFIX))?;
+    let (title, thread_id) = PLACES.iter().find_map(|place| {
+        let (before, after) = head.split_once(&format!("{place}{}", ThreadId::PREFIX))?;
         let length = after
             .find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
             .unwrap_or(after.len());
         let start = head.len() - after.len() - ThreadId::PREFIX.len();
-        Some(&head[start..start + ThreadId::PREFIX.len() + length])
+        let title = before
+            .split_once(" (")
+            .and_then(|(_, title)| title.strip_suffix(')'))
+            .unwrap_or_default();
+        Some((title, &head[start..start + ThreadId::PREFIX.len() + length]))
     })?;
     let status = head
         .rsplit_once('[')
         .and_then(|(_, tail)| DelegationStatus::parse(tail.split(']').next()?));
     Some(Outcome {
         thread_id,
+        title,
         status,
         text: rest.trim(),
     })
@@ -116,18 +122,21 @@ mod tests {
             [
                 Outcome {
                     thread_id: "thr_a1",
+                    title: "Merge the [icon] cache",
                     status: Some(DelegationStatus::Completed),
                     text: "Start is 380 ms faster.\n\nDetails.",
                 },
                 Outcome {
                     thread_id: "thr_b2",
+                    title: "Shrink it",
                     status: Some(DelegationStatus::Failed),
                     text: "",
                 },
             ]
         );
         let question = "Delegated task tsk_1 is blocked on a question and cannot continue until it is answered. Read it with s1_pending_request action read, threadId thr_c3, and requestId req_1.";
-        assert_eq!(outcomes(question).next().unwrap().thread_id, "thr_c3");
+        let asked = outcomes(question).next().unwrap();
+        assert_eq!((asked.thread_id, asked.title), ("thr_c3", ""));
         assert_eq!(outcomes("The routine “Measure” is due.").count(), 0);
     }
 

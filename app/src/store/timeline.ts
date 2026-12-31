@@ -36,7 +36,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "delegation":
       return previous.taskStatus !== next.taskStatus || previous.childEnvironmentId !== next.childEnvironmentId || previous.childThreadId !== next.childThreadId;
     case "generic":
-      return previous.action !== next.action || previous.target !== next.target || previous.tool !== next.tool || previous.webSearch !== next.webSearch ||
+      return previous.action !== next.action || previous.target !== next.target || previous.tool !== next.tool || previous.server !== next.server || previous.webSearch !== next.webSearch ||
         previous.childThreadId !== next.childThreadId ||
         previous.viewedImage !== next.viewedImage || previous.images.length !== next.images.length;
   }

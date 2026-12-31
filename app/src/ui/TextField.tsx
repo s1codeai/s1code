@@ -6,6 +6,7 @@ import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import { control } from "./control";
 import { NavRows } from "./ListItem";
+import { scrollbarTheme } from "./scrollbar";
 import { DialogSubmit, fieldFocus, fieldFrame, textFrame } from "./styles";
 import { Tip } from "./Tip";
 
@@ -63,6 +64,7 @@ export function TextField(props: TextFieldProps) {
       tooltip={failure.text() ? <Tip label={failure.text() ?? ""} placement="top" /> : undefined}
       readonly={props.disabled}
       multiline={props.multiline}
+      scrollbar={scrollbarTheme}
       masked={props.masked}
       autoComplete={props.masked === undefined ? undefined : "off"}
       autoFocus={props.autoFocus}

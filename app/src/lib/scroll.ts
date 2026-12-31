@@ -1,4 +1,4 @@
-import { computed, type ListRef, type Point } from "nsh";
+import { computed, type ListRef, type Point, type ScrollRef } from "nsh";
 import { latest, watch } from "./reactive";
 import { pending } from "./timers";
 
@@ -94,4 +94,20 @@ export function keptList(list: () => ListRef | null, place: () => string | null,
     else if (changed) void Promise.resolve().then(() => view.scrollToOffset({ offset: 0, animated: false }));
   });
   return { scrolled: save, leave: stop };
+}
+
+export function chainedScroll(start = 0) {
+  let view: ScrollRef | undefined;
+  let shown = start;
+  let wanted: { y: number; at: number } | undefined;
+  return {
+    ref: (target: ScrollRef) => { view = target; },
+    scrolled: ({ offset }: Scrolled) => { shown = offset.y; },
+    chain: (delta: number) => {
+      const now = Date.now();
+      const from = wanted && now - wanted.at < 120 ? wanted.y : shown;
+      wanted = { y: Math.max(0, from + delta), at: now };
+      view?.scrollTo({ y: wanted.y, animated: false });
+    },
+  };
 }

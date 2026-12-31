@@ -68,13 +68,12 @@ fn exec(status_output: &str, exit: Option<i32>) -> ItemBody {
 }
 
 fn delegate(result: Option<&str>) -> ItemBody {
-    ItemBody::Generic {
-        viewed_image_path: None,
-        action: ActionCode::Delegate,
-        tool: "subAgent".into(),
-        target: Some("Reviewer".into()),
-        result: result.map(|r| serde_json::json!(r)),
-    }
+    ItemBody::generic(
+        ActionCode::Delegate,
+        "subAgent",
+        Some("Reviewer".into()),
+        result.map(|r| serde_json::json!(r)),
+    )
 }
 
 fn child(event: DriverEvent) -> DriverEvent {

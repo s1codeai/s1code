@@ -30,7 +30,7 @@ function Label(props: { text: StepText; lit?: boolean }) {
       </Txt>
       <If when={props.text.who}>
         {(who) => (
-          <Txt size="step" tone={tone()} lines={1} shrink middle>
+          <Txt size="step" tone={verb()} lines={1} shrink middle>
             {who()}
           </Txt>
         )}

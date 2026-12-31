@@ -3,9 +3,11 @@ use std::path::Path;
 use s1_protocol::item::{ActionCode, CommandOutput, DiffHunk, ItemBody};
 use s1_protocol::permission::command_is_delete;
 use s1_protocol::shell::{CommandClass, classify};
+use s1_protocol::tool_result::mcp_name;
 use s1_provider::HeadTail;
 use s1_provider::diff::{count_lines, line_diff, relative};
 use s1_provider::output;
+use s1_provider::tool::mcp_body;
 use serde_json::Value;
 
 const PREVIEW_LIMIT: usize = 4096;
@@ -33,8 +35,12 @@ pub fn file_name(input: &Value) -> Option<&str> {
     )
 }
 
-pub fn is_mcp_tool(name: &str) -> Option<(&str, &str)> {
-    name.strip_prefix("mcp__")?.split_once("__")
+fn server_label(server: &str) -> &str {
+    ["claude_ai_", "plugin_"]
+        .iter()
+        .find_map(|prefix| server.strip_prefix(prefix))
+        .filter(|label| !label.is_empty())
+        .unwrap_or(server)
 }
 
 pub fn resolve(cwd: &Path, path: &str) -> std::path::PathBuf {
@@ -47,7 +53,7 @@ pub fn write_creates_file(name: &str, input: &Value, cwd: &Path) -> bool {
 }
 
 pub fn approval_action(name: &str, input: &Value, creates: bool) -> ActionCode {
-    if is_mcp_tool(name).is_some() {
+    if mcp_name(name).is_some() {
         return ActionCode::Call;
     }
     match normalized_tool_name(name).as_str() {
@@ -157,21 +163,14 @@ pub struct ToolView<'a> {
 
 impl ToolView<'_> {
     pub fn body(&self) -> ItemBody {
-        if let Some((server, tool)) = is_mcp_tool(self.name) {
-            if let Some(body) = s1_provider::delegation::delegation_body(
-                server,
-                tool,
-                self.input,
-                self.generic_result().as_ref(),
-            ) {
-                return body;
+        if let Some((server, tool)) = mcp_name(self.name) {
+            let mut body = mcp_body(server, tool, self.input, self.generic_result());
+            if let ItemBody::Generic { server, .. } = &mut body
+                && let Some(name) = server
+            {
+                *name = server_label(name).to_owned();
             }
-            return ItemBody::generic(
-                ActionCode::Call,
-                tool,
-                Some(server.to_owned()),
-                self.generic_result(),
-            );
+            return body;
         }
         match normalized_tool_name(self.name).as_str() {
             "bash" => self.bash(),
@@ -242,6 +241,7 @@ impl ToolView<'_> {
             target.map(str::to_owned),
             self.generic_result(),
         )
+        .with_input(self.input)
     }
 
     fn web_search(&self) -> ItemBody {
@@ -839,14 +839,22 @@ mod tests {
         };
         assert_eq!(
             view("mcp__github__create_issue", &input, Some(&outcome)).body(),
-            ItemBody::Generic {
-                viewed_image_path: None,
-                action: ActionCode::Call,
-                tool: "create_issue".into(),
-                target: Some("github".into()),
-                result: Some(Value::String("created".into())),
-            }
+            ItemBody::mcp(
+                "github",
+                "create_issue",
+                &input,
+                Some(Value::String("created".into()))
+            )
         );
+        for (name, label) in [
+            ("mcp__claude_ai_Docs__read", "Docs"),
+            ("mcp__plugin_cloud_cloud__read", "cloud_cloud"),
+        ] {
+            assert!(matches!(
+                view(name, &input, None).body(),
+                ItemBody::Generic { server: Some(server), .. } if server == label
+            ));
+        }
         let plan = json!({"plan": "1. Read\n2. Fix"});
         assert_eq!(
             view("ExitPlanMode", &plan, None).body(),

@@ -1,6 +1,6 @@
 import { HOST_LINK, mayHaveHostLinks, routeLinks, type MessageLinks } from "./MessageLinks";
 import { ImagePreview } from "./ImagePreview";
-import { computed, Image, signal, untracked, View, type JSX, type Modifiers } from "nsh";
+import { computed, Image, signal, untracked, View, type JSX, type ListRef, type Modifiers, type ViewRef } from "nsh";
 import { rememberRecent } from "../lib/collections";
 import { watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
@@ -8,6 +8,7 @@ import { TextView, type TextViewBlock, type TextViewClasses, type TextViewCodeBl
 import { t } from "nsh/i18n";
 import { codeText } from "./appearance";
 import { CodeResult, TableActions } from "./MarkdownResult";
+import { readableMarkdown } from "./markdownSource";
 import { MERMAID, MermaidBlock } from "./Mermaid";
 import { ResultContext } from "./Result";
 import { VirtualRows } from "./VirtualRows";
@@ -30,11 +31,11 @@ export type MarkdownProps = {
   size?: "body" | "step" | "small";
   testID?: string;
   onLinkPress?: (url: string, modifiers: Modifiers) => void;
+  onReveal?: (view: ViewRef) => void;
   hostLinks?: MessageLinks;
   tags?: string[];
   renderTag?: (node: TextViewCustomNode) => JSX.Element;
   resolveImage?: MarkdownImageResolver;
-  diagrams?: boolean;
 };
 
 const IMAGE_MAX = 480;
@@ -180,6 +181,8 @@ function untimedCode(text: string): CodeSample | null {
 }
 
 const blockGap = 11.25;
+const headingRoom = [18.45, 20.75, 12.55, 9.75, 9.75, 9.75];
+const headingRoomAfterHeading = [4.95, 0.75, 0, 0, 0, 0];
 
 function keepsState(block: TextViewBlock): boolean {
   switch (block.type) {
@@ -200,38 +203,93 @@ function keepsState(block: TextViewBlock): boolean {
   }
 }
 
-type MarkdownSection = TextViewDocument | TextViewDocument[];
+export type MarkdownPart = TextViewDocument & { room?: number };
+type MarkdownSection = MarkdownPart | MarkdownPart[];
 
-export function markdownSections(document: TextViewDocument): MarkdownSection[] | undefined {
+const FOOTNOTE = "footnote-";
+const ANCHOR_LINK = /(?:\]\(\s*<?|\]:\s*<?|\bhref\s*=\s*["']?)#([^\s)>"']+)/gi;
+const anchorName = (address: string) => {
+  const name = address.replace(/^#/, "");
+  try {
+    return decodeURIComponent(name).toLowerCase();
+  } catch {
+    return name.toLowerCase();
+  }
+};
+const anchorsIn = (markdown: string): ReadonlySet<string> =>
+  new Set(markdown.includes("#") ? [...markdown.matchAll(ANCHOR_LINK)].map((match) => anchorName(match[1] ?? "")) : []);
+const noAnchors: ReadonlySet<string> = new Set();
+const headed = (part: MarkdownPart) => part.blocks[0]?.type === "heading" ? part.blocks[0].anchor?.toLowerCase() : undefined;
+
+export function markdownSections(document: TextViewDocument, anchors = noAnchors): MarkdownSection[] | undefined {
   const { blocks, footnotes } = document;
   const minimum = 48;
-  if (blocks.length < minimum || footnotes?.length) return undefined;
+  const target = (index: number) => {
+    const block = blocks[index];
+    return index > 0 && block?.type === "heading" && !!block.anchor && anchors.has(block.anchor.toLowerCase());
+  };
+  const part = (from: number, until: number): MarkdownPart => {
+    const [first, before] = [blocks[from], blocks[from - 1]];
+    const room = first?.type === "heading" && before
+      ? (before.type === "heading" ? headingRoomAfterHeading : headingRoom)[first.level - 1]
+      : undefined;
+    return room ? { blocks: blocks.slice(from, until), room } : { blocks: blocks.slice(from, until) };
+  };
   const sections: MarkdownSection[] = [];
-  let pages: TextViewDocument[] = [];
+  const keep = (from: number, until: number) => {
+    for (let start = from; start < until;) {
+      let end = start + 1;
+      while (end < until && !target(end)) end++;
+      sections.push(part(start, end));
+      start = end;
+    }
+  };
+  let pages: MarkdownPart[] = [];
   let fixed = 0;
   let run = 0;
   const flush = (until: number) => {
     if (pages.length > 1 && until - run >= minimum) {
-      if (fixed < run) sections.push({ blocks: blocks.slice(fixed, run) });
+      keep(fixed, run);
       sections.push(pages);
       fixed = until;
     }
     pages = [];
   };
-  for (let start = 0; start < blocks.length;) {
-    let end = Math.min(start + 8, blocks.length);
-    while (blocks[end]?.type === "heading") end++;
-    const page = blocks.slice(start, end);
-    if (page.some(keepsState)) {
-      flush(start);
-      run = end;
-    } else pages.push({ blocks: page });
-    start = end;
+  if (blocks.length >= minimum) {
+    for (let start = 0; start < blocks.length;) {
+      let end = start + 1;
+      while (end < blocks.length && !target(end) && (end < start + 8 || blocks[end]?.type === "heading")) end++;
+      const page = part(start, end);
+      if (page.blocks.some(keepsState)) {
+        flush(start);
+        run = end;
+      } else pages.push(page);
+      start = end;
+    }
+    flush(blocks.length);
   }
-  flush(blocks.length);
-  if (!sections.length) return undefined;
-  if (fixed < blocks.length) sections.push({ blocks: blocks.slice(fixed) });
-  return sections;
+  keep(fixed, blocks.length);
+  if (footnotes?.length) sections.push({ blocks: [], footnotes });
+  return sections.length > 1 || Array.isArray(sections[0]) ? sections : undefined;
+}
+
+function anchorSpots(reveal: (view: ViewRef) => void) {
+  const views = new Map<string, ViewRef>();
+  const lists: { names: (string | undefined)[]; list: ListRef }[] = [];
+  const settle = pending();
+  return {
+    view: (name: string | undefined) => (view: ViewRef) => { if (name) views.set(name, view); },
+    list: (names: (string | undefined)[]) => (list: ListRef) => { lists.push({ names, list }); },
+    go: (name: string) => {
+      const view = views.get(name);
+      if (view) return reveal(view);
+      const found = lists.findLast(({ names }) => names.includes(name));
+      if (!found) return;
+      const show = () => found.list.scrollToIndex({ index: found.names.indexOf(name), viewPosition: 0, animated: false });
+      show();
+      settle.frame(show);
+    },
+  };
 }
 
 export function Markdown(props: MarkdownProps) {
@@ -246,7 +304,7 @@ export function Markdown(props: MarkdownProps) {
   const options = computed(() => ({ streaming: streaming() }));
   const extensions = computed(() => [
     ...(props.tags ?? []).map((tag) => ({ name: tag, tag })),
-    ...(props.diagrams ? [{ name: MERMAID, language: MERMAID }] : []),
+    { name: MERMAID, language: MERMAID },
   ]);
   const actions = computed(() => [{ id: "copy", label: t("thread.copy") }]);
   const renderImage = computed(() => {
@@ -263,25 +321,32 @@ export function Markdown(props: MarkdownProps) {
     }
     return props.renderTag?.(node) ?? <View />;
   };
-  const renderCustom = computed(() => (props.renderTag || props.diagrams || props.hostLinks ? custom : undefined));
+  const spots = anchorSpots((view) => (props.onReveal ? props.onReveal(view) : view.reveal({ vertical: "start", animated: false })));
+  const pressLink = (url: string, modifiers: Modifiers) => {
+    if (!url.startsWith("#")) return props.onLinkPress?.(url, modifiers);
+    const name = anchorName(url);
+    spots.go(name.startsWith(FOOTNOTE) ? FOOTNOTE : name);
+  };
   const code = (block: TextViewCodeBlock) => <CodeResult block={block} small={small()} />;
   const table = (value: TextViewTable) => (
-    <TableActions table={value} classes={markdownParts(small())} renderCustom={renderCustom()}
-      renderImage={renderImage()} onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)} />
+    <TableActions table={value} classes={markdownParts(small())} renderCustom={custom}
+      renderImage={renderImage()} onLinkPress={({ url, modifiers }) => pressLink(url, modifiers)} />
   );
   let latest = untracked(() => props.text);
   let shown = latest;
   const visible = signal(latest);
-  const markdown = computed(() => props.transformText ? props.transformText(visible()) : visible());
+  const markdown = computed(() => readableMarkdown(props.transformText ? props.transformText(visible()) : visible()));
+  const anchors = computed(() => streaming() ? noAnchors : anchorsIn(markdown()));
+  const jumps = computed(() => !streaming() && (anchors().size > 0 || markdown().includes("[^")));
   const windowed = computed(() => props.windowed && !streaming() && markdown().length >= 8192 && markdown().includes("\n"));
   const parsed = computed(() => {
     const links = props.hostLinks;
-    if (!windowed() && (!links || !mayHaveHostLinks(markdown()))) return undefined;
+    if (!windowed() && !jumps() && (!links || !mayHaveHostLinks(markdown()))) return undefined;
     return routeLinks(TextView.parse(markdown(), options(), extensions()), links);
   });
   const sections = computed(() => {
-    const document = windowed() && parsed();
-    return document ? markdownSections(document) : undefined;
+    const document = (windowed() || jumps()) && parsed();
+    return document ? markdownSections(document, anchors()) : undefined;
   });
   const sample = signal<CodeSample | null>(null);
   const frame = pending();
@@ -310,9 +375,9 @@ export function Markdown(props: MarkdownProps) {
       document={part ? part() : parsed()}
       options={options()}
       extensions={extensions()}
-      renderCustom={renderCustom()}
+      renderCustom={custom}
       renderImage={renderImage()}
-      onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)}
+      onLinkPress={({ url, modifiers }) => pressLink(url, modifiers)}
       class={`text-prose ${font()}`}
       codeBlockActions={results ? [] : actions()}
       renderCodeBlock={results && !streaming() ? code : undefined}
@@ -323,6 +388,9 @@ export function Markdown(props: MarkdownProps) {
       }
     />
   );
+  const placed = (part: () => MarkdownPart, ref?: (view: ViewRef) => void) => (
+    <View ref={ref} class="w-full" style={{ paddingTop: part().room }}>{text(part)}</View>
+  );
   return (
     <>
       <If when={sections()} else={text()}>
@@ -331,10 +399,10 @@ export function Markdown(props: MarkdownProps) {
             <Each of={chunks()}>
               {(chunk) => {
                 const section = untracked(chunk);
-                if (!Array.isArray(section)) return text(() => section);
+                if (!Array.isArray(section)) return placed(() => section, spots.view(section.footnotes ? FOOTNOTE : headed(section)));
                 return (
-                  <VirtualRows each={section} keyExtractor="index" estimatedItemSize={480} gap={blockGap}>
-                    {(part) => text(part)}
+                  <VirtualRows each={section} keyExtractor="index" estimatedItemSize={480} gap={blockGap} listRef={spots.list(section.map(headed))}>
+                    {(part) => placed(part)}
                   </VirtualRows>
                 );
               }}

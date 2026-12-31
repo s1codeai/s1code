@@ -1,4 +1,4 @@
-import { computed, Image, signal, Video, View, type JSX, type Signal, type ViewRef } from "nsh";
+import { computed, Image, signal, View, type JSX, type Signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { assetResource, fileKind, type AttachmentSubject } from "../../store/assets";
 import { chatImage } from "../../store/images";
@@ -21,6 +21,7 @@ import { CornerBadge, MicroButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
+import { VideoStill } from "../../ui/VideoStill";
 
 const UPLOAD_DELAY_MS = 150;
 
@@ -246,20 +247,23 @@ function FileCard(props: { file: AttachmentView }) {
   );
 }
 
-function VideoTile(props: { url: string; onError: () => void }) {
-  const duration = signal<number>();
+function VideoTile(props: { place: string; url: string; onError: () => void }) {
   return (
     <View class="relative h-full w-full items-center justify-center pointer-events-none">
-      <Video testID="asset-poster" class="absolute inset-0 object-cover" src={props.url} paused muted controls={false}
-        onLoad={(event) => duration.set(event.duration)} onError={props.onError} />
-      <View class={`items-center justify-center bg-black/50 pl-0.5 ${control[36].square} ${corner.round}`}>
-        <Icon name="play" size={18} tone="on-material" />
-      </View>
-      <If when={duration() !== undefined}>
-        <View class={`absolute bottom-1.5 right-1.5 justify-center bg-black/55 px-1.5 ${control[20].height} ${control[20].corner}`}>
-          <Txt size="kbd" tone="on-material" tabular>{mediaTime(duration() ?? 0)}</Txt>
-        </View>
-      </If>
+      <VideoStill place={props.place} src={props.url} onError={props.onError}>
+        {(duration) => (
+          <View class="absolute inset-0 items-center justify-center">
+            <View class={`items-center justify-center bg-black/50 pl-0.5 ${control[36].square} ${corner.round}`}>
+              <Icon name="play" size={18} tone="on-material" />
+            </View>
+            <If when={duration() !== undefined}>
+              <View class={`absolute bottom-1.5 right-1.5 justify-center bg-black/55 px-1.5 ${control[20].height} ${control[20].corner}`}>
+                <Txt size="kbd" tone="on-material" tabular>{mediaTime(duration() ?? 0)}</Txt>
+              </View>
+            </If>
+          </View>
+        )}
+      </VideoStill>
     </View>
   );
 }
@@ -298,7 +302,7 @@ function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSub
   const card = (url?: string) => (
     <Pressable shape="media" testID={props.testID} label={label()} onPress={open} buttonRef={(button) => { trigger = button; }}>
       <If when={url && kind() === "video" ? url : null} else={<FileCard file={file()} />}>
-        {(src) => <VideoTile url={src()} onError={() => broken.set(src())} />}
+        {(src) => <VideoTile place={props.testID} url={src()} onError={() => broken.set(src())} />}
       </If>
     </Pressable>
   );

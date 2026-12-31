@@ -480,9 +480,21 @@ async fn mcp_calls_carry_the_server_the_tool_and_their_result() {
     .await;
     let rows = rows(&events);
     let shown = |index: usize| match &rows[index] {
-        (_, status, ItemBody::Generic { tool, result, .. }) => (
+        (
+            _,
+            status,
+            ItemBody::Generic {
+                tool,
+                server: Some(server),
+                input,
+                result,
+                ..
+            },
+        ) => (
             *status,
+            server.as_str(),
             tool.as_str(),
+            input.clone(),
             result.as_ref().unwrap()[0]["content"]["text"]
                 .as_str()
                 .unwrap(),
@@ -493,13 +505,15 @@ async fn mcp_calls_carry_the_server_the_tool_and_their_result() {
         shown(0),
         (
             ItemStatus::Completed,
-            "mcp__s1code__echo",
+            "s1code",
+            "echo",
+            Some(json!({"text": "hi"})),
             r#"echoed {"text": "hi"}"#
         )
     );
     assert_eq!(
         shown(1),
-        (ItemStatus::Failed, "mcp__s1code__boom", "echoed {}")
+        (ItemStatus::Failed, "s1code", "boom", None, "echoed {}")
     );
 }
 

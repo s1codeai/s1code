@@ -228,6 +228,12 @@ pub(crate) fn mcp_call(shape: McpCallShape, tool: &Value) -> Option<McpCall<'_>>
     }
 }
 
+pub(crate) fn wrapped_call(tool: &Value) -> Option<McpCall<'_>> {
+    [McpCallShape::CallMcpTool, McpCallShape::UseTool]
+        .into_iter()
+        .find_map(|shape| mcp_call(shape, tool))
+}
+
 pub(crate) fn permission_tool(params: &Value, request_id: &Value) -> Value {
     if !params["toolCall"].is_null() {
         return params["toolCall"].clone();
@@ -271,6 +277,7 @@ mod tests {
             let call = mcp_call(shape, tool).unwrap();
             assert_eq!((call.server, call.tool), ("s1code", "tool_call"));
             assert_eq!(call.input, &nested);
+            assert_eq!(wrapped_call(tool).unwrap().input, &nested);
         }
         let mut other = agy;
         other["name"] = json!("another_tool");

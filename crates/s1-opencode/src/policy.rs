@@ -13,9 +13,12 @@ use crate::http::{Client, check_response, location_query, read_location};
 const AGENTS_TIMEOUT: Duration = Duration::from_secs(5);
 const AGENTS_POLL: Duration = Duration::from_millis(250);
 
+pub(crate) const MOUNT_PREFIX: &str = "s1code-";
+pub(crate) const MOUNT_DIGITS: usize = 16;
+
 fn mcp_name(thread_key: &str) -> String {
     let digest = format!("{:x}", Sha256::digest(thread_key.as_bytes()));
-    format!("s1code-{}", &digest[..16])
+    format!("{MOUNT_PREFIX}{}", &digest[..MOUNT_DIGITS])
 }
 
 fn agent_name(interaction: InteractionMode) -> &'static str {

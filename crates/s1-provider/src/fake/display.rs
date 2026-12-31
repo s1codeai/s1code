@@ -39,6 +39,8 @@ const CLOUD_ANSWER: &str = "The tunnel works from the cloud machine and the dire
 #[derive(Clone, Copy)]
 pub(super) enum Sample {
     ToolsRich,
+    ToolCalls,
+    SubtaskResults,
     Render,
     Context,
     Attach,
@@ -50,6 +52,8 @@ impl Turn<'_> {
     pub(super) async fn display(&mut self, sample: Sample) -> Result<(), Stop> {
         match sample {
             Sample::ToolsRich => self.tools_rich_sample().await,
+            Sample::ToolCalls => self.tool_calls_sample().await,
+            Sample::SubtaskResults => self.subtask_results_sample().await,
             Sample::Render => self.render_sample().await,
             Sample::Browser => self.browser_sample().await,
             Sample::Context => self.context_sample().await,
@@ -86,6 +90,8 @@ impl Turn<'_> {
             ItemStatus::Completed,
             ItemBody::Generic {
                 viewed_image_path: Some(desktop.clone()),
+                server: None,
+                input: None,
                 action: ActionCode::Read,
                 tool: "read_file".into(),
                 target: Some(desktop),
@@ -115,6 +121,83 @@ impl Turn<'_> {
             .await
     }
 
+    async fn tool_calls_sample(&mut self) -> Result<(), Stop> {
+        let found = |query: &str, names: &[&str]| {
+            ItemBody::generic(
+                ActionCode::Call,
+                "ToolSearch",
+                Some(query.into()),
+                Some(json!({"matches": names, "query": query, "total_deferred_tools": 83})),
+            )
+            .with_input(&json!({"query": query, "max_results": 5}))
+        };
+        let issue = json!({
+            "title": "Parser keeps spaces around the separator", "labels": ["bug", "parser"],
+            "priority": 2, "assignee": {"team": "core"}
+        });
+        let created = json!({
+            "content": [
+                {"type": "text", "text": "## Created issue 48\n\n- **State:** open\n- **Team:** core"},
+                {"type": "image", "mimeType": "image/png", "data": SAMPLE_PNG},
+                {"type": "resource_link", "uri": "https://tracker.example/issues/48", "name": "Issue 48"}
+            ],
+            "structuredContent": {"id": 48, "state": "open", "history": [{"at": 1, "by": "agent"}]}
+        });
+        let refused = json!({
+            "isError": true,
+            "content": [{"type": "text", "text": "{\"code\":\"rate_limited\",\"message\":\"Try again in a minute\"}"}]
+        });
+        let tracker = |tool, input: &serde_json::Value, result| {
+            crate::tool::mcp_body("acme_tracker", tool, input, Some(result))
+        };
+        for (status, body) in [
+            (
+                ItemStatus::Completed,
+                found(
+                    "browser screenshot",
+                    &[
+                        "mcp__s1code__preview_snapshot",
+                        "mcp__acme_tracker__attach_image",
+                    ],
+                ),
+            ),
+            (ItemStatus::Completed, found("quantum billing", &[])),
+            (
+                ItemStatus::Completed,
+                tracker("create_issue", &issue, created),
+            ),
+            (
+                ItemStatus::Failed,
+                tracker("list_issues", &json!({"query": "parser"}), refused),
+            ),
+        ] {
+            let key = self.key("call");
+            self.tool(&key, status, body);
+        }
+        self.mcp_call("s1_thread_search", json!({"query": "parser", "limit": 3}))
+            .await?;
+        self.mcp_call(
+            "delegate_task",
+            json!({"task": "Review the parser", "title": "Review the parser", "target": {"providerInstanceId": "missing-agent"}}),
+        )
+        .await?;
+        self.message("Every kind of tool call is above.").await
+    }
+
+    async fn subtask_results_sample(&mut self) -> Result<(), Stop> {
+        for (title, model) in [
+            ("Review the notes", "markdown"),
+            ("Check the build", "error"),
+        ] {
+            self.mcp_call(
+                "delegate_task",
+                json!({"task": title, "title": title, "target": {"model": model}, "mode": "async"}),
+            )
+            .await?;
+        }
+        self.message("Both subtasks are running.").await
+    }
+
     fn sample_image(&self) -> Option<std::path::PathBuf> {
         let image_bytes = r##"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="160" viewBox="0 0 360 160"><rect width="360" height="160" rx="16" fill="#e8eefb"/><rect x="22" y="57" width="130" height="46" rx="8" fill="#365cb2"/><rect x="208" y="57" width="130" height="46" rx="8" fill="#365cb2"/><path d="M161 80h37m-7-7 7 7-7 7" fill="none" stroke="#365cb2" stroke-width="3"/><text x="87" y="86" fill="white" text-anchor="middle" font-family="sans-serif" font-size="17">Input</text><text x="273" y="86" fill="white" text-anchor="middle" font-family="sans-serif" font-size="17">Parsed pair</text></svg>"##;
         let path = self.cwd.join("parser-flow.svg");
@@ -135,6 +218,8 @@ impl Turn<'_> {
                 ItemStatus::Completed,
                 ItemBody::Generic {
                     viewed_image_path: Some(image.into()),
+                    server: None,
+                    input: None,
                     action: ActionCode::Read,
                     tool: "view_image".into(),
                     target: Some(image.into()),
@@ -226,11 +311,20 @@ impl Turn<'_> {
         .await
     }
 
+    fn workspace_text(&self, option: &str) -> Option<String> {
+        let path = self
+            .prompt
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix(option))?;
+        std::fs::read_to_string(self.cwd.join(path)).ok()
+    }
+
     async fn render_sample(&mut self) -> Result<(), Stop> {
         let probe = self.probe();
-        let page = match self.probe_origin() {
-            Some(origin) => HOSTILE_PAGE.replace("{probe}", origin),
-            None => SAMPLE_PAGE.to_owned(),
+        let page = match (self.workspace_text("page="), self.probe_origin()) {
+            (Some(page), _) => page,
+            (None, Some(origin)) => HOSTILE_PAGE.replace("{probe}", origin),
+            (None, None) => SAMPLE_PAGE.to_owned(),
         };
         self.mcp_call(
             "html_render",
@@ -247,6 +341,9 @@ impl Turn<'_> {
             .any(|word| word == "page-only")
         {
             return self.message("The parser report is above.").await;
+        }
+        if let Some(answer) = self.workspace_text("answer=") {
+            return self.message(&answer).await;
         }
         let image = self
             .sample_image()

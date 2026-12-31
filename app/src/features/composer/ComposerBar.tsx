@@ -467,7 +467,7 @@ export function ComposerBar(props: {
             bounces={false}
             scrollbar={false}
             class="min-w-0"
-            classList={{ "flex-1": !tall(), "mb-2 w-full pr-1": tall() }}
+            classList={{ "flex-1": !tall(), "mb-2 w-full": tall() }}
             style={tall() ? undefined : { marginLeft: plus() ? 28 : 0 }}
           >
             <RichEditor

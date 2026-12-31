@@ -1125,7 +1125,17 @@ mirror!(
     }
 );
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ToolPartKind {
+    Text,
+    Markdown,
+    Json,
+    Fields,
+    Link,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, PropEnum)]
 pub enum ItemKind {
     UserMsg,
     Question,

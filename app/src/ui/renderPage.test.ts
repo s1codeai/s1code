@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { clampHeight, mermaidDocument, readFrameQuote, readHeight, readWheel, renderDocument, RENDER_POLICY } from "./renderPage";
+import { clampHeight, mermaidDocument, readFrameQuote, readHeight, readWheel, renderDocument, RENDER_POLICY, SCROLL_SCRIPT } from "./renderPage";
 
 test("interactive results may offer bounded plain text but cannot issue actions", () => {
   expect(readFrameQuote('{"quote":"Width: 225 px"}')).toBe("Width: 225 px");
@@ -51,5 +51,11 @@ test("the frame forwards a bounded wheel delta and nothing else", () => {
   expect(readWheel(JSON.stringify({ wheel: 0 }))).toBeNull();
   expect(readWheel(JSON.stringify({ wheel: "1" }))).toBeNull();
   expect(readWheel(JSON.stringify({ wheel: 1, height: 2 }))).toBeNull();
-  expect(renderDocument("<p>x</p>", "dark", { watch: true })).toContain("{passive:false}");
+  expect(renderDocument("<p>x</p>", "dark", { watch: true })).toContain("{ passive: false }");
+});
+
+test("a watched page carries the script that lets a cut page scroll, and a diagram does not", () => {
+  expect(SCROLL_SCRIPT).not.toContain("<");
+  expect(renderDocument("<p>x</p>", "dark", { watch: true })).toContain(SCROLL_SCRIPT);
+  expect(renderDocument("<p>x</p>", "dark", { watch: false })).not.toContain(SCROLL_SCRIPT);
 });

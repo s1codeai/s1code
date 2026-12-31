@@ -15753,3 +15753,243 @@ settings.projectsIn.workspace:
 settings.projectsIn.section:
   en: "In their own section"
   zh-CN: "单独一栏"
+
+s1tool.delete.live:
+  en: "Deleting"
+  zh-CN: "正在删除"
+
+s1tool.delete.done:
+  en: "Deleted"
+  zh-CN: "已删除"
+
+s1tool.watch.live:
+  en: "Starting to watch"
+  zh-CN: "正在开始关注"
+
+s1tool.watch.done:
+  en: "Started watching"
+  zh-CN: "已开始关注"
+
+s1tool.unwatch.live:
+  en: "Stopping the watch on"
+  zh-CN: "正在停止关注"
+
+s1tool.unwatch.done:
+  en: "Stopped watching"
+  zh-CN: "已停止关注"
+
+s1tool.reply.live:
+  en: "Replying on"
+  zh-CN: "正在回复"
+
+s1tool.reply.done:
+  en: "Replied on"
+  zh-CN: "已回复"
+
+s1tool.review.live:
+  en: "Reviewing"
+  zh-CN: "正在审查"
+
+s1tool.review.done:
+  en: "Reviewed"
+  zh-CN: "已审查"
+
+s1tool.comment.live:
+  en: "Commenting on"
+  zh-CN: "正在评论"
+
+s1tool.comment.done:
+  en: "Commented on"
+  zh-CN: "已评论"
+
+s1tool.requestMerge.live:
+  en: "Requesting a merge of"
+  zh-CN: "正在请求合并"
+
+s1tool.requestMerge.done:
+  en: "Requested a merge of"
+  zh-CN: "已请求合并"
+
+s1tool.rerun.live:
+  en: "Rerunning"
+  zh-CN: "正在重新运行"
+
+s1tool.rerun.done:
+  en: "Reran"
+  zh-CN: "已重新运行"
+
+s1tool.post.live:
+  en: "Posting"
+  zh-CN: "正在发布"
+
+s1tool.post.done:
+  en: "Posted"
+  zh-CN: "已发布"
+
+s1tool.object.pullRequest:
+  en: "a pull request"
+  zh-CN: "拉取请求"
+
+s1tool.object.pullRequests:
+  en: "pull requests"
+  zh-CN: "拉取请求"
+
+s1tool.object.reviewGuide:
+  en: "a review guide"
+  zh-CN: "审查指南"
+
+s1tool.object.checkLog:
+  en: "a check log"
+  zh-CN: "检查日志"
+
+s1tool.object.failedCheck:
+  en: "a check"
+  zh-CN: "检查"
+
+s1tool.object.issue:
+  en: "an issue"
+  zh-CN: "议题"
+
+s1tool.object.issues:
+  en: "issues"
+  zh-CN: "议题"
+
+s1tool.object.environmentSettings:
+  en: "machine settings"
+  zh-CN: "机器设置"
+
+s1tool.object.projectUpdate:
+  en: "a project update"
+  zh-CN: "项目动态"
+
+s1tool.object.projectMemory:
+  en: "project memory"
+  zh-CN: "项目记忆"
+
+s1tool.object.projectFiles:
+  en: "project files"
+  zh-CN: "项目文件"
+
+s1tool.object.projectBrief:
+  en: "the project brief"
+  zh-CN: "项目简介"
+
+s1tool.object.projectSchedule:
+  en: "project routines"
+  zh-CN: "项目例行"
+
+s1tool.object.projectWatches:
+  en: "project watches"
+  zh-CN: "项目关注"
+
+s1tool.object.skill:
+  en: "a skill"
+  zh-CN: "技能"
+
+s1tool.object.backgroundTask:
+  en: "a background task"
+  zh-CN: "后台任务"
+
+s1tool.object.backgroundTasks:
+  en: "background tasks"
+  zh-CN: "后台任务"
+
+s1tool.object.backgroundOutput:
+  en: "background output"
+  zh-CN: "后台输出"
+
+s1tool.object.plan:
+  en: "a plan"
+  zh-CN: "计划"
+
+s1tool.object.worktree:
+  en: "a worktree"
+  zh-CN: "工作树"
+
+s1tool.object.schedule:
+  en: "a scheduled run"
+  zh-CN: "定时任务"
+
+s1tool.object.schedules:
+  en: "scheduled runs"
+  zh-CN: "定时任务"
+
+s1tool.object.subagent:
+  en: "a subagent"
+  zh-CN: "子智能体"
+
+s1tool.object.agents:
+  en: "agents"
+  zh-CN: "智能体"
+
+s1tool.object.notification:
+  en: "a notification"
+  zh-CN: "通知"
+
+s1tool.object.backgroundWatch:
+  en: "a background watch"
+  zh-CN: "后台监视"
+
+s1tool.object.resource:
+  en: "a resource"
+  zh-CN: "资源"
+
+s1tool.object.resources:
+  en: "resources"
+  zh-CN: "资源"
+
+s1tool.object.taskList:
+  en: "the task list"
+  zh-CN: "任务列表"
+
+s1tool.object.image:
+  en: "an image"
+  zh-CN: "图片"
+
+step.searchingTools:
+  en: "Searching for tools"
+  zh-CN: "正在搜索工具"
+
+step.searchedTools:
+  en: "Searched for tools"
+  zh-CN: "搜索工具"
+
+step.loadingTools:
+  en: "Loading tools"
+  zh-CN: "正在加载工具"
+
+step.loadedTools:
+  en: "Loaded tools"
+  zh-CN: "加载工具"
+
+step.noTools:
+  en: "none found"
+  zh-CN: "没有找到"
+
+step.numbered:
+  en: "#%{number}"
+  zh-CN: "#%{number}"
+
+step.subtaskAsks:
+  en: "A subtask needs an answer"
+  zh-CN: "有子任务在等回答"
+
+step.wakeUpdate:
+  en: "Continued after an update"
+  zh-CN: "收到更新后继续"
+
+step.noResultText:
+  en: "It ended without a written result."
+  zh-CN: "结束时没有留下文字结果。"
+
+detail.input:
+  en: "Arguments"
+  zh-CN: "参数"
+
+detail.field:
+  en: "%{name}: %{value}"
+  zh-CN: "%{name}：%{value}"
+
+s1tool.server:
+  en: "s1code"
+  zh-CN: "s1code"

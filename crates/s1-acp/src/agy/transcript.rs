@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use s1_provider::Env;
+use s1_provider::tool::mcp_body;
 
 const PROFILES: [&str; 2] = ["antigravity-cli", "antigravity-acp"];
 const TRANSCRIPT_BYTES: u64 = 2 * 1024 * 1024;
@@ -437,6 +438,10 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
     if EXEC_TOOLS.contains(&name) {
         return crate::normalize::exec_body(args, output);
     }
+    let call = json!({"name": name, "rawInput": args});
+    if let Some(call) = crate::client_policy::wrapped_call(&call) {
+        return mcp_body(call.server, call.tool, call.input, content_result(output));
+    }
     let read_search = |action, target: Option<&str>| ItemBody::ReadSearch {
         viewed_image_path: None,
         action,
@@ -466,6 +471,7 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
             target.map(str::to_owned),
             content_result(output),
         )
+        .with_input(&Value::Object(args.clone()))
     };
     if EDIT_TOOLS.contains(&name) {
         return generic(ActionCode::Edit, path, path);

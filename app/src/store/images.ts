@@ -101,7 +101,11 @@ export function chatImage(source: () => ImageTarget | string | null) {
   const shown = computed<Shown | null>((previous: Shown | null | undefined) => {
     const id = key();
     if (!id) return null;
-    if (!readable()) return previous?.key === id ? previous : null;
+    if (!readable()) {
+      if (previous?.key === id) return previous;
+      const kept = savedImage(id, target()?.kind === "workspace");
+      return kept ? { key: id, url: kept.value } : null;
+    }
     return { key: id, url: image.error() ? null : image() };
   });
   watch(shown, (current) => {

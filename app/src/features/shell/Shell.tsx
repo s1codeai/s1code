@@ -88,6 +88,7 @@ import { ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { ownInput } from "../../lib/input";
 import { HoverPointer } from "../../ui/InteractiveHoverCard";
 import { clearResultPointer, trackingResultPointer } from "../../ui/Result";
+import { VideoStills } from "../../ui/VideoStill";
 import { ThreadResults } from "../thread/ThreadResults";
 
 const PILL_DROP = 16;
@@ -236,6 +237,7 @@ export function Shell() {
       <If when={!settingsOpen() && storageFailed()}><StorageFailed /></If>
       <If when={!settingsOpen() ? importVisit() : null}>{(visit) => <ImportPage visit={visit()} />}</If>
       <Workspace covered={covered()} />
+      <VideoStills />
       <If when={!settingsOpen() && welcomeShown()}><WelcomeLayer /></If>
       <SearchPalette />
       <FloatingUpdate shown={!settingUp() && floatingUpdates()} sidebarHidden={sidebarHidden()} />

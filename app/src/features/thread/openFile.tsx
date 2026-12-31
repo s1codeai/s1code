@@ -1,4 +1,4 @@
-import { Image, openUrl, resource, Scroll, signal, Video, View, type JSX, type ViewRef } from "nsh";
+import { Image, openUrl, resource, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { task, watch } from "../../lib/reactive";
@@ -23,11 +23,11 @@ import { AssetFrame } from "../../ui/RenderFrame";
 import { PageReady, ResultPane, type ReaderPage, type ResultHost } from "../../ui/Result";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
+import { VideoPlayer } from "../../ui/VideoPlayer";
 import { type FailureSlot } from "../../ui/failure";
-import { scrollbarTheme } from "../../ui/scrollbar";
 import { formatBytes } from "../workbench/fileTree";
 import { isMarkdown, markdownRendered } from "../workbench/files";
-import { FileMarkdown, MarkdownToggle } from "./FileMarkdown";
+import { DocumentScroll, FileMarkdown, MarkdownToggle } from "./FileMarkdown";
 import { baseName } from "./paths";
 
 export type { AttachmentSubject, FileSubject, WorkspaceSubject } from "../../store/assets";
@@ -123,10 +123,10 @@ function AssetText(props: { asset: AssetView; subject: FileSubject; mermaid: boo
       <If when={text.error()} else={
         <If when={text() !== undefined} else={<SkeletonBar class="m-4 h-3 w-32" />}>
           <If when={props.mermaid} else={plain()}>
-            <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="p-4">
+            <DocumentScroll place={`preview:${place()}`} testID="file-mermaid">
               <MermaidBlock code={text() ?? ""} streaming={false}
                 codeView={(value) => <CodeView path={name()} text={value} wrap inline="body" />} />
-            </Scroll>
+            </DocumentScroll>
           </If>
           <If when={props.asset.sizeBytes > TEXT_LIMIT}><PanelNote text={t("files.truncated")} /></If>
         </If>
@@ -144,8 +144,7 @@ function AssetBody(props: { subject: FileSubject; asset: AssetView; area: Area; 
     case "image":
       return <LargeImage src={props.asset.url} name={name} area={props.area} onError={props.failed} />;
     case "video":
-      return <Video testID="result-video" src={props.asset.url} controls paused={false} accessibilityLabel={name}
-        class="h-full w-full object-contain" onError={props.failed} />;
+      return <VideoPlayer testID="result-video" src={props.asset.url} place={fileKey(props.subject)} paused={false} label={name} onError={props.failed} />;
     case "audio":
       return <AudioPreview url={props.asset.url} name={name} onError={props.failed} />;
     case "pdf":

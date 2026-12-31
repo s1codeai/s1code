@@ -213,7 +213,11 @@ pub enum ItemBody {
         action: ActionCode,
         tool: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        server: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         result: Option<Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -411,10 +415,32 @@ impl ItemBody {
         Self::Generic {
             action,
             tool: tool.into(),
+            server: None,
             target,
+            input: None,
             result,
             viewed_image_path: None,
         }
+    }
+
+    pub fn with_input(mut self, arguments: &Value) -> Self {
+        if let Self::Generic { input, .. } = &mut self {
+            *input = match arguments {
+                Value::Null => None,
+                Value::Object(object) if object.is_empty() => None,
+                other => Some(other.clone()),
+            };
+        }
+        self
+    }
+
+    pub fn mcp(server: &str, tool: &str, input: &Value, result: Option<Value>) -> Self {
+        let mut body = Self::generic(ActionCode::Call, tool, Some(server.to_owned()), result)
+            .with_input(input);
+        if let Self::Generic { server: from, .. } = &mut body {
+            *from = Some(server.to_owned());
+        }
+        body
     }
 
     pub fn compaction() -> Self {

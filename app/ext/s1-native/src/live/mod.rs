@@ -190,6 +190,11 @@ pub fn unwatch(env_id: &str, thread_id: &str) {
     if let Some(session) = session(env_id) {
         session.unwatch(id);
     }
+    let watched = crate::topics::watched_threads(env_id);
+    with_live(env_id, |live| {
+        live.store
+            .forget_oldest_timelines(|id| watched.iter().any(|open| open == id.as_str()));
+    });
 }
 
 pub fn has_more(env_id: &str, thread_id: &str) -> bool {

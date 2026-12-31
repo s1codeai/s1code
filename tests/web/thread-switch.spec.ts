@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { afterFirstRun, openSeededThread } from "./checkout";
+import { afterFirstRun, includeChats, openSeededThread } from "./checkout";
 import { pickScenario } from "./scenarios";
 
 const worked = (page: Page) => page.getByTestId("conversation").getByTestId("worked").filter({ visible: true });
@@ -243,26 +243,6 @@ test("a sidebar preview fits the title and metadata in two lines and yields to r
   await expect(preview).toBeHidden();
 });
 
-type FixtureThread = {
-  thread_id: string;
-  title: string;
-  archived?: boolean;
-  parent_thread_id?: string;
-  created_at: number;
-  updated_at: number;
-  latest_user_message_at?: number;
-};
-
-function includeHistoryChats(threads: FixtureThread[] | undefined, chats: { id: string; title: string }[]) {
-  const seed = threads?.find((chat) => !chat.archived && !chat.parent_thread_id);
-  if (!threads || !seed) return;
-  const latest = threads.reduce((at, chat) => Math.max(at, chat.created_at, chat.updated_at, chat.latest_user_message_at ?? 0), 0);
-  for (const [i, { id, title }] of chats.entries()) {
-    const at = latest + i + 1;
-    threads.push({ ...seed, thread_id: id, title, created_at: at, updated_at: at, latest_user_message_at: at });
-  }
-}
-
 test("sidebar titles scroll only within the hovered row and reset on leave", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const title = "Review the final parser changes";
@@ -274,7 +254,7 @@ test("sidebar titles scroll only within the hovered row and reset on leave", asy
       const frame = JSON.parse(String(data));
       const threads = frame.result?.threads;
       if (threads) {
-        includeHistoryChats(threads, [{ id: "thr_preview_long", title }, { id: "thr_preview_short", title: short }]);
+        includeChats(threads, [{ id: "thr_preview_long", title }, { id: "thr_preview_short", title: short }]);
         for (const row of threads) {
           if (!row.thread_id.startsWith("thr_preview_")) continue;
           const dirty = row.title === title;
@@ -331,7 +311,7 @@ test("reopening a thread lands at the latest reply when the previous reading anc
     const server = route.connectToServer();
     server.onMessage(data => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, [{ id: thread, title }]);
+      includeChats(frame.result?.threads, [{ id: thread, title }]);
       route.send(JSON.stringify(frame));
     });
     route.onMessage(data => {
@@ -375,7 +355,7 @@ test("a recycled conversation shows the new snapshot even when both chats use th
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, names.map((title, i) => ({ id: `thr_recycled_${i}`, title })));
+      includeChats(frame.result?.threads, names.map((title, i) => ({ id: `thr_recycled_${i}`, title })));
       route.send(JSON.stringify(frame));
     });
     route.onMessage((data) => {
@@ -417,7 +397,7 @@ test("an earlier chat waiting on its history never locks the next chat's history
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, names.map((title, index) => ({ id: `thr_history_${index}`, title })));
+      includeChats(frame.result?.threads, names.map((title, index) => ({ id: `thr_history_${index}`, title })));
       route.send(JSON.stringify(frame));
     });
     route.onMessage((data) => {
@@ -468,7 +448,7 @@ test("scrolling back stops after four pages and a manual retry preserves the rea
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      includeChats(frame.result?.threads, [{ id: thread, title: name }]);
       route.send(JSON.stringify(frame));
     });
     const item = (n: number) => ({
@@ -562,7 +542,7 @@ test("a prompt from an earlier page never pulls a reader to the end of an agent-
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      includeChats(frame.result?.threads, [{ id: thread, title: name }]);
       route.send(JSON.stringify(frame));
     });
     const entry = (n: number) => ({
@@ -608,7 +588,7 @@ test("a late subscription failure and a small upward scroll do not disturb a new
     let abandoned: string | null = null;
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      includeChats(frame.result?.threads, [{ id: thread, title: name }]);
       route.send(JSON.stringify(frame));
     });
     route.onMessage((data) => {
@@ -669,7 +649,7 @@ test("a folded recent page fills the viewport without an initial scroll", async 
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      includeChats(frame.result?.threads, [{ id: thread, title: name }]);
       route.send(JSON.stringify(frame));
     });
     const item = (n: number) => ({

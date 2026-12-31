@@ -34,7 +34,7 @@ import { plainMarkdown } from "../thread/preview";
 import { crumbs, freeName, parentOf, shelfOf, shelvesOf, type Shelf, type ShelfPart } from "./files";
 import { fileItem } from "./items";
 import { latestLine } from "./memory";
-import { NearContext, nearScroll } from "./near";
+import { NearContext, nearScroll } from "../../lib/near";
 import { Empty, Filtered, PaneBar, PaneScroll, Search, Waiting } from "./parts";
 import { PagePreview } from "./PostParts";
 import { talkAbout } from "./talk";
