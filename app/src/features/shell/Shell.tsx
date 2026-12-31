@@ -34,7 +34,9 @@ import { BrowserPages } from "../workbench/browser/BrowserPanel";
 import { ToolsVeil } from "../workbench/DetailsCard";
 import { Workbench } from "../workbench/Workbench";
 import { trackWorkstreamPanel } from "../workstream/actions";
+import { displayOf } from "../workstream/chat/display";
 import { NewWorkstreamHost } from "../workstream/NewWorkstream";
+import { ProjectMore } from "../workstream/ProjectMore";
 import { ProjectViewerHost } from "../workstream/ProjectViewer";
 import { WorkstreamDialogHost } from "../workstream/WorkstreamDialogs";
 import { WorkstreamPill } from "../workstream/WorkstreamPill";
@@ -114,7 +116,7 @@ function Main() {
               <If when={hasThread()} else={
                 <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
               }>
-                <Topbar width={width()} room={room()} />
+                <If when={project()} else={<Topbar width={width()} room={room()} />}>{(thread) => <ProjectMore thread={thread()} />}</If>
               </If>
             </MainTitleBar>
             <If when={project()}>
@@ -131,7 +133,7 @@ function Main() {
                 <If when={hasThread()} else={
                   <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} inset={clearance()} />}</If>
                 }>
-                  <Conversation inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} />
+                  <Conversation display={displayOf(project())} inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} />
                 </If>
                 <ToolsVeil active={hasThread()} width={width()} />
               </View>

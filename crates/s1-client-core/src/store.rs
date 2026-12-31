@@ -529,6 +529,8 @@ mod tests {
                     created_at: 1,
                     updated_at: 1,
                     ordinal: None,
+                    phase: None,
+                    omits_steps: false,
                 }],
                 turns: vec![],
                 has_more: true,
@@ -666,6 +668,8 @@ mod tests {
                 created_at: 1,
                 updated_at: 1,
                 ordinal: None,
+                phase: None,
+                omits_steps: false,
             })
             .collect();
         let mut opened = ClientStore::default();

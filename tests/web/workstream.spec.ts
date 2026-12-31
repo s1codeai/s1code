@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { activeThread, afterFirstRun } from "./checkout";
 import { call } from "./daemon";
 import { pickScenario } from "./scenarios";
@@ -23,7 +23,7 @@ const threadsOf = async (origin: string) => (await call<{ threads: Listed[] }>(o
 
 const tab = (page: Page, name: "feed" | "files" | "chats") => page.getByTestId(`project-tab-${name}`).click();
 
-async function createProject(page: Page, origin: string, name: string, goal = "") {
+async function createProject(page: Page, origin: string, name: string, goal = "", scenario = "project") {
   await page.goto("/");
   await page.getByTestId(/^workspace-prj_/).first().hover();
   await page.getByTestId(/^workspace-new-prj_/).first().click();
@@ -32,7 +32,7 @@ async function createProject(page: Page, origin: string, name: string, goal = ""
   if (goal) {
     await page.getByTestId("new-workstream-goal").locator("textarea").fill(goal);
     await page.getByTestId("new-workstream-model").click();
-    await pickScenario(page, "project", "new-workstream-model");
+    await pickScenario(page, scenario, "new-workstream-model");
   }
   await page.getByTestId("new-workstream-create").click();
   await expect(page.getByTestId("workstream-pill")).toHaveAccessibleName(name);
@@ -40,6 +40,13 @@ async function createProject(page: Page, origin: string, name: string, goal = ""
   const { threadId } = await activeThread(page, origin);
   made.push(threadId);
   return threadId;
+}
+
+const messages = (page: Page) => page.getByTestId(/^said-(?!from|reply|copy|steps|more)/).filter({ visible: true });
+
+async function toolsOf(message: Locator) {
+  const id = (await message.getAttribute("data-testid"))!.slice("said-".length);
+  return message.page().getByTestId(`tools-${id}`).filter({ visible: true });
 }
 
 const inFeed = (page: Page, text: string) => page.getByTestId(/^feed-post-pst_[^-]+$/).filter({ hasText: text });
@@ -292,7 +299,7 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   const chat = (title: string) => sent.getByTestId(/^sent-thr_/).filter({ hasText: title });
   await expect(sent.getByTestId(/^sent-thr_/)).toHaveCount(5);
   await expect(chat("Write the release note")).toBeVisible();
-  const said = page.getByTestId(/^said-(?!from|reply|copy|steps)/);
+  const said = messages(page);
   const opening = said.filter({ hasText: "Four chats are working on it." });
   await expect(opening).toBeVisible();
   await expect(page.getByTestId("worked")).toHaveCount(0);
@@ -300,12 +307,19 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   const result = said.filter({ hasText: "The build folder went from 1.9 GB to 640 MB" });
   await expect(result.getByTestId("said-from")).toHaveAccessibleName(/Tidy the build output/, { timeout: 20000 });
 
+  const tools = await toolsOf(opening);
+  await expect(tools).toHaveCSS("opacity", "0");
   await opening.hover();
-  await opening.getByTestId("said-steps").click();
+  await expect(tools).toHaveCSS("opacity", "1");
+  const toggle = tools.getByTestId("said-steps");
+  const top = async () => (await toggle.boundingBox())!.y;
+  const closed = await top();
+  await toggle.click();
   const steps = page.getByRole("button", { name: "Used an S1 tool" });
   await expect(steps.first()).toBeVisible();
-  await opening.getByTestId("said-steps").click();
-  await expect(opening.getByTestId("said-steps")).toHaveAccessibleName("Show steps");
+  await expect.poll(top).toBeCloseTo(closed, 0);
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName("Show steps");
   await expect(steps).toHaveCount(0);
 
   await chat("Tidy the build output").click();
@@ -315,6 +329,56 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   await expect(page.getByTestId("side-queue-state")).toHaveText("After Compare startup time");
   await page.getByTestId("side-queue-start").click();
   await expect(said.filter({ hasText: "The release note is ready" })).toBeVisible();
+});
+
+test("what a project says between its steps stays among the steps, while it works and after it", async ({ page, baseURL }) => {
+  await createProject(page, baseURL!, "Startup", "Find the slow start", "notes");
+  const note = page.getByTestId("conversation").getByText("The cold one reads the index twice.").filter({ visible: true });
+  const said = messages(page);
+  await expect(page.getByTestId("approval-dock")).toContainText("cargo bench startup");
+  await expect(said).toHaveCount(1);
+  await expect(said).toContainText("I will compare the two ways the app starts.");
+  await expect(page.getByTestId("status").filter({ visible: true })).toHaveCount(0);
+  const opening = await said.elementHandle();
+
+  await page.getByTestId("approval-once").click();
+  await expect(said).toHaveCount(2);
+  const answer = said.filter({ hasText: "The cold start takes 1,120 ms" });
+  await expect(answer).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await expect.poll(() => opening?.evaluate((element) => element.isConnected)).toBe(true);
+
+  const tools = await toolsOf(answer);
+  await answer.hover();
+  await tools.getByTestId("said-steps").click();
+  await expect(note).toBeVisible();
+  await expect(said).toHaveCount(2);
+  await tools.getByTestId("said-steps").click();
+  await expect(note).toHaveCount(0);
+
+  await page.getByTestId("close-workbench").click();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await tools.getByTestId("said-more").click();
+  await page.getByTestId("said-steps").click();
+  await expect(note).toBeVisible();
+});
+
+test("one line says what a project does, and the reply takes its place", async ({ page, baseURL }) => {
+  await createProject(page, baseURL!, "Line", "Wait for me", "steer");
+  const said = messages(page);
+  const status = page.getByTestId("status").filter({ visible: true });
+  await expect(status).toHaveAccessibleName("Thinking");
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  const text = await box(page.getByTestId(/^answer-itm_/).filter({ visible: true }));
+  const line = await box(status);
+  expect(line.y - text.y - text.height).toBeCloseTo(12, 0);
+  expect(line.x).toBeCloseTo(text.x, 0);
+
+  await page.getByTestId("composer-input").locator("textarea").fill("Use the warm path");
+  await page.getByTestId("send").click();
+  await page.getByTestId("queue-send").click();
+  await expect(said.filter({ hasText: "Following the updated request: Use the warm path" })).toBeVisible();
+  await expect(status).toHaveCount(0);
 });
 
 test("what a project watches, its instructions and memory are kept", async ({ page, baseURL }) => {

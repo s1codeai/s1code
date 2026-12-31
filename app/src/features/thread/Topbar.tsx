@@ -4,7 +4,7 @@ import { currentThread } from "../../store/selection";
 import { isLive, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { isNarrow } from "../../ui/layout";
-import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
+import { ContextMenu } from "../../ui/Menu";
 import { TitleLabel } from "../../ui/TitleBar";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { isRenaming, startRename } from "../../shared/rename";
@@ -12,7 +12,6 @@ import { finishThreadRename } from "../sidebar/actions";
 import { ThreadMenu } from "../sidebar/ThreadMenu";
 import { threadFailure } from "../sidebar/view";
 import { threadTitle } from "../../shared/names";
-import { WorkstreamMenu } from "../workstream/WorkstreamMenu";
 import { PullRequestChip } from "./PullRequests";
 import { ThreadTools } from "../workbench/DetailsCard";
 import { IssueChip } from "./Issues";
@@ -46,21 +45,10 @@ function ThreadTitle(props: { thread: ThreadView }) {
   );
 }
 
-function ProjectMore(props: { thread: ThreadView }) {
-  return (
-    <If when={isNarrow()}>
-      <View class="flex-1" />
-      <Menu label={t("thread.more")} align="end" failure={threadFailure(props.thread)} trigger={<MenuIconTrigger icon="more" testID="project-more" />}>
-        <WorkstreamMenu thread={props.thread} renameIn="title" />
-      </Menu>
-    </If>
-  );
-}
-
 export function Topbar(props: { width: number; room: number }) {
   return (
     <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
-      {(thread) => <If when={!thread().workstream} else={<ProjectMore thread={thread()} />}>
+      {(thread) => (
         <>
           <ThreadTitle thread={thread()} />
           <EnvIndicator testID="thread-env" envId={thread().envId} labeled={props.width > 760} tip />
@@ -71,7 +59,7 @@ export function Topbar(props: { width: number; room: number }) {
           <View class="flex-1" />
           <ThreadTools thread={thread()} width={props.width} room={props.room} />
         </>
-      </If>}
+      )}
     </If>
   );
 }

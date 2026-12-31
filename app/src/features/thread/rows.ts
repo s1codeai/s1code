@@ -1,4 +1,4 @@
-import type { ChatOutcomeView, ItemKind, ItemLayout, MoveOriginView, TurnView } from "../../store/types";
+import type { ItemKind, ItemLayout, MoveOriginView, TurnView } from "../../store/types";
 import { compactPaths, relativePath } from "./paths";
 import { shownElsewhere } from "./s1tools";
 import { isCompactCommand } from "../workbench/compact";
@@ -14,14 +14,11 @@ export type Gap = 0 | 2 | 4 | 6 | 8 | 12 | 16 | 24 | 32;
 
 export type TurnFooter = { itemId: string; endedAt: number };
 
-export type SentChat = { itemId: string; threadId: string; envId?: string; outcome?: ChatOutcomeView; latest: boolean };
-
-export type Row = (
+export type PartRow =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "arrival"; key: string; gap: Gap; itemId: string; from: MoveOriginView }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string; setup?: true }
   | { kind: "queued"; key: string; gap: Gap; itemId: string }
-  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; stopped: boolean; open: boolean; itemIds: string[] }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true; names?: ReadonlyMap<string, string> }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
@@ -31,21 +28,27 @@ export type Row = (
   | { kind: "handoff"; key: string; gap: Gap; itemId: string }
   | { kind: "link"; key: string; gap: Gap; itemId: string }
   | { kind: "render"; key: string; gap: Gap; itemId: string }
+  | { kind: "compacting"; key: string; gap: Gap }
+  | { kind: "rule"; key: string; gap: Gap; itemId: string };
+
+export type Row = PartRow
+  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; stopped: boolean; open: boolean; itemIds: string[] }
   | { kind: "renderGap"; key: string; gap: Gap }
   | { kind: "media"; key: string; gap: Gap; itemId: string; itemIds: string[] }
   | { kind: "working"; key: string; gap: Gap; startedAt: number }
-  | { kind: "thinking" | "compacting"; key: string; gap: Gap }
-  | { kind: "rule"; key: string; gap: Gap; itemId: string }
-  | { kind: "time"; key: string; gap: Gap; at: number }
-  | { kind: "said"; key: string; gap: Gap; itemId: string; from: string[]; ended?: { at: number; open: boolean } }
-  | { kind: "sent"; key: string; gap: Gap; chats: SentChat[] }
-  | { kind: "process"; key: string; gap: Gap; turnId: string }
-) & { inset?: true };
+  | { kind: "thinking"; key: string; gap: Gap };
 
-type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-export type RowInit = Without<Row, "gap">;
+export type Speaker = "user" | "agent";
 
-export function queuedRows(queued: ItemLayout[], follows: boolean): Row[] {
+export function speaker(row: Row): Speaker | undefined {
+  if (row.kind === "bubble") return "user";
+  return row.kind === "text" ? "agent" : undefined;
+}
+
+export type Gapless<T> = T extends unknown ? Omit<T, "gap"> : never;
+export type RowSink = { readonly root: string | undefined; add(row: Gapless<PartRow>): void };
+
+export function queuedRows(queued: ItemLayout[], follows: boolean): PartRow[] {
   return queued.map((item, index) => {
     const gap = index === 0 && follows ? 24 : 8;
     if (item.movedFrom) return { kind: "arrival", key: `arrival:${item.itemId}`, itemId: item.itemId, from: item.movedFrom, gap };
@@ -59,6 +62,7 @@ export type RowInput = {
   item: (id: string) => ItemLayout | undefined;
   turns: TurnView[];
   root?: string;
+  setup?: boolean;
   isToggled: (key: string) => boolean;
   delegationActive?: (item: ItemLayout) => boolean;
 };
@@ -164,9 +168,9 @@ export const bubbleKey = (item: ItemLayout) => `bubble:${item.clientMsgId ?? ite
 const exploreKey = (firstId: string) => `explore:${firstId}`;
 const renderKey = (itemId: string) => `render:${itemId}`;
 
-export type Group = { start: number; turnId: string; items: ItemLayout[] };
+type Group = { start: number; turnId: string; items: ItemLayout[] };
 
-export function groupByTurn(input: RowInput, turns: Map<string, TurnView>, prefix?: Group[]): Group[] {
+function groupByTurn(input: RowInput, turns: Map<string, TurnView>, prefix?: Group[]): Group[] {
   const groups = prefix?.slice(0, -1) ?? [];
   let pendingReset: Group | undefined;
   for (let start = prefix?.at(-1)?.start ?? 0; start < input.ids.length; start++) {
@@ -192,7 +196,7 @@ function endsWithFooter(row: Row): boolean {
   return row.kind === "text" && row.footer !== undefined;
 }
 
-export function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap {
+export function rowGap(previous: Row | undefined, row: Gapless<Row>, newTurn: boolean): Gap {
   const { kind } = row;
   if (!previous || kind === "renderGap") return 0;
   if (previous.kind === "bubble") return newTurn ? 8 : 0;
@@ -214,33 +218,29 @@ export function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean
   return 2;
 }
 
-export class Builder {
+class Builder implements RowSink {
   rows: Row[] = [];
-  inset = false;
   private firstInTurn = 0;
   readonly root: string | undefined;
-  private readonly gapOf: typeof rowGap;
 
-  constructor(root?: string, gapOf = rowGap) {
+  constructor(root?: string) {
     this.root = root;
-    this.gapOf = gapOf;
   }
 
   startTurn() {
     this.firstInTurn = this.rows.length;
   }
 
-  add(row: RowInit) {
-    const gap = this.gapOf(this.rows.at(-1), row, this.rows.length === this.firstInTurn);
-    this.rows.push(this.inset ? { ...row, gap, inset: true } : { ...row, gap });
+  add(row: Gapless<Row>) {
+    this.rows.push({ ...row, gap: rowGap(this.rows.at(-1), row, this.rows.length === this.firstInTurn) });
   }
 }
 
-function addDelegation(builder: Builder, value: ItemLayout) {
+function addDelegation(builder: RowSink, value: ItemLayout) {
   builder.add({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
 }
 
-export function addLandmark(builder: Builder, item: ItemLayout) {
+export function addLandmark(builder: RowSink, item: ItemLayout) {
   const { itemId } = item;
   if (item.movedFrom) builder.add({ kind: "arrival", key: `arrival:${itemId}`, itemId, from: item.movedFrom });
   else if (item.kind === "userMsg") builder.add({ kind: "bubble", key: bubbleKey(item), itemId });
@@ -248,7 +248,7 @@ export function addLandmark(builder: Builder, item: ItemLayout) {
   else builder.add({ kind: "step", key: `step:${itemId}`, itemId, nested: false });
 }
 
-export function addCompaction(builder: Builder, item: ItemLayout, key?: string) {
+export function addCompaction(builder: RowSink, item: ItemLayout, key?: string) {
   const { itemId } = item;
   if (item.status === "completed") builder.add({ kind: "rule", key: key ?? `rule:${itemId}`, itemId });
   else builder.add({ kind: "step", key: key ?? itemKey(itemId), itemId, nested: false });
@@ -263,7 +263,7 @@ export function traceNames(items: ItemLayout[], root?: string) {
   return compactPaths(paths.filter(Boolean).map(path => relativePath(path, root)));
 }
 
-function addSteps(builder: Builder, items: ItemLayout[], nested: boolean) {
+function addSteps(builder: RowSink, items: ItemLayout[], nested: boolean) {
   const names = traceNames(items, builder.root);
   for (const entry of items) {
     builder.add({ kind: "step", key: itemKey(entry.itemId), itemId: entry.itemId, nested, names });
@@ -271,7 +271,7 @@ function addSteps(builder: Builder, items: ItemLayout[], nested: boolean) {
 }
 
 export function processRows(
-  builder: Builder,
+  builder: RowSink,
   items: ItemLayout[],
   isToggled: (key: string) => boolean,
   mode: "grouped" | "flat" | "delegations",
@@ -397,10 +397,6 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
     case "thinking":
     case "compacting":
     case "rule":
-    case "time":
-    case "said":
-    case "sent":
-    case "process":
       return false;
   }
 }
@@ -541,20 +537,41 @@ function appendRows(builder: Builder, rows: Row[]) {
   }
 }
 
-export function createRowProjector() {
-  let previous: { input: RowInput; groups: Group[]; byFirst: Map<string, TurnRows> } | undefined;
-  return (input: RowInput): Row[] => {
-    const builder = new Builder(input.root);
-    const turns = new Map(input.turns.map(turn => [turn.turnId, turn]));
+type Bubble = Extract<PartRow, { kind: "bubble" }>;
+const isBubble = (row: { kind: string }): row is Bubble => row.kind === "bubble";
+
+export function placeSetup<R extends { kind: string }>(rows: (R | PartRow)[]): (R | PartRow)[] {
+  const index = rows.findIndex(isBubble);
+  const bubble = rows[index];
+  if (bubble && isBubble(bubble)) rows[index] = { ...bubble, setup: true };
+  else rows.push({ kind: "worktreeSetup", key: "worktree-setup", gap: 0 });
+  return rows;
+}
+
+export function createGrouping() {
+  let previous: { input: RowInput; groups: Group[] } | undefined;
+  return (input: RowInput, turns: Map<string, TurnView>): Group[] => {
     const before = previous?.input;
     const append = before && input.appendedTo === before.ids && before.item === input.item && before.turns === input.turns;
     const groups = groupByTurn(input, turns, append ? previous?.groups : undefined);
+    previous = { input, groups };
+    return groups;
+  };
+}
+
+export function createRowProjector() {
+  const grouping = createGrouping();
+  let previous: { root?: string; byFirst: Map<string, TurnRows> } | undefined;
+  return (input: RowInput): Row[] => {
+    const builder = new Builder(input.root);
+    const turns = new Map(input.turns.map(turn => [turn.turnId, turn]));
+    const groups = grouping(input, turns);
     const byFirst = new Map<string, TurnRows>();
     for (const group of groups) {
       const key = group.items[0]?.itemId;
       if (key === undefined) continue;
       const turn = turns.get(group.turnId);
-      const held = before?.root === input.root ? previous?.byFirst.get(key) : undefined;
+      const held = previous?.root === input.root ? previous?.byFirst.get(key) : undefined;
       if (held && canReuse(held, group, turn, input)) {
         appendRows(builder, held.rows);
         byFirst.set(key, held);
@@ -565,8 +582,8 @@ export function createRowProjector() {
       addTurn(builder, group, turn, input);
       if (!group.items.some(isDelegation)) byFirst.set(key, { group, turn, rows: builder.rows.slice(start) });
     }
-    previous = { input, groups, byFirst };
-    return builder.rows;
+    previous = { root: input.root, byFirst };
+    return input.setup ? placeSetup(builder.rows) : builder.rows;
   };
 }
 

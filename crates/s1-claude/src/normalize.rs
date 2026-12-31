@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
+use s1_protocol::message::MessagePhase;
 use s1_provider::DriverEvent;
 use s1_provider::json::str_of;
 use s1_provider::{HeadTail, OutputPace};
@@ -318,6 +319,19 @@ impl Turn {
         index
     }
 
+    fn answer_phases(&self) -> Vec<DriverEvent> {
+        let Some(message) = &self.stream_message else {
+            return Vec::new();
+        };
+        let texts = self.stream_counters.get(&(message.clone(), false));
+        (0..texts.copied().unwrap_or_default())
+            .map(|index| DriverEvent::Phase {
+                key: format!("{message}:text:{index}"),
+                phase: MessagePhase::Answer,
+            })
+            .collect()
+    }
+
     pub fn on_stream_event(&mut self, frame: &Value, out: &mut Vec<DriverEvent>) {
         if !self.accepts(frame) {
             return;
@@ -348,6 +362,9 @@ impl Turn {
                         .finish(self.model.clone(), tokens)
                         .map(DriverEvent::Generated),
                 );
+                if event.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("end_turn") {
+                    out.extend(self.answer_phases());
+                }
             }
             Some("content_block_start") => {
                 let (Some(index), Some(message), Some(block)) = (
@@ -1413,6 +1430,36 @@ mod tests {
             compactions(&mut f),
             [running, row(ItemStatus::Cancelled, ItemBody::compaction())]
         );
+    }
+
+    #[test]
+    fn only_a_message_that_ends_the_turn_is_an_answer() {
+        let mut f = Fixture::new();
+        let mut phases = |message: &str, stop: &str| {
+            f.feed(stream(
+                json!({"type": "message_start", "message": {"id": message}}),
+            ));
+            for index in 0..2 {
+                f.feed(stream(json!({"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": "Done."}})));
+                f.feed(stream(
+                    json!({"type": "content_block_stop", "index": index}),
+                ));
+            }
+            f.feed(stream(
+                json!({"type": "message_delta", "delta": {"stop_reason": stop}}),
+            ));
+            let events = f.take();
+            events
+                .into_iter()
+                .filter(|event| matches!(event, DriverEvent::Phase { .. }))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(phases("note", "tool_use"), []);
+        let answer = |index| DriverEvent::Phase {
+            key: format!("last:text:{index}"),
+            phase: MessagePhase::Answer,
+        };
+        assert_eq!(phases("last", "end_turn"), [answer(0), answer(1)]);
     }
 
     #[test]

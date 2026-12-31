@@ -440,7 +440,7 @@ pub(crate) fn history_for(
     let p = params.read;
     store
         .read_timeline(|reader| {
-            let (items, has_more) = if params.lead_messages && reader.is_lead(&p.thread_id)? {
+            let (items, has_more) = if params.lead_outline && reader.is_lead(&p.thread_id)? {
                 reader.lead_history(&p.thread_id, &p.before_item)?
             } else {
                 reader.history_page(
@@ -1664,7 +1664,7 @@ mod admission_tests {
                 },
                 compact_commands,
                 coalesce_events: compact_commands,
-                lead_messages: false,
+                lead_outline: false,
             };
             let (reply, follow) = open_thread(&engine, params).unwrap();
             let mut state = s1_client_core::ThreadState::new(id.clone());

@@ -144,8 +144,9 @@ test("opening estimates allow for long replies without inflating short chat tail
     { kind: "worked", key: "work", gap: 12, turnId: "turn", durationMs: 1, stopped: false, open: false, itemIds: [] },
     { kind: "text", itemId: "reply", key: "reply", gap: 12 },
   ] satisfies [Row, Row, Row];
-  const long = () => "x".repeat(2400);
+  const reply = (text: string) => (row: Row) => (row.kind === "text" ? text : undefined);
+  const long = reply("x".repeat(2400));
   expect(openingRowSize(turn, long)).toBe(240);
-  expect(openingRowSize(turn, () => "Done")).toBe(80);
+  expect(openingRowSize(turn, reply("Done"))).toBe(80);
   expect(openingRowSize([...turn, ...Array.from({ length: 50 }, () => turn[0])], long)).toBe(80);
 });

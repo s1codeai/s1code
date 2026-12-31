@@ -1054,7 +1054,7 @@ fn subscription(
         },
         compact_commands: true,
         coalesce_events: true,
-        lead_messages: true,
+        lead_outline: true,
     }
 }
 

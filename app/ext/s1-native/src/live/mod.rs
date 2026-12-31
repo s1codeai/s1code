@@ -255,7 +255,7 @@ pub async fn load_older(env_id: &str, thread_id: String) -> ActionResult {
         },
         compact_commands: true,
         coalesce_events: false,
-        lead_messages: true,
+        lead_outline: true,
     };
     match session.request::<Timeline<ThreadHistory>>(&params).await {
         Ok(page) => {

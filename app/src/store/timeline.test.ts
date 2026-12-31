@@ -4,7 +4,7 @@ import { changesLayout, itemIndex, timelineItems } from "./timeline";
 import type { ItemKind, ItemLayout, ItemView, TimelineUpdate, TurnView } from "./types";
 
 function row(itemId: string, kind: ItemKind): ItemLayout {
-  return { itemId, turnId: "turn", kind, status: "completed", text: "", images: [], attachments: [], createdAt: 0, target: "", path: "", tool: "", webSearch: false, wake: false, wokenBy: [] };
+  return { itemId, turnId: "turn", kind, status: "completed", text: "", images: [], attachments: [], createdAt: 0, target: "", path: "", tool: "", webSearch: false, wake: false, wokenBy: [], substantial: false, omitsSteps: false };
 }
 
 test("presentation updates leave the timeline intact while structural changes invalidate it", () => {
@@ -14,6 +14,9 @@ test("presentation updates leave the timeline intact while structural changes in
   const edit = row("edit", "editDiff");
   const tool = row("tool", "generic");
   expect(changesLayout(reply, { ...reply, text: "Longer reply" })).toBe(false);
+  expect(changesLayout(reply, { ...reply, phase: "commentary" })).toBe(true);
+  expect(changesLayout(reply, { ...reply, substantial: true })).toBe(true);
+  expect(changesLayout(reply, { ...reply, omitsSteps: true })).toBe(true);
   expect(changesLayout(command, { ...command, target: "cargo test" })).toBe(false);
   expect(changesLayout(read, { ...read, viewedImage: "screenshot.png" })).toBe(true);
   expect(changesLayout(edit, { ...edit, newPath: "dir/after.ts" })).toBe(true);

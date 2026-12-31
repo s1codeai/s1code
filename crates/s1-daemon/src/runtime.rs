@@ -20,6 +20,7 @@ use s1_protocol::item::{
     ActionCode, ContextResetReason, DelegatedFrom, DelegationStatus, Item, ItemBody, ItemStatus,
     PlanEntry, Question, SecretStatus, SystemCode,
 };
+use s1_protocol::message::{MessagePhase, substantial};
 use s1_protocol::model::{
     Actor, AgentKind, CreationSource, PendingPermission, ThreadStatus, ThreadSummary, Timestamp,
     now_ms,
@@ -390,10 +391,11 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         turn: None,
         background_note: None,
         workstream_note: None,
-        may_stay_quiet: false,
+        may_stay_quiet: None,
         provider_work: None,
         stream: None,
         ended_text: HashMap::new(),
+        next_phase: None,
         pending_delta: String::new(),
         flush_at: None,
         dirty_tools: HashSet::new(),
@@ -496,6 +498,7 @@ struct Stream {
     channel: DeltaChannel,
     key: Option<String>,
     started: Instant,
+    phase_told: bool,
 }
 
 struct Pending {
@@ -514,10 +517,11 @@ struct Runtime {
     turn: Option<TurnId>,
     background_note: Option<BackgroundNote>,
     workstream_note: Option<u64>,
-    may_stay_quiet: bool,
+    may_stay_quiet: Option<Timestamp>,
     provider_work: Option<crate::agent::maintenance::Work>,
     stream: Option<Stream>,
     ended_text: HashMap<String, Item>,
+    next_phase: Option<(String, MessagePhase)>,
     pending_delta: String,
     flush_at: Option<Instant>,
     dirty_tools: HashSet<String>,
@@ -937,6 +941,8 @@ fn plan_item(
         created_at: at,
         updated_at: at,
         ordinal: None,
+        phase: None,
+        omits_steps: false,
     }
 }
 

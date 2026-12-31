@@ -68,7 +68,7 @@ pub(crate) fn read_thread(
                         SNAPSHOT_ITEMS
                     };
                     let (snapshot_seq, items, has_more) =
-                        if params.lead_messages && reader.is_lead(id)? {
+                        if params.lead_outline && reader.is_lead(id)? {
                             reader.lead_snapshot(id)?
                         } else {
                             reader.snapshot_page(id, limit, compact)?
@@ -401,7 +401,7 @@ mod tests {
             },
             compact_commands: true,
             coalesce_events: true,
-            lead_messages: true,
+            lead_outline: true,
         };
         let store = Arc::new(Store::open_in_memory().unwrap());
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
@@ -480,7 +480,7 @@ mod tests {
             },
             compact_commands: true,
             coalesce_events: true,
-            lead_messages: true,
+            lead_outline: true,
         };
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
         let forwarding = tokio::spawn(forward_thread(

@@ -78,7 +78,7 @@ fn current(engine: &Engine, thread: &ThreadId, after_seq: Option<u64>) -> Result
             },
             compact_commands: true,
             coalesce_events: false,
-            lead_messages: false,
+            lead_outline: false,
         },
     )
     .map_err(page_failure)?;
@@ -112,7 +112,7 @@ fn page(engine: &Engine, request: ThreadRead) -> Result<ThreadPage, Failure> {
                     },
                     compact_commands: true,
                     coalesce_events: false,
-                    lead_messages: false,
+                    lead_outline: false,
                 },
             )
             .map_err(page_failure)?,

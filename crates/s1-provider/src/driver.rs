@@ -5,6 +5,7 @@ use s1_protocol::context::ContextReport;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::ids::ItemId;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
+use s1_protocol::message::MessagePhase;
 use s1_protocol::model::{GitStatus, ModelInfo, UsageLimits};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
@@ -169,6 +170,10 @@ pub enum DriverEvent {
         key: String,
         channel: DeltaChannel,
         text: Option<String>,
+    },
+    Phase {
+        key: String,
+        phase: MessagePhase,
     },
     Tool {
         key: String,

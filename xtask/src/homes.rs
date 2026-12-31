@@ -1956,6 +1956,15 @@ const HOMES: &[Home] = &[
         ],
         fix: "a finished chat is `done` everywhere; only the wire names and past migrations keep the old word",
     },
+    Home {
+        name: "project-in-chat",
+        pattern: r#"from\s+["'](?:\.\./)+(?:features/)?workstream/|\.workstream\b(?!["'`])"#,
+        scan: &["app/src/features/thread"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "the ordinary chat does not know projects: take a parameter, or ask `ChatHostContext` from app/src/features/thread/host.ts",
+    },
 ];
 
 static TEST_MODULE: LazyLock<Regex> = LazyLock::new(|| {
@@ -2175,6 +2184,16 @@ mod tests {
                 "compact-command",
                 "text.trim().toLowerCase() === \"/compact\"",
                 "{ name: \"compact\", token: \"/compact\" }",
+            ),
+            (
+                "project-in-chat",
+                "import { waitsFor } from \"../workstream/chatLine\";",
+                "import { waitsFor } from \"./host\";",
+            ),
+            (
+                "project-in-chat",
+                "const leads = () => !!scope.thread()?.workstream;",
+                "workstream: () => t(\"move.workstream\"),",
             ),
             (
                 "terminal-stream",

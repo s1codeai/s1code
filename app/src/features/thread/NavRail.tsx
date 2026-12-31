@@ -12,19 +12,19 @@ import { titleBarHeight } from "../../ui/TitleBar";
 import { HoverCardTip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { plainMarkdown } from "./preview";
-import type { Row } from "./rows";
+import type { ShellRow } from "./display";
+import type { Speaker } from "./rows";
 
 export type Anchor = { index: number; itemId: string; replyId: string | null };
 
-export function anchorsOf(rows: Row[], previous?: Anchor[]): Anchor[] {
+export function anchorsOf<R extends ShellRow>(rows: R[], speakerOf: (row: R) => Speaker | undefined, previous?: Anchor[]): Anchor[] {
   const anchors: Anchor[] = [];
   rows.forEach((row, index) => {
+    const speaker = speakerOf(row);
+    if (!speaker || !row.itemId) return;
     const last = anchors.at(-1);
-    if (row.kind === "bubble") {
-      anchors.push({ index, itemId: row.itemId, replyId: null });
-    } else if ((row.kind === "text" || row.kind === "said") && last) {
-      last.replyId = row.itemId;
-    }
+    if (speaker === "user") anchors.push({ index, itemId: row.itemId, replyId: null });
+    else if (last) last.replyId = row.itemId;
   });
   if (!previous) return anchors;
   let unchanged = previous.length === anchors.length;
