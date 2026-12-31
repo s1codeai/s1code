@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use s1_protocol::ids::{RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ItemBody, ItemStatus, Question};
-use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::model::{Actor, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::task::CompletionDelivery;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -526,7 +526,7 @@ pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<
             decoded.insert(id, values);
         }
         cx.engine
-            .answer_question(&thread.thread_id, request_id, decoded)
+            .answer_question(&thread.thread_id, request_id, decoded, Actor::Agent)
             .await
             .map_err(|err| ToolError::refused(err.to_string()))?;
         return Ok(PendingResult::Responded {

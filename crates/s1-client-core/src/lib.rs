@@ -1,4 +1,5 @@
 pub mod acp_registry;
+pub mod ask;
 pub mod attachment;
 pub mod background;
 pub mod branch_picker;

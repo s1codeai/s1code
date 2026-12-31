@@ -247,6 +247,90 @@ export function FoldRow(props: { open: boolean; arriving?: boolean; animate?: ()
   );
 }
 
+const lineIn: MotionSpec = { duration: 150, delay: 90, easing: "easeOut", keyframes: { opacity: [0, 1] } };
+
+function FoldedLine(props: { play: boolean; children: JSX.Element }) {
+  const motion = createMotion({ enter: untracked(() => props.play && motionEnabled()) ? lineIn : undefined });
+  return <View class="w-full" style={motion.style}>{props.children}</View>;
+}
+
+const foldEase = (at: number) => 1 - (1 - at) ** 4;
+
+function easedHeight(change: () => unknown, before: () => number | undefined, target: () => number | undefined, start?: number) {
+  const height = signal(start);
+  const step = pending();
+  const run = (from: number) => {
+    let since: number | undefined;
+    const next = () => {
+      const to = target();
+      if (to !== undefined) since ??= Date.now();
+      const at = since === undefined ? 0 : (Date.now() - since) / foldMs;
+      if (at >= 1) return height.set(undefined);
+      height.set(to === undefined ? from : from + (to - from) * foldEase(at));
+      step.frame(next);
+    };
+    height.set(from);
+    step.frame(next);
+  };
+  if (start !== undefined) run(start);
+  changes(change, () => {
+    const from = untracked(height) ?? before();
+    if (moving() && from !== undefined) return run(from);
+    step.cancel();
+    height.set(undefined);
+  });
+  return () => height();
+}
+
+export function FoldInto(props: {
+  folded: boolean;
+  shape?: unknown;
+  arrivesFrom?: number;
+  room: string;
+  frame?: string;
+  line?: JSX.Element;
+  children: JSX.Element;
+}) {
+  const start = untracked(() => (moving() && !props.folded ? props.arrivesFrom : undefined));
+  const here = signal(start === undefined);
+  const arrive = pending();
+  if (start !== undefined) arrive.frame(() => here.set(true));
+  const { mounted, visible } = revealState(() => !props.folded && here(), moving, foldMs, undefined, start !== undefined);
+  const size: { card?: number; line?: number } = {};
+  let folded = untracked(() => props.folded);
+  const height = easedHeight(
+    () => `${props.folded}\n${props.shape}`,
+    () => (folded ? size.line : size.card),
+    () => {
+      folded = untracked(() => props.folded);
+      return folded ? size.line : size.card;
+    },
+    start,
+  );
+  const fading = (ms: number): ViewStyle => ({
+    opacity: visible() ? 1 : 0,
+    transitionProperty: "opacity",
+    transitionDuration: motionEnabled() ? ms : 0,
+    transitionTimingFunction: "ease-out",
+  });
+  return (
+    <View class="relative w-full" classList={{ "overflow-hidden": height() !== undefined }} style={{ height: height() }}>
+      <If when={mounted()}>
+        <If when={props.frame}>{(frame) => <View class={`pointer-events-none absolute inset-0 ${props.room} ${frame()}`} style={fading(foldMs)} />}</If>
+        <View class={`shrink-0 ${props.room}`} classList={{ "absolute inset-x-0 top-0 pointer-events-none": props.folded }} style={fading(fadeMs[visible() ? "in" : "out"])}
+          disabled={props.folded} accessibilityElementsHidden={props.folded} onLayout={({ bounds }) => { size.card = bounds.size.height; }}>
+          {props.children}
+        </View>
+      </If>
+      <If when={props.folded}>
+        <View class="w-full shrink-0" onLayout={({ bounds }) => { size.line = bounds.size.height; }}>
+          <FoldedLine play={mounted()}>{props.line}</FoldedLine>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 type TickPhase = "arriving" | "rest" | "leaving";
 type TickEntry<T> = { id: number; value: T; back: boolean; fresh: boolean; leaving: boolean };
 

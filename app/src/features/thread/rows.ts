@@ -86,6 +86,7 @@ const isStep: Record<ItemKind, boolean> = {
   linkRequest: false,
   htmlRender: false,
   sentMessage: false,
+  ask: true,
 };
 
 export function isDelegation(item: ItemLayout | undefined): boolean {
@@ -111,6 +112,7 @@ const isTrace: Record<ItemKind, boolean> = {
   linkRequest: false,
   htmlRender: false,
   sentMessage: false,
+  ask: false,
 };
 
 export function compaction(item: ItemLayout | undefined): boolean {

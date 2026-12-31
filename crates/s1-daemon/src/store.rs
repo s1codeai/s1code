@@ -46,6 +46,7 @@ mod threads;
 mod transfers;
 mod turns;
 pub(crate) mod uploads;
+mod workstream_asks;
 mod workstream_feed;
 mod workstream_folder;
 mod workstream_lessons;
@@ -416,6 +417,20 @@ fn append_positioned(
         .transpose()?;
     bump_thread(tx, thread, seq, at)?;
     Ok((seq, ordinal))
+}
+
+fn append_item(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &ThreadId,
+    item: Item,
+    at: Timestamp,
+) -> StoreResult<(u64, ThreadEvent)> {
+    let mut event = ThreadEvent::for_item(item);
+    let (seq, ordinal) = append_positioned(tx, thread, &event, event.item(), at)?;
+    if let Some(item) = event.item_mut() {
+        item.ordinal = ordinal;
+    }
+    Ok((seq, event))
 }
 
 pub(super) fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u64> {
@@ -1333,6 +1348,7 @@ mod tests {
                 questions: Vec::new(),
                 answers: None,
                 by_message: false,
+                answered_by_agent: false,
             },
             3,
         );
@@ -1641,6 +1657,7 @@ mod tests {
                     questions: Vec::new(),
                     answers: None,
                     by_message: true,
+                    answered_by_agent: false,
                 },
                 2,
             )

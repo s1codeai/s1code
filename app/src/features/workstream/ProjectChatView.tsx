@@ -25,9 +25,10 @@ import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { ThreadResults } from "../thread/ThreadResults";
 import { LinkRow, pullRequestLook } from "../workbench/LinkRow";
 import { pullRequestFocus } from "../workbench/pullRequestStatus";
+import { asksFrom } from "./asks";
 import type { ProjectItemRecord } from "./items";
 import { PaneInset } from "./parts";
-import { talkAboutChat } from "./talk";
+import { talkAboutChat, toAskOf } from "./talk";
 import { showProjectPull } from "./viewer";
 
 const pullState = (pr: PullRequestView) =>
@@ -81,6 +82,9 @@ export function ProjectChatView(props: { project: ThreadView; chat: ThreadView; 
             <View class={`w-full shrink-0 self-center gap-1 pb-3 ${composerGutter}`} style={{ maxWidth: chatColumn() }}>
               <ChatPullRequests project={props.project} chat={props.chat} />
               <View class="flex-row items-center gap-2 pt-1">
+                <If when={asksFrom(props.project, props.chat)}>
+                  <Button variant="solid" icon="reply" label={t("tools.answer")} testID="project-chat-answer" onPress={() => toAskOf(props.project, props.chat)} />
+                </If>
                 <Button variant="outline" icon="chat" label={t("talk.short")} testID="project-chat-talk" onPress={() => talkAboutChat(props.project, props.chat, ...(props.about ? [props.about] : []))} />
                 <View class="flex-1" />
                 <ThreadPicker panel={picker} />

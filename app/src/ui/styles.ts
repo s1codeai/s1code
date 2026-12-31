@@ -35,9 +35,14 @@ export const hintSurface = `${floating} text-pretty shadow-md`;
 export const roundTrigger = `size-7 items-center justify-center ${corner.round} hover:opacity-90 ${pressScale}`;
 export const stopDot = "size-[3px] rounded-full bg-fg-4";
 export const dockFrame = `w-full ${corner.dock} ${floating} shadow-sm`;
+export const askRoom = "w-full max-w-[500px] p-px";
+export const askFrame = `${corner.dock} border border-line-2 bg-raised`;
+export const askInset = { head: "px-[13px] pt-[11px]", list: "px-[5px] pb-[5px] pt-1", body: "px-[13px] py-1", foot: "flex-row items-center gap-1.5 p-[7px]", note: "px-[13px] pb-[11px]" };
+export const replyInset = { line: "pl-[7px] pr-1", stacked: "pl-3.5 pr-[11px]" };
 export const dockInset = { head: "w-full flex-row items-center px-[5px] pt-[5px]", list: "px-[5px] pb-2.5", text: "pl-[30px] pr-1.5" };
 export const composerFrame = {
   line: `w-full relative flex-row items-center overflow-hidden ${corner.composer} ${raised} p-[7px]`,
+  replying: `w-full relative flex-row flex-wrap items-center overflow-hidden ${corner.composer} ${raised} p-[7px]`,
   stacked: `w-full relative flex-col overflow-hidden ${corner.composer} ${raised} py-[7px]`,
 };
 export const contextFill = "hover:bg-surface-2 aria-expanded:bg-surface-2";

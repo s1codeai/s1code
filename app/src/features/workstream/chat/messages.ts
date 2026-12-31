@@ -20,6 +20,7 @@ const isWork: Record<ItemKind, boolean> = {
   linkRequest: false,
   htmlRender: false,
   sentMessage: false,
+  ask: false,
 };
 
 export type Place = "message" | "process" | "undecided";
@@ -27,6 +28,8 @@ export type Place = "message" | "process" | "undecided";
 export const asks = (item: ItemLayout) => item.kind === "userMsg" && !item.wake && !item.movedFrom;
 
 export const works = (item: ItemLayout) => isWork[item.kind] && !compaction(item);
+
+const requests = (item: ItemLayout) => item.kind === "question" || item.kind === "secretRequest" || (item.kind === "ask" && !item.childThreadId);
 
 export function placeMessages(items: ItemLayout[], turn: TurnView | undefined): Map<string, Place> {
   const places = new Map<string, Place>();
@@ -42,6 +45,11 @@ export function placeMessages(items: ItemLayout[], turn: TurnView | undefined): 
     worked = true;
     close("process");
   };
+  const introduce = () => {
+    if (!last) return;
+    open = open.filter((id) => id !== last);
+    places.set(last, "message");
+  };
   const hear = (answered: boolean) => {
     close("message");
     asked = answered;
@@ -49,6 +57,7 @@ export function placeMessages(items: ItemLayout[], turn: TurnView | undefined): 
     last = undefined;
   };
   for (const item of items) {
+    if (requests(item)) introduce();
     if (asks(item)) hear(true);
     else if (item.kind === "question") hear(item.status === "completed");
     else if (works(item)) work();

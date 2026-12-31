@@ -4,6 +4,7 @@ import { NoticeSlot } from "../../ui/Notice";
 import type { NoticeChip } from "../../ui/NoticeChips";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { tn } from "../../i18n/format";
 import { released, task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
@@ -11,6 +12,7 @@ import { HandoffBanner } from "../thread/Handoff";
 import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isRelayed, isScratchThread, projectOf, stopsAlone, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
+import { asksInChat, composerRests, createAskReply, createAskTrail, dropSettledSecrets, waitingAsks } from "../workstream/asks";
 import { createProjectAsks, type Asked } from "./projectAsks";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
 import { createQuestionFlow } from "./questionFlow";
@@ -44,20 +46,22 @@ const TYPING_MS = 1_500;
 type Scope = ReturnType<typeof ThreadScopeContext>;
 
 function createRequests(scope: Scope, approveHere: boolean) {
-  const project = createProjectAsks(() => (scope === mainScope && scope.thread()?.workstream ? scope.thread() : undefined));
-  const approvals = computed(() => approvalsFor(scope.threadId(), scope.envId()).slice(0, 1));
+  const inChat = () => asksInChat(scope.thread());
+  const project = createProjectAsks(() => (scope === mainScope && scope.thread()?.workstream && !inChat() ? scope.thread() : undefined));
+  const approvals = computed(() => (inChat() ? [] : approvalsFor(scope.threadId(), scope.envId()).slice(0, 1)));
   const mainApproval = () => approveHere ? approvals()[0] : undefined;
   const sideApproval = () => approveHere ? undefined : approvals()[0];
   const own = computed(() => {
-    if (approvals().length > 0) return undefined;
+    if (inChat() || approvals().length > 0) return undefined;
     const pending = pendingQuestion(scope.itemIdsOfKind("question").map(scope.layout));
     return pending && scope.item(pending.itemId);
   });
-  const secret = computed(() => (approvals().length === 0 && !own() ? pendingSecret(scope.itemIdsOfKind("secretRequest").map(scope.item)) : undefined));
+  const secret = computed(() => (!inChat() && approvals().length === 0 && !own() ? pendingSecret(scope.itemIdsOfKind("secretRequest").map(scope.item)) : undefined));
   const calm = released(() => approvals().length > 0, REQUEST_SWAP_DELAY_MS);
   const ask = computed(() => (!calm() || own() || secret() ? undefined : project.current()));
   const question = computed((): Asked | undefined => own() ?? ask()?.item);
-  const freshAvailable = computed(() => scope.itemIds().length > 0 && approvals().length === 0 && own() === undefined && secret() === undefined);
+  const heldUp = () => inChat() && waitingAsks(scope).some((item) => item.blocks);
+  const freshAvailable = computed(() => scope.itemIds().length > 0 && approvals().length === 0 && own() === undefined && secret() === undefined && !heldUp());
   const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId ?? secret()?.itemId);
   const readyId = signal<string>();
   const activation = pending();
@@ -297,6 +301,11 @@ export function Composer(props: { floating?: boolean }) {
   };
   const hasImages = () => draftAttachments(threadDraftKey(draftTarget())).length > 0;
   const sendable = (text: string) => text.trim().length > 0 || hasImages();
+  const reply = createAskReply(scope, () => !sendable(draft()));
+  const trail = createAskTrail(scope);
+  dropSettledSecrets(scope);
+  const focused = signal(false);
+  if (scope === mainScope) watch(() => focused() && !sendable(draft()), (rests) => composerRests.set(rests));
   const deliver = task(async (text: string, followUp?: FollowUp) => {
     const threadId = scope.threadId();
     const target = draftTarget();
@@ -348,7 +357,7 @@ export function Composer(props: { floating?: boolean }) {
   const status = placeStatus(() => scope.thread()?.envId, identity);
   const placed = () => (scope === mainScope && !plain()) || (status() !== undefined && !status()?.update);
   const docked = () => requests.mainApproval() !== undefined || requests.open() || requests.secret() !== undefined;
-  const waiting = waitingChip(scope.thread, docked);
+  const waiting = waitingChip(scope.thread, docked, () => asksInChat(scope.thread()));
   const background = scope === mainScope ? createBackgroundWork(waiting.threadId, () => !scope.thread()?.workstream) : undefined;
   const questionChip = (): NoticeChip | undefined => {
     const base = { id: "question", testID: id("question-chip") };
@@ -359,13 +368,25 @@ export function Composer(props: { floating?: boolean }) {
   const sideApprovalChip = (): NoticeChip | undefined => requests.sideApproval()
     ? { id: "approval", state: "reply", label: t("crew.showApprovals"), testID: "side-review-in-main", onPress: hideWorkbench }
     : undefined;
+  const askChip = (): NoticeChip | undefined => trail.count() > 0
+    ? { id: "asks", state: "reply", label: tn("workstream.ask.waiting", trail.count()), short: String(trail.count()), testID: id("asks-chip"), onPress: trail.next }
+    : undefined;
   const chips = computed((): NoticeChip[] => {
     const main = scope === mainScope;
-    const asks = docked() ? [] : [questionChip(), sideApprovalChip(), main && !requests.question() ? waiting.chip() : undefined, main ? userActionChip() : undefined];
+    const asks = docked() ? [] : [askChip(), questionChip(), sideApprovalChip(), main && !requests.question() ? waiting.chip() : undefined, main ? userActionChip() : undefined];
     const online = [...asks, worktree(), docked() ? undefined : drift(), draftsChip(id("drafts-notice"))];
     return [background?.chip(), ...(isInterrupted(scope.envId() ?? "") ? [] : online)].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
+  const ways = {
+    dock: { placeholder: () => requests.flow.placeholder(), disabled: requests.questionLocked, send: () => requests.flow.advance() },
+    reply: { placeholder: () => t("question.answer"), disabled: () => !draft().trim() || reply.locked(), send: (text: string) => reply.send(text) },
+    message: { placeholder, disabled: () => !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable(), send },
+  };
+  const composing = () => {
+    if (answering()) return ways.dock;
+    return reply.ask() ? ways.reply : ways.message;
+  };
   return (
     <View testID={id("composer")} class="w-full self-center">
       <HandoffBanner />
@@ -405,19 +426,21 @@ export function Composer(props: { floating?: boolean }) {
           plusID={id("plus-menu")}
           sendID={id("send")}
           stopID={id("stop")}
-          attachments={attachments() && !answering()}
+          attachments={attachments() && !answering() && !reply.ask()}
           attachKey={answering() ? null : threadDraftKey(draftTarget())}
+          reply={reply.ask() ? { testID: id("reply-bar"), label: t("workstream.ask.replying", { question: reply.question() }), onRemove: reply.remove } : undefined}
+          onFocusChange={(next) => focused.set(next)}
           draft={answering() ? requests.flow.draft().custom : draft()}
           onChange={(value, edit) => {
             if (answering()) return requests.flow.type(value);
             requests.typed();
             setDraft(draftTarget(), value, edit);
           }}
-          placeholder={answering() ? requests.flow.placeholder() : placeholder()}
-          followUp={answering() ? undefined : followUp()}
+          placeholder={composing().placeholder()}
+          followUp={answering() || reply.ask() ? undefined : followUp()}
           showStop={busy() && stopsAlone(scope.thread()) && !sendable(draft())}
-          disabled={answering() ? requests.questionLocked() : !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
-          onSend={(text, mode) => (answering() ? requests.flow.advance() : send(text, mode))}
+          disabled={composing().disabled()}
+          onSend={(text, mode) => composing().send(text, mode)}
           actions={answering() ? () => (
             <QuestionActions
               flow={requests.flow}

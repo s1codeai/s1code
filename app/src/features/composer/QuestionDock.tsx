@@ -1,4 +1,4 @@
-import { keymap, Scroll, signal, View } from "nsh";
+import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import type { QuestionOptionView, QuestionView } from "../../store/types";
@@ -14,11 +14,10 @@ import { dockInset } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { Frame } from "./Frame";
+import { bindOptionKeys, NUMBERED } from "./optionKeys";
 import type { QuestionFlow } from "./questionFlow";
 import { isSelected, questionTopic, type Draft } from "./questions";
 import { scrollbarTheme } from "../../ui/scrollbar";
-
-const SHORTCUT_LIMIT = 9;
 
 export type QuestionDockProps = {
   flow: QuestionFlow;
@@ -28,7 +27,7 @@ export type QuestionDockProps = {
   dismiss?: { busy: boolean; onPress: () => void };
 };
 
-function OptionMark(props: { multi: boolean; selected: boolean }) {
+export function OptionMark(props: { multi: boolean; selected: boolean }) {
   return (
     <View class="h-5 w-4 shrink-0 items-center justify-center">
       <If when={props.multi} else={<If when={props.selected}><Icon name="check" size={14} tone="1" /></If>}>
@@ -58,7 +57,7 @@ function OptionRow(props: { question: QuestionView; option: QuestionOptionView; 
     >
       <View class="w-full flex-row items-start gap-2.5 px-2 py-1.5">
         <View class="h-5 w-3 shrink-0 items-end justify-center">
-          <If when={props.index < SHORTCUT_LIMIT}>
+          <If when={props.index < NUMBERED}>
             <Txt size="small" tone={selected() ? "1" : "4"} tabular>{String(props.index + 1)}</Txt>
           </If>
         </View>
@@ -72,7 +71,7 @@ function OptionRow(props: { question: QuestionView; option: QuestionOptionView; 
   );
 }
 
-function Progress(props: { index: number; count: number }) {
+export function Progress(props: { index: number; count: number }) {
   return (
     <View
       testID="question-progress"
@@ -100,23 +99,13 @@ export function QuestionDock(props: QuestionDockProps) {
     shown.set(question);
     page.set({ index: props.flow.index(), count: props.flow.questions().length });
   });
-  const shortcuts = () => {
-    const question = props.flow.active();
-    return question && !props.disabled && scope.role === "main" ? Math.min(question.options.length, SHORTCUT_LIMIT) : 0;
-  };
-  watch(shortcuts, (count) => {
-    if (count === 0) return;
-    const pick = (digit: number) => () => {
-      const option = props.flow.active()?.options[digit - 1];
+  bindOptionKeys({
+    count: () => (!props.disabled && scope.role === "main" ? props.flow.active()?.options.length ?? 0 : 0),
+    pick: (index) => {
+      const option = props.flow.active()?.options[index];
       if (option) props.flow.choose(option.label);
-    };
-    const digits = Array.from({ length: count }, (_, offset) => offset + 1);
-    const bare = keymap.bind(Object.fromEntries(digits.map((digit) => [String(digit), pick(digit)])));
-    const held = keymap.bind(Object.fromEntries(digits.map((digit) => [`alt+${digit}`, pick(digit)])), { when: "always" });
-    return () => {
-      bare();
-      held();
-    };
+    },
+    chords: () => true,
   });
   return (
     <If when={shown()}>
@@ -187,6 +176,8 @@ export function QuestionDock(props: QuestionDockProps) {
 export function QuestionActions(props: {
   flow: QuestionFlow;
   disabled: boolean;
+  steady?: boolean;
+  square?: boolean;
   busy: boolean;
   failed?: string;
   stop?: { testID: string; onPress: () => void };
@@ -194,16 +185,17 @@ export function QuestionActions(props: {
   return (
     <View class="flex-row items-center gap-1.5">
       <If when={props.flow.index() > 0}>
-        <Button round label={t("question.previous")} disabled={props.disabled} onPress={props.flow.back} testID="question-back" />
+        <Button round={!props.square} label={t("question.previous")} disabled={props.disabled} steady={props.steady} onPress={props.flow.back} testID="question-back" />
       </If>
       <Swap value={props.flow.primaryLabel()}>
         <Button
-          round
+          round={!props.square}
           variant="solid"
           label={props.flow.primaryLabel()}
           busy={props.busy}
           failed={props.failed}
           disabled={props.disabled || !props.flow.ready()}
+          steady={props.steady && props.flow.ready()}
           onPress={props.flow.advance}
           testID="question-submit"
         />

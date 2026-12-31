@@ -5,6 +5,7 @@ import { chatDisplay } from "../../thread/chatDisplay";
 import { heldRow, type Display } from "../../thread/display";
 import { drawPart, unfoldStep } from "../../thread/parts";
 import { queuedRows, turnKey } from "../../thread/rows";
+import { Ask } from "./AskCard";
 import { DoingLine } from "./DoingLine";
 import { Ended, StepsOnDemand } from "./OpenSteps";
 import { createLeadProjector, type LeadRow } from "./rows";
@@ -14,7 +15,7 @@ import { clock, TimeMark } from "./TimeMark";
 
 export const leadDisplay: Display<LeadRow> = {
   projector: createLeadProjector,
-  queued: queuedRows,
+  queued: (items, follows) => queuedRows(items.filter((item) => !item.answersAsk), follows),
   speaker(row) {
     if (row.kind === "bubble") return "user";
     return row.kind === "said" ? "agent" : undefined;
@@ -41,6 +42,8 @@ export const leadDisplay: Display<LeadRow> = {
         return <ToolsBeside tools={as<"loading">().tools}><StepsOnDemand turnId={as<"loading">().turnId} /></ToolsBeside>;
       case "ended":
         return <Ended stoppedAfterMs={as<"ended">().stoppedAfterMs} steps={as<"ended">().steps} />;
+      case "ask":
+        return <Ask itemId={as<"ask">().itemId} arrived={() => place.arrived(as<"ask">().key)} />;
       case "sent":
         return <SentChats chats={as<"sent">().chats} tools={as<"sent">().tools} />;
       default: {

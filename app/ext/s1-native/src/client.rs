@@ -10,6 +10,7 @@ use s1_protocol::{ops, review as r};
 use std::num::NonZeroU32;
 
 use nsh_core::prelude::*;
+use s1_client_core::ask::Reply;
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
@@ -1683,6 +1684,54 @@ impl Client {
             request_id: RequestId::from_raw(request_id),
         };
         actions::perform::<QuestionDismiss>(&env_id, &params).await
+    }
+
+    pub fn supports_project_asks(env_id: String) -> bool {
+        actions::capabilities(&env_id).project_asks
+    }
+
+    pub fn ask_card(source: String) -> String {
+        s1_protocol::workstream::ask::card_for(&source).into_string()
+    }
+
+    pub async fn answer_ask(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        answers: Vec<AnswerView>,
+    ) -> ActionResult {
+        let reply = Reply::Answers(
+            answers
+                .into_iter()
+                .map(|a| (a.question_id, a.values))
+                .collect(),
+        );
+        actions::settle_ask(&env_id, thread_id, item_id, reply).await
+    }
+
+    pub async fn decide_ask(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        decision: Decision,
+    ) -> ActionResult {
+        let reply = Reply::Decide(decision.into());
+        actions::settle_ask(&env_id, thread_id, item_id, reply).await
+    }
+
+    pub async fn save_ask_secret(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        values: Vec<SecretValueView>,
+    ) -> ActionResult {
+        let values = values.into_iter().map(|entry| (entry.key, entry.value));
+        let reply = Reply::Secret(values.collect());
+        actions::settle_ask(&env_id, thread_id, item_id, reply).await
+    }
+
+    pub async fn skip_ask(env_id: String, thread_id: String, item_id: String) -> ActionResult {
+        actions::settle_ask(&env_id, thread_id, item_id, Reply::Skip).await
     }
 
     pub fn secret_ready(

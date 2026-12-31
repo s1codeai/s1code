@@ -450,6 +450,7 @@ pub(crate) fn history_for(
                     params.compact_commands,
                 )?
             };
+            let items = timeline::readable(items, params.project_asks);
             let turns = reader.turns_for(&p.thread_id, &items)?;
             Ok(HistoryPage {
                 items,
@@ -1665,6 +1666,7 @@ mod admission_tests {
                 compact_commands,
                 coalesce_events: compact_commands,
                 lead_outline: false,
+                project_asks: false,
             };
             let (reply, follow) = open_thread(&engine, params).unwrap();
             let mut state = s1_client_core::ThreadState::new(id.clone());
@@ -1694,6 +1696,90 @@ mod admission_tests {
         assert_eq!(state.turns().len(), 1);
         assert_eq!(reopened.turns(), state.turns());
         assert_eq!(reopened.running_turn().unwrap().turn_id, item.turn_id);
+    }
+
+    #[tokio::test]
+    async fn an_app_that_cannot_read_a_project_card_never_receives_one() {
+        use s1_protocol::ops::ThreadTurn;
+        use serde_json::json;
+        let (engine, thread) = engine_with_a_thread();
+        let id = thread.thread_id;
+        let item = |n: i64, body: serde_json::Value| -> Item {
+            let mut item = json!({
+                "item_id":format!("i{n}"),"turn_id":"t","status":"completed","created_at":n,"updated_at":n
+            });
+            item.as_object_mut()
+                .unwrap()
+                .extend(body.as_object().unwrap().clone());
+            serde_json::from_value(item).unwrap()
+        };
+        let card = json!({"kind":"ask","ask":{"thread_id":id,"about":"decision","post_id":"pst_1","title":"Delete it?"}});
+        let said = json!({"kind":"agent_msg","text":"On it."});
+        for (n, body) in [said.clone(), card.clone(), said].into_iter().enumerate() {
+            let item = item(n as i64, body);
+            let event = s1_protocol::ThreadEvent::for_item(item);
+            engine.store().append(&id, &event, 3).unwrap();
+        }
+        for (reads, ids) in [(false, vec!["i0", "i2"]), (true, vec!["i0", "i1", "i2"])] {
+            let shown = |items: &serde_json::Value| -> Vec<String> {
+                let items = items.as_array().unwrap().iter();
+                items
+                    .map(|item| item["item_id"].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            let params =
+                json!({"thread_id":id,"compact_commands":true,"project_asks":reads,"limit":50});
+            let with = |more: serde_json::Value| {
+                let mut params = params.clone();
+                params
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(more.as_object().unwrap().clone());
+                params
+            };
+            let subscribe = |params| serde_json::from_value(params).unwrap();
+            let (opened, _) = open_thread(&engine, subscribe(params.clone())).unwrap();
+            assert_eq!(shown(&opened["items"]), ids);
+            let (_, caught_up) =
+                open_thread(&engine, subscribe(with(json!({"after_seq":0})))).unwrap();
+            let replayed: Vec<_> = caught_up
+                .replay
+                .iter()
+                .map(|(_, event)| event.item_id().unwrap().as_str())
+                .collect();
+            assert_eq!(replayed, ids);
+            let earlier = with(json!({"before_item":"i2"}));
+            let earlier = request(ThreadHistory::NAME, earlier);
+            let earlier = history_page(engine.store(), &earlier).unwrap();
+            assert_eq!(shown(&earlier["items"]), ids[..ids.len() - 1]);
+            let turn = request(ThreadTurn::NAME, with(json!({"turn_id":"t"})));
+            let turn = engine.handle(&turn).await.unwrap();
+            assert_eq!(shown(&turn["items"]), ids);
+
+            let (source, live) = tokio::sync::broadcast::channel(4);
+            let (tx, mut received) = mpsc::channel(4);
+            let output = timeline::ThreadOutput::new(
+                tx,
+                Arc::default(),
+                engine.store().clone(),
+                &subscribe(params.clone()),
+            );
+            let follow = timeline::forward_thread(
+                engine.store().clone(),
+                id.clone(),
+                live,
+                0,
+                vec![],
+                output,
+            );
+            let card = s1_protocol::ThreadEvent::for_item(item(1, card.clone()));
+            source
+                .send(EventFrame::thread(id.clone(), 1, &card))
+                .unwrap();
+            drop(source);
+            follow.await;
+            assert_eq!(received.recv().await.is_some(), reads);
+        }
     }
 
     #[tokio::test(start_paused = true)]

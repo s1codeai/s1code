@@ -68,10 +68,21 @@ prefixed_id!(RoutineId, "rtn_");
 prefixed_id!(WatchId, "wat_");
 
 pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
+const ANSWER_CLIENT_PREFIX: &str = "s1-answer:";
 
 impl ClientMsgId {
     pub fn is_wake(&self) -> bool {
         self.as_str().starts_with(WAKE_CLIENT_PREFIX)
+    }
+
+    pub fn answer_to(post: &PostId) -> Self {
+        Self::from_raw(format!("{ANSWER_CLIENT_PREFIX}{post}"))
+    }
+
+    pub fn answers(&self) -> Option<PostId> {
+        self.as_str()
+            .strip_prefix(ANSWER_CLIENT_PREFIX)
+            .map(PostId::from_raw)
     }
 
     pub fn initial(thread: &ThreadId) -> Self {

@@ -9,6 +9,7 @@ use s1_protocol::{ErrorCode, RpcError};
 
 use crate::checkpoint::RestoreFailure;
 use crate::runtime::Shared;
+use crate::workstream::asks;
 
 fn restore_failure(failed: RestoreFailure) -> RpcError {
     let error = failure(RollbackFailure::UnexpectedFailure);
@@ -102,6 +103,7 @@ pub async fn roll_back(
                 shared.checkpoints.finish(cwd, thread_id, restored).await;
             }
             shared.hub.publish_thread(thread_id, seq, &event);
+            asks::read_again(store, &shared.hub, thread_id)?;
             shared.hub.thread_upserted(&store.thread(thread_id)?);
         }
         Err(err) => {

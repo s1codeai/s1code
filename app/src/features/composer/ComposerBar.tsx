@@ -1,6 +1,6 @@
 import { computed, effect, resource, Scroll, signal, untracked, View, type JSX, type Modifiers, type Point, type Size, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { watch } from "../../lib/reactive";
+import { lingering, watch } from "../../lib/reactive";
 import { nextFrame, pending, wait } from "../../lib/timers";
 import { machineName } from "../../shared/names";
 import { machineNames } from "../../store/environments";
@@ -12,15 +12,18 @@ import { workstreamBook } from "../../store/workstreams";
 import { composerSearch } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
 import { control, corner } from "../../ui/control";
-import { Frame } from "./Frame";
-import { IconButton } from "../../ui/IconButton";
+import { Frame, type FrameKind } from "./Frame";
+import { Icon } from "../../ui/Icon";
+import { IconButton, MicroButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
+import { foldMs, FoldInto } from "../../ui/motion";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
-import { CapsuleControls, composerEnd, plusPlace } from "../../ui/styles";
+import { CapsuleControls, composerEnd, plusPlace, replyInset } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, type PastedFiles } from "../../ui/RichEditor";
 import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
+import { Txt } from "../../ui/Txt";
 import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
 import { type AttachmentEdit, attachToDraft, dismissRefusal, draftFocusRequested, draftReferenceOffsets, refusedAttachments, takeDraftFocus, threadDraftKey } from "../../shared/drafts";
@@ -118,6 +121,17 @@ function SendButton(props: {
 const ANSWER_ROW_MIN = 560;
 
 type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
+export type ReplyTarget = { testID: string; label: string; onRemove: () => void };
+
+function ReplyBar(props: { reply: ReplyTarget; stacked: boolean }) {
+  return (
+    <View testID={props.reply.testID} class="w-full min-w-0 flex-row items-center gap-2 pb-1.5" classList={{ [replyInset.stacked]: props.stacked, [replyInset.line]: !props.stacked }}>
+      <Icon name="reply" size={14} tone="3" />
+      <Txt size="small" tone="2" lines={1} grow>{props.reply.label}</Txt>
+      <MicroButton icon="close" round label={t("workstream.ask.stopReplying")} tip={{ placement: "top" }} onPress={props.reply.onRemove} testID={`${props.reply.testID}-remove`} />
+    </View>
+  );
+}
 
 export function ComposerBar(props: {
   envId: string;
@@ -157,6 +171,8 @@ export function ComposerBar(props: {
   sendAction?: SendAction;
   references?: DraftReferences;
   actions?: () => JSX.Element;
+  reply?: ReplyTarget;
+  onFocusChange?: (focused: boolean) => void;
   insertion?: { id: number; text: string };
   onChange: (text: string, edit?: AttachmentEdit) => void;
   onSend: (text: string, followUp?: FollowUp) => void;
@@ -187,6 +203,11 @@ export function ComposerBar(props: {
   const dragging = signal(false);
   const needsRows = () => props.roomy === true || props.stacked === true || (props.actions !== undefined && width() < ANSWER_ROW_MIN) || hasAttachments() || props.draft.includes("\n");
   const tall = () => needsRows() || wrapInset() !== undefined;
+  const reply = lingering(() => props.reply, foldMs);
+  const frame = (): FrameKind => {
+    if (tall()) return "composer-stacked";
+    return reply() ? "composer-replying" : "composer";
+  };
   const attachTarget = (): AttachTarget | null => {
     const key = attachKey();
     return key ? { envId: props.envId, key, allowFiles: allowFiles() } : null;
@@ -249,6 +270,8 @@ export function ComposerBar(props: {
   watch(computed(() => props.plan?.active), resetWrap);
   watch(computed(() => props.attachments), resetWrap);
   const reflow = pending();
+  editor.session.on("focus", () => props.onFocusChange?.(true));
+  editor.session.on("blur", () => props.onFocusChange?.(false));
   const checkCompactFit = () => {
     if (wrapInset() === undefined) return;
     if (needsRows() || !props.draft) return resetWrap();
@@ -460,7 +483,10 @@ export function ComposerBar(props: {
         <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) dismiss(); }}>
           <MentionList width={width()} tall={props.lead !== undefined} suggestions={suggestions()} highlighted={highlighted()} onHighlight={highlighted.set} onChoose={choose} />
         </Popover>
-        <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
+        <Frame kind={frame()} testID={props.barID}>
+          <If when={reply()}>
+            {(target) => <FoldInto folded={!props.reply} arrivesFrom={0} room="w-full"><ReplyBar reply={target()} stacked={tall()} /></FoldInto>}
+          </If>
           <DraftAttachments envId={props.envId} items={media()} refused={refused()} onRemove={editor.removeAttachment}
             onDismiss={(id) => { if (props.attachKey) dismissRefusal(props.attachKey, id); }} testID={`${props.barID}-attachments`} />
           <Scroll

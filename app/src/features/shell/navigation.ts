@@ -10,6 +10,7 @@ import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
 import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, type History, type Place } from "./history";
 import { drawerOpen, setDrawerOpen, setSettingsOpen, settingsOpen } from "../../shared/dialogs";
 import { openSideChat } from "../../shared/panes";
+import { showAsk } from "../../shared/projectPanel";
 import type { ReviewScope, ThreadView } from "../../store/types";
 
 const history = signal<History>(emptyHistory);
@@ -67,6 +68,7 @@ export function revealThread(thread: ThreadView) {
   const parent = owner && threadOf(owner.threadId, owner.envId);
   if (!parent || parent.archived) {
     openThread(thread.threadId, thread.envId);
+    if (thread.workstream) showAsk(thread);
     return;
   }
   openSideChat(thread.threadId, thread.envId, parent.threadId, parent.envId);

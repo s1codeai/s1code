@@ -59,10 +59,12 @@ impl Runtime {
                 questions,
                 answers: None,
                 by_message,
+                answered_by_agent: false,
             },
             now_ms(),
         );
         self.emit(ThreadEvent::for_item(item.clone()));
+        self.asks_changed();
         self.questions
             .insert(request_id.clone(), (request_key, item));
         self.set_status(ThreadStatus::WaitingApproval);
@@ -95,24 +97,33 @@ impl Runtime {
         &mut self,
         request_id: &RequestId,
         status: ItemStatus,
-        answers: Option<BTreeMap<String, Vec<String>>>,
+        answered: Option<(BTreeMap<String, Vec<String>>, Actor)>,
     ) -> Option<String> {
         let (request_key, mut item) = self.questions.remove(request_id)?;
         if let ItemBody::Question {
-            answers: stored, ..
+            answers,
+            answered_by_agent,
+            ..
         } = &mut item.body
         {
-            *stored = answers;
+            let (given, by) = answered.unzip();
+            *answers = given;
+            *answered_by_agent = by == Some(Actor::Agent);
         }
         item.status = status;
         item.updated_at = now_ms();
         self.emit(ThreadEvent::for_item(item));
+        self.asks_changed();
         self.settle_status();
         self.shared
             .mcp
             .notices
             .question_settled(&self.thread_id, request_id);
         Some(request_key)
+    }
+
+    pub(super) fn asks_changed(&self) {
+        crate::workstream::asks::chat_changed(self.store(), &self.shared.hub, &self.thread_id);
     }
 
     pub(super) fn settle_status(&self) {
@@ -135,6 +146,7 @@ impl Runtime {
         &mut self,
         request_id: &RequestId,
         answers: BTreeMap<String, Vec<String>>,
+        by: Actor,
     ) -> Result<(), RpcError> {
         let reply = match self.questions.get(request_id).map(|(_, item)| &item.body) {
             Some(ItemBody::Question {
@@ -148,7 +160,11 @@ impl Runtime {
             _ => None,
         };
         let request_key = self
-            .settle_question(request_id, ItemStatus::Completed, Some(answers.clone()))
+            .settle_question(
+                request_id,
+                ItemStatus::Completed,
+                Some((answers.clone(), by)),
+            )
             .ok_or_else(|| RpcError::new(ErrorCode::NotFound).with("kind", "question"))?;
         match reply {
             Some(text) => self.send_reply(text),
@@ -284,6 +300,7 @@ impl Runtime {
             permission: permission.clone(),
             outcome: None,
         });
+        self.asks_changed();
         self.shared
             .hub
             .publish_env(&EnvEvent::PermissionPending { permission });
@@ -392,6 +409,7 @@ impl Runtime {
             permission,
             outcome: Some(outcome_code),
         });
+        self.asks_changed();
         self.shared.hub.publish_env(&EnvEvent::PermissionResolved {
             request_id,
             thread_id: self.thread_id.clone(),

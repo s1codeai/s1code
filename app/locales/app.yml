@@ -14922,6 +14922,45 @@ workstream.lead.loadingSteps:
 workstream.lead.noSteps:
   en: "No other steps"
   zh-CN: "没有其他步骤"
+workstream.ask.from:
+  en: "Open %{chat}"
+  zh-CN: "打开「%{chat}」"
+workstream.ask.write:
+  en: "Write my own"
+  zh-CN: "自己写"
+workstream.ask.replying:
+  en: "Answering: %{question}"
+  zh-CN: "回答：%{question}"
+workstream.ask.stopReplying:
+  en: "Send as a normal message"
+  zh-CN: "改成普通消息"
+workstream.ask.waiting.one:
+  en: "%{count} waiting for you"
+  zh-CN: "%{count} 件等你定"
+workstream.ask.waiting.other:
+  en: "%{count} waiting for you"
+  zh-CN: "%{count} 件等你定"
+workstream.ask.byAgent:
+  en: "The project answered: %{answer}"
+  zh-CN: "项目代你回答：%{answer}"
+workstream.ask.skipped:
+  en: "Skipped"
+  zh-CN: "已跳过"
+workstream.ask.allowedOnce:
+  en: "Allowed once"
+  zh-CN: "已允许一次"
+workstream.ask.allowedSession:
+  en: "Allowed for session"
+  zh-CN: "本会话已允许"
+workstream.ask.denied:
+  en: "Denied"
+  zh-CN: "已拒绝"
+workstream.ask.saved:
+  en: "Saved"
+  zh-CN: "已保存"
+workstream.ask.ended:
+  en: "No longer needed"
+  zh-CN: "已失效"
 workstream.lead.doing.thinking:
   en: "Thinking"
   zh-CN: "正在整理思路"
