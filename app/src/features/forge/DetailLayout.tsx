@@ -12,9 +12,21 @@ const readingWidth = 760;
 const asideWidth = 288;
 const gutter = 16;
 const barPadding = 8;
-const tightDetail = 430;
+const tightBar = 480;
+const fullBar = 680;
+const leadWidth = 88;
 export const chatRoom = 64;
-export const roomFor = (width: number) => ({ wide: width >= wideDetail, tight: width > 0 && width < tightDetail });
+export const roomFor = (width: number, led = false) => {
+  const bar = width - (led ? leadWidth : 0);
+  return { wide: width >= wideDetail, tight: width > 0 && bar < tightBar, full: bar >= fullBar };
+};
+
+const foldedShare = 0.6;
+const shortestPage = 320;
+export function foldFor(height: number) {
+  const page = Math.max(shortestPage, height || Infinity);
+  return { limit: Math.round(page * foldedShare), slack: Math.round(page * (1 - foldedShare)) };
+}
 
 function readingInset(width: number) {
   const aside = roomFor(width).wide ? asideWidth : 0;

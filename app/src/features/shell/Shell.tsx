@@ -26,7 +26,7 @@ import { PullRequestThreadHost } from "../newthread/PullRequestThreadDialog";
 import { SettingsView } from "../settings/SettingsView";
 import { closeSettings, narrowNav, query } from "../settings/navigation";
 import { Sidebar } from "../sidebar/Sidebar";
-import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth } from "../sidebar/view";
+import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth, trackNow } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { livePages, trackBrowser } from "../workbench/browser/state";
@@ -168,6 +168,7 @@ export function Shell() {
   trackPlace();
   trackRemovedMachines();
   trackDone();
+  trackNow();
   trackGit();
   trackAutoPull();
   trackContext();

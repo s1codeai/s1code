@@ -1,11 +1,12 @@
-import { computed, signal } from "nsh";
+import { computed, lifecycle, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
 import { clamp, groupBy } from "../../lib/collections";
 import { devicePreference, flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
 import { moving, ROW_LEAVE_MS } from "../../ui/motion";
-import { later } from "../../lib/timers";
+import { watch } from "../../lib/reactive";
+import { later, pending } from "../../lib/timers";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
 import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, movedCopy, parentOf, threadKey } from "../../store/session";
@@ -260,6 +261,17 @@ const sortTime: Record<Ordering | "pinned", (thread: ThreadView) => number> = {
 };
 
 export const sidebarNow = signal(Date.now());
+
+export function trackNow() {
+  const clock = pending();
+  const tick = () => sidebarNow.set(Date.now());
+  watch(lifecycle, (phase) => {
+    if (phase === "background") return;
+    tick();
+    clock.every(15_000, tick);
+    return clock.cancel;
+  });
+}
 
 export const rowAge = (time: number) => formatAge(time, sidebarNow(), "narrow");
 export const threadAge = (thread: ThreadView, style: "narrow" | "ago" = "narrow") =>

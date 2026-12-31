@@ -22,7 +22,7 @@ const CHECK_CONTEXTS: &str = "query PullRequestWatchChecks($owner: String!, $nam
           contexts(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
             nodes { __typename
-              ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+              ... on CheckRun { id name status conclusion startedAt completedAt detailsUrl isRequired(pullRequestNumber: $number) }
               ... on StatusContext { id context state targetUrl description isRequired(pullRequestNumber: $number) }
             }
           }

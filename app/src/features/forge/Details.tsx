@@ -97,7 +97,7 @@ export function ForgeDetail(props: {
       url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
       deletions={props.entry.row?.deletions ?? undefined} labels={props.entry.row?.labels} scopeKey={reviewEntryKey(props.entry)}
-      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, editablePR()?.pr.updatedAt, editablePR()?.pr.commentCount, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
+      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, props.entry.row?.checks, props.entry.row?.updatedAt, editablePR()?.pr.updatedAt, editablePR()?.pr.commentCount, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
       read={(section, cursor, key) => loadForgePullRequest(props.entry.target, section, cursor, key)}
       useActions={target && ((state) => useThreadPullRequestActions({
         get thread() { return editablePR()?.thread ?? target.thread; },

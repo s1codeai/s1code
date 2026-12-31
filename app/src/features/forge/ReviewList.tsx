@@ -16,13 +16,14 @@ import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Tip } from "../../ui/Tip";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { LineMark, Txt } from "../../ui/Txt";
-import { formatAge, joinDots, tn } from "../../i18n/format";
+import { joinDots, tn } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
 import { openGitSettings } from "../settings/navigation";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { clearedFilter, FilterChips, FilterMenu } from "./Controls";
 import { ForgeChecks } from "./ForgeChecks";
 import { issueStateName, issueStatus } from "./IssueStatus";
+import { ageOf } from "./PullRequestContent";
 import { repositoryOf, reviewEntryKey, reviewReference, rowEntry, type ReviewEntry } from "./targets";
 import { PullRequestSpeedActions, usePullRequestSpeedActions } from "./PullRequestSpeedActions";
 import { anyOnline, useForgeList, type ForgeList } from "./forgeList";
@@ -158,10 +159,6 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
     return state ? { icon: pullRequestIcon({ state }), tone: pullRequestTone({ state, isDraft: props.row.draft }) } : issueStatus(props.row.issueState);
   };
   const place = () => [props.many ? props.row.target.repository : null, machineLabel(props.row.target.envId)].flatMap((part) => part ?? []);
-  const age = () => {
-    const date = Date.parse(props.row.updatedAt ?? "");
-    return Number.isFinite(date) ? formatAge(date, Date.now()) : "";
-  };
   const status = computed(() => rowStatus(props.row));
   return (
     <View class={rowShell}
@@ -172,7 +169,7 @@ function Row(props: { row: ForgeEntryView; selected: boolean; many: boolean; onS
           <View class="min-w-0 flex-1">
             <View class="min-w-0 flex-row items-center gap-2" tooltip={<Tip label={props.row.title} detail={rowDetails(props.row)} placement="right" maxWidth={440} />}>
               <Txt weight="medium" lines={1} grow>{props.row.title}</Txt>
-              <Txt size="small" tone="3" tabular>{age()}</Txt>
+              <Txt size="small" tone="3" tabular>{ageOf(props.row.updatedAt)}</Txt>
             </View>
             <View class="min-w-0 flex-row items-center gap-1.5">
               <Txt size="small" tone="3" tabular>{t("pr.number", { number: props.row.target.number })}</Txt>

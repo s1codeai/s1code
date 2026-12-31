@@ -1,13 +1,14 @@
-import { computed, signal, View, type ViewRef } from "nsh";
+import { computed, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
+import { keptOpen } from "../../lib/kept";
 import type { PullRequestPanelTab, PullRequestPanelView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { IconButton } from "../../ui/IconButton";
-import { Reveal, Spinner, Swap } from "../../ui/motion";
+import { Reveal, Swap } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import type { Tone } from "../../ui/styles";
 import type { IconName } from "../../ui/icons";
@@ -26,16 +27,16 @@ function FixLink(props: { label: string; review: PullRequestReview; testID: stri
 
 const shownChecks = 5;
 
-function CheckList(props: { checks: PullRequestPanelView["checks"]; onFix?: (check: PullRequestPanelView["checks"][number]) => void; durations: ReadonlyMap<string, number> }) {
+function CheckList(props: { checks: PullRequestPanelView["checks"]; onFix?: (check: PullRequestPanelView["checks"][number]) => void }) {
   return (
     <Each of={props.checks} key={checkKey}>
-      {(check) => <CheckRow check={check()} onFix={props.onFix} duration={props.durations.get(check().runId ?? "") ?? props.durations.get(check().name)} />}
+      {(check) => <CheckRow check={check()} onFix={props.onFix} />}
     </Each>
   );
 }
 
-function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestReview; durations: ReadonlyMap<string, number>; open: boolean; toggle: () => void; first?: boolean; bare: boolean; notes: boolean; rowRef?: (view: ViewRef) => void }) {
-  const all = signal(false);
+function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestReview; open: boolean; toggle: () => void; first?: boolean; bare: boolean; notes: boolean; rowRef?: (view: ViewRef) => void }) {
+  const all = keptOpen(() => `${props.review.scope()} all-checks`);
   const checks = computed(() => sortedChecks(props.panel.checks));
   const failing = () => props.panel.checks.some(failingCheck);
   const status = () => checksState(props.panel.checks);
@@ -45,14 +46,14 @@ function ChecksRow(props: { panel: PullRequestPanelView; review: PullRequestRevi
   const rest = () => checks().length - shownChecks;
   return (
     <CardRow testID="pr-checks" first={props.first} bare={props.bare} label={label()} note={note()} rowRef={props.rowRef}
-      lead={<Swap value={status()}><If when={status() === "pending"} else={<CheckMark status={status()} size={16} />}><Spinner size={16} tone="warning" /></If></Swap>}
+      lead={<CheckMark status={status()} size={16} />}
       open={checks().length ? props.open : undefined} onPress={checks().length ? props.toggle : undefined}
       tail={<If when={failing()}><FixLink label={t("forge.fixCheck")} review={props.review} testID="pr-fix-checks" onPress={() => props.review.fix("checks")} /></If>}>
-      <View class="-ml-2">
+      <View class="-ml-2" classList={{ "-mr-2": props.bare }}>
         <If when={props.panel.checksComplete !== true}><View class="px-2 pb-1"><Txt tone="warning" size="small">{t("pr.checksIncomplete")}</Txt></View></If>
-        <CheckList checks={checks().slice(0, shownChecks)} onFix={fix()} durations={props.durations} />
+        <CheckList checks={checks().slice(0, shownChecks)} onFix={fix()} />
         <If when={rest() > 0}>
-          <Reveal open={all()} animate content={<View><CheckList checks={checks().slice(shownChecks)} onFix={fix()} durations={props.durations} /></View>} />
+          <Reveal open={all()} animate content={<View><CheckList checks={checks().slice(shownChecks)} onFix={fix()} /></View>} />
           <View class="items-start pt-0.5">
             <Button size="small" testID="pr-checks-more" label={all() ? t("pr.showLess") : t("pr.showMore", { count: rest() })} onPress={() => all.update((value) => !value)} />
           </View>
@@ -113,7 +114,7 @@ function ReviewersRow(props: { panel: PullRequestPanelView; review: PullRequestR
       <Each of={people()} key={(person) => person.login}>
         {(person) => {
           const removable = computed(() => review.canRequest() && review.reviewers().includes(person().login));
-          return <View class="-ml-2"><ListItem label={person().login} focusable={removable()} actionsOverlay
+          return <View class="-ml-2" classList={{ "-mr-2": props.bare }}><ListItem label={person().login} focusable={removable()} actionsOverlay
             leading={<Avatar size={16} name={person().login} src={review.avatarOf(person().login)} />}
             trailingLabel={<Txt size="small" tone="3">{person().state ? reviewStatus(person().state ?? "") : t("pr.awaiting")}</Txt>}
             actions={removable() ? <IconButton icon="close" label={t("pr.removeReviewer", { name: person().login })}
@@ -127,7 +128,7 @@ function ReviewersRow(props: { panel: PullRequestPanelView; review: PullRequestR
 export type CardSection = Extract<PullRequestPanelTab, "checks" | "reviews"> | "labels";
 
 export function PullRequestCard(props: {
-  panel: PullRequestPanelView; review: PullRequestReview; labels: string[]; durations: ReadonlyMap<string, number>; bare: boolean; notes: boolean;
+  panel: PullRequestPanelView; review: PullRequestReview; labels: string[]; bare: boolean; notes: boolean;
   open: (section: CardSection) => boolean; toggle: (section: CardSection) => void;
   rowRef: (section: CardSection, view: ViewRef) => void;
 }) {
@@ -142,7 +143,7 @@ export function PullRequestCard(props: {
       </If>
       <ReviewersRow panel={props.panel} review={review} first={!conflicting()} bare={props.bare} notes={props.notes}
         open={props.open("reviews")} toggle={() => props.toggle("reviews")} rowRef={(view) => props.rowRef("reviews", view)} />
-      <ChecksRow panel={props.panel} review={review} durations={props.durations} bare={props.bare} notes={props.notes}
+      <ChecksRow panel={props.panel} review={review} bare={props.bare} notes={props.notes}
         open={props.open("checks")} toggle={() => props.toggle("checks")} rowRef={(view) => props.rowRef("checks", view)} />
       <LabelsRow testID="pr-labels" labels={props.labels} colors={review.labelColors()} allowed={review.canLabel()} load={review.loadLabels} save={review.saveLabels}
         bare={props.bare} open={props.open("labels")} toggle={() => props.toggle("labels")} />
