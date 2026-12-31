@@ -193,6 +193,68 @@ test("cancelling at a provider explains itself", async () => {
   await close();
 });
 
+test("your lane is as long as your address", async () => {
+  const { page, close } = await visit(SIGN_IN);
+  const lane = () =>
+    page.evaluate(() => {
+      const car = document.querySelector("[data-car]")!;
+      const text = [...car.querySelectorAll("text")].find(({ style }) => style.opacity === "1")!;
+      const drawn = car.querySelector("path")!.getAttribute("stroke-dasharray")!;
+      return { length: parseFloat(drawn), text: text.getComputedTextLength() };
+    });
+  const lengths: number[] = [];
+  for (const address of [
+    "",
+    "mia@example.com",
+    "mia.example+home@example.com",
+    "a.much.longer.name+tag@mail.example.com",
+    `${"long".repeat(20)}@example.com`,
+  ]) {
+    await page.fill("[name=email]", address);
+    const { length, text } = await lane();
+    assert.ok(length - text > 8, `${address} is ${text} long in a lane of ${length}`);
+    if (address) assert.ok(length - text < 14, `${address} leaves ${length - text} empty`);
+    lengths.push(length);
+  }
+  const [resting, ...typed] = lengths;
+  assert.deepEqual(
+    typed,
+    typed.toSorted((a, b) => a - b),
+  );
+  await page.fill("[name=email]", "");
+  assert.equal((await lane()).length, resting);
+  await close();
+});
+
+test("the logo stands beside its name as it does in the app", async () => {
+  for (const path of ["/en", SIGN_IN, "/privacy"]) {
+    const { page, close } = await visit(path);
+    const marks = await page.evaluate(() =>
+      [...document.querySelectorAll(".wm")]
+        .filter((name) => name.clientWidth)
+        .map((name) => {
+          const foot = document.createElement("i");
+          foot.style.display = "inline-block";
+          const text = document.createElement("span");
+          text.append(name.lastChild!, foot);
+          name.append(text);
+          const mark = name.querySelector("svg")!.getBoundingClientRect();
+          const size = parseFloat(getComputedStyle(name).fontSize);
+          return [(mark.bottom - foot.getBoundingClientRect().bottom) / size, mark.height / size];
+        }),
+    );
+    assert.ok(marks.length > 0, path);
+    for (const [below, height] of marks) {
+      assert.ok(
+        Math.abs(below! - 0.5 / 13) < 0.005,
+        `the logo is ${below} off its line on ${path}`,
+      );
+      assert.ok(Math.abs(height! - 11 / 13) < 0.01, `the logo is ${height} tall on ${path}`);
+    }
+    await close();
+  }
+});
+
 test("a person who is already signed in goes straight on", async () => {
   const { page, close } = await visit(SIGN_IN, { signedIn: true });
   await page.waitForURL(AUTHORIZE);

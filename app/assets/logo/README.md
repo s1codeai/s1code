@@ -21,7 +21,7 @@ The view box is 512 × 512 and the shape fills the middle 314 × 314.
 
 ## Wordmark
 
-`LogoMark` in `app/src/ui/AppMark.tsx` sets `mark-inline.svg` at 13 px beside `Code` in the interface font (15 px, semibold). The mark sits on the baseline, 3 px before the `C`. A narrow sidebar shows only the 16 px mark.
+`LogoMark` in `app/src/ui/AppMark.tsx` sets `mark-inline.svg` at 11 px beside `Code` in the interface font (13 px, semibold). The mark stands half a point below the baseline, 2 px before the `C`. The website keeps these proportions. A narrow sidebar shows only the 16 px mark.
 
 ## Use
 

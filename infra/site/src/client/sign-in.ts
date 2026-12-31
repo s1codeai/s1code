@@ -163,7 +163,7 @@ const leave = async (strategy: Provider) => {
 
 email.addEventListener("input", () => {
   form.classList.toggle("ok", email.validity.valid);
-  you.name(email.value || pick("You", "你"));
+  you.name(email.value);
 });
 
 form.addEventListener("submit", (event) => {
