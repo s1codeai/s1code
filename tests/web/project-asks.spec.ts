@@ -246,14 +246,16 @@ test("a sign-in is typed into its card and kept out of everything else", async (
 test("cards that scrolled away are one press off, the oldest first", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto("/");
-  await page.setViewportSize({ width: 1200, height: 560 });
+  await page.setViewportSize({ width: 1200, height: 860 });
   await createProject(page, baseURL!, "Trail", "Open in under a second");
   await expect(chip(page)).toHaveAccessibleName("3 waiting for you");
   await chip(page).click();
   await expect(decision(page)).toBeInViewport({ ratio: 1 });
+  await expect(question(page)).not.toBeInViewport({ ratio: 1 });
   await chip(page).click();
-  await expect(question(page)).toBeInViewport({ ratio: 0.9 });
+  await expect(question(page)).toBeInViewport({ ratio: 1 });
 
+  await page.setViewportSize({ width: 1200, height: 560 });
   await tab(page, "chats");
   await page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click();
   await page.getByTestId("project-chat-answer").click();

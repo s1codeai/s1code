@@ -49,6 +49,6 @@ export async function toolsOf(message: Locator) {
 
 export const inFeed = (page: Page, text: string) => page.getByTestId(/^feed-post-pst_[^-]+$/).filter({ hasText: text });
 
-export const askCard = (page: Page, text: string) => page.getByTestId("ask-card").filter({ hasText: text, visible: true });
+export const askCard = (page: Page, text: string | RegExp) => page.getByTestId("ask-card").filter({ hasText: text, visible: true });
 
-export const askLine = (page: Page, text: string) => page.getByTestId("ask-line").filter({ hasText: text, visible: true });
+export const askLine = (page: Page, text: string | RegExp) => page.getByTestId("ask-line").filter({ hasText: text, visible: true });

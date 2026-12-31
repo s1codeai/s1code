@@ -51,7 +51,8 @@ function createPlace(scope: ThreadScope, itemId: () => string, arrived: boolean)
       if (!pane || !box || !card) return;
       const top = box.pagePosition.y - pane.pagePosition.y;
       const shown = Math.min(top + box.bounds.size.height, pane.bounds.size.height) - Math.max(top, 0);
-      markAskOnScreen(scope, id, shown * 2 >= Math.min(box.bounds.size.height, pane.bounds.size.height));
+      const most = Math.min(box.bounds.size.height, pane.bounds.size.height);
+      markAskOnScreen(scope, id, most > 0 ? shown / most : Number(shown >= 0));
       const shifting = Date.now() < restless;
       if (shifting && last !== undefined && Math.abs(top - last) > 1) hold();
       last = top;
@@ -64,7 +65,7 @@ function createPlace(scope: ThreadScope, itemId: () => string, arrived: boolean)
     restless = Date.now() + SETTLE_MS;
     look();
   });
-  watch(itemId, (id) => () => markAskOnScreen(scope, id, false));
+  watch(itemId, (id) => () => markAskOnScreen(scope, id, 0));
   return { calm: () => calm(), look, ref: (view: ViewRef) => { card = view; } };
 }
 

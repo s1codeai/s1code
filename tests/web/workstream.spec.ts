@@ -8,12 +8,18 @@ test.beforeEach(({ page }) => afterFirstRun(page));
 test.afterEach(({ baseURL }) => removeProjects(baseURL!));
 
 test("news of a project counts until its feed is read, and a thumb given elsewhere shows in it", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1200, height: 1500 });
   const project = await createProject(page, baseURL!, "Performance", "Open in under a second");
   await expect(inFeed(page, "Opening the app now takes 250 ms")).toBeVisible();
   await expect(inFeed(page, "should it go?")).toHaveCount(0);
   await tab(page, "chats");
-  await askCard(page, "echo fake-inbox").getByTestId("approval-once").click();
-  await expect(askLine(page, "echo fake-inbox")).toContainText("Allowed once");
+  const question = askCard(page, /Which parser cases should we investigate\?|What else should the tests cover\?/);
+  await question.getByTestId("ask-option").filter({ hasText: "Unicode" }).click();
+  await question.getByTestId("question-submit").click();
+  await question.getByTestId("ask-write").click();
+  await page.getByTestId("composer-input").locator("textarea").fill("Empty files");
+  await page.keyboard.press("Enter");
+  await expect(askLine(page, "Which parser cases should we investigate?")).toContainText("Unicode · Empty files");
 
   const unread = async () => (await threadsOf(baseURL!)).find((thread) => thread.thread_id === project)?.workstream?.unread ?? 0;
   await expect.poll(unread, { timeout: 15000 }).toBeGreaterThan(0);

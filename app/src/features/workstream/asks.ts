@@ -195,13 +195,17 @@ export function createAskReply(scope: ThreadScope, empty: () => boolean) {
 export type AskReply = ReturnType<typeof createAskReply>;
 
 const onScreen = signal<ReadonlySet<string>>(new Set());
+const whole = new Set<string>();
 const placeOf = (scope: ThreadScope, itemId: string) => `${scope.role}/${itemId}`;
 
 export const askOnScreen = (scope: ThreadScope, itemId: string) => onScreen().has(placeOf(scope, itemId));
 
-export function markAskOnScreen(scope: ThreadScope, itemId: string, shown: boolean) {
+export function markAskOnScreen(scope: ThreadScope, itemId: string, part: number) {
   const place = placeOf(scope, itemId);
+  const shown = part >= 0.5;
   if (shown) seen.add(place);
+  if (part > 0.99) whole.add(place);
+  else whole.delete(place);
   if (untracked(onScreen).has(place) !== shown) onScreen.update((all) => toggled(all, place, shown));
 }
 
@@ -215,6 +219,11 @@ export function numberedAsk(scope: ThreadScope): string | undefined {
 }
 
 const seen = new Set<string>();
+
+export function cardAfter(last: string | undefined, order: readonly string[], shown: (id: string) => boolean): string | undefined {
+  const from = last === undefined ? -1 : order.indexOf(last);
+  return order.find((id, index) => index > from && !shown(id)) ?? order.find((id) => !shown(id));
+}
 
 export function createAskTrail(scope: ThreadScope) {
   const inChat = () => asksInChat(scope.thread());
@@ -236,10 +245,7 @@ export function createAskTrail(scope: ThreadScope) {
   const away = sustained(() => hidden().length > 0, AWAY_MS);
   let last: string | undefined;
   const next = () => {
-    const order = all();
-    const from = last === undefined ? -1 : order.indexOf(last);
-    const off = hidden();
-    last = off.find((id) => order.indexOf(id) > from) ?? off[0];
+    last = cardAfter(last, all(), (id) => whole.has(placeOf(scope, id)));
     scope.seek.set(last);
   };
   const answers = ({ from, itemId }: Summons) => waiting().find((item) => {
