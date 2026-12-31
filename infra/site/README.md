@@ -22,8 +22,10 @@ npm run deploy
 
 Sign-in and consent are custom pages on top of Clerk's browser library, following its [custom consent page](https://clerk.com/docs/guides/configure/auth-strategies/oauth/custom-consent-page) requirements. The production instance needs these settings:
 
-- Paths: sign-in and sign-up at `https://s1code.dev/sign-in`, OAuth consent at `https://s1code.dev/oauth-consent`. Deploy the pages before changing the paths.
+- Paths: sign-in, sign-up and signing out at `https://s1code.dev/sign-in`, OAuth consent at `https://s1code.dev/oauth-consent`. Deploy the pages before changing the paths.
 - Password off, email code on.
+
+Clerk can ask for a security check at any step, most often for a new account. The sign-in page runs that check and shows its box when a person has to tick it. An automated browser always has to, so trying out a new account needs a person.
 
 The device-code page and the account page stay on Clerk's Account Portal. Set `S1CODE_SITE_CLERK` to another Clerk Frontend API address to build against that instance.
 

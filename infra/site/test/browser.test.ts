@@ -18,7 +18,13 @@ const REQUEST = new URLSearchParams({
   organization_id: "org_forced",
 });
 
-type Plan = { newcomer?: boolean; signedIn?: boolean; returnedWith?: string };
+type Plan = {
+  newcomer?: boolean;
+  signedIn?: boolean;
+  returnedWith?: string;
+  check?: string;
+  stubborn?: boolean;
+};
 
 let browser: Browser;
 before(async () => {
@@ -113,6 +119,72 @@ test("a provider returns to this page, which finishes the sign-in", async () => 
   await page.goto(request!.redirectUrl);
   await page.waitForURL(AUTHORIZE);
   await close();
+});
+
+test("a security check can interrupt any step of an email sign-in", async () => {
+  await Promise.all(
+    ["signIn", "signUp"].flatMap((kind) =>
+      ["create", "prepare", "attempt"].map(async (step) => {
+        const plan = { check: `${kind}.${step}`, newcomer: kind === "signUp" };
+        const { page, problems, close } = await visit(SIGN_IN, plan);
+        const pass = page.getByRole("button", { name: "Pass" });
+        await page.fill("[name=email]", "mia@example.com");
+        await page.click(".mail button");
+        if (step !== "attempt") await pass.click();
+        await page.getByRole("heading", { name: "Check your email" }).waitFor();
+        const sent = await calls(page, `${kind}.prepare`);
+        assert.equal(sent.length, step === "prepare" ? 2 : 1, plan.check);
+        await page.locator(".sl input").pressSequentially("482913");
+        if (step === "attempt") await pass.click();
+        await page.waitForURL(AUTHORIZE);
+        assert.deepEqual(problems, [], plan.check);
+        await close();
+      }),
+    ),
+  );
+});
+
+test("a security check can interrupt a provider on the way out and on the way back", async () => {
+  const back = `${SIGN_IN}&returned=1`;
+  const out = await visit(SIGN_IN, { check: "signIn.redirect" });
+  await out.page.click("[data-provider=oauth_github]");
+  await out.page.getByRole("button", { name: "Pass" }).click();
+  await out.page.waitForFunction(() => document.querySelector("[aria-busy]") === null);
+  const requests = await calls(out.page, "signIn.redirect");
+  assert.deepEqual(
+    requests.map((request) => (request as { continueSignIn?: boolean }).continueSignIn),
+    [undefined, true],
+  );
+  await out.close();
+  await Promise.all(
+    [
+      { check: "callback" },
+      { check: "callback", newcomer: true },
+      { check: "signUp.create", newcomer: true },
+    ].map(async (plan) => {
+      const { page, problems, close } = await visit(back, plan);
+      await page.getByRole("button", { name: "Pass" }).click();
+      await page.waitForURL(AUTHORIZE);
+      assert.deepEqual(problems, [], JSON.stringify(plan));
+      await close();
+    }),
+  );
+});
+
+test("a security check that fails or never ends says so and starts over", async () => {
+  await Promise.all(
+    [["Fail"], ["Pass", "Pass", "Pass"]].map(async (answers) => {
+      const stubborn = answers.length > 1;
+      const plan = { check: "signUp.attempt", newcomer: true, stubborn };
+      const { page, close } = await visit(SIGN_IN, plan);
+      await enter(page, "482913");
+      for (const name of answers) await page.getByRole("button", { name }).click();
+      await page.getByRole("alert").getByText("The security check did not pass").waitFor();
+      await enter(page, "482913");
+      await page.waitForURL(AUTHORIZE);
+      await close();
+    }),
+  );
 });
 
 test("cancelling at a provider explains itself", async () => {

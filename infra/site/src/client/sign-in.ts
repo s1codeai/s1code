@@ -19,6 +19,7 @@ type Attempt = { kind: "in"; at: SignInResource } | { kind: "up"; at: SignUpReso
 
 const PLACE: Record<View, number> = { start: 0, code: 190, busy: 330 };
 const RESEND_SECONDS = 30;
+const CHECK = "#check";
 
 const you = team(PLACE.start);
 const target = destination(`${PORTAL}/user`);
@@ -27,6 +28,7 @@ const email = find<HTMLInputElement>("input", form);
 const digits = find<HTMLInputElement>(".sl input");
 const boxes = [...document.querySelectorAll<HTMLElement>(".sl i")];
 const again = find<HTMLButtonElement>("[data-again]");
+const check = find<HTMLDivElement>("[data-check]");
 const controls = [...document.querySelectorAll<HTMLButtonElement>("[data-provider], .mail button")];
 let attempt: Attempt | null = null;
 
@@ -43,6 +45,12 @@ const draw = () => {
     box.textContent = digits.value[i] ?? "";
     box.className = i === digits.value.length ? "at" : "";
   });
+  find(".sl").classList.remove("bad");
+};
+
+const failed = (error: unknown) => {
+  if (!find("[data-view=busy]").hidden) show("start");
+  say(messageFor(error));
 };
 
 const working = async (button: HTMLButtonElement | null, task: () => Promise<void>) => {
@@ -52,7 +60,7 @@ const working = async (button: HTMLButtonElement | null, task: () => Promise<voi
   try {
     await task();
   } catch (error) {
-    say(messageFor(error));
+    failed(error);
   } finally {
     for (const control of controls) control.disabled = false;
     button?.removeAttribute("aria-busy");
@@ -67,28 +75,51 @@ const finish = async (session: string | null) => {
   await clerk.setActive({ session, redirectUrl: target });
 };
 
-const send = async (current: Attempt) => {
-  if (current.kind === "up") {
-    await current.at.prepareEmailAddressVerification({ strategy: "email_code" });
-    return;
-  }
-  const factor = current.at.supportedFirstFactors?.find(
-    ({ strategy }) => strategy === "email_code",
-  );
+const cleared = async <T extends SignInResource | SignUpResource>(at: T): Promise<T> => {
+  if (!at.protectCheck) return at;
+  show("busy");
+  const setWidgetVisible = async (visible: boolean) => void check.classList.toggle("on", visible);
+  try {
+    for (let tries = 0; at.protectCheck && tries < 3; tries++) {
+      const { sdkUrl, token, uiHints } = at.protectCheck;
+      const { default: prove } = await import(sdkUrl);
+      await at.submitProtectCheck({
+        proofToken: await prove(check, { token, uiHints, setWidgetVisible }),
+      });
+    }
+  } catch {}
+  check.replaceChildren();
+  await setWidgetVisible(false);
+  if (at.protectCheck) throw { code: "protect_check_failed" };
+  return at;
+};
+
+const prepare = async ({ kind, at }: Attempt) => {
+  if (kind === "up") return at.prepareEmailAddressVerification({ strategy: "email_code" });
+  const factor = at.supportedFirstFactors?.find(({ strategy }) => strategy === "email_code");
   if (factor?.strategy !== "email_code") return finish(null);
-  await current.at.prepareFirstFactor({
-    strategy: "email_code",
-    emailAddressId: factor.emailAddressId,
-  });
+  return at.prepareFirstFactor({ strategy: "email_code", emailAddressId: factor.emailAddressId });
+};
+
+const send = async (current: Attempt) => {
+  const at = await prepare(current);
+  if (at?.protectCheck) {
+    await cleared(at);
+    await prepare(current);
+  }
+  digits.value = "";
+  draw();
+  show("code");
+  cool();
 };
 
 const open = async (address: string): Promise<Attempt> => {
   const { client } = await loading;
   try {
-    return { kind: "in", at: await client.signIn.create({ identifier: address }) };
+    return { kind: "in", at: await cleared(await client.signIn.create({ identifier: address })) };
   } catch (error) {
     if (codeOf(error) !== "form_identifier_not_found") throw error;
-    return { kind: "up", at: await client.signUp.create({ emailAddress: address }) };
+    return { kind: "up", at: await cleared(await client.signUp.create({ emailAddress: address })) };
   }
 };
 
@@ -105,12 +136,29 @@ const cool = () => {
 };
 
 const verify = async (code: string) => {
-  const current = attempt!;
-  const result =
-    current.kind === "in"
-      ? await current.at.attemptFirstFactor({ strategy: "email_code", code })
-      : await current.at.attemptEmailAddressVerification({ code });
+  const { kind, at } = attempt!;
+  const result = await cleared(
+    kind === "in"
+      ? await at.attemptFirstFactor({ strategy: "email_code", code })
+      : await at.attemptEmailAddressVerification({ code }),
+  );
   await finish(result.status === "complete" ? result.createdSessionId : null);
+};
+
+const leave = async (strategy: Provider) => {
+  const { client } = await loading;
+  const request = {
+    strategy,
+    redirectUrl: signInPage(target, { returned: "1" }),
+    redirectUrlComplete: target,
+  };
+  try {
+    await client.signIn.authenticateWithRedirect(request);
+  } catch (error) {
+    if (codeOf(error) !== "protect_check_required") throw error;
+    await cleared(client.signIn);
+    await client.signIn.authenticateWithRedirect({ ...request, continueSignIn: true });
+  }
 };
 
 email.addEventListener("input", () => {
@@ -123,12 +171,8 @@ form.addEventListener("submit", (event) => {
   const address = email.value.trim();
   void working(find<HTMLButtonElement>("button", form), async () => {
     attempt = await open(address);
-    await send(attempt);
     find("[data-view=code] [data-email]").textContent = address;
-    digits.value = "";
-    draw();
-    show("code");
-    cool();
+    await send(attempt);
   });
 });
 
@@ -136,7 +180,6 @@ digits.addEventListener("input", async () => {
   digits.value = digits.value.replace(/\D/g, "").slice(0, 6);
   draw();
   say("");
-  find(".sl").classList.remove("bad");
   you.go(PLACE.code + digits.value.length * 23);
   if (digits.value.length < 6) return;
   digits.disabled = true;
@@ -148,15 +191,7 @@ digits.addEventListener("input", async () => {
   digits.select();
 });
 
-again.addEventListener("click", () =>
-  working(null, async () => {
-    await send(attempt!);
-    digits.value = "";
-    draw();
-    digits.focus();
-    cool();
-  }),
-);
+again.addEventListener("click", () => working(null, () => send(attempt!)));
 
 find("[data-other]").addEventListener("click", () => {
   say("");
@@ -166,20 +201,23 @@ find("[data-other]").addEventListener("click", () => {
 
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-provider]")) {
   button.addEventListener("click", () =>
-    working(button, async () => {
+    working(button, () => {
       you.go(120);
-      const { client } = await loading;
-      await client.signIn.authenticateWithRedirect({
-        strategy: button.dataset["provider"] as Provider,
-        redirectUrl: signInPage(target, { returned: "1" }),
-        redirectUrlComplete: target,
-      });
+      return leave(button.dataset["provider"] as Provider);
     }),
   );
 }
 
 const language = find<HTMLAnchorElement>("[data-language]");
 language.search = location.search;
+
+const resume = async ({ client: { signIn, signUp } }: LoadedClerk) => {
+  const newcomer = signIn.protectCheck && signIn.firstFactorVerification.status === "transferable";
+  await cleared(signIn);
+  if (signIn.createdSessionId) return finish(signIn.createdSessionId);
+  const account = await cleared(newcomer ? await signUp.create({ transfer: true }) : signUp);
+  await finish(account.createdSessionId);
+};
 
 const returned = async (clerk: LoadedClerk) => {
   show("busy");
@@ -191,8 +229,10 @@ const returned = async (clerk: LoadedClerk) => {
       continueSignUpUrl: `${PORTAL}/sign-up/continue`,
       signInForceRedirectUrl: target,
       signUpForceRedirectUrl: target,
+      signInProtectCheckUrl: CHECK,
+      signUpProtectCheckUrl: CHECK,
     },
-    async (to) => location.assign(clerk.buildUrlWithAuth(to)),
+    async (to) => (to === CHECK ? resume(clerk) : location.assign(clerk.buildUrlWithAuth(to))),
   );
 };
 
@@ -207,7 +247,4 @@ const begin = async () => {
   const failure = clerk.client.signIn.firstFactorVerification.error;
   if (failure) say(messageFor({ errors: [failure] }));
 };
-begin().catch((error) => {
-  show("start");
-  say(messageFor(error));
-});
+begin().catch(failed);

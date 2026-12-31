@@ -5,6 +5,7 @@ import { CLERK } from "../src/clerk.ts";
 import worker from "../worker.ts";
 
 export const ORIGIN = "https://s1code.dev";
+const CHECK = "https://check.protect.clerk.com/v1.js";
 export const pages = await render();
 
 const rules = new Map(
@@ -48,17 +49,19 @@ export const answer = async (request: Request) => {
   return direct.ok ? direct : worker.fetch(request, { ASSETS });
 };
 
+const check = readFileSync(new URL("check-stand-in.js", import.meta.url), "utf8");
+
 export const serve = async (context: BrowserContext, clerk = "") => {
   const requests: string[] = [];
   await context.route("**/*", async (route) => {
     const url = route.request().url();
     if (url.startsWith("data:")) return route.continue();
     requests.push(url);
-    if (url === CLERK.script) {
+    if (url === CLERK.script || url === CHECK) {
       return route.fulfill({
         contentType: "text/javascript",
         headers: { "access-control-allow-origin": "*" },
-        body: clerk,
+        body: url === CHECK ? check : clerk,
       });
     }
     const { origin, pathname } = new URL(url);
