@@ -71,7 +71,7 @@ Install and sign in to an agent with its own CLI first. s1code finds it and show
 
 ## Remote machines
 
-Choose **Add machine** in the app and pick how to reach it:
+Choose **Add machine** in **Settings › Machines** and pick how to reach it:
 
 - **SSH.** Type the address, username and password of a server. s1code sets itself up there and keeps working after you close the app.
 - **S1 Connect.** For your own machines on any network. Sign in with the same account and turn on S1 Connect on the other computer. On a server, run one command and approve it in the app (from v0.1.4):
