@@ -23,8 +23,9 @@ export function waitsFor(thread: ThreadView): string {
   return before.length > 0 ? t("workstream.chat.after", { chats: joinList(before.map(threadTitle)) }) : t("workstream.awaitingSlot");
 }
 
-export function chatLine(member: CrewMember): ChatLine {
+export function chatLine(member: CrewMember, askedHere = false): ChatLine {
   const { thread } = member;
+  if (askedHere && member.requests > 0) return { text: statusOf(member), tone: "warning", live: false, pressing: true };
   if (member.approval) return { text: approvalSubject(member.approval), tone: "warning", live: false, pressing: true };
   if (member.requests > 0) return { text: thread.pendingQuestionPreview?.trim() || statusOf(member), tone: "warning", live: false, pressing: true };
   if (thread.awaitingSlot) return { ...quiet(waitsFor(thread)), pressing: true };

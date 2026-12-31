@@ -12,6 +12,7 @@ use s1_protocol::ops::{
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::workbench::{ProjectWorktreeRefs, VcsRef, WorkspaceSearchRoot};
 
+use crate::ask::{self, Reply, Settlement};
 use crate::branch_picker::{displayed_branch, listed_refs};
 use crate::change::{FrameChange, push_unique};
 use s1_protocol::workstream::WorkstreamUpdateParams;
@@ -457,6 +458,24 @@ impl ClientStore {
 
     pub fn insert_turn(&mut self, id: &ThreadId, items: Vec<Item>) -> Option<FrameChange> {
         let change = self.threads.get_mut(id)?.insert_turn(items)?;
+        Some(FrameChange::of_thread(id.clone(), change))
+    }
+
+    pub fn settle_ask(
+        &mut self,
+        id: &ThreadId,
+        item: &ItemId,
+        reply: Reply,
+        at: i64,
+    ) -> Option<(Settlement, FrameChange)> {
+        let state = self.threads.get_mut(id)?;
+        let (settled, settlement) = ask::settle(id, state.item(item)?, reply, at)?;
+        let change = state.settle(settled)?;
+        Some((settlement, FrameChange::of_thread(id.clone(), change)))
+    }
+
+    pub fn take_back_ask(&mut self, id: &ThreadId, item: &ItemId) -> Option<FrameChange> {
+        let change = self.threads.get_mut(id)?.take_back(item)?;
         Some(FrameChange::of_thread(id.clone(), change))
     }
 

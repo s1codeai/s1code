@@ -391,9 +391,9 @@ pub fn open_items(env_id: &str, thread_id: &str) -> TimelineUpdate {
     timeline_update(env_id, &id, None)
 }
 
-fn timeline_update(env_id: &str, id: &ThreadId, change: Option<&ThreadChange>) -> TimelineUpdate {
+fn timeline_update(env_id: &str, own: &ThreadId, change: Option<&ThreadChange>) -> TimelineUpdate {
     with_store(env_id, |store| {
-        let thread = store.thread(id)?;
+        let thread = store.thread(own)?;
         let visible = thread.visible_ids();
         let edit = change.and_then(|c| c.edit.as_ref()).and_then(|edit| {
             let (range, replace_tail) = match edit {
@@ -408,12 +408,10 @@ fn timeline_update(env_id: &str, id: &ThreadId, change: Option<&ThreadChange>) -
             ))
         });
         let layout = |id: &ItemId| {
-            thread.item(id).map(item::layout).or_else(|| {
-                thread
-                    .outbox
-                    .item(id, uploads::held)
-                    .map(|pending| item::layout(pending.item))
-            })
+            thread
+                .item(id)
+                .or_else(|| Some(thread.outbox.item(id, uploads::held)?.item))
+                .map(|item| item::layout(own.as_str(), item))
         };
         let items = change.is_none_or(|c| c.list_changed).then(|| {
             let (_, ids, tail) = edit.unwrap_or((0, visible, true));
@@ -428,9 +426,10 @@ fn timeline_update(env_id: &str, id: &ThreadId, change: Option<&ThreadChange>) -
             seq: thread.last_seq as f64,
             insert_at: edit.map(|(at, _, _)| at),
             replace_tail: edit.is_some_and(|(_, _, tail)| tail),
-            queued: change
-                .is_none_or(|c| c.queue_changed)
-                .then(|| thread.queued_messages().iter().map(item::item).collect()),
+            queued: change.is_none_or(|c| c.queue_changed).then(|| {
+                let queued = thread.queued_messages().iter();
+                queued.map(|message| item::item(env_id, message)).collect()
+            }),
             ..Default::default()
         };
         if let Some(start) = change.map_or(Some(0), |c| c.turns_from) {
@@ -500,7 +499,7 @@ pub fn secret_fields(
     item_id: &ItemId,
 ) -> Option<Option<Vec<s1_protocol::item::SecretField>>> {
     with_store(env_id, |s| {
-        let item = s.thread(thread_id)?.item(item_id)?;
+        let item = s1_client_core::ask::input_of(s.thread(thread_id)?.item(item_id)?);
         if let s1_protocol::item::ItemBody::SecretRequest { fields, .. } = &item.body {
             Some(fields.clone())
         } else {
@@ -521,10 +520,10 @@ pub fn item_snapshot(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Op
                 delivery: Some(pending.delivery.into()),
                 failure: failure.as_ref().and_then(|result| result.code),
                 failure_detail: failure.and_then(|result| result.detail),
-                ..item::item(pending.item)
+                ..item::item(env_id, pending.item)
             }
         } else {
-            item::item(thread.item(item_id)?)
+            item::item(env_id, thread.item(item_id)?)
         };
         Some(ItemSnapshot {
             item,

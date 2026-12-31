@@ -1,82 +1,25 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { activeThread, afterFirstRun } from "./checkout";
+import { expect, test, type Locator } from "@playwright/test";
+import { afterFirstRun } from "./checkout";
 import { call } from "./daemon";
-import { pickScenario } from "./scenarios";
-
-const made: string[] = [];
+import { askCard, askLine, createProject, inFeed, messages, removeProjects, tab, threadsOf, toolsOf } from "./projects";
 
 test.beforeEach(({ page }) => afterFirstRun(page));
 
-test.afterEach(async ({ baseURL }) => {
-  for (const thread_id of made.splice(0)) {
-    const deleted = async () => {
-      const reply = await call(baseURL!, "thread.delete", { thread_id });
-      return reply.ok || reply.error?.code === "not_found";
-    };
-    await expect.poll(deleted, { timeout: 15000 }).toBe(true);
-  }
-});
+test.afterEach(({ baseURL }) => removeProjects(baseURL!));
 
-type Listed = { thread_id: string; parent_thread_id?: string; workstream?: { icon?: string; color?: string; unread?: number } };
-
-const threadsOf = async (origin: string) => (await call<{ threads: Listed[] }>(origin, "env.subscribe")).result?.threads ?? [];
-
-const tab = (page: Page, name: "feed" | "files" | "chats") => page.getByTestId(`project-tab-${name}`).click();
-
-async function createProject(page: Page, origin: string, name: string, goal = "", scenario = "project") {
-  await page.goto("/");
-  await page.getByTestId(/^workspace-prj_/).first().hover();
-  await page.getByTestId(/^workspace-new-prj_/).first().click();
-  await page.getByTestId("workspace-menu-new-project").click();
-  await page.getByTestId("new-workstream-name").locator("input").fill(name);
-  if (goal) {
-    await page.getByTestId("new-workstream-goal").locator("textarea").fill(goal);
-    await page.getByTestId("new-workstream-model").click();
-    await pickScenario(page, scenario, "new-workstream-model");
-  }
-  await page.getByTestId("new-workstream-create").click();
-  await expect(page.getByTestId("workstream-pill")).toHaveAccessibleName(name);
-  await expect(page.getByTestId("project-pane")).toBeVisible();
-  const { threadId } = await activeThread(page, origin);
-  made.push(threadId);
-  return threadId;
-}
-
-const messages = (page: Page) => page.getByTestId(/^said-(?!from|reply|copy|steps|more)/).filter({ visible: true });
-
-async function toolsOf(message: Locator) {
-  const id = (await message.getAttribute("data-testid"))!.slice("said-".length);
-  return message.page().getByTestId(`tools-${id}`).filter({ visible: true });
-}
-
-const inFeed = (page: Page, text: string) => page.getByTestId(/^feed-post-pst_[^-]+$/).filter({ hasText: text });
-
-test("what waits for the user docks above the project chat, one at a time", async ({ page, baseURL }) => {
+test("news of a project counts until its feed is read, and a thumb given elsewhere shows in it", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1200, height: 1500 });
   const project = await createProject(page, baseURL!, "Performance", "Open in under a second");
-  await expect(page.getByTestId("approval-dock")).toContainText("Check the long tables");
   await expect(inFeed(page, "Opening the app now takes 250 ms")).toBeVisible();
   await expect(inFeed(page, "should it go?")).toHaveCount(0);
-
   await tab(page, "chats");
-  const checking = page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" });
-  await checking.hover();
-  await checking.getByTestId(/^project-chat-stop-/).click();
-  await expect(page.getByTestId("approval-dock")).toHaveCount(0);
-  const dock = page.getByTestId("question-dock");
-  await expect(dock).toContainText("The old file cache still takes 1.2 GB");
-  await page.getByTestId("question-toggle").click();
-  await expect(dock).toHaveCount(0);
-  await page.getByTestId("question-chip").click();
-  await dock.getByTestId("question-option").filter({ hasText: "Keep it for a month" }).click();
-  await expect(page.getByTestId("conversation")).toContainText("Done, the way you asked.");
-
-  await expect(dock.getByTestId("question-toggle")).toContainText("“Compare startup time” needs an answer");
-  await dock.getByTestId("question-option").filter({ hasText: "Unicode" }).click();
-  await page.getByTestId("question-submit").click();
-  await expect(page.getByTestId("question-text")).toHaveText("What else should the tests cover?");
+  const question = askCard(page, /Which parser cases should we investigate\?|What else should the tests cover\?/);
+  await question.getByTestId("ask-option").filter({ hasText: "Unicode" }).click();
+  await question.getByTestId("question-submit").click();
+  await question.getByTestId("ask-write").click();
   await page.getByTestId("composer-input").locator("textarea").fill("Empty files");
-  await page.getByTestId("question-submit").click();
-  await expect(dock).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(askLine(page, "Which parser cases should we investigate?")).toContainText("Unicode · Empty files");
 
   const unread = async () => (await threadsOf(baseURL!)).find((thread) => thread.thread_id === project)?.workstream?.unread ?? 0;
   await expect.poll(unread, { timeout: 15000 }).toBeGreaterThan(0);
@@ -140,10 +83,11 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   await chats.filter({ hasText: "Check the long tables" }).click();
   await expect(page.getByTestId("project-chat-title")).toHaveText("Check the long tables");
   await expect(page.getByTestId("workstream-pill")).toHaveAccessibleName("Startup");
-  const dock = page.getByTestId("approval-dock");
   await expect(page.getByTestId("project-chat").locator("textarea")).toHaveCount(0);
-  await dock.getByTestId("approval-once").click();
-  await expect(dock).toHaveCount(0);
+  const answer = page.getByTestId("project-chat-answer");
+  await answer.click();
+  await askCard(page, "echo fake-inbox").getByTestId("approval-once").click();
+  await expect(answer).toHaveCount(0);
 
   await page.keyboard.press("ControlOrMeta+Alt+E");
   const tidy = page.getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" });
@@ -215,12 +159,8 @@ test("an open menu and a half-typed name outlast changes to the project", async 
 test("what the panel shows is talked about in the project chat", async ({ page, baseURL }) => {
   await createProject(page, baseURL!, "Talk", "Open in under a second");
   const input = page.getByTestId("composer-input");
-  await expect(page.getByTestId("approval-dock")).toBeVisible();
-  await page.getByTestId("approval-once").click();
-  await expect(page.getByTestId("question-dock")).toBeVisible();
   const post = inFeed(page, "Opening the app now takes 250 ms");
   await post.getByTestId(/^feed-talk-/).click();
-  await expect(page.getByTestId("question-dock")).toHaveCount(0);
   await expect(input).toContainText("Opening the app now");
   await expect(page.getByTestId("project-pane").locator("textarea")).toHaveCount(0);
   await page.keyboard.type("Measure it on an older laptop too");
@@ -242,8 +182,6 @@ test("what the panel shows is talked about in the project chat", async ({ page, 
 
 test("the plus of a project opens the list its slash opens", async ({ page, baseURL }) => {
   await createProject(page, baseURL!, "Menu", "Open in under a second");
-  await page.getByTestId("approval-once").click();
-  await page.getByTestId("question-toggle").click();
   const input = page.getByTestId("composer-input");
   const list = page.getByTestId("mention-list");
   const plus = page.getByTestId("plus-menu");
@@ -277,14 +215,14 @@ test("the filters of the feed leave with the posts and come back with the tab", 
   await expect(inFeed(page, "Opening the app now takes 250 ms")).toBeVisible();
   const filter = page.getByTestId("feed-filter-all");
   const fade = page.getByTestId("project-feed").getByTestId("pane-fade");
-  await expect(page.getByTestId("approval-dock")).toBeVisible();
+  await expect(askCard(page, "echo fake-inbox")).toBeVisible();
   await expect(fade).toHaveCSS("opacity", "0");
   await page.getByTestId("project-feed").hover();
   await page.mouse.wheel(0, 160);
   await expect(filter).not.toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "1");
-  await page.getByTestId("approval-once").click();
-  await expect(page.getByTestId("question-dock")).toBeVisible();
+  await askCard(page, "echo fake-inbox").getByTestId("approval-once").click();
+  await expect(askLine(page, "echo fake-inbox")).toBeVisible();
   await expect(filter).not.toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "1");
   await expect(page.getByTestId("project-tab-feed")).toBeInViewport();
@@ -335,14 +273,16 @@ test("what a project says between its steps stays among the steps, while it work
   await createProject(page, baseURL!, "Startup", "Find the slow start", "notes");
   const note = page.getByTestId("conversation").getByText("The cold one reads the index twice.").filter({ visible: true });
   const said = messages(page);
-  await expect(page.getByTestId("approval-dock")).toContainText("cargo bench startup");
-  await expect(said).toHaveCount(1);
-  await expect(said).toContainText("I will compare the two ways the app starts.");
+  await expect(askCard(page, "cargo bench startup")).toBeVisible();
+  await expect(said).toHaveCount(2);
+  const first = said.filter({ hasText: "I will compare the two ways the app starts." });
+  await expect(first).toBeVisible();
+  await expect(said.filter({ hasText: "That came in with the last change." })).toBeVisible();
   await expect(page.getByTestId("status").filter({ visible: true })).toHaveCount(0);
-  const opening = await said.elementHandle();
+  const opening = await first.elementHandle();
 
   await page.getByTestId("approval-once").click();
-  await expect(said).toHaveCount(2);
+  await expect(said).toHaveCount(3);
   const answer = said.filter({ hasText: "The cold start takes 1,120 ms" });
   await expect(answer).toBeVisible();
   await expect(note).toHaveCount(0);
@@ -352,7 +292,7 @@ test("what a project says between its steps stays among the steps, while it work
   await answer.hover();
   await tools.getByTestId("said-steps").click();
   await expect(note).toBeVisible();
-  await expect(said).toHaveCount(2);
+  await expect(said).toHaveCount(3);
   await tools.getByTestId("said-steps").click();
   await expect(note).toHaveCount(0);
 

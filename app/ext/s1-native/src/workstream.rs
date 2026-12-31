@@ -657,7 +657,7 @@ thread_local! {
     static SHELVES: RefCell<Shelves> = RefCell::default();
 }
 
-fn feed_view(view: &mut WorkstreamBookView, books: &Workstreams, id: &ThreadId) {
+fn feed_view(env_id: &str, view: &mut WorkstreamBookView, books: &Workstreams, id: &ThreadId) {
     let Some(feed) = books.feed(id) else {
         return;
     };
@@ -673,7 +673,7 @@ fn feed_view(view: &mut WorkstreamBookView, books: &Workstreams, id: &ThreadId) 
             NeedKind::Question { item } => view.questions.push(FeedQuestionView {
                 thread_id,
                 at,
-                item: crate::view::item::item(&item),
+                item: crate::view::item::item(env_id, &item),
             }),
             NeedKind::Stopped { code, text } => view.stopped.push(FeedStoppedView {
                 thread_id,
@@ -706,7 +706,7 @@ pub fn view(env_id: &str, id: &ThreadId) -> WorkstreamBookView {
             view.notes = contents.changes.into_iter().map(note).collect();
             view.files = contents.files.into_iter().map(file).collect();
         }
-        feed_view(&mut view, books, id);
+        feed_view(env_id, &mut view, books, id);
         if let Some(routines) = books.routines(id) {
             view.routines_loaded = true;
             view.routines = routines.routines.into_iter().map(routine).collect();

@@ -84,8 +84,14 @@ test("one line says what the project does, and only while it does something", ()
   expect(line([...opening, a.runs(), a.says("Two", { status: "running", phase: "answer" })])).toBeUndefined();
   expect(line([...opening, a.runs(), a.says("Two", { phase: "answer" })])).toBeUndefined();
   expect(line([...opening, a.runs(), a.says("note", { status: "running", phase: "commentary" })])).toEqual(["running", false, false]);
-  expect(line([...opening, a.item("question", { status: "running" })])).toBeUndefined();
-  expect(line([...opening, a.item("secretRequest", { status: "pending" })])).toBeUndefined();
+  expect(line([...opening, a.item("question", { status: "running", blocks: true })])).toBeUndefined();
+  expect(line([...opening, a.item("secretRequest", { status: "pending", blocks: true })])).toBeUndefined();
+  expect(line([...opening, a.runs("pending"), a.wants({ blocks: true })])).toBeUndefined();
+  expect(line([...opening, a.runs("running"), a.wants({ childThreadId: "cache" })])).toEqual(["running", true, false]);
+  expect(line([...opening, a.item("question", { status: "pending" }), a.runs("running")])).toEqual(["running", true, false]);
+  expect(line([...opening, a.item("question", { blocks: false })])).toEqual(["thinking", false, true]);
+  expect(line([...opening, a.item("question", { blocks: false }), a.runs("running")])).toEqual(["running", true, false]);
+  expect(line([...opening, a.runs("running"), a.wants({ status: "completed", childThreadId: "cache" })])).toEqual(["running", true, false]);
   expect(line([...opening, a.item("generic", { tool: "context_compaction", status: "running" })])).toEqual(["compacting", true, false]);
   expect(show([a.turn], opening).some((row) => row.kind === "status")).toBe(false);
 });
@@ -170,13 +176,59 @@ test("a turn that was stopped or failed shows that and no note", () => {
   expect(texts(show([failed.turn], broken), broken)).toEqual(["Looking"]);
 });
 
+test("a request takes its place when it is made and keeps it once it is settled", () => {
+  const a = chatOf("a", 0);
+  const before = [a.asks("Make it fast"), a.says("Looking"), a.runs(), a.sends("cache")];
+  const card = a.wants({ childThreadId: "cache" });
+  const settled: ItemLayout = { ...card, status: "completed" };
+  const project = createLeadProjector();
+  const shown = (turn: TurnView, items: ItemLayout[]) => show([turn], items, [], project).map((row) => row.key.replace(/\d+$/, ""));
+  expect(kinds(show([running(a)], before))).toEqual(["time", "bubble", "said", "status", "sent"]);
+  const waiting = shown(running(a), [...before, card]);
+  expect(waiting).toEqual(["time:a", "bubble:a", "said:a", "sent:a", "ask:a", "status:a"]);
+  expect(shown(running(a), [...before, settled])).toEqual(waiting);
+  const more = [a.runs(), a.sends("scroll"), a.says("Both are on it.")];
+  expect(shown(running(a), [...before, settled, ...more.slice(0, 2)])).toEqual([...waiting, "sent:a"]);
+  expect(shown(a.turn, [...before, settled, ...more])).toEqual(["time:a", "bubble:a", "said:a", "sent:a", "ask:a", "said:a", "sent:a"]);
+});
+
+test("nothing follows the request that holds the project up", () => {
+  const a = chatOf("a", 0);
+  const items = [a.asks("Clean up"), a.says("Looking"), a.runs(), a.says("Which one?"), a.item("question", { status: "pending", blocks: true })];
+  expect(kinds(show([running(a)], items))).toEqual(["time", "bubble", "said", "said", "ask"]);
+  expect(show([running(a)], items).at(-1)?.gap).toBe(16);
+});
+
+test("a request that comes after the turn ended goes below everything", () => {
+  const [a, b] = [chatOf("a", 0), chatOf("b", 50 * MINUTE)];
+  const ended = [a.asks("Make it fast"), a.sends("cache"), a.runs(), a.says("Started.")];
+  const [soon, late, next] = [2, 40, 41].map((minutes) => a.wants({ childThreadId: "cache", createdAt: minutes * MINUTE }));
+  expect(kinds(show([a.turn], [...ended, soon!]))).toEqual(["time", "bubble", "said", "sent", "ask"]);
+  const rows = show([a.turn, b.turn], [...ended, soon!, late!, next!, b.wakes(["cache", "Faster"]), b.says("The cache is done.")]);
+  expect(above(rows)).toEqual([["time", 0], ["bubble", 16], ["said", 16], ["sent", 6], ["ask", 16], ["time", 24], ["ask", 16], ["ask", 8], ["said", 16]]);
+  expect(rows.flatMap((row) => (row.kind === "time" ? [row.at] : []))).toEqual([0, 40 * MINUTE]);
+  const steps = rows.find((row) => row.kind === "said" && row.itemId === ended[3]!.itemId);
+  expect(steps?.kind === "said" && steps.toolsBelow).toBe(true);
+  const stopped = chatOf("c", 0, "cancelled");
+  const cut = [stopped.asks("Go"), stopped.runs(), stopped.wants({ childThreadId: "cache", createdAt: 2 * MINUTE })];
+  expect(kinds(show([stopped.turn], cut))).toEqual(["time", "bubble", "ended", "ask"]);
+});
+
+test("an answer shows in the request alone", () => {
+  const [a, b] = [chatOf("a", 0), chatOf("b", 5 * MINUTE)];
+  const card = a.wants({ status: "completed" });
+  const items = [a.asks("Clean up"), a.says("Which one?"), a.posts(), card, b.answers(card, "The cache"), b.runs(), b.says("Deleted.")];
+  expect(kinds(show([a.turn, b.turn], items))).toEqual(["time", "bubble", "said", "ask", "said"]);
+  expect(texts(show([a.turn, b.turn], items), items)).toEqual(["Which one?", "Deleted."]);
+});
+
 test("questions and cards stay in place between the messages", () => {
   const a = chatOf("a", 0);
   const items = [
     a.asks("Clean up"), a.runs(), a.says("Which one?"), a.item("question"), a.runs(), a.item("proposedPlan"), a.item("htmlRender"),
     a.item("sentMessage", { text: "The draft" }), a.says("note"), a.runs(), a.says("Done."),
   ];
-  expect(kinds(show([a.turn], items))).toEqual(["time", "bubble", "said", "step", "plan", "render", "said", "said"]);
+  expect(kinds(show([a.turn], items))).toEqual(["time", "bubble", "said", "ask", "plan", "render", "said", "said"]);
 });
 
 test("a turn without a word keeps a way to its steps when the user asked for it", () => {
@@ -192,6 +244,7 @@ test("compacting shows as a rule, with nothing else", () => {
   const command = a.asks("/compact");
   expect(kinds(show([running(a)], [command]))).toEqual(["time", "compacting"]);
   const rows = show([a.turn], [command, a.compacts()]);
+  expect(kinds(show([a.turn], [command, a.compacts(), a.wants({ childThreadId: "cache" })]))).toEqual(["time", "rule", "ask"]);
   expect(kinds(rows)).toEqual(["time", "rule"]);
   expect(rows[1]?.key).toBe(`bubble:${command.itemId}`);
 });

@@ -235,7 +235,8 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::HandoffRequest { .. }
             | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
-            | ItemBody::HtmlRender { .. } => None,
+            | ItemBody::HtmlRender { .. }
+            | ItemBody::Ask { .. } => None,
         })
         .collect()
 }

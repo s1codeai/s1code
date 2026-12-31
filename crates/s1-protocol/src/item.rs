@@ -159,6 +159,8 @@ pub enum ItemBody {
         answers: Option<BTreeMap<String, Vec<String>>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         by_message: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        answered_by_agent: bool,
     },
     ReadSearch {
         action: ActionCode,
@@ -259,6 +261,9 @@ pub enum ItemBody {
     },
     SentMessage {
         text: String,
+    },
+    Ask {
+        ask: Box<crate::workstream::ask::ProjectAsk>,
     },
 }
 
@@ -374,6 +379,7 @@ impl ItemBody {
             Self::SecretRequest { .. } => "secret_request",
             Self::HtmlRender { .. } => "html_render",
             Self::SentMessage { .. } => "sent_message",
+            Self::Ask { .. } => "ask",
         }
     }
 

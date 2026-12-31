@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use s1_protocol::ops::{HistoryWindow, ThreadSubscribeParams, ThreadSubscription, TimelineParams};
-use s1_protocol::{EventFrame, RpcError, ThreadEvent, ThreadId};
+use s1_protocol::{EventFrame, Item, ItemBody, RpcError, ThreadEvent, ThreadId};
 use tokio::sync::{Notify, broadcast, mpsc};
 
 use super::{Engine, Store, StreamPacket, page_error};
@@ -13,6 +13,15 @@ const MAX_BATCH: usize = 512;
 const MAX_TEXT: usize = 64 * 1024;
 
 type Replay = Vec<(u64, ThreadEvent)>;
+
+fn is_ask(item: &Item) -> bool {
+    matches!(item.body, ItemBody::Ask { .. })
+}
+
+pub(crate) fn readable(mut items: Vec<Item>, project_asks: bool) -> Vec<Item> {
+    items.retain(|item| project_asks || !is_ask(item));
+    items
+}
 
 pub(crate) struct ThreadFollow {
     pub live: broadcast::Receiver<EventFrame>,
@@ -55,11 +64,16 @@ pub(crate) fn read_thread(
                         .map(|events| (after, events))
                 });
             let (timeline, cursor, replay) = match catchup {
-                Some((after, events)) => (
-                    ThreadSubscription::Catchup { from_seq: after },
-                    after,
-                    events,
-                ),
+                Some((after, mut events)) => {
+                    events.retain(|(_, event)| {
+                        params.project_asks || !event.item().is_some_and(is_ask)
+                    });
+                    (
+                        ThreadSubscription::Catchup { from_seq: after },
+                        after,
+                        events,
+                    )
+                }
                 None => {
                     let compact = params.compact_commands;
                     let limit = if compact {
@@ -73,6 +87,7 @@ pub(crate) fn read_thread(
                         } else {
                             reader.snapshot_page(id, limit, compact)?
                         };
+                    let items = readable(items, params.project_asks);
                     let turns = reader.snapshot_turns(id, &items)?;
                     let git_action_progress = reader.git_progress_through(id, snapshot_seq)?;
                     (
@@ -109,6 +124,7 @@ pub(super) struct ThreadOutput {
     ordinals: HashMap<String, u64>,
     compact: bool,
     combine: bool,
+    project_asks: bool,
     pending: Option<EventFrame>,
     count: usize,
 }
@@ -128,12 +144,16 @@ impl ThreadOutput {
             ordinals: HashMap::new(),
             compact: params.compact_commands,
             combine: params.coalesce_events,
+            project_asks: params.project_asks,
             pending: None,
             count: 0,
         }
     }
 
     async fn push(&mut self, frame: EventFrame) -> bool {
+        if !self.project_asks && frame.event["item"]["kind"] == "ask" {
+            return true;
+        }
         let next = if let Some(current) = &mut self.pending
             && self.count < MAX_BATCH
         {
@@ -322,7 +342,7 @@ pub(super) async fn forward_thread(
 mod tests {
     use super::*;
     use s1_protocol::event::DeltaChannel;
-    use s1_protocol::{Item, ItemBody, ItemId, ItemStatus, TurnId};
+    use s1_protocol::{ItemId, ItemStatus, TurnId};
 
     fn text(seq: u64, chunk: &str) -> EventFrame {
         EventFrame::thread(
@@ -402,6 +422,7 @@ mod tests {
             compact_commands: true,
             coalesce_events: true,
             lead_outline: true,
+            project_asks: true,
         };
         let store = Arc::new(Store::open_in_memory().unwrap());
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
@@ -481,6 +502,7 @@ mod tests {
             compact_commands: true,
             coalesce_events: true,
             lead_outline: true,
+            project_asks: true,
         };
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
         let forwarding = tokio::spawn(forward_thread(

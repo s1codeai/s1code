@@ -64,6 +64,7 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     queue_restore: true,
     automatic_cleanup: true,
     workstreams: true,
+    project_asks: true,
     chat_retention: true,
 };
 

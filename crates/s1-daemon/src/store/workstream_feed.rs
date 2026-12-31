@@ -5,6 +5,7 @@ use s1_protocol::workstream::feed::{
     Lesson, PostContext, PostKind, PostOption, Vote, WorkstreamFeed, WorkstreamPost,
 };
 
+use super::workstream_asks::close_decision;
 use super::workstream_lessons::LessonState;
 use super::workstreams::{advance, revision};
 use super::*;
@@ -176,16 +177,27 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn remove_post(&self, project: &ThreadId, post: &PostId) -> StoreResult<()> {
+    pub(crate) fn remove_post(
+        &self,
+        project: &ThreadId,
+        post: &PostId,
+        by: Actor,
+        at: Timestamp,
+    ) -> StoreResult<Option<(u64, ThreadEvent)>> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        let status = match by {
+            Actor::User => ItemStatus::Completed,
+            Actor::Agent | Actor::System => ItemStatus::Cancelled,
+        };
+        let card = close_decision(&tx, project, post, status, at)?;
         tx.execute(
             "DELETE FROM workstream_posts WHERE workstream_id = ?1 AND post_id = ?2",
             params![project.as_str(), post.as_str()],
         )?;
         advance(&tx, project)?;
         tx.commit()?;
-        Ok(())
+        Ok(card)
     }
 
     pub(crate) fn post(&self, project: &ThreadId, post: &PostId) -> StoreResult<StoredPost> {

@@ -3,9 +3,12 @@ import { appendDraftContext, draftOf, requestDraftFocus, setDraft } from "../../
 import { report } from "../../shared/feedback";
 import { threadTitle } from "../../shared/names";
 import { hideWorkbench, toggleWorkbenchMaximized, workbenchCoversChat, workbenchIsMaximized } from "../../shared/panes";
+import { showAsk } from "../../shared/projectPanel";
 import { currentThread, openThread } from "../../store/selection";
-import { threadKey } from "../../store/session";
-import type { ThreadRef, ThreadView } from "../../store/types";
+import { approvalsFor, threadKey, threads } from "../../store/session";
+import type { ApprovalView, ThreadRef, ThreadView } from "../../store/types";
+import { askCard } from "../../store/workstreams";
+import { asksInChat } from "./asks";
 import { contextLabel } from "../composer/mentions";
 import { threadToken } from "../composer/richDraft";
 import type { ProjectItemRecord } from "./items";
@@ -24,13 +27,29 @@ export const talkStart = (start: TalkStart) => starts[start]();
 
 export const chatToken = (chat: ThreadView) => threadToken(contextLabel(threadTitle(chat)), chat.threadId);
 
-function toChat(project: ThreadRef) {
+function uncoverChat(project: ThreadRef) {
   closeProjectViewer();
   const shown = currentThread();
   if (!shown || threadKey(shown) !== threadKey(project)) openThread(project.threadId, project.envId);
   if (workbenchIsMaximized()) toggleWorkbenchMaximized();
   if (workbenchCoversChat()) hideWorkbench();
+}
+
+function toChat(project: ThreadRef) {
+  uncoverChat(project);
   requestDraftFocus(project);
+}
+
+export function toAskOf(project: ThreadRef, chat: ThreadRef) {
+  uncoverChat(project);
+  showAsk(project, { from: chat.threadId });
+}
+
+export function toApproval({ requestId, threadId, envId }: ApprovalView) {
+  const project = threads().find((thread) => asksInChat(thread) && approvalsFor(thread.threadId, thread.envId).some((approval) => approval.requestId === requestId));
+  if (!project) return openThread(threadId, envId);
+  uncoverChat(project);
+  showAsk(project, { itemId: askCard(requestId) });
 }
 
 export function talkAbout(project: ThreadRef, ...records: ProjectItemRecord[]) {

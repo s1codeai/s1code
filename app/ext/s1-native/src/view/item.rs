@@ -335,6 +335,7 @@ pub struct ItemView {
     pub failure: Option<crate::codes::FailureCode>,
     pub failure_detail: Option<String>,
     pub client_msg_id: Option<String>,
+    pub answers_ask: Option<String>,
     pub item_id: String,
     pub turn_id: String,
     pub kind: ItemKind,
@@ -394,6 +395,7 @@ pub struct ItemView {
     pub handoff_from: Option<super::env::ModelSelectionView>,
     pub handoff_to: Option<super::env::ModelSelectionView>,
     pub secret: Option<SecretRequestView>,
+    pub ask: Option<super::ask::AskView>,
     pub handoff_request: Option<crate::peers::handoff::MoveProposal>,
     pub link_request: Option<crate::peers::LinkRequestView>,
     pub html_render: Option<HtmlRenderView>,
@@ -433,11 +435,15 @@ pub struct ItemLayout {
     pub phase: Option<MessagePhase>,
     pub substantial: bool,
     pub omits_steps: bool,
+    pub blocks: Option<bool>,
+    pub answers_ask: Option<String>,
 }
 
-pub fn layout(i: &Item) -> ItemLayout {
+pub fn layout(thread_id: &str, i: &Item) -> ItemLayout {
     let view = shared_fields(i);
     ItemLayout {
+        blocks: super::ask::blocks(thread_id, i),
+        answers_ask: view.answers_ask,
         item_id: view.item_id,
         turn_id: view.turn_id,
         kind: view.kind,
@@ -454,7 +460,7 @@ pub fn layout(i: &Item) -> ItemLayout {
         server: view.server,
         web_search: view.web_search,
         task_status: view.task_status,
-        child_thread_id: view.child_thread_id,
+        child_thread_id: view.child_thread_id.filter(|id| id != thread_id),
         child_environment_id: view.child_environment_id,
         delegate_task_id: view.delegate_task_id,
         system_code: view.system_code,
@@ -483,8 +489,9 @@ pub struct ItemAppend {
     pub text: String,
 }
 
-pub fn item(i: &Item) -> ItemView {
+pub fn item(env_id: &str, i: &Item) -> ItemView {
     let mut view = shared_fields(i);
+    view.ask = super::ask::view(env_id, i);
     match &i.body {
         ItemBody::UserMsg {
             delegated_from,
@@ -509,6 +516,7 @@ pub fn item(i: &Item) -> ItemView {
             questions,
             answers,
             by_message,
+            answered_by_agent: _,
         } => {
             view.request_id = request_id.to_string();
             view.questions = questions.clone().bridge();
@@ -580,11 +588,12 @@ pub fn item(i: &Item) -> ItemView {
                 height: *height,
             });
         }
+        ItemBody::Ask { .. } => {}
     }
     view
 }
 
-fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
+pub(super) fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
     let ItemBody::SecretRequest {
         label,
         reason,
@@ -631,6 +640,17 @@ fn outcomes(text: &str) -> Vec<ChatOutcomeView> {
             text: outcome.text.to_owned(),
         })
         .collect()
+}
+
+fn sent_as(view: &mut ItemView, id: &s1_protocol::ids::ClientMsgId, text: &str) {
+    view.client_msg_id = Some(id.to_string());
+    view.answers_ask = id
+        .answers()
+        .map(|post| s1_protocol::workstream::ask::card_for(post.as_str()).into_string());
+    view.wake = id.is_wake();
+    if view.wake {
+        view.woken_by = outcomes(text);
+    }
 }
 
 fn shared_fields(i: &Item) -> ItemView {
@@ -710,12 +730,8 @@ fn shared_fields(i: &Item) -> ItemView {
             });
             view.text.clone_from(text);
             view.attachments = attachments.iter().map(attachment).collect();
-            view.client_msg_id = client_msg_id.as_ref().map(ToString::to_string);
-            view.wake = client_msg_id
-                .as_ref()
-                .is_some_and(s1_protocol::ids::ClientMsgId::is_wake);
-            if view.wake {
-                view.woken_by = outcomes(text);
+            if let Some(id) = client_msg_id {
+                sent_as(&mut view, id, text);
             }
         }
         ItemBody::ContextReset { reason, .. } => view.reset_reason = Some((*reason).into()),
@@ -732,6 +748,7 @@ fn shared_fields(i: &Item) -> ItemView {
             view.task_status = Some((*task_status).into());
             view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
         }
+        ItemBody::Ask { ask } => view.child_thread_id = Some(ask.thread_id.to_string()),
     }
     view
 }
@@ -790,7 +807,7 @@ fn command_output(view: &mut ItemView, command: &str, output: &CommandOutput) {
     view.omitted_bytes = output.omitted_bytes as f64;
 }
 
-fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerView> {
+pub(super) fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerView> {
     answers
         .into_iter()
         .flatten()
@@ -968,10 +985,13 @@ mod tests {
         };
         let large = "abc".repeat(100_000);
         let reply = message("agent_msg", &large);
-        let row = layout(&reply);
+        let row = layout("thr_1", &reply);
         assert!(row.text.is_empty());
-        assert_eq!(item(&reply).text, large);
-        assert_eq!(layout(&message("user_msg", "/compact")).text, "/compact");
+        assert_eq!(item("env", &reply).text, large);
+        assert_eq!(
+            layout("thr_1", &message("user_msg", "/compact")).text,
+            "/compact"
+        );
     }
 
     #[test]
@@ -1035,7 +1055,7 @@ mod tests {
             assert!(state.pending_permissions().is_empty());
             assert!(state.turns()[0].ended_at.is_some());
             assert_eq!(state.item_ids().len(), 1);
-            let last = item(state.items().next().unwrap());
+            let last = item("env", state.items().next().unwrap());
             assert!(last.preview.contains(expected) || last.output_head.contains(expected));
         }
     }
@@ -1058,7 +1078,7 @@ mod tests {
             "updated_at": 0
         }))
         .unwrap();
-        super::item(&item)
+        super::item("env", &item)
     }
 
     #[test]
@@ -1143,11 +1163,14 @@ mod tests {
             "action":"read","tool":"view_image","target":"mockup.png","viewed_image_path":"mockup.png",
             "created_at":0,"updated_at":0
         })).unwrap();
-        assert_eq!(item(&result).viewed_image, None);
+        assert_eq!(item("env", &result).viewed_image, None);
         result.status = s1_protocol::item::ItemStatus::Completed;
-        assert_eq!(item(&result).viewed_image.as_deref(), Some("mockup.png"));
+        assert_eq!(
+            item("env", &result).viewed_image.as_deref(),
+            Some("mockup.png")
+        );
         result.status = s1_protocol::item::ItemStatus::Failed;
-        assert_eq!(item(&result).viewed_image, None);
+        assert_eq!(item("env", &result).viewed_image, None);
     }
 
     #[test]

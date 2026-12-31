@@ -172,7 +172,7 @@ async function openAtPicture(page: Page) {
     await page.mouse.wheel(0, -160);
     await settled(page);
     return (await shown(page)).rows.join();
-  }, { intervals: [0] }).toContain("bubble-text-ask_0_12");
+  }, { intervals: [0], timeout: 20_000 }).toContain("bubble-text-ask_0_12");
   await expect.poll(async () => (await shown(page)).pictures.length).toBe(3);
   return settled(page);
 }

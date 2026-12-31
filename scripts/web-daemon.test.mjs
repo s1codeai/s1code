@@ -9,7 +9,13 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { keepOwnPorts, ownPort } from "./lib/own-ports.mjs";
 import { createProxy, webReady } from "./lib/web-proxy.mjs";
+
+test("no two tests get the same port", async () => {
+  const ports = await Promise.all(Array.from({ length: 400 }, ownPort));
+  assert.equal(new Set(ports).size, ports.length);
+});
 
 test("preview readiness waits for NSH to serve its runtime without downloading it", async (t) => {
   let ready = false;
@@ -204,10 +210,7 @@ test("startup handles the link signal and stops its subprocess on interrupt", { 
     "exec node -e 'const hold = new (require(\"node:worker_threads\").MessageChannel)(); hold.port1.on(\"message\", () => {});'",
     "",
   ].join("\n"), { mode: 0o700 });
-  const portProbe = createServer().listen(0, "127.0.0.1");
-  await once(portProbe, "listening");
-  const port = portProbe.address().port;
-  await new Promise((resolve) => portProbe.close(resolve));
+  const port = await ownPort();
   const origin = `http://127.0.0.1:${port}`;
   const launcher = fileURLToPath(new URL("./web-daemon.mjs", import.meta.url));
   const proc = spawn(process.execPath, [launcher, String(port)], {
@@ -262,6 +265,7 @@ test("only a supervised daemon accepts a restart, and it answers before it exits
   const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
   const home = await mkdtemp("/tmp/s1wsrestart.");
   t.after(() => rm(home, { recursive: true, force: true }));
+  await keepOwnPorts(home);
   await writeFile(join(home, "settings.json"), JSON.stringify({
     add_project_base_directory: join(home, "projects"),
   }));

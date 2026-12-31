@@ -33,13 +33,9 @@ impl Store {
             ));
             Self::enqueue_in(&tx, thread, &id, NewMessage::text(wake), at)?;
         }
-        let mut event = ThreadEvent::for_item(item);
-        let (seq, ordinal) = append_positioned(&tx, thread, &event, event.item(), at)?;
-        if let Some(item) = event.item_mut() {
-            item.ordinal = ordinal;
-        }
+        let published = append_item(&tx, thread, item, at)?;
         tx.commit()?;
-        Ok((seq, event))
+        Ok(published)
     }
 
     pub(crate) fn pending_link_cards(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {

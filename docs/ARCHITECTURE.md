@@ -196,9 +196,10 @@ Rules for every driver:
 
 A project is a long-lived thread that leads other threads. In code it is a `workstream` (`crates/s1-daemon/src/workstream/`). `project_id` and `s1_project_*` always mean a workspace folder.
 
-- Threads it sends out are ordinary delegated children. Three things differ: stopping the project stops only its own turn, the children's permission limit comes from the project's settings, and the number running at once is limited.
-- The project gets its own rules (`prompt.rs`) in place of the delegation rules, and no vendor subagents or schedulers. Two sets of rules contradict each other.
+- Threads it sends out are delegated children, except that stopping the project stops only its own turn, and its settings limit their permissions and how many run at once.
+- The project gets its own rules (`prompt.rs`) in place of the delegation rules, and no vendor subagents or schedulers.
 - The daemon supplies facts: the children's state before each message, results to a waiting successor (`after`), and failed checks back to the thread that opened the pull request, three times at most.
+- What it or its chats ask the user is an `ask` item in its chat that follows its source. Answers go to the source, without a turn.
 - Failures, questions and stalls wake it at once. Other results are grouped. Each wake reads the whole conversation again, so an unnecessary wake costs money.
 - Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent reads the files and writes through `project_*` tools. A line the user wrote is never rewritten, and a line the user removed is not learned again.
 - Text from outside (GitHub) is data. The model that filters it has no tools and answers in a fixed format.

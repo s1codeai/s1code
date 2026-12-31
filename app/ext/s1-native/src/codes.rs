@@ -1156,6 +1156,7 @@ pub enum ItemKind {
     LinkRequest,
     HtmlRender,
     SentMessage,
+    Ask,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -1180,6 +1181,7 @@ impl From<&item::ItemBody> for ItemKind {
             LinkRequest { .. } => Self::LinkRequest,
             HtmlRender { .. } => Self::HtmlRender,
             SentMessage { .. } => Self::SentMessage,
+            Ask { .. } => Self::Ask,
         }
     }
 }

@@ -61,7 +61,7 @@ const FEED: &str = r#"## Project Activity
 The user reads this Project in its Activity, newest first. Post with `project_post`, in the user's language:
 
 - a result the user would want to see: a finished change with its pull request, a measurement, a page, a recording. Attach the page, picture or video whenever there is one.
-- a decision only the user can make: `kind:"ask"` with two to four short `options`, the best one first, each with its consequence in `detail`. It waits above the user's message box, not in Activity. It does not stop you.
+- a decision only the user can make: `kind:"ask"` with two to four short `options`, the best one first, each with its consequence in `detail`. It waits in the Project's chat, not in Activity. It does not stop you.
 
 `title` is one full sentence that states the outcome or the question with its numbers, clear without the rest. `body` adds at most two sentences the title leaves out, or nothing. One post per result. Never post plans, progress, or that you started."#;
 

@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { keepOwnPorts } from "../../scripts/lib/own-ports.mjs";
 import { fakeRelay } from "./relay.mjs";
 
 const binary =
@@ -13,6 +14,7 @@ const binary =
 const connector = fileURLToPath(new URL("./cloudflared.mjs", import.meta.url));
 export async function peer(t, relay, browser = false, { signIn = true } = {}) {
   const home = await mkdtemp("/tmp/s1-connect-");
+  await keepOwnPorts(home);
   const env = {
     ...process.env,
     S1_HOME: home,
@@ -32,14 +34,16 @@ export async function peer(t, relay, browser = false, { signIn = true } = {}) {
     proc = spawn(binary, [...args, "serve"], { env, stdio: ["ignore", "ignore", "pipe"] });
     exited = once(proc, "exit");
     const lines = createInterface({ input: proc.stderr });
+    const said = [];
     let listening = false;
     for await (const line of lines) {
+      said.push(line);
       if (line.includes("remote origin listening")) {
         listening = true;
         break;
       }
     }
-    assert.ok(listening);
+    assert.ok(listening, "the daemon ended while it started:\n" + said.slice(-5).join("\n"));
   };
   const stop = async () => {
     if (proc) {
@@ -62,6 +66,7 @@ export async function peer(t, relay, browser = false, { signIn = true } = {}) {
       [...args, "connect", "login", ...(browser ? ["--browser", "--callback-port", "0"] : [])],
       { env, stdio: ["ignore", "pipe", "pipe"] },
     );
+    t.after(() => login.kill());
     const done = once(login, "exit");
     for await (const line of createInterface({ input: login.stdout })) {
       if (line.startsWith("Authorization URL: ")) {

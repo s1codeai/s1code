@@ -58,6 +58,7 @@ enum Step {
     Approvals,
     Ask,
     AskByMessage,
+    Choose,
     Plan,
     Workflow,
     Stream,
@@ -363,6 +364,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[AskByMessage],
     ),
     scenario(
+        "choice",
+        "Stop at one question with ready answers, then go on",
+        &[Choose],
+    ),
+    scenario(
         "plan",
         "Revise a plan and propose its implementation",
         &[Plan],
@@ -658,6 +664,7 @@ impl Turn<'_> {
             }
             Ask => self.questions(parser_questions()).await,
             AskByMessage => self.ask_by_message().await,
+            Choose => self.choose().await,
             Steer => self.await_steer().await,
             Tools => self.tools(Gating::Direct, REVIEWED).await,
             Approvals => self.tools(Gating::Approved, REVIEWED).await,
@@ -904,6 +911,36 @@ impl Turn<'_> {
             self.tool(&key, ItemStatus::Completed, finished);
         }
         self.message("The cold start takes 1,120 ms because it reads the index twice.")
+            .await
+    }
+
+    async fn choose(&mut self) -> Result<(), Stop> {
+        let cwd = self.cwd.display().to_string();
+        self.message("Both fixes for the slow start work, at a different cost.")
+            .await?;
+        self.questions(vec![Question {
+            id: "fix".into(),
+            header: "Fix".into(),
+            question: "Which fix should go in?".into(),
+            options: [
+                (
+                    "Read the index once",
+                    "Starts 480 ms sooner, 6 MB more memory",
+                ),
+                ("Read it later", "The first search takes 300 ms longer"),
+            ]
+            .map(|(label, description)| QuestionOption {
+                label: label.into(),
+                description: description.into(),
+            })
+            .to_vec(),
+            multi_select: false,
+        }])
+        .await?;
+        for (command, output, _) in NOTES {
+            self.command(&cwd, command, output, 0).await?;
+        }
+        self.message("The fix is in: the app opens in 640 ms instead of 1,120 ms.")
             .await
     }
 

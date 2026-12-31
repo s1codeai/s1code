@@ -7,6 +7,12 @@ tokio::task_local! {
     pub(crate) static REMOTE_PARENT: RemoteParent;
 }
 
+pub(super) const PROJECT_CHATS: &str = "WITH RECURSIVE under(thread_id) AS (
+        SELECT thread_id FROM threads WHERE parent_thread_id = ?1 AND creation_source <> ?2
+        UNION
+        SELECT t.thread_id FROM threads t JOIN under ON t.parent_thread_id = under.thread_id
+        WHERE t.creation_source <> ?2)";
+
 impl Store {
     pub(crate) fn peer_session_for_thread(&self, thread: &ThreadId) -> StoreResult<Option<String>> {
         Ok(self
@@ -359,12 +365,7 @@ impl Store {
     pub(crate) fn project_chats(&self, parent: &ThreadId) -> StoreResult<Vec<ThreadId>> {
         row::ids(
             &self.conn.locked(),
-            "WITH RECURSIVE under(thread_id) AS (
-                 SELECT thread_id FROM threads WHERE parent_thread_id = ?1 AND creation_source <> ?2
-                 UNION
-                 SELECT t.thread_id FROM threads t JOIN under ON t.parent_thread_id = under.thread_id
-                 WHERE t.creation_source <> ?2
-             ) SELECT thread_id FROM under",
+            &format!("{PROJECT_CHATS} SELECT thread_id FROM under"),
             params![parent.as_str(), CreationSource::SideChat.as_str()],
         )
     }
