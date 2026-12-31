@@ -6,6 +6,7 @@
 | Nightly | `nightly.yml`, after CI passes on `main` and at most every three hours, or a manual run of `release.yml` | `X.Y.Z-nightly.YYYYMMDD.N` |
 | Interface update | A manual run of `release-ota.yml` | TSX only, on top of an existing release |
 
+- The message of a stable tag is the release notes, in the app and on GitHub: `git tag -a vX.Y.Z -F notes.md`, one title line, an empty line, then a list. The update manifest is signed, so they cannot be changed later. A tag without a message gets the list of pull requests.
 - `main` always holds the next stable version. Raise it right after a stable release. A nightly that is not newer than the latest stable release fails.
 - `release.yml` does not run the tests. It waits for CI on the same commit and stops if CI did not pass.
 - GitHub often has no macOS machine and cancels the job after 15 minutes. `release-retry.yml` then runs only the unassigned jobs again, up to 12 times. A job that ran and failed needs a fix.

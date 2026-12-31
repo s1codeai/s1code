@@ -401,13 +401,24 @@ jobs:
         env:
           PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
         run: |
-          notes_args=()
-          if [[ -n "$PREVIOUS_TAG" ]]; then
-            notes_args+=(-f "previous_tag_name=$PREVIOUS_TAG")
+          written=""
+          if [[ "$NIGHTLY" != true ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object | select(.type == "tag") | .sha')
+            if [[ -n "$tag" ]]; then
+              written=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag" --jq '.message | split("\n-----BEGIN ")[0] | sub("^[^\n]*\n*"; "")')
+            fi
           fi
-          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" --method POST \
-            -f "tag_name=v$VERSION" -f "target_commitish=$GITHUB_SHA" "${notes_args[@]}" --jq .body \
-            > "$RUNNER_TEMP/changes.md"
+          if [[ -n "$written" ]]; then
+            printf '## What’s new\n\n%s\n' "$written" > "$RUNNER_TEMP/changes.md"
+          else
+            notes_args=()
+            if [[ -n "$PREVIOUS_TAG" ]]; then
+              notes_args+=(-f "previous_tag_name=$PREVIOUS_TAG")
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" --method POST \
+              -f "tag_name=v$VERSION" -f "target_commitish=$GITHUB_SHA" "${notes_args[@]}" --jq .body \
+              > "$RUNNER_TEMP/changes.md"
+          fi
           size() { du -k "$1" | awk '{printf "%.0f MB", $1 / 1024}'; }
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
           {
