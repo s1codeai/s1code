@@ -146,6 +146,7 @@ test("number keys reach only the newest card on screen, and never while someone 
   await page.setViewportSize(tall);
   await createProject(page, baseURL!, "Keys", "Open in under a second");
   await expect(approval(page)).toBeVisible();
+  await expect(messages(page).filter({ hasText: "all 212 tests pass" })).toBeVisible();
   const badge = (card: Locator, label: string) => option(card, label).getByText(/^\d$/).locator("xpath=../..");
   const plain = "rgba(0, 0, 0, 0)";
   await expect(badge(question(page), "Unicode")).not.toHaveCSS("background-color", plain);
@@ -161,6 +162,7 @@ test("number keys reach only the newest card on screen, and never while someone 
   await expect(decision(page)).toBeVisible();
 
   await question(page).getByTestId("question-submit").click();
+  await expect(question(page).getByTestId("ask-progress")).toHaveText("2/2");
   await question(page).getByTestId("ask-write").click();
   await words(page).fill("Empty files");
   await page.keyboard.press("Enter");
