@@ -117,7 +117,7 @@ pub fn visible(scope: &Scope) -> Vec<Tool> {
     definitions()
         .iter()
         .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
-        .filter(|tool| resolve(&tool.name, scope).is_some())
+        .filter(|tool| resolve(&tool.name, scope).is_some_and(|tool| scope.role.lists(tool)))
         .map(|tool| for_role(tool, scope.role))
         .collect()
 }
@@ -126,7 +126,7 @@ pub fn advertised_bytes(role: Role) -> usize {
     definitions()
         .iter()
         .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
-        .filter(|tool| ToolName::parse(&tool.name).is_some_and(|tool| role.may_use(tool)))
+        .filter(|tool| ToolName::parse(&tool.name).is_some_and(|tool| role.lists(tool)))
         .map(|tool| for_role(tool, role))
         .map(|tool| {
             let entry = serde_json::json!({
@@ -370,10 +370,12 @@ mod tests {
             let listed = visible(&scope);
             let has = |tool: ToolName| listed.iter().any(|entry| entry.name == tool.as_str());
             assert!(listed.iter().all(|entry| {
-                ToolName::parse(&entry.name).is_some_and(|tool| role.may_use(tool))
+                ToolName::parse(&entry.name).is_some_and(|tool| role.lists(tool))
             }));
             assert_eq!(has(ToolName::WorkstreamAsk), role != Role::Chat);
-            assert_eq!(has(ToolName::DelegateTask), role != Role::ProjectChat);
+            assert_eq!(has(ToolName::DelegateTask), role == Role::Chat);
+            assert_eq!(has(ToolName::ProjectTasks), role == Role::ProjectLead);
+            assert_eq!(has(ToolName::ProjectReport), role == Role::ProjectChat);
             let open = offered("preview_open", &scope).unwrap();
             let shows = open.input_schema["properties"].get("show").is_some();
             assert_eq!(shows, role == Role::Chat);

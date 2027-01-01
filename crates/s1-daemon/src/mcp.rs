@@ -110,7 +110,7 @@ impl Mcp {
                 authorization: format!("Bearer {token}"),
                 direct_tools: DIRECT_TOOLS
                     .into_iter()
-                    .filter(|tool| role.may_use(*tool))
+                    .filter(|tool| role.lists(*tool))
                     .map(|tool| tool.as_str().to_owned())
                     .collect(),
                 unasked_tools: UNASKED_TOOLS.map(str::to_owned).to_vec(),

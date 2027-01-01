@@ -14,6 +14,7 @@ pub(crate) mod page;
 pub(crate) mod prompt;
 pub(crate) mod round;
 pub(crate) mod routines;
+pub(crate) mod tasks;
 pub(crate) mod weight;
 
 use std::sync::Arc;
@@ -184,6 +185,10 @@ pub(crate) fn plan_worktree_child(
 }
 
 pub(crate) async fn resume(engine: &Arc<Engine>) -> StoreResult<()> {
+    for project in engine.store().workstream_ids()? {
+        tasks::pick_up(engine, &project).await?;
+        tasks::advance(engine, &project).await?;
+    }
     for parent in engine.store().parents_with_queued_children()? {
         start_ready(engine, &parent).await?;
     }
@@ -199,6 +204,7 @@ pub(crate) async fn slots_changed(engine: &Arc<Engine>, parent: &ThreadId) -> St
     if !engine.store().has_thread(parent)? {
         return Ok(());
     }
+    tasks::advance(engine, parent).await?;
     let ready = claim_ready(engine, parent)?;
     let told = wake::deliver(engine, parent).await;
     start_all(engine, &ready).await?;

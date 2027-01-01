@@ -1021,6 +1021,8 @@ op_table! {
     WorkstreamPostEdit = "workstream.post.edit": crate::workstream::feed::PostEditParams => crate::workstream::feed::WorkstreamFeed;
     WorkstreamRoutinesGet = "workstream.routines": ThreadRef => crate::workstream::routine::WorkstreamRoutines;
     WorkstreamRoutineEdit = "workstream.routine.edit": crate::workstream::routine::RoutineEditParams => crate::workstream::routine::WorkstreamRoutines;
+    WorkstreamTasksGet = "workstream.tasks": ThreadRef => crate::workstream::task::ProjectTasks;
+    WorkstreamTaskEdit = "workstream.task.edit": crate::workstream::task::TaskEditParams => crate::workstream::task::ProjectTasks;
     WorkstreamWatchesGet = "workstream.watches": ThreadRef => crate::workstream::watch::WorkstreamWatches;
     WorkstreamWatchEdit = "workstream.watch.edit": crate::workstream::watch::WatchEditParams => crate::workstream::watch::WorkstreamWatches;
     ThreadDelete = "thread.delete": ThreadRef => ThreadDeleted;

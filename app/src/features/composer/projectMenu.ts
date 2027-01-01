@@ -2,15 +2,16 @@ import { t } from "nsh/i18n";
 import { rowAge } from "../sidebar/view";
 import { memberLine } from "../workstream/chatLine";
 import { chatRows } from "../workstream/groups";
-import { fileItem, memoryItem, postItem, postTitle, routineItem, watchItem, type ProjectItemRecord } from "../workstream/items";
+import { fileItem, memoryItem, postItem, postTitle, routineItem, taskItem, watchItem, type ProjectItemRecord } from "../workstream/items";
 import { memoryLines } from "../workstream/memory";
 import { scheduleText } from "../workstream/routine";
+import { groupLabels } from "../workstream/tasks";
 import { chatToken, talkStart, type TalkStart } from "../workstream/talk";
 import { watchTitle } from "../workstream/watch";
 import { membersOf } from "../workbench/AgentCrew";
 import { parentOf } from "../workstream/files";
 import { threadTitle } from "../../shared/names";
-import type { MemoryEntryView, PostView, RoutineView, ThreadView, WatchView, WorkstreamBookView, WorkstreamFileView } from "../../store/types";
+import type { MemoryEntryView, PostView, RoutineView, TaskRowView, ThreadView, WatchView, WorkstreamBookView, WorkstreamFileView } from "../../store/types";
 import { rank, type ProjectPart, type Suggestion } from "./mentions";
 
 export type ProjectMenu = { project: ThreadView; book: WorkstreamBookView };
@@ -24,6 +25,11 @@ function item(record: ProjectItemRecord, part: ProjectPart, id: string, label: s
 }
 
 const parts: Record<ProjectPart, Part> = {
+  task: {
+    label: () => t("workstream.tab.tasks"), hint: () => t("talk.hint.task"), words: "task todo",
+    items: ({ book }) => book.tasks.map((task: TaskRowView) =>
+      item(taskItem(task), "task", task.taskId, task.title, groupLabels[task.group]())),
+  },
   post: {
     label: () => t("workstream.tab.feed"), hint: () => t("talk.hint.post"), words: "feed post",
     items: ({ project, book }) => book.posts.map((post: PostView) =>
@@ -62,9 +68,9 @@ const parts: Record<ProjectPart, Part> = {
   },
 };
 
-const order: ProjectPart[] = ["post", "chat", "memory", "watch", "routine", "shelf"];
-const named: Record<ProjectPart, number> = { post: 4, chat: 5, shelf: 4, memory: 3, watch: 2, routine: 2 };
-const mentioned: ProjectPart[] = ["post", "chat", "shelf", "memory", "routine", "watch"];
+const order: ProjectPart[] = ["task", "post", "chat", "memory", "watch", "routine", "shelf"];
+const named: Record<ProjectPart, number> = { task: 5, post: 4, chat: 5, shelf: 4, memory: 3, watch: 2, routine: 2 };
+const mentioned: ProjectPart[] = ["task", "post", "chat", "shelf", "memory", "routine", "watch"];
 
 const has = (entry: Suggestion, needle: string) => !needle || `${entry.label}\n${entry.detail}`.toLowerCase().includes(needle);
 const clean = (query: string) => query.trim().toLowerCase();

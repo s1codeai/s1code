@@ -278,6 +278,10 @@ impl Engine {
         self.stop.notified().await;
     }
 
+    pub(crate) fn is_closing(&self) -> bool {
+        *self.closing.borrow()
+    }
+
     pub fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
         self.closing.subscribe()
     }
@@ -453,6 +457,7 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.closing.send_replace(true);
         self.agent_updates.shutdown().await;
         self.project_clones.shutdown().await;
         self.terminals.close_all();

@@ -140,7 +140,7 @@ fn lines(store: &Store, project: &ThreadId) -> StoreResult<Vec<String>> {
         let Some(id) = &task.child_thread_id else {
             continue;
         };
-        if !seen.insert(id.clone()) || !store.has_thread(id)? {
+        if !seen.insert(id.clone()) || !store.has_thread(id)? || store.run_of_chat(id)?.is_some() {
             continue;
         }
         let chat = store.thread(id)?;
@@ -168,6 +168,7 @@ fn lines(store: &Store, project: &ThreadId) -> StoreResult<Vec<String>> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Told {
     asked: Vec<PostId>,
+    tasks: Vec<String>,
     chats: Vec<String>,
 }
 
@@ -183,12 +184,14 @@ pub(crate) fn standings(
 ) -> StoreResult<Standings> {
     let asked = store.open_asks(project)?;
     let chats = lines(store, project)?;
+    let tasks = super::tasks::overview(store, project)?;
     let text = [
         (
             "Waiting for the user",
             questions(store, project, &asked, now)?,
         ),
-        ("Chats", chats.clone()),
+        ("The list", tasks.clone()),
+        ("Other chats", chats.clone()),
     ]
     .into_iter()
     .map(|(name, lines)| match lines.as_slice() {
@@ -200,6 +203,7 @@ pub(crate) fn standings(
     Ok(Standings {
         told: Told {
             asked: asked.into_iter().map(|asked| asked.post.post_id).collect(),
+            tasks,
             chats,
         },
         text,

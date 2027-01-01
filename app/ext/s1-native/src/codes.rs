@@ -1,7 +1,7 @@
 use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
-use s1_protocol::workstream::{feed, folder, routine, watch, weight};
+use s1_protocol::workstream::{feed, folder, routine, task as project_task, watch, weight};
 use s1_protocol::{
     acp_registry, asset, attachment, checkpoint, context, git_action, host, item, message, model,
     permission, project_clone, pull_request, settings, source_control, task, workbench, workstream,
@@ -169,6 +169,63 @@ pub enum StepKind {
     Open,
     Follow,
 }
+mirror!(
+    TaskStage = project_task::TaskStage {
+        Idea,
+        Queue,
+        Work,
+        Review,
+        Ready,
+        Done
+    }
+);
+mirror!(
+    TaskGroup = project_task::TaskGroup {
+        You,
+        Working,
+        Queued,
+        Idea,
+        Done
+    }
+);
+mirror!(
+    CheckState = project_task::CheckState {
+        Open,
+        Claimed,
+        Met,
+        Unmet
+    }
+);
+mirror!(
+    TaskEventKind = project_task::TaskEventKind {
+        Said,
+        Noted,
+        Found,
+        Edited,
+        Joined,
+        Started,
+        Shelved,
+        Working,
+        Reviewing,
+        SentBack,
+        Passed,
+        Answered,
+        Stuck,
+        Merged,
+        Accepted,
+        Finished
+    }
+);
+mirror!(
+    TaskTrouble = project_task::TaskTrouble {
+        Needs,
+        Silent,
+        Failed,
+        SentBack,
+        Closed,
+        NotStarted
+    }
+);
 mirror!(
     RoutineRunStatus = routine::RoutineRunStatus {
         Running,
@@ -1085,6 +1142,7 @@ mirror!(
         Watch,
         Routine,
         File,
+        Task,
     }
 );
 

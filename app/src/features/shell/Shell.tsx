@@ -39,6 +39,8 @@ import { shownProject, trackProjectPage } from "../workstream/page";
 import { ProjectSide } from "../workstream/ProjectPane";
 import { ProjectViewerHost } from "../workstream/ProjectViewer";
 import { WorkstreamDialogHost } from "../workstream/WorkstreamDialogs";
+import { TaskPageHost } from "../workstream/TaskPage";
+import { workingChat } from "../workstream/taskView";
 import { WorkstreamPill } from "../workstream/WorkstreamPill";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
@@ -135,6 +137,7 @@ function Main(props: { slide: PanelSlide }) {
                   <Conversation display={displayOf(project())} inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} shift={props.slide.column} />
                 </If>
                 <ToolsVeil active={hasThread()} width={width()} />
+                <If when={project()}>{(thread) => <TaskPageHost project={thread()} />}</If>
               </View>
               <View class="w-full shrink-0 pointer-events-box-none" style={{ paddingRight: clearance() }}>
               <View
@@ -185,7 +188,7 @@ export function Shell() {
     if (ready) void refreshAccount();
   });
   trackProactivePanels();
-  watch(activeSideChat, (target) => {
+  watch(computed(() => activeSideChat() ?? workingChat()), (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();
   });

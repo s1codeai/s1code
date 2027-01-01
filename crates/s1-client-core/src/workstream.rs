@@ -1,3 +1,5 @@
+mod tasks;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +18,7 @@ use s1_protocol::workstream::folder::{
 use s1_protocol::workstream::routine::{
     RoutineEdit, RoutineEditParams, RoutinePatch, WorkstreamRoutine, WorkstreamRoutines,
 };
+use s1_protocol::workstream::task::{ProjectTasks, TaskEditParams};
 use s1_protocol::workstream::watch::{
     WatchEdit, WatchEditParams, WatchKind, WatchOrigin, WorkstreamWatch, WorkstreamWatches,
     repository_name,
@@ -35,6 +38,7 @@ pub enum BookEdit {
     Post(PostEditParams),
     Routine(RoutineEditParams),
     Watch(WatchEditParams),
+    Task(TaskEditParams),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,10 +47,17 @@ pub enum BookPage {
     Feed,
     Routines,
     Watches,
+    Tasks,
 }
 
 impl BookPage {
-    pub const ALL: [Self; 4] = [Self::Contents, Self::Feed, Self::Routines, Self::Watches];
+    pub const ALL: [Self; 5] = [
+        Self::Contents,
+        Self::Feed,
+        Self::Routines,
+        Self::Watches,
+        Self::Tasks,
+    ];
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +66,7 @@ pub enum BookReply {
     Feed(WorkstreamFeed),
     Routines(WorkstreamRoutines),
     Watches(WorkstreamWatches),
+    Tasks(ProjectTasks),
 }
 
 impl BookReply {
@@ -64,6 +76,7 @@ impl BookReply {
             Self::Feed(_) => BookPage::Feed,
             Self::Routines(_) => BookPage::Routines,
             Self::Watches(_) => BookPage::Watches,
+            Self::Tasks(_) => BookPage::Tasks,
         }
     }
 }
@@ -77,6 +90,7 @@ impl BookEdit {
             Self::Post(params) => &params.thread_id,
             Self::Routine(params) => &params.thread_id,
             Self::Watch(params) => &params.thread_id,
+            Self::Task(params) => &params.thread_id,
         }
     }
 }
@@ -188,7 +202,7 @@ impl Pending {
                 }
             }
             BookEdit::File(params) => show_file(&params.edit, self.at, &mut contents.files),
-            BookEdit::Post(_) | BookEdit::Routine(_) | BookEdit::Watch(_) => (),
+            BookEdit::Post(_) | BookEdit::Routine(_) | BookEdit::Watch(_) | BookEdit::Task(_) => (),
         }
     }
 
@@ -347,6 +361,7 @@ struct Pages {
     feed: Option<WorkstreamFeed>,
     routines: Option<WorkstreamRoutines>,
     watches: Option<WorkstreamWatches>,
+    tasks: Option<ProjectTasks>,
 }
 
 impl Pages {
@@ -356,6 +371,7 @@ impl Pages {
             BookPage::Feed => self.feed.as_ref().map(|page| page.revision),
             BookPage::Routines => self.routines.as_ref().map(|page| page.revision),
             BookPage::Watches => self.watches.as_ref().map(|page| page.revision),
+            BookPage::Tasks => self.tasks.as_ref().map(|page| page.revision),
         }
     }
 }
@@ -519,6 +535,17 @@ impl Workstreams {
         Some(shown)
     }
 
+    pub fn tasks(&self, id: &ThreadId) -> Option<ProjectTasks> {
+        let book = self.books.get(id)?;
+        let mut shown = book.pages.tasks.clone()?;
+        for pending in &book.pending {
+            if let BookEdit::Task(params) = &pending.edit {
+                tasks::show(&params.edit, pending.at, &mut shown);
+            }
+        }
+        Some(shown)
+    }
+
     pub fn revision(&self, id: &ThreadId, page: BookPage) -> Option<u64> {
         self.books.get(id)?.confirmed(page)
     }
@@ -584,6 +611,11 @@ impl Workstreams {
             BookReply::Watches(fresh) => {
                 if newer(known, fresh.revision) {
                     pages.watches = Some(fresh);
+                }
+            }
+            BookReply::Tasks(fresh) => {
+                if newer(known, fresh.revision) {
+                    pages.tasks = Some(fresh);
                 }
             }
         }

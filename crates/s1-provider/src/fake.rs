@@ -8,6 +8,7 @@ mod project;
 mod sandbox;
 mod scenarios;
 mod session;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod turn;

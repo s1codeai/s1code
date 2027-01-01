@@ -15,6 +15,7 @@ s1_protocol::string_enum! {
 const EVERY: &[Role] = Role::ALL;
 const CHAT: &[Role] = &[Role::Chat];
 const PROJECT: &[Role] = &[Role::ProjectLead, Role::ProjectChat];
+const TASK_CHAT: &[Role] = &[Role::ProjectChat];
 const LEAD: &[Role] = &[Role::ProjectLead];
 const DELEGATES: &[Role] = &[Role::Chat, Role::ProjectLead];
 const NOT_THE_LEAD: &[Role] = &[Role::Chat, Role::ProjectChat];
@@ -23,6 +24,13 @@ pub(super) const ROLE_ARGUMENTS: &[(ToolName, &str, &[Role])] = &[
     (ToolName::PreviewOpen, "show", CHAT),
     (ToolName::DelegateTask, "weight", LEAD),
     (ToolName::ThreadSend, "weight", LEAD),
+];
+
+const ON_THE_LIST_NOW: &[ToolName] = &[
+    ToolName::OrchestratorCapabilities,
+    ToolName::DelegateTask,
+    ToolName::TaskStatus,
+    ToolName::TaskCancel,
 ];
 
 impl Role {
@@ -36,6 +44,10 @@ impl Role {
 
     pub(crate) fn may_use(self, tool: ToolName) -> bool {
         tool.roles().contains(&self)
+    }
+
+    pub(crate) fn lists(self, tool: ToolName) -> bool {
+        self.may_use(tool) && !(self == Self::ProjectLead && ON_THE_LIST_NOW.contains(&tool))
     }
 
     pub(super) fn refusal(self) -> &'static str {
@@ -131,7 +143,9 @@ impl ToolName {
             Self::WorkstreamBrief
             | Self::WorkstreamSchedule
             | Self::WorkstreamWatch
-            | Self::WorkstreamModels => LEAD,
+            | Self::WorkstreamModels
+            | Self::ProjectTasks => LEAD,
+            Self::ProjectReport => TASK_CHAT,
         }
     }
 
@@ -181,6 +195,7 @@ mod tests {
                 "s1_thread_handoff",
                 "send_to_user",
                 "html_render",
+                "project_report",
             ]
         );
         assert_eq!(
@@ -204,6 +219,7 @@ mod tests {
                 "project_schedule",
                 "project_watch",
                 "project_models",
+                "project_tasks",
             ]
         );
         assert!(

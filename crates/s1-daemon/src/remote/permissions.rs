@@ -114,6 +114,7 @@ fn workstream_access(op: &str) -> Option<Access> {
         | WorkstreamMemoryRead::NAME
         | WorkstreamFeedGet::NAME
         | WorkstreamRoutinesGet::NAME
+        | WorkstreamTasksGet::NAME
         | WorkstreamWatchesGet::NAME => Some(Access::Scope(Read)),
         WorkstreamCreate::NAME
         | WorkstreamUpdate::NAME
@@ -125,6 +126,7 @@ fn workstream_access(op: &str) -> Option<Access> {
         | WorkstreamFeedSeen::NAME
         | WorkstreamPostEdit::NAME
         | WorkstreamRoutineEdit::NAME
+        | WorkstreamTaskEdit::NAME
         | WorkstreamWatchEdit::NAME => Some(Access::Scope(Operate)),
         _unknown => None,
     }

@@ -40,7 +40,7 @@ fn body(text: Option<&str>) -> Result<Option<String>, RpcError> {
     }
 }
 
-fn checked_options(options: &[PostOption]) -> Result<Vec<PostOption>, RpcError> {
+pub(crate) fn checked_options(options: &[PostOption]) -> Result<Vec<PostOption>, RpcError> {
     if options.len() > POST_OPTIONS {
         return Err(refused(WorkstreamRefusal::PostOptions));
     }
@@ -122,6 +122,19 @@ fn changed(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
     let cards = engine.store().refresh_asks(project, &[], now_ms())?;
     asks::publish(engine.hub(), project, cards);
     publish(engine, project)
+}
+
+pub(crate) fn answered(
+    engine: &Engine,
+    project: &ThreadId,
+    post: &PostId,
+    text: &str,
+) -> StoreResult<()> {
+    let at = now_ms();
+    engine
+        .store()
+        .add_reply(project, post, text, &clock::day_of(at), at)?;
+    changed(engine, project)
 }
 
 pub(crate) fn remove(
@@ -427,6 +440,9 @@ impl Engine {
         post: &WorkstreamPost,
         text: &str,
     ) -> Result<(), RpcError> {
+        if super::tasks::answer_from_post(self, project, &post.post_id, text)? {
+            return Ok(());
+        }
         let message = MessageSendParams {
             follow_up: None,
             thread_id: post.thread_id.clone(),

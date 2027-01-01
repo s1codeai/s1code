@@ -244,6 +244,8 @@ pub struct Capabilities {
     #[serde(default)]
     pub work_models: bool,
     #[serde(default)]
+    pub project_tasks: bool,
+    #[serde(default)]
     pub chat_retention: bool,
 }
 

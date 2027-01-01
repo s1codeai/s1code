@@ -27,10 +27,10 @@ use s1_protocol::ops::{
     WorkspaceSearchQuery, WorkstreamBriefWrite, WorkstreamChat, WorkstreamContentsGet,
     WorkstreamCreate, WorkstreamFeedGet, WorkstreamFeedSeen, WorkstreamFileAdd, WorkstreamFileEdit,
     WorkstreamMemoryEdit, WorkstreamMemoryRead, WorkstreamPostEdit, WorkstreamRoutineEdit,
-    WorkstreamRoutinesGet, WorkstreamUpdate, WorkstreamWatchEdit, WorkstreamWatchesGet,
-    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
-    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    WorkstreamRoutinesGet, WorkstreamTaskEdit, WorkstreamTasksGet, WorkstreamUpdate,
+    WorkstreamWatchEdit, WorkstreamWatchesGet, WorktreeBulkPreview, WorktreeBulkRemove,
+    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
@@ -315,6 +315,8 @@ routes! {
         WorkstreamPostEdit => |e, p| e.edit_workstream_post(p),
         WorkstreamRoutinesGet => |e, p| ready(e.workstream_routines(&p.thread_id)),
         WorkstreamRoutineEdit => |e, p| e.edit_workstream_routine(p),
+        WorkstreamTasksGet => |e, p| ready(e.project_tasks(&p.thread_id)),
+        WorkstreamTaskEdit => |e, p| e.edit_project_task(p),
         WorkstreamWatchesGet => |e, p| ready(e.workstream_watches(&p.thread_id)),
         WorkstreamWatchEdit => |e, p| e.edit_workstream_watch(p),
         SideLaunch => |e,p| e.launch_side(p),

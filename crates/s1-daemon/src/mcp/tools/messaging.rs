@@ -131,6 +131,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         &format!("Thread {} was not found.", args.thread_id),
     )?;
     ensure_sendable(&caller, &target)?;
+    keep_to_the_list(cx.store(), &caller, &target)?;
     let command = command_id(cx, "thread-send", args.client_request_id.as_ref());
     let _request = cx.engine.reserve_request(&command).await;
     if let Some(stored) = cx.replay(&command)? {
@@ -290,6 +291,26 @@ pub fn ensure_sendable(caller: &ThreadSummary, target: &ThreadSummary) -> ToolRe
         &caller.thread_id,
         &target.thread_id,
         target.parent_thread_id.as_ref(),
+    ))
+}
+
+fn keep_to_the_list(
+    store: &Store,
+    caller: &ThreadSummary,
+    target: &ThreadSummary,
+) -> ToolResult<()> {
+    if caller.workstream.is_none() {
+        return Ok(());
+    }
+    let Some(run) = store.run_of_chat(&target.thread_id)? else {
+        return Ok(());
+    };
+    Err(ToolError::new(
+        FailureCode::ThreadNotSendable,
+        format!(
+            "Nothing was sent: this chat works on task {}. Put what has to change on its page with project_tasks, action write, and the chat is told at once.",
+            run.task_id
+        ),
     ))
 }
 

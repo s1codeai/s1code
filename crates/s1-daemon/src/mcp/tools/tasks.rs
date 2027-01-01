@@ -190,75 +190,37 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     {
         return Ok(respond(cx.engine, &existing)?);
     }
-    let agents = cx.engine.agents();
     let isolation = args.isolation.unwrap_or(Isolation::Shared);
-    let work = weigh_child(cx, &agents, &parent, &mut target, &args)?;
-    let mut child = resolve_child(
-        cx.engine,
-        &agents,
-        &parent,
-        &target,
-        args.runtime_mode,
-        args.interaction_mode,
-    )?;
-    if isolation == Isolation::Cloud {
-        child.move_to_cloud()?;
-    }
     let mode = args.mode.unwrap_or(DelegationMode::Async);
     let title = child_title(cx, &parent, &args)?;
-    let at = now_ms();
-    let project = cx.store().project(&parent.project_id)?;
-    let reservation =
-        (isolation != Isolation::Worktree || project.is_scratch()).then_some(reservation);
-    let new = child.new_thread(&parent, title.clone());
-    let queues = parent.workstream.is_some() && isolation != Isolation::Cloud;
-    let after = predecessors(cx, &parent, queues, std::mem::take(&mut args.after))?;
-    let thread = create_child_thread(cx, &parent, &project, isolation, new, at).await?;
-    cx.engine.hub().thread_upserted(&thread);
-    let task = DelegatedTask {
-        remote_child: None,
-        remote_stop: None,
-        after,
-        work,
-        task_id: task_id_for(&thread.thread_id),
-        parent_thread_id: parent.thread_id.clone(),
-        parent_run_id: Some(parent_run.turn_id),
-        child_thread_id: Some(thread.thread_id.clone()),
-        title,
+    let scratch = cx.store().project(&parent.project_id)?.is_scratch();
+    let reservation = (isolation != Isolation::Worktree || scratch).then_some(reservation);
+    let after = predecessors(
+        cx,
+        &parent,
+        queues(&parent, isolation),
+        std::mem::take(&mut args.after),
+    )?;
+    let sending = Sending {
+        parent: &parent,
+        parent_run: Some(parent_run.turn_id),
+        place: &parent,
+        target,
         task: args.task.as_str().to_owned(),
-        role: args.role.map(|role| role.as_str().to_owned()),
+        title,
+        role: args.role,
+        weight: args.weight,
         isolation,
         mode,
-        provider_instance_id: child.agent.agent_id.clone(),
-        model: child.model,
-        options: child.options,
-        runtime_mode: child.runtime_mode,
-        interaction_mode: child.interaction_mode,
-        status: if queues {
-            DelegationStatus::Queued
-        } else {
-            DelegationStatus::Starting
-        },
-        completion_wake: mode.completion_wake(),
-        completion_delivery: None,
-        summary: None,
+        wake: mode.completion_wake(),
+        after,
         client_request_id: args.client_request_id.map(RequestKey::into_string),
-        created_at: at,
-        updated_at: at,
-        completed_at: None,
+        runtime_mode: args.runtime_mode,
+        interaction_mode: args.interaction_mode,
     };
-    cx.store().insert_task(&task)?;
-    cx.engine.publish_background(&task.parent_thread_id);
-    cx.engine.send_message(
-        &thread.thread_id,
-        &ClientMsgId::from_raw(format!("s1-task:{}", task.task_id)),
-        NewMessage {
-            delegated_from: Some(delegated_from(&parent)),
-            ..NewMessage::text(task_prompt(&task.task, args.role))
-        },
-    )?;
+    let task = send_out(cx.engine, sending).await?;
     drop(reservation);
-    if queues {
+    if task.is_queued() {
         cx.engine.notices().slots_changed(&parent.thread_id);
     }
     match mode {
@@ -269,23 +231,127 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     }
 }
 
+fn queues(parent: &ThreadSummary, isolation: Isolation) -> bool {
+    parent.workstream.is_some() && isolation != Isolation::Cloud
+}
+
+pub(crate) struct Sending<'a> {
+    pub parent: &'a ThreadSummary,
+    pub parent_run: Option<TurnId>,
+    pub place: &'a ThreadSummary,
+    pub target: Target,
+    pub task: String,
+    pub title: String,
+    pub role: Option<Role>,
+    pub weight: Option<Weight>,
+    pub isolation: Isolation,
+    pub mode: DelegationMode,
+    pub wake: CompletionWake,
+    pub after: Vec<TaskId>,
+    pub client_request_id: Option<String>,
+    pub runtime_mode: Option<Inheritable<PermissionMode>>,
+    pub interaction_mode: Option<Inheritable<InteractionMode>>,
+}
+
+pub(crate) async fn send_out(
+    engine: &std::sync::Arc<Engine>,
+    sending: Sending<'_>,
+) -> ToolResult<DelegatedTask> {
+    let Sending {
+        parent,
+        isolation,
+        mut target,
+        ..
+    } = sending;
+    let agents = engine.agents();
+    let work = weigh_child(
+        engine,
+        &agents,
+        parent,
+        &mut target,
+        sending.role,
+        sending.weight,
+        isolation,
+    )?;
+    let mut child = resolve_child(
+        engine,
+        &agents,
+        parent,
+        &target,
+        sending.runtime_mode,
+        sending.interaction_mode,
+    )?;
+    if isolation == Isolation::Cloud {
+        child.move_to_cloud()?;
+    }
+    let at = now_ms();
+    let project = engine.store().project(&parent.project_id)?;
+    let new = child.new_thread(parent, sending.title.clone());
+    let thread = create_child_thread(engine, sending.place, &project, isolation, new, at).await?;
+    engine.hub().thread_upserted(&thread);
+    let task = DelegatedTask {
+        remote_child: None,
+        remote_stop: None,
+        after: sending.after,
+        work,
+        task_id: task_id_for(&thread.thread_id),
+        parent_thread_id: parent.thread_id.clone(),
+        parent_run_id: sending.parent_run,
+        child_thread_id: Some(thread.thread_id.clone()),
+        title: sending.title,
+        task: sending.task,
+        role: sending.role.map(|role| role.as_str().to_owned()),
+        isolation,
+        mode: sending.mode,
+        provider_instance_id: child.agent.agent_id.clone(),
+        model: child.model,
+        options: child.options,
+        runtime_mode: child.runtime_mode,
+        interaction_mode: child.interaction_mode,
+        status: if queues(parent, isolation) {
+            DelegationStatus::Queued
+        } else {
+            DelegationStatus::Starting
+        },
+        completion_wake: sending.wake,
+        completion_delivery: None,
+        summary: None,
+        client_request_id: sending.client_request_id,
+        created_at: at,
+        updated_at: at,
+        completed_at: None,
+    };
+    engine.store().insert_task(&task)?;
+    engine.publish_background(&task.parent_thread_id);
+    engine.send_message(
+        &thread.thread_id,
+        &ClientMsgId::from_raw(format!("s1-task:{}", task.task_id)),
+        NewMessage {
+            delegated_from: Some(delegated_from(parent)),
+            ..NewMessage::text(task_prompt(&task.task, sending.role))
+        },
+    )?;
+    Ok(task)
+}
+
 fn weigh_child(
-    cx: &Context<'_>,
+    engine: &Engine,
     agents: &[AgentInfo],
     project: &ThreadSummary,
     target: &mut Target,
-    args: &DelegateArgs,
+    role: Option<Role>,
+    weight: Option<Weight>,
+    isolation: Isolation,
 ) -> ToolResult<Option<WorkPick>> {
     if project.workstream.is_none() {
         return Ok(None);
     }
     let table = Table {
-        engine: cx.engine,
+        engine,
         agents,
         project,
     };
-    let isolation = args.isolation.unwrap_or(Isolation::Shared);
-    weigh(&table, target, work_row(args.role, args.weight), isolation).map(Some)
+    weigh(&table, target, work_row(role, weight), isolation).map(Some)
 }
 
 fn child_title(
@@ -351,7 +417,7 @@ fn delegating_parent(cx: &Context<'_>, target: &Target) -> ToolResult<(ThreadSum
 }
 
 async fn create_child_thread(
-    cx: &Context<'_>,
+    engine: &std::sync::Arc<Engine>,
     parent: &ThreadSummary,
     project: &ProjectSummary,
     isolation: Isolation,
@@ -359,13 +425,13 @@ async fn create_child_thread(
     at: Timestamp,
 ) -> ToolResult<ThreadSummary> {
     if isolation == Isolation::Worktree && !project.is_scratch() {
-        let strategy = child_worktree_strategy(cx.engine, parent).await?;
-        if parent.workstream.is_some() {
+        let strategy = child_worktree_strategy(engine, parent).await?;
+        if engine.store().workstream_root(&parent.thread_id)?.is_some() {
             return Ok(crate::workstream::plan_worktree_child(
-                cx.engine, new, &strategy, at,
+                engine, new, &strategy, at,
             )?);
         }
-        let (_, task) = cx.engine.begin_provision(new, strategy, None)?;
+        let (_, task) = engine.begin_provision(new, strategy, None)?;
         return task
             .await
             .map_err(|error| ToolError::invalid(error.to_string()))?
@@ -383,9 +449,9 @@ async fn create_child_thread(
         },
         None => PreparedWorkspace::Root(None),
     };
-    let thread = workspace.record(cx.engine, new, at, Default::default())?;
+    let thread = workspace.record(engine, new, at, Default::default())?;
     if isolation == Isolation::Cloud {
-        return Ok(cx
+        return Ok(engine
             .store()
             .set_cloud(&thread.thread_id, &CloudRun::default())?);
     }

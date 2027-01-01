@@ -160,6 +160,16 @@ fn refusal_text(refusal: WorkstreamRefusal) -> &'static str {
             "Pass `time` as HH:MM or `everyMinutes` from 10 to 1440, and `weekdays` from 1 to 7."
         }
         WorkstreamRefusal::RoutinesFull => "A Project has at most 20 routines. Remove one first.",
+        WorkstreamRefusal::TaskBody => {
+            "A page has at most 16,000 characters and 20 conditions, and may not be empty."
+        }
+        WorkstreamRefusal::TaskChanged => "The page changed in the meantime. `read` it again.",
+        WorkstreamRefusal::TaskMissing => "No task of the list has that id. `read` shows them.",
+        WorkstreamRefusal::TaskStage => {
+            "That does not fit where the task stands. `read` shows its state."
+        }
+        WorkstreamRefusal::TaskTitle => "`title` is one line of at most 80 characters.",
+        WorkstreamRefusal::TasksFull => "The list has 500 open tasks. Drop some first.",
         WorkstreamRefusal::WatchKnown => "The Project already follows that repository.",
         WorkstreamRefusal::WatchMissing => "GitHub has no such repository.",
         WorkstreamRefusal::WatchName => "Name the repository as owner/name.",

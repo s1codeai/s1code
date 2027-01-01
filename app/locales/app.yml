@@ -16204,3 +16204,343 @@ detail.field:
 s1tool.server:
   en: "s1code"
   zh-CN: "s1code"
+
+workstream.tab.tasks:
+  en: "Tasks"
+  zh-CN: "任务"
+
+talk.hint.task:
+  en: "Bring in a task"
+  zh-CN: "带上一件任务"
+
+task.group.you:
+  en: "For you"
+  zh-CN: "等你"
+
+task.group.working:
+  en: "Working"
+  zh-CN: "在做"
+
+task.group.queued:
+  en: "Queued"
+  zh-CN: "排队"
+
+task.group.idea:
+  en: "Ideas"
+  zh-CN: "想法"
+
+task.otherChats:
+  en: "Other chats"
+  zh-CN: "其他对话"
+
+task.why.stuck:
+  en: "Stuck"
+  zh-CN: "卡住了"
+
+task.why.question:
+  en: "Your call"
+  zh-CN: "要你定一句"
+
+task.why.ready:
+  en: "Ready"
+  zh-CN: "做好了"
+
+task.why.asks:
+  en: "A question"
+  zh-CN: "问你一句"
+
+task.new:
+  en: "New task"
+  zh-CN: "新任务"
+
+task.newPlaceholder:
+  en: "Write one thing, or paste a list"
+  zh-CN: "写一句，或者贴一串"
+
+task.save:
+  en: "Keep as an idea"
+  zh-CN: "记成想法"
+
+task.saveAndStart:
+  en: "Start right away"
+  zh-CN: "直接开工"
+
+task.startKey:
+  en: "%{key}↵ starts it right away"
+  zh-CN: "%{key}↵ 直接开工"
+
+task.talkPlaceholder:
+  en: "What is wrong, or what else do you want?"
+  zh-CN: "哪里不对，或者还想要什么"
+
+task.answerPlaceholder:
+  en: "Pick one, or say it in your words"
+  zh-CN: "选一个，或者直接说"
+
+task.unquote:
+  en: "Remove the quote"
+  zh-CN: "去掉引用"
+
+task.filling:
+  en: "Filling in the rest"
+  zh-CN: "正在补全"
+
+task.start:
+  en: "Start"
+  zh-CN: "开始做"
+
+task.startAll:
+  en: "Start all"
+  zh-CN: "全部开始"
+
+task.startBatch:
+  en: "Start all of them"
+  zh-CN: "都开始做"
+
+task.join:
+  en: "Make it one task"
+  zh-CN: "合成一件"
+
+task.split:
+  en: "Split into %{count} tasks"
+  zh-CN: "拆成了 %{count} 件"
+
+task.first:
+  en: "Do this next"
+  zh-CN: "先做这件"
+
+task.shelve:
+  en: "Move back to ideas"
+  zh-CN: "退回想法"
+
+task.drop:
+  en: "Drop this task"
+  zh-CN: "不做了"
+
+task.dropTitle:
+  en: "Drop this task?"
+  zh-CN: "不做这件了？"
+
+task.dropBody:
+  en: "“%{title}” leaves the list. Its chats and branches stay."
+  zh-CN: "「%{title}」会从列表里去掉，它的对话和分支还在。"
+
+task.accept:
+  en: "Done"
+  zh-CN: "可以了"
+
+task.again:
+  en: "Try again"
+  zh-CN: "再试一次"
+
+task.after:
+  en: "Starts after “%{task}”"
+  zh-CN: "等「%{task}」做完再开始"
+
+task.and:
+  en: "”, “"
+  zh-CN: "」「"
+
+task.now:
+  en: "Right now"
+  zh-CN: "现在在做"
+
+task.asked:
+  en: "What was asked"
+  zh-CN: "原来的要求"
+
+task.past:
+  en: "History"
+  zh-CN: "经过"
+
+task.seeChat:
+  en: "Open chat"
+  zh-CN: "看对话"
+
+task.edit:
+  en: "Edit this task"
+  zh-CN: "改这件任务"
+
+task.saveText:
+  en: "Save"
+  zh-CN: "保存"
+
+task.editPlaceholder:
+  en: "What should be different afterwards"
+  zh-CN: "做完以后哪里不一样"
+
+task.editHint:
+  en: "A line that starts with “- [ ]” is one condition for being done."
+  zh-CN: "「- [ ]」开头的一行就是一个完成条件。"
+
+task.rename:
+  en: "Rename this task"
+  zh-CN: "改标题"
+
+task.recommended:
+  en: "Suggested"
+  zh-CN: "建议"
+
+task.check.open:
+  en: "not done yet"
+  zh-CN: "还没做到"
+
+task.check.claimed:
+  en: "done, not checked yet"
+  zh-CN: "做到了，还没复查"
+
+task.check.met:
+  en: "checked"
+  zh-CN: "复查过了"
+
+task.check.unmet:
+  en: "not met"
+  zh-CN: "没做到"
+
+task.check.yours:
+  en: "For you to judge"
+  zh-CN: "你来看"
+
+task.check.yoursProof:
+  en: "For you to judge: %{text}"
+  zh-CN: "你来看：%{text}"
+
+task.trouble.needs:
+  en: "It can’t go on without something"
+  zh-CN: "缺了东西，做不下去"
+
+task.trouble.silent:
+  en: "The chat ended without a result"
+  zh-CN: "对话结束了，没有交结果"
+
+task.trouble.failed:
+  en: "The chat stopped with an error"
+  zh-CN: "对话出错停下了"
+
+task.trouble.sentBack:
+  en: "Checked three times and still not right"
+  zh-CN: "查了三次还是不对"
+
+task.trouble.closed:
+  en: "Its pull request was closed"
+  zh-CN: "PR 被关掉了"
+
+task.trouble.notStarted:
+  en: "It could not start"
+  zh-CN: "没能开工"
+
+task.event.said:
+  en: "You asked for it in the chat"
+  zh-CN: "你在聊天里说的"
+
+task.event.saidText:
+  en: "You said: %{text}"
+  zh-CN: "你说：%{text}"
+
+task.event.noted:
+  en: "You wrote it down"
+  zh-CN: "你写的"
+
+task.event.found:
+  en: "Found along the way"
+  zh-CN: "它自己看到的"
+
+task.event.foundText:
+  en: "Found while working on “%{task}”"
+  zh-CN: "做「%{task}」时看到的"
+
+task.event.editedByYou:
+  en: "You changed it"
+  zh-CN: "你改了要求"
+
+task.event.edited:
+  en: "Filled in"
+  zh-CN: "补全了"
+
+task.event.joined:
+  en: "You made it one task"
+  zh-CN: "你合成了一件"
+
+task.event.startedByYou:
+  en: "You started it"
+  zh-CN: "你说可以做了"
+
+task.event.started:
+  en: "Queued"
+  zh-CN: "排上了"
+
+task.event.shelved:
+  en: "You put it back to ideas"
+  zh-CN: "你让它先放着"
+
+task.event.working:
+  en: "Work started"
+  zh-CN: "开工"
+
+task.event.reviewing:
+  en: "Another model checks it"
+  zh-CN: "换一个模型复查"
+
+task.event.sentBack:
+  en: "Sent back: %{text}"
+  zh-CN: "复查退回：%{text}"
+
+task.event.passed:
+  en: "Passed the check"
+  zh-CN: "复查没问题"
+
+task.event.answered:
+  en: "You decided: %{text}"
+  zh-CN: "你定了：%{text}"
+
+task.event.stuck:
+  en: "Stuck"
+  zh-CN: "卡住了"
+
+task.event.stuckText:
+  en: "Stuck: %{text}"
+  zh-CN: "卡住了：%{text}"
+
+task.event.merged:
+  en: "Merged"
+  zh-CN: "合并了"
+
+task.event.accepted:
+  en: "You said it is done"
+  zh-CN: "你说可以了"
+
+task.event.finished:
+  en: "Finished"
+  zh-CN: "做完了"
+
+task.none:
+  en: "No tasks yet"
+  zh-CN: "还没有任务"
+
+task.noneHint:
+  en: "Say what you need in the chat, or write it down here"
+  zh-CN: "在聊天里说，或者在这里写一件"
+
+failure.workstream.taskBody:
+  en: "Too long for one task"
+  zh-CN: "一件任务写不下这么多"
+
+failure.workstream.taskChanged:
+  en: "This task changed in the meantime. Copy your text, then open it again."
+  zh-CN: "这件任务刚刚变了，先复制你写的，再重新打开改"
+
+failure.workstream.taskMissing:
+  en: "This task is no longer on the list"
+  zh-CN: "这件任务已经不在列表里了"
+
+failure.workstream.taskStage:
+  en: "This no longer fits where the task stands"
+  zh-CN: "任务已经走到别的阶段，这一步用不上了"
+
+failure.workstream.taskTitle:
+  en: "A title needs 1 to 80 characters"
+  zh-CN: "标题要 1 到 80 个字"
+
+failure.workstream.tasksFull:
+  en: "A project can have up to 500 open tasks"
+  zh-CN: "一个项目最多 500 件没做完的任务"

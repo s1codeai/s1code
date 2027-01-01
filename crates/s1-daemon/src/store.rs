@@ -51,6 +51,7 @@ mod workstream_feed;
 mod workstream_folder;
 mod workstream_lessons;
 mod workstream_routines;
+mod workstream_tasks;
 mod workstream_watches;
 mod workstreams;
 pub(crate) mod worktree;
@@ -68,6 +69,7 @@ pub(crate) use workstream_feed::{NewPost, PostChange, StoredPost};
 pub(crate) use workstream_folder::{ChangeKind, ChangeRow, NewChange, Writer};
 pub(crate) use workstream_lessons::LessonState;
 pub(crate) use workstream_routines::{DueRoutine, NewRoutine};
+pub(crate) use workstream_tasks::{Checked, NewEvent, Note, Outcome, Report, TaskRow, TaskRun};
 pub(crate) use workstream_watches::{Looked, NewWatch, StoredWatch};
 pub(crate) use workstreams::Fallback;
 

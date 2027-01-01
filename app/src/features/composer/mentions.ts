@@ -14,7 +14,7 @@ export type MentionAgent = {
 
 type MentionThread = { threadId: string; title: string; envId: string; handoff?: Pick<MoveView, "phase"> | null };
 
-export type ProjectPart = "post" | "chat" | "memory" | "watch" | "routine" | "shelf";
+export type ProjectPart = "post" | "chat" | "memory" | "watch" | "routine" | "shelf" | "task";
 type Suggested = { key: string; label: string; detail: string; token: string };
 
 export type Suggestion = Suggested & (

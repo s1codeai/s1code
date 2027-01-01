@@ -98,6 +98,7 @@ fn item_kind(record: &ContextRecord) -> &'static str {
         ProjectItemKind::Watch => "watched-source",
         ProjectItemKind::Routine => "routine",
         ProjectItemKind::File => "project-file",
+        ProjectItemKind::Task => "project-task",
     }
 }
 
@@ -129,6 +130,10 @@ fn item_payload(item: ProjectItemKind, id: &str, thread: Option<&str>, text: &st
         ProjectItemKind::File => (
             format!("path: {id}"),
             "A file kept in this Project.".to_owned(),
+        ),
+        ProjectItemKind::Task => (
+            format!("taskId: {id}"),
+            "A task on this Project's list. What the user wants there goes on its page with project_tasks, action write, in their words. A question about it is answered here.".to_owned(),
         ),
     };
     [Some(id).filter(|id| !id.is_empty()), quoted, Some(about)]
@@ -333,6 +338,7 @@ mod tests {
             (ProjectItemKind::Memory, "", "project_memory"),
             (ProjectItemKind::Watch, "wch_1", "project_watch"),
             (ProjectItemKind::Routine, "rtn_1", "project_schedule"),
+            (ProjectItemKind::Task, "ptk_1", "project_tasks"),
             (
                 ProjectItemKind::File,
                 "/p/files/a.md",

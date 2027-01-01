@@ -266,6 +266,11 @@ impl Engine {
         })
     }
 
+    pub(crate) fn pull_requests_changed(&self, thread: &ThreadSummary) {
+        self.hub().thread_upserted(thread);
+        crate::workstream::tasks::pull_requests_changed(self, &thread.thread_id);
+    }
+
     pub(crate) fn reopen_watched_checks(&self, thread: &ThreadId, key: &ThreadPullRequestKey) {
         let updated = self.store().update_pull_requests(thread, |thread| {
             for link in &mut thread.pull_requests {
@@ -346,7 +351,7 @@ impl Engine {
                     }
                 });
             match updated {
-                Ok(((), Some(thread))) => self.hub().thread_upserted(&thread),
+                Ok(((), Some(thread))) => self.pull_requests_changed(&thread),
                 Ok(((), None)) => {}
                 Err(error) => {
                     tracing::warn!(thread_id = %thread.thread_id, %error, "could not refresh pull request status")
@@ -523,7 +528,7 @@ impl Engine {
                             }
                         });
                         match updated {
-                            Ok(((), Some(thread))) => engine.hub().thread_upserted(&thread),
+                            Ok(((), Some(thread))) => engine.pull_requests_changed(&thread),
                             Ok(((), None)) => {}
                             Err(error) => {
                                 tracing::warn!(thread_id = %thread, %error, "could not record pull request status")

@@ -38,6 +38,11 @@ pub fn spawn(engine: Arc<Engine>) {
                     if let Err(error) = crate::workstream::turn_ended(&engine, thread, *stop) {
                         tracing::warn!(%thread, %error, "project follow-up failed");
                     }
+                    if let Err(error) =
+                        crate::workstream::tasks::turn_ended(&engine, thread, *stop).await
+                    {
+                        tracing::warn!(%thread, %error, "a task's turn was not read");
+                    }
                     on_turn_ended(&engine, thread, *stop)
                 }
                 Notice::QuestionAsked { thread, request_id } => {
@@ -96,6 +101,10 @@ pub(crate) fn run_result(
         .chain(failure.and_then(|item| item.body.notice()))
         .collect();
     Ok((!parts.is_empty()).then(|| parts.join("\n\n")))
+}
+
+pub(crate) fn last_words(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String>> {
+    final_result(engine, child)
 }
 
 fn final_result(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String>> {

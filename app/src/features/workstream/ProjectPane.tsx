@@ -13,11 +13,14 @@ import { PaneInset } from "./parts";
 import { ProjectChats } from "./ProjectChats";
 import { ProjectFeed } from "./ProjectFeed";
 import { ProjectFiles } from "./ProjectFiles";
+import { ProjectTasks } from "./ProjectTasks";
+import { startTask } from "./taskView";
+import { supportsProjectTasks } from "../../store/workstreams";
 
-const labels: Record<ProjectTab, () => string> = {
+const labels: Record<ProjectTab, (tasks: boolean) => string> = {
   feed: () => t("workstream.tab.feed"),
   files: () => t("workstream.tab.files"),
-  chats: () => t("workstream.tab.chats"),
+  chats: (tasks) => (tasks ? t("workstream.tab.tasks") : t("workstream.tab.chats")),
 };
 const order: ProjectTab[] = ["feed", "files", "chats"];
 
@@ -26,14 +29,14 @@ function Tab(props: { project: ThreadView; tab: ProjectTab }) {
   switch (tab) {
     case "feed": return <ProjectFeed project={props.project} />;
     case "files": return <ProjectFiles project={props.project} />;
-    case "chats": return <ProjectChats project={props.project} />;
+    case "chats": return supportsProjectTasks(props.project.envId) ? <ProjectTasks project={props.project} /> : <ProjectChats project={props.project} />;
   }
 }
 
 export function ProjectTabs(props: { project: ThreadView }) {
   return (
     <PageTabs variant="capsule" label={t("workstream.title")} value={projectTab(props.project)}
-      options={order.map((tab) => ({ value: tab, label: labels[tab](), testID: `project-tab-${tab}` }))} onChange={(tab) => pressProjectTab(props.project, tab)} />
+      options={order.map((tab) => ({ value: tab, label: labels[tab](supportsProjectTasks(props.project.envId)), testID: `project-tab-${tab}` }))} onChange={(tab) => pressProjectTab(props.project, tab)} />
   );
 }
 
@@ -70,6 +73,9 @@ export function ProjectSide(props: { project: ThreadView }) {
       <ProjectPane project={props.project} inset={pillBarHeight()} />
       <View class="absolute inset-x-0 top-0 z-20 pointer-events-box-none">
         <TitleBar pill left={isNarrow()} right>
+          <If when={supportsProjectTasks(props.project.envId)}>
+            <FloatingIconButton icon="plus" label={t("task.new")} testID="project-task-new" onPress={() => startTask(props.project)} />
+          </If>
           <View class="flex-1" />
           <FloatingIconButton icon="close" label={t("workbench.hide")} tip={{ shortcut: shortcuts.workbench }} testID="project-side-close" onPress={() => setProjectSide(props.project, false)} />
         </TitleBar>

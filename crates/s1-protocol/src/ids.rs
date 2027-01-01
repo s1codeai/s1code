@@ -66,6 +66,25 @@ prefixed_id!(ClientMsgId, "cm_");
 prefixed_id!(PostId, "pst_");
 prefixed_id!(RoutineId, "rtn_");
 prefixed_id!(WatchId, "wat_");
+prefixed_id!(ProjectTaskId, "ptk_");
+
+const TASK_ID_BYTES: usize = 80;
+
+impl ProjectTaskId {
+    pub fn made_by(message: &ClientMsgId) -> Self {
+        let unique = message.as_str().trim_start_matches(ClientMsgId::PREFIX);
+        Self(format!("{}{unique}", Self::PREFIX))
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let unique = self.0.strip_prefix(Self::PREFIX).unwrap_or_default();
+        !unique.is_empty()
+            && self.0.len() <= TASK_ID_BYTES
+            && unique
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    }
+}
 
 pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
 const ANSWER_CLIENT_PREFIX: &str = "s1-answer:";

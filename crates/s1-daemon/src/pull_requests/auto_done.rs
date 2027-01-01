@@ -114,7 +114,7 @@ impl Engine {
                     .store()
                     .update_pull_requests(&id, |row| target.apply(row, &status, &snapshot))
                 {
-                    Ok(((), Some(thread))) => self.hub().thread_upserted(&thread),
+                    Ok(((), Some(thread))) => self.pull_requests_changed(&thread),
                     Ok(((), None)) => {}
                     Err(error) => {
                         tracing::warn!(thread_id = %id, %error, "could not record the pull request of a thread that may be done")

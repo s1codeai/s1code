@@ -29,6 +29,12 @@ const refusals = {
   routine_prompt: () => t("failure.workstream.routinePrompt"),
   routine_schedule: () => t("failure.workstream.routineSchedule"),
   routines_full: () => t("failure.workstream.routinesFull"),
+  task_body: () => t("failure.workstream.taskBody"),
+  task_changed: () => t("failure.workstream.taskChanged"),
+  task_missing: () => t("failure.workstream.taskMissing"),
+  task_stage: () => t("failure.workstream.taskStage"),
+  task_title: () => t("failure.workstream.taskTitle"),
+  tasks_full: () => t("failure.workstream.tasksFull"),
 };
 
 const isRefusal = (reason: string | null | undefined): reason is keyof typeof refusals => typeof reason === "string" && Object.hasOwn(refusals, reason);

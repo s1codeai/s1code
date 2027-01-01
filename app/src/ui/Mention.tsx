@@ -12,7 +12,7 @@ export const MentionTags = context(false);
 
 export type MentionPlace = "composer" | "message";
 export type MentionKind = "model" | "machine" | "thread" | "file" | "terminal" | "pullRequest" | "issue" | "skill" | "command"
-  | "code" | "table" | "diagram" | "output" | "diff" | "text" | "html" | "post" | "memory" | "watch" | "routine";
+  | "code" | "table" | "diagram" | "output" | "diff" | "text" | "html" | "post" | "memory" | "watch" | "routine" | "task";
 export type MentionState = "open" | "draft" | "merged" | "closed";
 export type MentionHint = { label: string; detail?: string };
 
@@ -57,6 +57,7 @@ const marks: Record<MentionKind, IconName | "csv" | "drawio"> = {
   memory: "history",
   watch: "bell",
   routine: "play",
+  task: "check-circle",
 };
 
 const stateLooks: Record<MentionState, { icon: IconName; tone: Tone }> = {

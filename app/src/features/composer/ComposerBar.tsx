@@ -67,7 +67,7 @@ function MenuButton(props: { testID: string; closing: () => boolean; onPress: ()
     onPressDown={() => { shown = props.closing(); }} onPress={() => { if (!shown) props.onPress(); }} />;
 }
 
-export type SendAction = { icon: IconName; label: string };
+export type SendAction = { icon: IconName; label: string; alternate?: { label: string; detail: (key: string) => string } };
 export type DraftReferences = { offsets: ReadonlySet<number>; render: (token: string) => JSX.Element | undefined };
 export type FollowUpAction = { mode: FollowUp; canSteer: boolean };
 
@@ -91,11 +91,12 @@ function SendButton(props: {
   onSend: () => void;
   onStop?: () => void;
 }) {
-  const label = () => props.action?.label ?? sendLabels[props.mode ?? "send"]();
+  const label = () => (props.alternate ? props.action?.alternate?.label : undefined) ?? props.action?.label ?? sendLabels[props.mode ?? "send"]();
   const shortcut = () => (props.alternate ? alternateSendShortcuts : sendShortcuts)[prefs().sendKey];
   const detail = () => {
     if (!props.canSteer || props.alternate) return undefined;
     const key = keyParts("mod").join("");
+    if (props.action?.alternate) return props.action.alternate.detail(key);
     return props.mode === "queue" ? t("composer.alternateSteer", { key }) : t("composer.alternateQueue", { key });
   };
   return (
@@ -121,14 +122,14 @@ function SendButton(props: {
 const ANSWER_ROW_MIN = 560;
 
 type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
-export type ReplyTarget = { testID: string; label: string; onRemove: () => void };
+export type ReplyTarget = { testID: string; label: string; icon?: IconName; removeLabel?: string; onRemove: () => void };
 
 function ReplyBar(props: { reply: ReplyTarget; stacked: boolean }) {
   return (
     <View testID={props.reply.testID} class="w-full min-w-0 flex-row items-center gap-2 pb-1.5" classList={{ [replyInset.stacked]: props.stacked, [replyInset.line]: !props.stacked }}>
-      <Icon name="reply" size={14} tone="3" />
+      <Icon name={props.reply.icon ?? "reply"} size={14} tone="3" />
       <Txt size="small" tone="2" lines={1} grow>{props.reply.label}</Txt>
-      <MicroButton icon="close" round label={t("workstream.ask.stopReplying")} tip={{ placement: "top" }} onPress={props.reply.onRemove} testID={`${props.reply.testID}-remove`} />
+      <MicroButton icon="close" round label={props.reply.removeLabel ?? t("workstream.ask.stopReplying")} tip={{ placement: "top" }} onPress={props.reply.onRemove} testID={`${props.reply.testID}-remove`} />
     </View>
   );
 }
@@ -194,9 +195,10 @@ export function ComposerBar(props: {
   const allowFiles = () => agentOf(props.agentId, props.envId)?.capabilities.fileAttachments === true;
   const modifier = ShortcutModifier();
   const trackModifier = (event: { modifiers: Modifiers }) => trackShortcutModifier(modifier, event);
-  const canSteer = () => props.followUp?.canSteer === true;
+  const canSteer = () => props.followUp?.canSteer === true || props.sendAction?.alternate !== undefined;
   const alternate = () => modifier() && canSteer();
   const mode = (swap: boolean) => {
+    if (props.sendAction?.alternate) return swap ? "steer" : undefined;
     const action = props.followUp;
     return action && swap && action.canSteer ? alternateMode[action.mode] : action?.mode;
   };

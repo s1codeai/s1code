@@ -305,7 +305,7 @@ fn apply(engine: &Engine, thread: &ThreadId, changes: Vec<Change>) -> StoreResul
         },
     )?;
     if let Some(updated) = updated {
-        engine.hub().thread_upserted(&updated);
+        engine.pull_requests_changed(&updated);
     }
     if queued {
         engine.wake(thread);

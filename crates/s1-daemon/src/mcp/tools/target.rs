@@ -39,7 +39,7 @@ impl<T: Copy> Inheritable<T> {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Target {
+pub(crate) struct Target {
     pub(super) provider_instance_id: Option<Name>,
     pub(super) driver_kind: Option<Name>,
     pub(super) model: Option<Name>,

@@ -16,6 +16,7 @@ pub(super) enum Flow {
     MachineLink,
     Secret,
     Project,
+    Tasks,
     Cards,
 }
 
@@ -214,19 +215,22 @@ impl<'session> Turn<'session> {
             }
             return self.message(&response).await;
         }
-        if self.leads_project() {
+        if self.plays("tasks") {
+            return self.list().await;
+        }
+        if self.plays("project") {
             return self.report_results().await;
         }
         self.message("Received the delegated task update.").await
     }
 
-    fn leads_project(&self) -> bool {
+    fn plays(&self, name: &str) -> bool {
         self.variant.is_none()
             && self
                 .next_model
                 .as_deref()
                 .and_then(super::scenarios::select)
-                .is_some_and(|(scenario, _)| scenario.name == "project")
+                .is_some_and(|(scenario, _)| scenario.name == name)
     }
 
     async fn report_results(&mut self) -> Result<(), Stop> {
@@ -465,6 +469,7 @@ impl<'session> Turn<'session> {
             Flow::Secret => self.secret_request().await,
             Flow::Project if self.variant == Some(Variant::Report) => self.project_report().await,
             Flow::Project => self.run_project().await,
+            Flow::Tasks => self.list().await,
             Flow::Cards => self.save_cards().await,
         }
     }
