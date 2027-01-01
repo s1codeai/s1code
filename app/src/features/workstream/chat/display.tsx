@@ -1,21 +1,21 @@
 import type { ThreadView } from "../../../store/types";
 import { AgentText } from "../../thread/AgentText";
-import { Bubble } from "../../thread/Bubble";
 import { chatDisplay } from "../../thread/chatDisplay";
 import { heldRow, type Display } from "../../thread/display";
 import { drawPart, unfoldStep } from "../../thread/parts";
 import { queuedRows, turnKey } from "../../thread/rows";
 import { Ask } from "./AskCard";
+import { Asked, Waiting } from "./Asked";
 import { DoingLine } from "./DoingLine";
 import { Ended, StepsOnDemand } from "./OpenSteps";
 import { createLeadProjector, type LeadRow } from "./rows";
-import { Said, ToolsBeside } from "./Said";
+import { Said } from "./Said";
 import { SentChats } from "./SentChats";
-import { clock, TimeMark } from "./TimeMark";
+import { TimeMark } from "./TimeMark";
 
 export const leadDisplay: Display<LeadRow> = {
   projector: createLeadProjector,
-  queued: (items, follows) => queuedRows(items.filter((item) => !item.answersAsk), follows),
+  queued: (items, follows) => queuedRows(items.filter((item) => !item.answersAsk), follows).map((row, index) => ({ ...row, gap: index || !follows ? 6 : 16 })),
   speaker(row) {
     if (row.kind === "bubble") return "user";
     return row.kind === "said" ? "agent" : undefined;
@@ -31,25 +31,25 @@ export const leadDisplay: Display<LeadRow> = {
       case "time":
         return <TimeMark at={as<"time">().at} />;
       case "bubble":
-        return <Bubble floating={clock} itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} setup={as<"bubble">().setup === true} fresh={fresh} bound={bound} />;
+        return <Asked itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} bound={bound} />;
+      case "queued":
+        return <Waiting itemId={as<"queued">().itemId} />;
       case "said":
-        return <Said itemId={as<"said">().itemId} from={as<"said">().from} steps={as<"said">().steps} toolsBelow={as<"said">().toolsBelow === true} bound={bound} />;
+        return <Said itemId={as<"said">().itemId} from={as<"said">().from} steps={as<"said">().steps} bound={bound} />;
       case "text":
-        return <ToolsBeside tools={as<"text">().tools}><AgentText size="step" itemId={as<"text">().itemId} bound={bound} /></ToolsBeside>;
+        return <AgentText size="step" itemId={as<"text">().itemId} bound={bound} />;
       case "status":
         return <DoingLine turnId={as<"status">().turnId} doing={as<"status">().doing} lead={as<"status">().lead} hold={as<"status">().hold} steps={as<"status">().steps} />;
       case "loading":
-        return <ToolsBeside tools={as<"loading">().tools}><StepsOnDemand turnId={as<"loading">().turnId} /></ToolsBeside>;
+        return <StepsOnDemand turnId={as<"loading">().turnId} />;
       case "ended":
         return <Ended stoppedAfterMs={as<"ended">().stoppedAfterMs} steps={as<"ended">().steps} />;
       case "ask":
         return <Ask itemId={as<"ask">().itemId} arrived={() => place.arrived(as<"ask">().key)} />;
       case "sent":
-        return <SentChats chats={as<"sent">().chats} tools={as<"sent">().tools} />;
-      default: {
-        const part = drawPart(kind, row, place);
-        return <ToolsBeside tools={as<typeof kind>().tools}>{part}</ToolsBeside>;
-      }
+        return <SentChats chats={as<"sent">().chats} />;
+      default:
+        return drawPart(kind, row, place);
     }
   },
 };

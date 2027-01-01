@@ -14,6 +14,7 @@ import { LinkMenu } from "../forge/LinkItems";
 import { FileMenu } from "../workbench/FileItems";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
+import { ChatHostContext } from "./host";
 import { fileHint, forgeReference, threadHint } from "./references";
 import { QuotableText } from "./QuotableText";
 import { rowText } from "./reading";
@@ -25,6 +26,7 @@ const ABOVE = 36;
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
   const scope = ThreadScopeContext();
   const host = ResultContext();
+  const chatHost = ChatHostContext();
   const failure = failureSlot();
   const url = () => safeDecode(props.node.attributes?.href ?? "");
   const label = () => props.node.text ?? "";
@@ -34,6 +36,10 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
   const kind = (): MentionKind => {
     if (thread()) return "thread";
     return forge()?.kind ?? "file";
+  };
+  const openedChat = () => {
+    const target = thread();
+    return !!target && chatHost.openChat(scope.thread(), target);
   };
   const hint = () => {
     const target = thread();
@@ -52,7 +58,7 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
       size={props.size}
       copyText={forge() ? url() : label()}
       hint={hint()}
-      onPress={(event) => openLink(url(), event?.modifiers, scope.thread(), host)}
+      onPress={(event) => { if (!openedChat()) openLink(url(), event?.modifiers, scope.thread(), host); }}
     >
       <FailureMark slot={failure} />
     </Mention>
@@ -78,13 +84,14 @@ export function messageReferences(scope: ThreadScope): MessageReferences {
   };
 }
 
-export function AgentText(props: { itemId: string; footer?: TurnFooter; size?: "body" | "step"; bound: () => boolean }) {
+export function AgentText(props: { itemId: string; footer?: TurnFooter; size?: "body" | "step"; finish?: (text: string) => string; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const host = ResultContext();
   const value = () => scope.item(props.itemId);
   const text = rowText(props.bound, () => value()?.text);
   const root = computed(() => rootOf(scope.thread()));
   const streaming = computed(() => value()?.status === "running");
+  const shown = () => (props.finish && !streaming() ? props.finish(text()) : text());
   const tagInternalLinks = createLinkTagger();
   const scroll = ScrollChain();
   const reveal = async (view: ViewRef) => {
@@ -98,7 +105,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; size?: "
           <Markdown
             windowed
             size={props.size}
-            text={text()}
+            text={shown()}
             transformText={(text) => tagInternalLinks(text, root(), streaming())}
             streaming={streaming()}
             hostLinks={webLinks(scope.selection())}

@@ -23,8 +23,8 @@ import { asksInChat } from "../asks";
 import { chatLine, outcomeLine, type ChatLine } from "../chatLine";
 import { ChatMenu } from "../ChatMenu";
 import { openPullRequestOf } from "../groups";
-import type { MessageTools, SentChat } from "./rows";
-import { openChat, Tools, toolsHover, toolsRoom } from "./Said";
+import type { SentChat } from "./rows";
+import { openChat } from "./Said";
 
 const ROW = 30;
 const ELBOW = 18;
@@ -94,7 +94,7 @@ function Elbows(props: { count: number }) {
   );
 }
 
-export function SentChats(props: { chats: SentChat[]; tools?: MessageTools }) {
+export function SentChats(props: { chats: SentChat[] }) {
   const scope = ThreadScopeContext();
   const members = computed(() => {
     const project = scope.thread();
@@ -105,24 +105,17 @@ export function SentChats(props: { chats: SentChat[]; tools?: MessageTools }) {
     return chat ? [{ sent, chat, member: members().get(threadKey(chat)) }] : [];
   }));
   return (
-    <View class="relative w-full" {...toolsHover(() => props.tools?.itemId)}>
-      <If when={shown().length > 0 ? scope.thread() : undefined}>
-        {(project) => (
+    <If when={shown().length > 0 ? scope.thread() : undefined}>
+      {(project) => (
+        <View class="w-full pl-2">
           <View class="relative w-full" style={{ paddingLeft: ELBOW }} testID={scopedTestId(scope, "sent-chats")}>
             <Elbows count={shown().length} />
             <Each of={shown()} key={({ sent }) => sent.threadId}>
-              {(entry, index) => (
-                <View class="w-full" style={{ paddingRight: props.tools && index() === 0 ? toolsRoom() : 0 }}>
-                  <SentRow project={project()} sent={entry().sent} member={entry().member} chat={entry().chat} />
-                </View>
-              )}
+              {(entry) => <SentRow project={project()} sent={entry().sent} member={entry().member} chat={entry().chat} />}
             </Each>
           </View>
-        )}
-      </If>
-      <If when={props.tools}>
-        {(tools) => <View class="absolute right-0 top-0 justify-center" style={{ height: ROW }}><Tools itemId={tools().itemId} steps={tools().steps} /></View>}
-      </If>
-    </View>
+        </View>
+      )}
+    </If>
   );
 }

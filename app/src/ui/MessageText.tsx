@@ -8,7 +8,7 @@ import { Mention, type MentionHint, type MentionKind } from "./Mention";
 import { SelectedText } from "./Result";
 
 export type MessagePart =
-  | { kind: "custom"; copyText: string; render: () => JSX.Element }
+  | { kind: "custom"; contextId?: string; copyText: string; render: () => JSX.Element }
   | { kind: "attachment"; attachmentId: string; token: string; copyText: string; render: () => JSX.Element }
   | { kind: "text"; text: string }
   | { kind: "mention"; mention: MentionKind; label: string; copyText: string; agentKind?: string; hint?: MentionHint; onPress?: () => void; menu?: (trigger: JSX.Element) => JSX.Element };

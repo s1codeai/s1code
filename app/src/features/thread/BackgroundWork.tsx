@@ -112,7 +112,7 @@ function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean;
   );
 }
 
-export function createBackgroundWork(askedFor: () => string | undefined, listsChats: () => boolean) {
+export function createBackgroundWork(askedFor: () => string | undefined) {
   const thread = () => currentThread();
   const live = () => isOnline(thread()?.envId ?? "");
   const work = () => thread()?.background ?? [];
@@ -123,7 +123,7 @@ export function createBackgroundWork(askedFor: () => string | undefined, listsCh
       .filter((child) => child.pendingRequest === "question" && !child.archived && !isSideChat(child))
       .map((child) => ({ threadId: child.threadId, title: child.title || t("chip.subagent") }));
   });
-  const shown = (entry: BackgroundEntry) => !entry.childThreadId || (listsChats() && entry.childThreadId !== askedFor());
+  const shown = (entry: BackgroundEntry) => !entry.childThreadId || entry.childThreadId !== askedFor();
   const entries = computed(() => backgroundEntries(splitWork(work()).rest, asking()).filter(shown));
   const only = () => entries().length === 1 ? entries()[0] : undefined;
   const agent = () => agentName(thread()?.agentId ?? "", thread()?.envId ?? "");

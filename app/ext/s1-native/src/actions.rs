@@ -13,7 +13,7 @@ use s1_protocol::ops::{
     CancelTurn, CancelTurnParams, DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty,
     EnvEdit, MessageAccepted, MessageSend, MessageSendParams, PermissionResolve,
     ProjectAddCheckout, ProjectAddCheckoutParams, ProjectCreate, ProjectCreateParams,
-    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionDismiss, QueueUpdate,
+    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionDismiss, QueueAction, QueueUpdate,
     QueueUpdateParams, RunCancel, SecretAnswer, SettingsUpdate, ThreadCreate, ThreadCreateParams,
     ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams, ThreadUpdate,
     ThreadUpdateParams, WorkspaceStrategy, WorkstreamCreate,
@@ -85,6 +85,28 @@ fn now() -> i64 {
     nsh_core::time::unix_ms() as i64
 }
 
+pub fn queue_update(
+    env_id: &str,
+    thread_id: String,
+    item_id: String,
+    action: QueueAction,
+    text: Option<String>,
+) -> QueueUpdateParams {
+    let thread_id = ThreadId::from_raw(thread_id);
+    let target = crate::state::with_store(env_id, |store| {
+        let turn = store.thread(&thread_id)?.running_turn()?;
+        Some(turn.turn_id.clone())
+    })
+    .flatten();
+    QueueUpdateParams {
+        thread_id,
+        item_id: ItemId::from_raw(item_id),
+        action,
+        text,
+        target,
+    }
+}
+
 pub async fn update_queued(env_id: &str, update: QueueUpdateParams) -> ActionResult {
     let id = &update.thread_id;
     let begun = live::with_live(env_id, |live| live.store.begin_queue_change(&update, now()));
@@ -100,6 +122,18 @@ pub async fn update_queued(env_id: &str, update: QueueUpdateParams) -> ActionRes
     });
     if let Some(change) = finished.flatten() {
         post_message(env_id, id, change);
+    }
+    result
+}
+
+pub async fn recall_queued(env_id: &str, update: QueueUpdateParams) -> ActionResult {
+    let Some(draft) = drafts::queued(env_id, &update.thread_id, &update.item_id) else {
+        return ActionResult::failed(FailureCode::AlreadyResolved);
+    };
+    let key = drafts::key(env_id, update.thread_id.as_str());
+    let result = update_queued(env_id, update).await;
+    if result.ok {
+        drafts::append(key, draft);
     }
     result
 }

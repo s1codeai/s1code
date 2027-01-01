@@ -11,7 +11,6 @@ What the interface should do and why. Values are in code and mechanical rules in
 5. **Say it once.** If an icon or a color already shows a state, do not add a word or a row for it. The reason goes into the tooltip and the accessibility label.
 6. **Nothing jumps.** Reserve the space, change values in place, and keep old content and working buttons while refreshing.
 7. **Open first, load later.** A press responds in the same frame. A late reply never reopens, overwrites or takes focus.
-8. **English first.** It is the longer language. Check `zh-CN` after it.
 
 ## Layout
 
@@ -34,13 +33,12 @@ What the interface should do and why. Values are in code and mechanical rules in
 - The same repository on several machines is one group. The user picks a machine in the draft, not in the sidebar.
 - "Workspace" means a folder. "Project" means a chat that leads others. Never mix them.
 - A chat takes its final place when the user submits it, and nothing else moves when the machine confirms.
-- "Done" is the only word for finished chats.
 
 ### Chat
 
 - A step reads `verb object`. Add a suffix only for changed line counts or for an outcome that makes the line untrue. No match counts, no timings, no type icons.
 - A tool call names its tool in words, then the main argument.
-- Title, steps and details share one left edge. Order and frames show nesting, indentation does not.
+- Title, steps and details share one left edge, without indentation.
 - One send and everything that follows is one turn with one `Worked for` line. Steering messages stay visible after it folds. `/compact` typed by the user is its own turn.
 - The running step's title shimmers. Nothing else moves.
 - A failed command says so only when opened. Judge failure by structured status, never by words in the output.
@@ -50,19 +48,22 @@ What the interface should do and why. Values are in code and mechanical rules in
 
 ### Project chat
 
-The main chat of a project is messages, cards and one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
+The main chat of a project is boxes, cards and one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
 
 - One rule (`messages.ts`) says what is a message, while a turn runs and after it. When in doubt, show it.
 - Believe the phase an agent reports. Until the kind is known, the status line says a reply is being written.
 - The status line names the kind of step, never a command, file, count or time. The answer takes its place.
-- Only what is visible takes space. Controls float in the gap under a message.
+- One message is one box (`projectBubble`), the project left, the user right, all with one radius. The time stands above what the user says and after a pause.
+- Controls sit beside the box and stay in view. Sent messages are not edited.
+- A mention is one small tag. The chats a message comes from are its last words.
+- Above the composer: only what waits for the user.
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
 - Only words sent under the quote answer a card.
 - Number keys reach the newest card on screen, a chip those out of sight.
 
 ### Composer
 
-- Above it: requests that need an answer now (cards in a project's chat), then one row of small chips. No full-width banners.
+- Above it: requests that need an answer now, then one row of small chips. No full-width banners.
 - Under it: workspace with machine, branch and worktree, model.
 - Uploads, sends and retries never lock the text field. A message shows at once and says what it still waits for.
 - A model choice is a preview until the next message is sent.
@@ -83,7 +84,7 @@ The main chat of a project is messages, cards and one status line, drawn by `app
 - The panel shows one next action, under the row it belongs to: answer an approval, fix a conflict or check, git, merge, clean up.
 - `s1-client-core` decides what can be merged and what comes next. TSX does not.
 - Confirming replaces the button in place, at the same height. Destructive work never runs on a double press.
-- What the user opened stays open (`keptOpen`). Text folds only past a page. A check has its own time.
+- What the user opened stays open (`keptOpen`). Text folds only past a page.
 
 ## Status
 
@@ -101,7 +102,6 @@ A short reconnect has a grace period.
 - Success shows where it happened. The pressed control shows a wait of over 150 ms and a failure, and the value goes back.
 - The top notice is for something the user just did that left no trace: a copy from a menu, an undo, a failure whose control is gone. One at a time.
 - What can be undone runs at once and offers undo. What cannot asks first.
-- Status text replaces the row's description.
 - A control whose text changes is as wide as its longest text (`labels`).
 - The first read shows a skeleton of the same height, once. Never say "none" before the answer.
 
@@ -181,7 +181,6 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 - A key says what the text is for (`approval.allowOnce`). One sentence is one key. Never join pieces in code.
 - Short words, no jargon, no internal names. If a title needs a second sentence, rewrite the title.
-- Times come from `app/src/i18n`.
 
 ## NSH traps
 

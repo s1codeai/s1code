@@ -14,7 +14,7 @@ import { FoldInto, foldMs } from "../../../ui/motion";
 import { Pressable } from "../../../ui/Pressable";
 import { scrollbarTheme } from "../../../ui/scrollbar";
 import { errorStatus, StatusLine } from "../../../ui/Status";
-import { askFrame, askInset, askRoom } from "../../../ui/styles";
+import { askInset, askRoom, projectFrame } from "../../../ui/styles";
 import { Txt } from "../../../ui/Txt";
 import { ApprovalActions, ApprovalDetails, approvalTitle } from "../../composer/ApprovalDock";
 import { bindOptionKeys, NUMBERED } from "../../composer/optionKeys";
@@ -95,7 +95,7 @@ function Row(props: { mark: JSX.Element; label: string; detail?: string; refused
   const scope = ThreadScopeContext();
   const detail = () => props.refused ?? props.detail;
   return (
-    <Pressable shape="choice" label={props.label} description={detail()} selected={props.selected} highlightSelected={false} disabled={props.disabled}
+    <Pressable shape="askChoice" label={props.label} description={detail()} selected={props.selected} highlightSelected={false} disabled={props.disabled}
       keepDisabledOpacity={!props.dim} onPress={props.onPress} testID={scopedTestId(scope, props.testID)}>
       <View class="w-full flex-row items-start gap-3 px-2 py-1.5">
         {props.mark}
@@ -250,7 +250,7 @@ function Request(props: { itemId: string; arrived: boolean }) {
     <If when={waiting() && !asksInChat(scope.thread())} else={
       <If when={found()}>
         {(value) => (
-          <FoldInto folded={!waiting()} shape={shape()} arrivesFrom={props.arrived ? arrivalRoom(value().item) : undefined} room={askRoom} frame={askFrame}
+          <FoldInto folded={!waiting()} shape={shape()} arrivesFrom={props.arrived ? arrivalRoom(value().item) : undefined} room={askRoom} frame={projectFrame}
             line={<AskLine itemId={props.itemId} item={value().item} ask={value().ask} asker={asker()} />}>
             <AskCard itemId={props.itemId} item={value().item} ask={value().ask} target={value().target} asker={asker()} arrived={props.arrived} />
           </FoldInto>

@@ -358,7 +358,7 @@ export function Composer(props: { floating?: boolean }) {
   const placed = () => (scope === mainScope && !plain()) || (status() !== undefined && !status()?.update);
   const docked = () => requests.mainApproval() !== undefined || requests.open() || requests.secret() !== undefined;
   const waiting = waitingChip(scope.thread, docked, () => asksInChat(scope.thread()));
-  const background = scope === mainScope ? createBackgroundWork(waiting.threadId, () => !scope.thread()?.workstream) : undefined;
+  const background = scope === mainScope ? createBackgroundWork(waiting.threadId) : undefined;
   const questionChip = (): NoticeChip | undefined => {
     const base = { id: "question", testID: id("question-chip") };
     if (!requests.question() || requests.open()) return undefined;
@@ -374,8 +374,9 @@ export function Composer(props: { floating?: boolean }) {
   const chips = computed((): NoticeChip[] => {
     const main = scope === mainScope;
     const asks = docked() ? [] : [askChip(), questionChip(), sideApprovalChip(), main && !requests.question() ? waiting.chip() : undefined, main ? userActionChip() : undefined];
-    const online = [...asks, worktree(), docked() ? undefined : drift(), draftsChip(id("drafts-notice"))];
-    return [background?.chip(), ...(isInterrupted(scope.envId() ?? "") ? [] : online)].filter((chip) => chip !== undefined);
+    const place = plain() ? [] : [worktree(), docked() ? undefined : drift()];
+    const online = [...asks, ...place, draftsChip(id("drafts-notice"))];
+    return [plain() ? undefined : background?.chip(), ...(isInterrupted(scope.envId() ?? "") ? [] : online)].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
   const ways = {
