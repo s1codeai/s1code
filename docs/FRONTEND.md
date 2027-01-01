@@ -27,13 +27,13 @@ What the interface should do and why. Values are in code and mechanical rules in
 
 ### Sidebar
 
-- A row ends with its status mark, or with the time since its latest run began when it is idle. Only projects and subagents start with an icon. No status words, no counts.
-- Status order: needs you, working, failed, paused, waiting, unread, draft, idle. Work and questions count for every chat above, folded or not.
-- Waiting means no agent runs. Unread means a new reply or post, not a run that said nothing.
-- Hovering shows one card with the state, its duration and the links. It follows the pointer and reads local state only.
-- The same repository on several machines is one group. The user picks a machine in the draft, not in the sidebar.
-- "Workspace" means a folder. "Project" means a chat that leads others. Never mix them.
-- A chat takes its final place when the user submits it, and nothing else moves when the machine confirms.
+- A row ends with its status mark or, when idle, the time since its latest run. Only projects and subagents get icons.
+- Status order: needs you, working, failed, paused, waiting, unread, draft, idle. Chats below count too, folded or not.
+- Waiting: no agent runs. Unread: a new reply or post.
+- One hover card shows state, duration and links. It follows the pointer and reads local state.
+- The same repository on several machines is one group. Pick the machine in the draft.
+- "Workspace" means a folder. "Project" means a chat that leads others.
+- A chat takes its final place when submitted. Nothing moves when the machine confirms.
 
 ### Chat
 
