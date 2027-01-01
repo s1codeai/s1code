@@ -303,6 +303,7 @@ impl Store {
             .into_iter()
             .map(|task| s1_protocol::task::BackgroundWork {
                 delegated: true,
+                queued: task.is_queued(),
                 ..s1_protocol::task::BackgroundWork::subagent(
                     task.task_id.to_string(),
                     task.child_thread_id,

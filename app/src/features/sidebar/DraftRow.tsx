@@ -9,8 +9,7 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { discardDraft, draftTitle, openDraft, selectedDraft } from "../newthread/drafts";
-import { StatusGlyph } from "./StatusGlyph";
-import { RemoteMark, RowAge } from "./ThreadRow";
+import { RemoteMark, RowStatus } from "./ThreadRow";
 import { rowAge } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 
@@ -18,13 +17,14 @@ export function DraftRow(props: { draft: NewDraft; motion?: Motion; grouped?: bo
   const menuOpen = signal(false);
   const envId = () => props.draft.choice.envId;
   const discard = () => discardDraft(props.draft);
+  const status = () => <RowStatus state="draft" age={rowAge(props.draft.startedAt)} />;
   const row = () => (
     <ListItem
       testID="draft-chat"
       label={draftTitle(props.draft)}
       dense
       selected={selectedDraft()?.choice.key === props.draft.choice.key}
-      leading={<View class="w-4.5 shrink-0 items-center"><StatusGlyph state="draft" /></View>}
+      leading={<View class="size-4.5 shrink-0" />}
       actions={
         <IconButton
           icon="trash"
@@ -36,7 +36,8 @@ export function DraftRow(props: { draft: NewDraft; motion?: Motion; grouped?: bo
       }
       actionsOverlay
       trailing={!props.grouped && envId() !== LOCAL ? <RemoteMark envIds={[envId()]} /> : undefined}
-      trailingLabel={<RowAge label={rowAge(props.draft.startedAt)} />}
+      accessory={isNarrow() ? status() : undefined}
+      trailingLabel={isNarrow() ? undefined : status()}
       onPress={() => {
         setDrawerOpen(false);
         openDraft(props.draft);

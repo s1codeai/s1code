@@ -4,8 +4,10 @@ use std::time::{Duration, UNIX_EPOCH};
 use s1_protocol::event::{EnvEvent::ThreadUpserted, StopReason, ThreadEvent, TurnTrigger, Usage};
 use s1_protocol::ids::{ClientMsgId, TurnId};
 use s1_protocol::model::Organization;
+use s1_protocol::permission::PermissionMode;
 use s1_protocol::pull_request::{PullRequestState, ThreadPullRequestLink};
 use s1_protocol::settings::{Settings, SettingsUpdateParams};
+use s1_protocol::workstream::{Workstream, WorkstreamLook};
 use s1_provider::{AgentRegistry, Env};
 
 use super::*;
@@ -121,6 +123,33 @@ async fn auto_done_requires_a_real_merge_after_the_last_request() {
         )
         .unwrap();
     assert!(!engine.store().thread(id).unwrap().organization.is_done());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_project_is_never_done_by_itself() {
+    let (engine, thread) = fixture();
+    let id = &thread.thread_id;
+    engine
+        .update_settings(SettingsUpdateParams {
+            sidebar_auto_done_after_days: Some(Some(1.try_into().unwrap())),
+            sidebar_auto_done_on_merge: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    engine
+        .store()
+        .update_pull_requests(id, |t| t.pull_requests = vec![link(1, Some(3 * DAY))])
+        .unwrap();
+    let chat = engine.store().thread(id).unwrap();
+    let stream = Workstream::new(WorkstreamLook::default(), PermissionMode::Auto);
+    let project = ThreadSummary {
+        workstream: Some(Box::new(stream)),
+        ..chat.clone()
+    };
+    assert!(!engine.auto_done(&project, &engine.settings()).unwrap());
+    assert!(!engine.store().thread(id).unwrap().organization.is_done());
+    assert!(engine.auto_done(&chat, &engine.settings()).unwrap());
 }
 
 #[tokio::test(start_paused = true)]

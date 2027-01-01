@@ -371,6 +371,7 @@ pub struct ThreadView {
     pub pending_question_preview: Option<String>,
     pub background: Vec<BackgroundWorkView>,
     pub background_waiting: bool,
+    pub background_running: bool,
     pub waiting_on_user: bool,
     pub running_subagents: u32,
     pub relayed_children: Vec<String>,
@@ -382,6 +383,8 @@ pub struct ThreadView {
     pub creation_source: CreationSource,
     pub created_at: f64,
     pub latest_user_message_at: Option<f64>,
+    pub run_started_at: Option<f64>,
+    pub news_at: f64,
     pub updated_at: f64,
 }
 
@@ -448,6 +451,7 @@ pub fn thread(
     let background = s1_client_core::background::pending(t, status);
     ThreadView {
         background_waiting: s1_client_core::background::waiting(&background),
+        background_running: s1_client_core::background::runs_agent(&background),
         waiting_on_user: s1_client_core::background::waits_on_user(&background),
         running_subagents: s1_client_core::background::running_subagents(t),
         relayed_children: s1_client_core::background::relayed_children(t)
@@ -533,6 +537,8 @@ pub fn thread(
         creation_source: t.creation_source.into(),
         created_at: t.created_at as f64,
         latest_user_message_at: t.latest_user_message_at.bridge(),
+        run_started_at: t.run_started_at.bridge(),
+        news_at: s1_client_core::background::news_at(t) as f64,
         updated_at: t.updated_at as f64,
     }
 }

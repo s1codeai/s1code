@@ -507,6 +507,14 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE delegated_tasks ADD COLUMN work TEXT;")),
     (63, Step::Sql("ALTER TABLE workstream_files ADD COLUMN file_id TEXT NOT NULL DEFAULT '';
         UPDATE workstream_files SET file_id = lower(hex(randomblob(8)));")),
+    (64, Step::Sql("ALTER TABLE threads ADD COLUMN run_started_at INTEGER;
+        ALTER TABLE threads ADD COLUMN replied_at INTEGER;
+        WITH runs AS (
+            SELECT thread_id, max(started_at) AS started, max(ended_at) AS ended
+            FROM turns WHERE rolled_back_at IS NULL GROUP BY thread_id
+        )
+        UPDATE threads SET run_started_at = runs.started, replied_at = runs.ended
+        FROM runs WHERE runs.thread_id = threads.thread_id;")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {
@@ -853,6 +861,35 @@ mod tests {
     }
 
     #[test]
+    fn earlier_runs_give_a_chat_its_times() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for (target, step) in MIGRATIONS.iter().filter(|(target, _)| *target < 64) {
+            apply(&mut conn, *target, step).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1);
+             INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
+             VALUES ('ran','p','','fake','auto','running',1,1), ('new','p','','fake','auto','idle',1,1);
+             INSERT INTO turns(turn_id,thread_id,trigger,started_at,ended_at)
+             VALUES ('a','ran','user',2,5), ('b','ran','user',7,NULL);
+             INSERT INTO turns(turn_id,thread_id,trigger,started_at,ended_at,rolled_back_at)
+             VALUES ('c','ran','user',8,9,10);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let times = |id: &str| -> (Option<i64>, Option<i64>) {
+            conn.query_row(
+                "SELECT run_started_at, replied_at FROM threads WHERE thread_id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(times("ran"), (Some(7), Some(5)));
+        assert_eq!(times("new"), (None, None));
+    }
+
+    #[test]
     fn upgrades_both_version_25_thread_tables() {
         for (column, value) in [("local_checkout_branch", "topic"), ("pull_requests", "[]")] {
             let mut conn = Connection::open_in_memory().unwrap();
@@ -863,7 +900,7 @@ mod tests {
                  CREATE TABLE threads (thread_id TEXT, branch TEXT, worktree_path TEXT, {column} TEXT);
                  CREATE TABLE thread_items (thread_id TEXT, kind TEXT, payload_json TEXT);
                  CREATE TABLE thread_queue (thread_id TEXT, client_msg_id TEXT, created_at INTEGER, payload_json TEXT);
-                 CREATE TABLE turns (thread_id TEXT);
+                 CREATE TABLE turns (thread_id TEXT, started_at INTEGER, ended_at INTEGER, rolled_back_at INTEGER);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
                  {SCHEMA_V3}
                  PRAGMA user_version = 25;"

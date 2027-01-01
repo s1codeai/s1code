@@ -867,6 +867,11 @@ impl Runtime {
     pub(super) fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
         self.may_stay_quiet = None;
+        if !self.said_nothing()
+            && let Err(error) = self.store().note_reply(&self.thread_id, at)
+        {
+            tracing::error!(thread = %self.thread_id, %error, "reply time save failed");
+        }
         if matches!(stop, StopReason::Failed | StopReason::Cancelled)
             && let Some(conn) = &mut self.conn
         {

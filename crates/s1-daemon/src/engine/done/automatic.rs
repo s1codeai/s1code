@@ -15,6 +15,7 @@ const SWEEP: Duration = Duration::from_secs(120);
 
 fn eligible(thread: &ThreadSummary) -> bool {
     !thread.archived
+        && thread.workstream.is_none()
         && !thread.is_subagent()
         && thread.organization.done_mark.is_none()
         && thread.organization.pinned_at.is_none()

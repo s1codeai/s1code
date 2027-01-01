@@ -284,7 +284,9 @@ const THREAD_SELECT: &str =
             WHERE p.workstream_id = workstreams.thread_id AND p.kind = 'ask' AND NOT p.answered)),
         'unread', (SELECT count(*) FROM workstream_posts p
             WHERE p.workstream_id = workstreams.thread_id AND p.at > seen_at
-              AND p.kind != 'ask'))
+              AND p.kind != 'ask'),
+        'posted_at', (SELECT max(p.at) FROM workstream_posts p
+            WHERE p.workstream_id = workstreams.thread_id AND p.kind != 'ask'))
      FROM workstreams WHERE thread_id = threads.thread_id),
     EXISTS(SELECT 1 FROM delegated_tasks WHERE child_thread_id = threads.thread_id
         AND status = 'queued' AND remote_child IS NULL),
@@ -298,7 +300,8 @@ const THREAD_SELECT: &str =
             ORDER BY f.rowid DESC LIMIT 1),
         'work', json(d.work))
      FROM delegated_tasks d JOIN workstreams p ON p.thread_id = d.parent_thread_id
-     WHERE d.child_thread_id = threads.thread_id ORDER BY d.rowid DESC LIMIT 1)
+     WHERE d.child_thread_id = threads.thread_id ORDER BY d.rowid DESC LIMIT 1),
+    run_started_at, replied_at
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -355,6 +358,8 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         archived_at: r.get(12)?,
         created_at: r.get(13)?,
         latest_user_message_at: r.get(39)?,
+        run_started_at: r.get(48)?,
+        replied_at: r.get(49)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
         service_tier: r.get(34)?,

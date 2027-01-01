@@ -505,6 +505,14 @@ impl Runtime {
         self.emit(ThreadEvent::for_item(item));
     }
 
+    pub(super) fn said_nothing(&mut self) -> bool {
+        std::mem::take(&mut self.kept_quiet)
+            && !self.ended_text.values().any(|item| {
+                matches!(item.body, ItemBody::AgentMsg { .. })
+                    && item.phase != Some(MessagePhase::Commentary)
+            })
+    }
+
     fn reply_against_quiet(&self) -> Option<Quiet> {
         let stream = self.stream.as_ref()?;
         let ItemBody::AgentMsg { text } = &stream.item.body else {
@@ -580,6 +588,7 @@ impl Runtime {
             self.pending_delta.clear();
             self.stream = None;
             self.set_aside_quiet_notes(since);
+            self.kept_quiet = true;
             return;
         }
         self.write_delta();

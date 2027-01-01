@@ -27,6 +27,8 @@ function worktree(branch: string, status: Partial<NonNullable<ThreadView["gitSta
   };
 }
 
+const look = { icon: "rocket", color: "blue", asking: [], paused: false, unread: 0 } as unknown as NonNullable<ThreadView["workstream"]>;
+
 const samples: Array<[id: string, title: string, extra: Partial<ThreadView>]> = [
   ["plain", "Explain the parser", {}],
   ["clean", "Clean worktree", worktree("clean")],
@@ -50,6 +52,14 @@ const samples: Array<[id: string, title: string, extra: Partial<ThreadView>]> = 
   ["merged-closed", "One merged, one closed", {
     pullRequests: pullRequests([{ number: 24, state: "closed" }, { number: 25, state: "merged" }]),
   }],
+  ["asking", "Needs an answer", { waitingOnUser: true }],
+  ["working", "Agent at work", { status: "running", busy: true, runStartedAt: Date.now() - 750_000 }],
+  ["subagent", "Subagent at work", { backgroundWaiting: true, backgroundRunning: true }],
+  ["failed", "Failed run", { status: "failed" }],
+  ["waiting", "Waiting for checks", { backgroundWaiting: true }],
+  ["fresh", "New reply", { newsAt: Date.now() + 60_000 }],
+  ["project", "A quiet project", { workstream: look }],
+  ["paused", "A paused project", { workstream: { ...look, paused: true } }],
   ["closed", "Closed without merging", { ...worktree("closed"), pullRequests: pullRequests([{ number: 26, state: "closed" }]) }],
 ];
 
@@ -61,13 +71,17 @@ const threads = samples.map(([id, title, extra], index) => ({
   agentId: "claude",
   busy: false,
   backgroundWaiting: false,
+  backgroundRunning: false,
   background: [],
   runningSubagents: 0,
   worktreeMembers: 1,
   pullRequests: [],
   archived: false,
   done: false,
+  issues: [],
+  createdAt: Date.now() - (index + 1) * 3_600_000,
   updatedAt: Date.now() - (index + 1) * 3_600_000,
+  newsAt: 0,
   ...extra,
 }) as ThreadView);
 

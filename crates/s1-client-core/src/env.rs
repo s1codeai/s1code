@@ -1185,6 +1185,8 @@ mod tests {
             issues: Vec::new(),
             context_updated_at: None,
             latest_user_message_at: None,
+            run_started_at: None,
+            replied_at: None,
             pending_request: None,
             background: Vec::new(),
             archived: false,
@@ -1620,6 +1622,7 @@ mod tests {
             revision: 1,
             asking: Vec::new(),
             unread: 0,
+            posted_at: None,
         }));
         let mut env = EnvState::default();
         env.threads.insert(id.clone(), row.clone());
@@ -1909,6 +1912,7 @@ mod tests {
             {"task_id":"server","kind":"command","command":"npm start"},
             {"task_id":"review","kind":"subagent","label":"Review","child_thread_id":"child-a"},
             {"task_id":"audit","kind":"subagent","label":"Audit","child_thread_id":"child-b","delegated":true},
+            {"task_id":"next","kind":"subagent","label":"Next","child_thread_id":"child-c","delegated":true,"queued":true},
             {"task_id":"monitor","kind":"monitor","command":"tail -f log","awaited":true}
         ]))
         .unwrap();
@@ -1920,7 +1924,27 @@ mod tests {
         assert_eq!(running_subagents(&summary), 2);
         summary.background.retain(|work| work.task_id != "review");
         assert_eq!(running_subagents(&summary), 1);
+        summary.background.retain(|work| work.queued);
+        assert_eq!(running_subagents(&summary), 0);
         assert!(relayed_children(&summary).is_empty());
+    }
+
+    #[test]
+    fn news_is_the_latest_reply_or_an_unseen_post() {
+        use crate::background::news_at;
+        use s1_protocol::workstream::{Workstream, WorkstreamLook};
+
+        let mut summary = thread("lead", None, 9);
+        assert_eq!(news_at(&summary), summary.updated_at);
+        summary.replied_at = Some(4);
+        assert_eq!(news_at(&summary), 4);
+        let mut stream = Workstream::new(WorkstreamLook::default(), PermissionMode::Auto);
+        stream.posted_at = Some(6);
+        summary.workstream = Some(Box::new(stream.clone()));
+        assert_eq!(news_at(&summary), 4);
+        stream.unread = 1;
+        summary.workstream = Some(Box::new(stream));
+        assert_eq!(news_at(&summary), 6);
     }
 
     #[test]

@@ -123,8 +123,12 @@ export async function deleteThread(page: Page, title: string) {
 export async function topmostWorked(transcript: Locator) {
   const rows = transcript.getByTestId("worked").filter({ visible: true });
   await expect(rows.first()).toBeVisible();
-  const tops = await rows.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
-  return rows.nth(tops.indexOf(Math.min(...tops)));
+  await rows.evaluateAll((nodes) => {
+    for (const marked of document.querySelectorAll("[data-topmost-worked]")) marked.removeAttribute("data-topmost-worked");
+    const top = (node: Element) => node.getBoundingClientRect().top;
+    nodes.reduce((first, node) => top(node) < top(first) ? node : first).setAttribute("data-topmost-worked", "");
+  });
+  return transcript.locator("[data-topmost-worked]");
 }
 
 export async function unfoldWorked(transcript: Locator) {

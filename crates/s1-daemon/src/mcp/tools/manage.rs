@@ -258,6 +258,16 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
     }
     let id = cx.own_or(args.thread_id.as_ref());
     let (caller, target) = cx.authorize(&id, "The thread was not found.")?;
+    if target.workstream.is_some()
+        && matches!(
+            args.action,
+            OrganizeAction::MarkDone | OrganizeAction::Archive
+        )
+    {
+        return Err(ToolError::refused(format!(
+            "Thread {id} is a Project. Only the user marks a Project done, from its menu in the sidebar."
+        )));
+    }
     let now = cx.engine.clock().now_ms();
     let mut organization = target.organization.clone();
     let updated_at = match args.action {
