@@ -659,6 +659,34 @@ fn sent_as(view: &mut ItemView, id: &s1_protocol::ids::ClientMsgId, text: &str) 
     }
 }
 
+fn called_tool(
+    view: &mut ItemView,
+    tool: &str,
+    server: Option<&str>,
+    target: Option<&str>,
+    result: Option<&serde_json::Value>,
+) {
+    view.web_search = s1_protocol::item::is_web_search_tool(tool);
+    if view.web_search && view.action == Some(ActionCode::Fetch) {
+        view.action = Some(ActionCode::Search);
+    }
+    let named = tool_result::mcp_name(tool);
+    view.server = server
+        .or(named.map(|(server, _)| server))
+        .map(str::to_owned);
+    view.tool = named.map_or(tool, |(_, tool)| tool).to_owned();
+    view.target = target.unwrap_or(&view.tool).to_owned();
+    if let Some(result) = result {
+        view.images = result_images(result);
+        if tool.ends_with("s1_thread_send")
+            && let Some((thread, task)) = s1_protocol::wake::sent_to(result)
+        {
+            view.child_thread_id = Some(thread);
+            view.delegate_task_id = task;
+        }
+    }
+}
+
 fn shared_fields(i: &Item) -> ItemView {
     let mut view = ItemView {
         delivery: None,
@@ -699,28 +727,13 @@ fn shared_fields(i: &Item) -> ItemView {
             target,
             result,
             ..
-        } => {
-            view.web_search = s1_protocol::item::is_web_search_tool(tool);
-            if view.web_search && view.action == Some(ActionCode::Fetch) {
-                view.action = Some(ActionCode::Search);
-            }
-            let named = tool_result::mcp_name(tool);
-            view.server = server
-                .clone()
-                .or_else(|| named.map(|(server, _)| server.to_owned()));
-            view.tool = named.map_or(tool.as_str(), |(_, tool)| tool).to_owned();
-            view.target
-                .clone_from(target.as_ref().unwrap_or(&view.tool));
-            if let Some(result) = result {
-                view.images = result_images(result);
-                if tool.ends_with("s1_thread_send")
-                    && let Some((thread, task)) = s1_protocol::wake::sent_to(result)
-                {
-                    view.child_thread_id = Some(thread);
-                    view.delegate_task_id = task;
-                }
-            }
-        }
+        } => called_tool(
+            &mut view,
+            tool,
+            server.as_deref(),
+            target.as_deref(),
+            result.as_ref(),
+        ),
         ItemBody::UserMsg {
             text,
             client_msg_id,
