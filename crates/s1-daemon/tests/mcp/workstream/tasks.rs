@@ -3,7 +3,7 @@ use s1_protocol::ids::ProjectTaskId;
 use s1_protocol::ops::{WorkstreamTaskEdit, WorkstreamTasksGet};
 use s1_protocol::workstream::task::{
     BodyEdit, CheckState, ProjectTask, ProjectTasks, TaskEdit, TaskEditParams, TaskEventKind,
-    TaskGroup, TaskStage, TaskTrouble,
+    TaskGroup, TaskStage, TaskTrouble, TasksParams,
 };
 
 use super::lead::{Led, Session, say};
@@ -25,14 +25,28 @@ impl Led {
 
     async fn list(&self) -> ProjectTasks {
         let thread_id = self.project();
-        ask::<WorkstreamTasksGet>(&self.h.engine, &ThreadRef { thread_id })
-            .await
-            .unwrap()
+        ask::<WorkstreamTasksGet>(
+            &self.h.engine,
+            &TasksParams {
+                thread_id,
+                known: Vec::new(),
+            },
+        )
+        .await
+        .unwrap()
     }
 
     async fn change_task(&self, edit: TaskEdit) -> Result<ProjectTasks, ErrorCode> {
         let thread_id = self.project();
-        ask::<WorkstreamTaskEdit>(&self.h.engine, &TaskEditParams { thread_id, edit }).await
+        ask::<WorkstreamTaskEdit>(
+            &self.h.engine,
+            &TaskEditParams {
+                thread_id,
+                edit,
+                known: Vec::new(),
+            },
+        )
+        .await
     }
 
     async fn task(&self, title: &str) -> ProjectTask {
@@ -656,4 +670,28 @@ async fn a_change_made_during_the_check_is_checked_too() {
     let told = reviewer.prompted().await;
     assert!(told.contains("Check every condition again"), "{told}");
     pass(&p, &reviewer).await;
+}
+
+#[tokio::test]
+async fn work_that_is_sent_back_twice_goes_on_with_more_effort() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let effort = |p: &Led| p.h.engine.store().thread(&chat).unwrap().effort;
+    let first = effort(&p);
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.next_chat().await;
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    let fails = || json!({ "outcome": "done", "checks": all([true, false]) });
+    finish(&p, &reviewer, &checker, fails()).await;
+    worker.prompted().await;
+    assert_eq!(effort(&p), first);
+    finish(&p, &worker, &chat, done()).await;
+    reviewer.prompted().await;
+    finish(&p, &reviewer, &checker, fails()).await;
+    let told = worker.prompted().await;
+    assert!(told.contains("Not met yet"), "{told}");
+    assert_ne!(effort(&p), first);
 }

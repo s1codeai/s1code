@@ -546,6 +546,10 @@ impl Workstreams {
         Some(shown)
     }
 
+    pub fn saved_tasks(&self, id: &ThreadId) -> Option<&ProjectTasks> {
+        self.books.get(id)?.pages.tasks.as_ref()
+    }
+
     pub fn revision(&self, id: &ThreadId, page: BookPage) -> Option<u64> {
         self.books.get(id)?.confirmed(page)
     }

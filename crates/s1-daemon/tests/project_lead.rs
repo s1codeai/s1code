@@ -25,7 +25,7 @@ use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams};
 use s1_protocol::workstream::folder::BriefWriteParams;
-use s1_protocol::workstream::task::{ProjectTask, conditions};
+use s1_protocol::workstream::task::{ProjectTask, TasksParams, conditions};
 use s1_protocol::workstream::{
     WorkstreamChange, WorkstreamCreateParams, WorkstreamLook, WorkstreamUpdateParams,
 };
@@ -546,7 +546,14 @@ impl Lead {
         }
         let asked = self.settle().await;
         let thread_id = self.thread.clone();
-        let list = ask::<WorkstreamTasksGet>(&self.engine, &ThreadRef { thread_id }).await;
+        let list = ask::<WorkstreamTasksGet>(
+            &self.engine,
+            &TasksParams {
+                thread_id,
+                known: Vec::new(),
+            },
+        )
+        .await;
         let mut beat = self.beat(asked, started.elapsed().as_secs());
         beat.tasks = list.tasks;
         beat

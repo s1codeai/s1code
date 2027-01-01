@@ -10,6 +10,7 @@ import { moveTask, startTasks, workstreamBook } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import type { IconName } from "../../ui/icons";
+import { isNarrow } from "../../ui/layout";
 import { ListItem, NavRows } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
@@ -71,6 +72,7 @@ function TaskRow(props: { project: ThreadView; task: TaskRowView }) {
   return (
     <ContextMenu trigger={
       <ListItem testID={`project-task-${props.task.taskId}`} label={props.task.title} tone={props.task.group === "done" ? "3" : "2"} selected={isTaskOpen(props.project, props.task.taskId)}
+        accessory={<If when={isNarrow()}><State task={props.task} /></If>}
         trailing={<State task={props.task} />}
         actions={<Menu label={t("thread.more")} align="end" trigger={<MenuIconTrigger icon="more" testID={`project-task-menu-${props.task.taskId}`} />}>{menu()}</Menu>}
         onPress={() => openTask(props.project, props.task.taskId)} />

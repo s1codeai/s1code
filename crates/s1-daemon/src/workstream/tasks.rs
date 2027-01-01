@@ -114,6 +114,7 @@ pub(crate) fn list(store: &Store, project: &ThreadId) -> StoreResult<ProjectTask
         revision,
         tasks,
         done: kept.done,
+        order: Vec::new(),
     })
 }
 
@@ -131,7 +132,7 @@ impl Engine {
         edit(self, project, params.edit).await?;
         drop(guard);
         changed(self, project)?;
-        self.project_tasks(project)
+        Ok(self.project_tasks(project)?.without(&params.known))
     }
 }
 

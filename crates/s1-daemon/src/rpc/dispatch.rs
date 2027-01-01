@@ -315,7 +315,7 @@ routes! {
         WorkstreamPostEdit => |e, p| e.edit_workstream_post(p),
         WorkstreamRoutinesGet => |e, p| ready(e.workstream_routines(&p.thread_id)),
         WorkstreamRoutineEdit => |e, p| e.edit_workstream_routine(p),
-        WorkstreamTasksGet => |e, p| ready(e.project_tasks(&p.thread_id)),
+        WorkstreamTasksGet => |e, p| ready(e.project_tasks(&p.thread_id).map(|list| list.without(&p.known))),
         WorkstreamTaskEdit => |e, p| e.edit_project_task(p),
         WorkstreamWatchesGet => |e, p| ready(e.workstream_watches(&p.thread_id)),
         WorkstreamWatchEdit => |e, p| e.edit_workstream_watch(p),

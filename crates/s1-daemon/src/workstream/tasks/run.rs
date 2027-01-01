@@ -22,8 +22,11 @@ use crate::git::local_merge::LocalMerge;
 use crate::git::repo;
 use crate::mcp::delegation::stop_task;
 use crate::mcp::tools::tasks::{Role, Sending, send_out};
-use crate::store::{NewEvent, Outcome, StoreResult, TaskRow, TaskRun};
+use crate::store::{
+    NewEvent, NewMessage, Outcome, QueuedTransition, StoreResult, TaskRow, TaskRun,
+};
 use crate::sync::LockExt;
+use crate::workstream::weight::{Raise, Table};
 use crate::workstream::{digest, feed, folder, tell_lead};
 
 const ROUNDS: u32 = 2;
@@ -619,11 +622,24 @@ async fn work(
             _ => words::carry_on(row),
         };
         started(&chat).map_err(error)?;
-        return engine
-            .accept_message(message(&chat, &format!("{}:{at}", row.id), text))
+        let chat = store.thread(&chat).map_err(error)?;
+        let stronger = (row.rounds >= ROUNDS)
+            .then(|| stronger(engine, lead, &chat))
+            .transpose()
+            .map_err(|error| error.to_string())?
+            .flatten();
+        let key = ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}task:{}:{at}", row.id));
+        let message = NewMessage {
+            transition: stronger,
+            text,
+            ..NewMessage::default()
+        };
+        engine
+            .enqueue_for_delivery(&chat.thread_id, &key, message)
             .await
-            .map(|_| ())
-            .map_err(|error| error.to_string());
+            .map_err(|error| error.to_string())?;
+        engine.wake(&chat.thread_id);
+        return Ok(());
     }
     let mut after = Vec::new();
     for id in &row.after {
@@ -660,6 +676,34 @@ async fn work(
     match &sent.child_thread_id {
         Some(chat) => started(chat).map_err(error),
         None => Err("no chat was created".into()),
+    }
+}
+
+fn stronger(
+    engine: &Engine,
+    lead: &ThreadSummary,
+    chat: &ThreadSummary,
+) -> Result<Option<Box<QueuedTransition>>, RpcError> {
+    if chat.cloud.is_some() {
+        return Ok(None);
+    }
+    let agents = engine.agents();
+    let table = Table {
+        engine,
+        agents: &agents,
+        project: lead,
+    };
+    let above = |weight| match weight {
+        Weight::Light => Weight::Standard,
+        Weight::Standard | Weight::Heavy => Weight::Heavy,
+    };
+    match table.step_up(chat, above)? {
+        Raise::To(choice) => {
+            let mut transition = engine.prepare_selection(chat, choice.selection)?;
+            transition.automatic = true;
+            Ok(Some(transition))
+        }
+        Raise::AlreadyThere | Raise::AtTheTop => Ok(None),
     }
 }
 

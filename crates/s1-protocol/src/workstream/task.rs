@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::feed::PostOption;
@@ -222,6 +224,73 @@ pub struct ProjectTasks {
     pub revision: u64,
     pub tasks: Vec<ProjectTask>,
     pub done: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<ProjectTaskId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskMark {
+    pub task_id: ProjectTaskId,
+    pub mark: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TasksParams {
+    pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<TaskMark>,
+}
+
+impl ProjectTasks {
+    pub fn marks(&self) -> Vec<TaskMark> {
+        let mark = |task: &ProjectTask| TaskMark {
+            task_id: task.task_id.clone(),
+            mark: serde_json::to_vec(task)
+                .unwrap_or_default()
+                .iter()
+                .fold(0xcbf2_9ce4_8422_2325, |mark: u64, byte| {
+                    (mark ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+                }),
+        };
+        self.tasks.iter().map(mark).collect()
+    }
+
+    pub fn without(mut self, known: &[TaskMark]) -> Self {
+        if known.is_empty() {
+            return self;
+        }
+        let marks = self.marks();
+        let known: HashMap<&ProjectTaskId, u64> = known
+            .iter()
+            .map(|known| (&known.task_id, known.mark))
+            .collect();
+        let mut marks = marks.into_iter();
+        self.order = self.tasks.iter().map(|task| task.task_id.clone()).collect();
+        self.tasks.retain(|task| {
+            marks
+                .next()
+                .is_none_or(|mark| known.get(&task.task_id) != Some(&mark.mark))
+        });
+        self
+    }
+
+    pub fn filled(mut self, base: Option<&Self>) -> Self {
+        if self.order.is_empty() {
+            return self;
+        }
+        let mut found: HashMap<ProjectTaskId, ProjectTask> = base
+            .into_iter()
+            .flat_map(|base| base.tasks.iter().cloned())
+            .chain(self.tasks)
+            .map(|task| (task.task_id.clone(), task))
+            .collect();
+        self.tasks = self
+            .order
+            .drain(..)
+            .filter_map(|id| found.remove(&id))
+            .collect();
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +343,8 @@ pub struct BodyEdit {
 pub struct TaskEditParams {
     pub thread_id: ThreadId,
     pub edit: TaskEdit,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<TaskMark>,
 }
 
 pub fn first_title(text: &str) -> String {
@@ -349,6 +420,40 @@ mod tests {
             "created_at": 1, "updated_at": 1
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_list_sends_again_only_what_changed() {
+        let named = |id: &str, title: &str| ProjectTask {
+            task_id: ProjectTaskId::from_raw(id),
+            title: title.into(),
+            body: "- [ ] it works\n".repeat(40),
+            ..task(TaskStage::Idea)
+        };
+        let list = |tasks: Vec<ProjectTask>| ProjectTasks {
+            tasks,
+            ..ProjectTasks::default()
+        };
+        let before = list((0..500).map(|n| named(&format!("ptk_{n}"), "t")).collect());
+        assert_eq!(before.clone().without(&[]), before);
+        let mut tasks = before.tasks.clone();
+        tasks[7].title = "new".into();
+        tasks.remove(3);
+        tasks.swap(0, 1);
+        tasks.push(named("ptk_late", "late"));
+        let now = list(tasks);
+        let sent = now.clone().without(&before.marks());
+        let names: Vec<_> = sent.tasks.iter().map(|task| task.title.as_str()).collect();
+        assert_eq!(names, ["new", "late"]);
+        let bytes = |list: &ProjectTasks| serde_json::to_vec(list).unwrap().len();
+        assert!(
+            bytes(&sent) * 10 < bytes(&now),
+            "{} of {}",
+            bytes(&sent),
+            bytes(&now)
+        );
+        println!("{} of {} bytes", bytes(&sent), bytes(&now));
+        assert_eq!(sent.filled(Some(&before)), now);
     }
 
     #[test]

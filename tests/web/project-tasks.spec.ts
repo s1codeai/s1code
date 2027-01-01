@@ -101,6 +101,15 @@ test("what is said on a task goes to the one chat and names the task", async ({ 
   await expect(sheet(page).getByTestId("task-words")).toContainText("You said later.");
 });
 
+test("a narrow window shows the state of a task beside its menu", async ({ page, baseURL }) => {
+  await listed(page, baseURL!);
+  await page.setViewportSize({ width: 420, height: 800 });
+  await page.getByTestId("workstream-pill").click();
+  const asks = rows(page, "you").filter({ hasText: "Save a chat to a file" });
+  await expect(asks.getByText("Your call")).toHaveCount(1);
+  await expect(asks.getByTestId(/^project-task-menu-/)).toBeVisible();
+});
+
 test("a page is written with its format showing and saved as the same words", async ({ page, baseURL }) => {
   await listed(page, baseURL!);
   await rows(page, "idea").filter({ hasText: "A new app icon" }).click();
@@ -142,15 +151,19 @@ test("a message and the command menu start a task too", async ({ page, baseURL }
 });
 
 test("a list of hundreds mounts a handful of rows and shows twenty more on request", async ({ page, baseURL }) => {
+  let seed: Record<string, unknown> | undefined;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      const tasks = frame.result?.tasks;
-      if (Array.isArray(tasks) && tasks[0]?.task_id) {
-        const seed = tasks[0];
+      const { tasks, order: kept, done } = frame.result ?? {};
+      if (Array.isArray(tasks) && done !== undefined && (seed ??= tasks[0])) {
         for (const [stage, count] of [["idea", 300], ["queue", 150], ["done", 50]] as const) {
-          for (let at = 0; at < count; at++) tasks.push({ ...seed, task_id: `ptk_${stage}${at}`, title: `More ${stage} ${at}`, stage, question: undefined, stuck: undefined });
+          for (let at = 0; at < count; at++) {
+            const task_id = `ptk_${stage}${at}`;
+            tasks.push({ ...seed, task_id, title: `More ${stage} ${at}`, stage, question: undefined, stuck: undefined });
+            kept?.push(task_id);
+          }
         }
       }
       route.send(JSON.stringify(frame));

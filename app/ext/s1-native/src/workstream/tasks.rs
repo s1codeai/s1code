@@ -191,6 +191,7 @@ pub async fn change(env_id: &str, thread_id: String, change: TaskEdit) -> Result
     let params = TaskEditParams {
         thread_id: ThreadId::from_raw(thread_id),
         edit: change,
+        known: Vec::new(),
     };
     edit(env_id, super::BookEdit::Task(params)).await
 }

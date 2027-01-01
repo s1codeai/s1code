@@ -26,6 +26,7 @@ use s1_protocol::workstream::folder::{
 use s1_protocol::workstream::routine::{
     RoutineEdit, RoutineEditParams, RoutinePatch, RoutineSchedule, WorkstreamRoutine,
 };
+use s1_protocol::workstream::task::{ProjectTasks, TaskEditParams, TasksParams};
 use s1_protocol::workstream::watch::{WatchEdit, WatchEditParams, WorkstreamWatch};
 use s1_protocol::workstream::weight;
 use s1_protocol::workstream::{
@@ -893,11 +894,21 @@ async fn load(env_id: &str, id: &ThreadId, page: BookPage) -> Result<(), Failure
             BookReply::Watches(rpc::call::<WorkstreamWatchesGet>(env_id, &project).await?)
         }
         BookPage::Tasks => {
-            BookReply::Tasks(rpc::call::<WorkstreamTasksGet>(env_id, &project).await?)
+            let base = saved_tasks(env_id, id);
+            let params = TasksParams {
+                thread_id: id.clone(),
+                known: base.as_ref().map(ProjectTasks::marks).unwrap_or_default(),
+            };
+            let fresh = rpc::call::<WorkstreamTasksGet>(env_id, &params).await?;
+            BookReply::Tasks(fresh.filled(base.as_ref()))
         }
     };
     live::with_live(env_id, |l| l.store.workstreams.received(id, reply));
     Ok(())
+}
+
+fn saved_tasks(env_id: &str, id: &ThreadId) -> Option<ProjectTasks> {
+    crate::state::with_store(env_id, |store| store.workstreams.saved_tasks(id).cloned()).flatten()
 }
 
 fn feed_limit(env_id: &str, id: &ThreadId) -> u32 {
@@ -971,7 +982,7 @@ pub async fn update(
     Ok(())
 }
 
-async fn send(session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError> {
+async fn send(env_id: &str, session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError> {
     Ok(match edit {
         BookEdit::Brief(params) => {
             BookReply::Contents(session.request::<WorkstreamBriefWrite>(params).await?)
@@ -992,7 +1003,13 @@ async fn send(session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError>
             BookReply::Watches(session.request::<WorkstreamWatchEdit>(params).await?)
         }
         BookEdit::Task(params) => {
-            BookReply::Tasks(session.request::<WorkstreamTaskEdit>(params).await?)
+            let base = saved_tasks(env_id, &params.thread_id);
+            let params = TaskEditParams {
+                known: base.as_ref().map(ProjectTasks::marks).unwrap_or_default(),
+                ..params.clone()
+            };
+            let fresh = session.request::<WorkstreamTaskEdit>(&params).await?;
+            BookReply::Tasks(fresh.filled(base.as_ref()))
         }
     })
 }
@@ -1007,7 +1024,7 @@ async fn edit(env_id: &str, edit: BookEdit) -> Result<(), Failure> {
     .ok_or(FailureCode::Disconnected)?;
     let ticket = ticket.map_err(FailureCode::from)?;
     post(env_id, &id);
-    let result = send(&session, &edit).await;
+    let result = send(env_id, &session, &edit).await;
     let (reply, outcome) = match result {
         Ok(reply) => (Some(reply), Ok(())),
         Err(error) => (None, Err(error.into())),

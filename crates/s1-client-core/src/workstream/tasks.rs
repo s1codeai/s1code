@@ -219,6 +219,7 @@ mod tests {
                 .map(|(name, stage)| noted(&id(name), "Slow\n- [ ] fast", *stage, 1))
                 .collect(),
             done: 0,
+            order: Vec::new(),
         }
     }
 

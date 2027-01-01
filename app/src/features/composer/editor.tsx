@@ -1,12 +1,10 @@
 import { signal, type JSX, type Signal } from "nsh";
 import {
-  command,
   createRichEditor,
   defineExtension,
   deleteRange,
   insertContent,
   insertContentAt,
-  insertText,
   Document,
   HardBreak,
   History,
@@ -16,14 +14,12 @@ import {
   RichEditorPlugin,
   richExtension,
   replaceSuggestion,
-  scrollIntoView,
   setSuggestionOpen,
   suggestion,
   type RichEditorSession,
   type RichNodeJSON,
   type RichNodeViewProps,
   type RichRange,
-  type RichStepJSON,
 } from "../../ui/RichEditor";
 import type { AttachmentEdit } from "../../shared/drafts";
 import type { AttachmentPosition } from "../../store/types";
