@@ -300,6 +300,9 @@ test("s1 orchestration tools read as one sentence without the tool name", () => 
   expect([text.verb, text.object]).toEqual(["Got orchestration capabilities", undefined]);
   const claude = { ...item, tool: "s1_thread_list", target: "s1code", status: "running" } as ItemView;
   expect(describeItem(claude, undefined).verb).toBe("Listing chats");
+  for (const tool of ["mcp__s1code__s1_project_list", "s1_project_list", "s1_workspace_list"]) {
+    expect(describeItem({ ...item, tool } as ItemView, undefined).verb).toBe("Listed workspaces");
+  }
   const browser = { ...item, tool: "preview_open", server: "s1code" };
   withLocale("en", () => expect(describeItem(browser, undefined).verb).toBe("Opened a browser tab"));
   withLocale("zh-CN", () => expect(describeItem(browser, undefined).verb).toBe("已打开浏览器标签页"));

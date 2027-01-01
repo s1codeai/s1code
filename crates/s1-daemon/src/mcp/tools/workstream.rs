@@ -328,7 +328,15 @@ pub struct PostArgs {
     body: Option<String>,
     files: Option<Vec<String>>,
     pull_request: Option<String>,
-    options: Option<Vec<PostOption>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AskArgs {
+    title: String,
+    body: Option<String>,
+    files: Option<Vec<String>>,
+    #[serde(default)]
+    options: Vec<PostOption>,
 }
 
 #[derive(Debug, Serialize)]
@@ -395,6 +403,39 @@ fn line(cx: &Context<'_>, post: WorkstreamPost) -> PostLine {
     }
 }
 
+fn added(cx: &Context<'_>, project: &ThreadId, draft: &Draft) -> ToolResult<PostView> {
+    let id = feed::add(cx.engine, project, &cx.scope.thread_id, draft)?;
+    Ok(PostView {
+        id: Some(id.into_string()),
+        message: Some(match draft.kind {
+            PostKind::Update => "Posted. Do not repeat it in chat.",
+            PostKind::Ask | PostKind::Idea => {
+                "Posted. The answer arrives here as a message. Go on with what does not depend on it, or end your turn."
+            }
+        }),
+        posts: None,
+    })
+}
+
+pub async fn ask(cx: &Context<'_>, args: AskArgs) -> ToolResult<PostView> {
+    let project = root(cx)?;
+    if args.options.len() == 1 {
+        return Err(ToolError::invalid(
+            "Offer at least two `options`, or none for a free answer.",
+        ));
+    }
+    let draft = Draft {
+        kind: PostKind::Ask,
+        title: args.title,
+        body: args.body,
+        files: attached(cx, &project, args.files.unwrap_or_default()).await?,
+        pull_request: None,
+        options: args.options,
+        context: PostContext::default(),
+    };
+    added(cx, &project, &draft)
+}
+
 pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
     let project = root(cx)?;
     let author = &cx.scope.thread_id;
@@ -402,16 +443,10 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
     match args.action {
         PostAction::Post => {
             let kind = args.kind.unwrap_or(PostKind::Update);
-            let options = args.options.unwrap_or_default();
-            if kind == PostKind::Ask && options.len() == 1 {
-                return Err(ToolError::invalid(
-                    "Offer at least two `options`, or none for a free answer.",
-                ));
+            if kind == PostKind::Ask {
+                return Err(ToolError::invalid("Ask the user with `project_ask`."));
             }
-            if author == &project
-                && kind != PostKind::Ask
-                && !cx.store().watch_on(&project, WatchKind::Findings)?
-            {
+            if author == &project && !cx.store().watch_on(&project, WatchKind::Findings)? {
                 return Err(ToolError::invalid(
                     "The user switched off the Project's own posts. Say it in this chat, only if they need it.",
                 ));
@@ -422,20 +457,10 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
                 body: args.body,
                 files: attached(cx, &project, args.files.unwrap_or_default()).await?,
                 pull_request: pull_request(args.pull_request)?,
-                options,
+                options: Vec::new(),
                 context: PostContext::default(),
             };
-            let id = feed::add(cx.engine, &project, author, &draft)?;
-            Ok(PostView {
-                id: Some(id.into_string()),
-                message: Some(match kind {
-                    PostKind::Update => "Posted. Do not repeat it in chat.",
-                    PostKind::Ask | PostKind::Idea => {
-                        "Posted. The answer arrives here as a message. Go on with what does not depend on it, or end your turn."
-                    }
-                }),
-                posts: None,
-            })
+            added(cx, &project, &draft)
         }
         PostAction::Edit => {
             let id = id()?;

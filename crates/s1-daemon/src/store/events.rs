@@ -859,6 +859,27 @@ impl Store {
         )
     }
 
+    pub(crate) fn user_wrote_before(
+        &self,
+        thread: &ThreadId,
+        turn: Option<&TurnId>,
+    ) -> StoreResult<Option<Timestamp>> {
+        let conn = self.conn.locked();
+        let mut read = conn.prepare_cached(
+            "SELECT payload_json FROM thread_items
+             WHERE thread_id = ?1 AND kind = 'user_msg' AND turn_id IS NOT ?2
+             ORDER BY first_seq DESC",
+        )?;
+        let mut rows = read.query(params![thread.as_str(), turn.map(TurnId::as_str)])?;
+        while let Some(row) = rows.next()? {
+            let item: Item = row.json(0)?;
+            if item.body.is_user_authored() {
+                return Ok(Some(item.created_at));
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) fn question_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
         row::json_list(
             &self.conn.locked(),

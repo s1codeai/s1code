@@ -47,8 +47,8 @@ pub(super) fn fence(
             | ThreadList
             | ThreadSearch
             | ThreadWait
-            | ProjectRead
-            | ProjectList
+            | WorkspaceRead
+            | WorkspaceList
             | EnvironmentRead
             | OrchestratorCapabilities
             | ToolSearch
@@ -76,7 +76,6 @@ pub(super) fn fence(
             | ThreadConfigure
             | Queue
             | PendingRequest
-            | WorkflowStop
     ) {
         let thread = args
             .get("threadId")

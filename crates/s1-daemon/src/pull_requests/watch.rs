@@ -234,6 +234,14 @@ fn observed(engine: &Engine, target: Target, read: &WatchObservation) -> Change 
             next.repairs = Some(repairs + 1);
         }
         changes.lines = changes.broken;
+    } else if crate::workstream::checks::repaired_by_a_chat(
+        engine,
+        &target.thread,
+        &target.identity.key,
+    ) {
+        changes
+            .lines
+            .retain(|line| !changes.broken.contains(line) && !changes.still_failing.contains(line));
     }
     let notice = (!changes.lines.is_empty()).then(|| {
         format!(
@@ -770,6 +778,74 @@ mod tests {
         let last = see("f", &[("linux", "failure")]);
         assert!(last.end && last.notice.is_none());
         assert!(last.given_up.unwrap().contains("linux"));
+    }
+
+    #[test]
+    fn a_projects_chat_hears_of_a_failed_check_before_the_project_does() {
+        use serde_json::json;
+
+        let (engine, seed, _dir) = watch_fixture();
+        let store = engine.store();
+        let made = store.thread(&seed).unwrap();
+        let lead = store
+            .create_thread(crate::store::fixtures::new_thread(made.project_id), 1)
+            .unwrap();
+        crate::store::fixtures::make_project(store, &lead.thread_id);
+        let chat = store
+            .create_thread(
+                crate::store::NewThread::child_of(
+                    &lead,
+                    s1_protocol::model::Actor::Agent,
+                    s1_protocol::model::CreationSource::Mcp,
+                ),
+                2,
+            )
+            .unwrap();
+        let identity = Repository::new("github.com", "s1-test/demo")
+            .unwrap()
+            .identity(std::num::NonZeroU32::MIN);
+        engine
+            .set_pull_request_watch(&lead.thread_id, identity.clone(), true, None, None)
+            .unwrap();
+        let mut link = store.thread(&lead.thread_id).unwrap().pull_requests[0].clone();
+        let mut see = |head: &str, status: &str| {
+            let read = WatchObservation {
+                snapshot: serde_json::from_value(json!({
+                    "state":"open", "title":"PR", "head_branch":"topic", "base_branch":"main",
+                    "is_draft":false, "synced_at":"now"
+                }))
+                .unwrap(),
+                head: Some(head.into()),
+                checks: serde_json::from_value(json!([
+                    {"name": "linux", "status": status}, {"name": "windows", "status": "success"}
+                ]))
+                .unwrap(),
+                incomplete_checks: false,
+                remarks: None,
+                viewer: None,
+            };
+            let target = Target {
+                thread: lead.thread_id.clone(),
+                identity: link.identity.clone(),
+                watch: link.watch.clone().unwrap(),
+            };
+            let change = observed(&engine, target, &read);
+            link.watch = Some(change.next);
+            change.notice
+        };
+        assert_eq!(see("a", "success"), None);
+        assert!(see("b", "failure").unwrap().contains("linux"));
+
+        engine
+            .repair_failed_checks(&chat.thread_id, identity.clone())
+            .unwrap();
+        assert_eq!(see("c", "failure"), None);
+        assert!(see("d", "success").unwrap().contains("checks passed"));
+
+        engine
+            .set_pull_request_watch(&chat.thread_id, identity, false, None, None)
+            .unwrap();
+        assert!(see("e", "failure").unwrap().contains("linux"));
     }
 
     #[tokio::test]

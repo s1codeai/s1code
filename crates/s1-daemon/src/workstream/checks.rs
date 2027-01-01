@@ -1,7 +1,9 @@
 use s1_protocol::ids::{ThreadId, WAKE_CLIENT_PREFIX};
 use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadSummary, now_ms};
-use s1_protocol::pull_request::{PullRequestIdentity, PullRequestState, visible_pull_requests};
+use s1_protocol::pull_request::{
+    PullRequestIdentity, PullRequestState, ThreadPullRequestKey, visible_pull_requests,
+};
 use s1_protocol::wake::{child_place, heading};
 
 use crate::engine::Engine;
@@ -36,6 +38,38 @@ pub(crate) fn follow(engine: &Engine, task: &DelegatedTask) -> StoreResult<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn repaired_by_a_chat(
+    engine: &Engine,
+    project: &ThreadId,
+    pull_request: &ThreadPullRequestKey,
+) -> bool {
+    let store = engine.store();
+    let repaired = || -> StoreResult<bool> {
+        if store.thread(project)?.workstream.is_none() {
+            return Ok(false);
+        }
+        for chat in store.project_chats(project)? {
+            let chat = store.thread(&chat)?;
+            let busy = chat.status.is_busy();
+            if visible_pull_requests(&chat).iter().any(|link| {
+                link.identity.key.matches(pull_request)
+                    && (busy
+                        || link
+                            .watch
+                            .as_ref()
+                            .is_some_and(|watch| watch.repairs.is_some()))
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    repaired().unwrap_or_else(|error| {
+        tracing::warn!(%project, %error, "a project's chats could not be read");
+        false
+    })
 }
 
 pub(crate) fn give_up(

@@ -1870,14 +1870,6 @@ async fn worktree_tools() {
     .await;
     assert_eq!(again["code"], "already_in_worktree");
 
-    let stop = call(
-        &h,
-        &token,
-        "s1_workflow_stop",
-        json!({ "threadId": h.thread.thread_id, "subagentId": "n1" }),
-    )
-    .await;
-    assert_eq!(stop["message"], "This workflow is no longer running.");
     for permission in h.engine.store().pending_permissions().unwrap() {
         h.engine
             .resolve_permission(
@@ -1987,7 +1979,7 @@ async fn scratch_launches_get_their_own_folders_and_ignore_worktrees() {
     assert_eq!(two.parent().unwrap(), home.path().join("scratch"));
     assert_ne!(one, two);
 
-    let listed = call(&h, &token, "s1_project_list", json!({})).await;
+    let listed = call(&h, &token, "s1_workspace_list", json!({})).await;
     let kinds: Vec<(String, String)> = listed["projects"]
         .as_array()
         .unwrap()
@@ -2437,10 +2429,10 @@ async fn environment_and_review_guide_tools_are_listed_for_every_thread() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     for name in [
-        "s1_project_create",
-        "s1_project_update",
-        "s1_project_delete",
-        "s1_project_clone",
+        "s1_workspace_create",
+        "s1_workspace_update",
+        "s1_workspace_delete",
+        "s1_workspace_clone",
         "s1_environment_read",
         "s1_environment_preferences_update",
         "write_pull_request_guides",
@@ -2467,7 +2459,7 @@ async fn project_clone_registers_the_checkout_with_tracked_folders() {
     let result = call(
         &h,
         &token,
-        "s1_project_clone",
+        "s1_workspace_clone",
         json!({
             "remoteUrl": source, "destinationPath": dest, "trackedFolders": tracked,
         }),
@@ -2486,7 +2478,7 @@ async fn project_clone_registers_the_checkout_with_tracked_folders() {
     let read = call(
         &h,
         &token,
-        "s1_project_read",
+        "s1_workspace_read",
         json!({"projectId":project.project_id}),
     )
     .await;
@@ -2502,21 +2494,21 @@ async fn project_tools_register_update_and_delete() {
     let shared = real_dir(home.path(), "shared");
     let folders = json!([{"path": shared, "name": "Shared"}]);
     let create = json!({"title":"App","workspaceRoot":root,"trackedFolders":folders});
-    let idle = call(&h, &token, "s1_project_create", create.clone()).await;
+    let idle = call(&h, &token, "s1_workspace_create", create.clone()).await;
     assert_eq!(idle["code"], "parent_not_active", "{idle}");
     make_live(&h, &h.thread);
 
-    let created = call(&h, &token, "s1_project_create", create.clone()).await;
+    let created = call(&h, &token, "s1_workspace_create", create.clone()).await;
     assert_eq!(created["title"], "App", "{created}");
     assert_eq!(created["workspaceRoot"], root.as_str());
     assert_eq!(created["defaultModelSelection"], Value::Null);
     let id = created["id"].as_str().unwrap().to_owned();
-    let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    let read = call(&h, &token, "s1_workspace_read", json!({"projectId":id})).await;
     assert_eq!(read["workspaceRoot"], root.as_str());
     assert_eq!(created["trackedFolders"], folders);
     assert_eq!(read["trackedFolders"], folders);
 
-    let again = call(&h, &token, "s1_project_create", create).await;
+    let again = call(&h, &token, "s1_workspace_create", create).await;
     assert_eq!(again["code"], "invalid_request");
     assert_eq!(
         again["message"],
@@ -2525,13 +2517,13 @@ async fn project_tools_register_update_and_delete() {
     let model = call(
         &h,
         &token,
-        "s1_project_create",
+        "s1_workspace_create",
         json!({"title":"Other","workspaceRoot":real_dir(home.path(), "other"),"defaultModelSelection":{"instanceId":"fake"}}),
     )
     .await;
     assert_eq!(
         model["message"],
-        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update."
+        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_workspace_update."
     );
     let base = real_dir(home.path(), "named-projects");
     let update = s1_protocol::Request::new::<s1_protocol::ops::SettingsUpdate>(
@@ -2546,7 +2538,7 @@ async fn project_tools_register_update_and_delete() {
     let titled = call(
         &h,
         &token,
-        "s1_project_create",
+        "s1_workspace_create",
         json!({"title":"Fresh idea","defaultModelSelection":null,"trackedFolders":folders}),
     )
     .await;
@@ -2559,20 +2551,20 @@ async fn project_tools_register_update_and_delete() {
     let titled_model = call(
         &h,
         &token,
-        "s1_project_create",
+        "s1_workspace_create",
         json!({"title":"Else","defaultModelSelection":{"instanceId":"fake"}}),
     )
     .await;
     assert_eq!(
         titled_model["message"],
-        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update."
+        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_workspace_update."
     );
 
     let replacement = json!([{"path": real_dir(home.path(), "docs"), "name": "Docs"}]);
     let updated = call(
         &h,
         &token,
-        "s1_project_update",
+        "s1_workspace_update",
         json!({"projectId":id,"title":"Renamed","autoPull":true,"defaultThreadEnvMode":"worktree","defaultModelSelection":{"instanceId":"fake"},"trackedFolders":replacement}),
     )
     .await;
@@ -2580,7 +2572,7 @@ async fn project_tools_register_update_and_delete() {
     assert_eq!(updated["autoPull"], true);
     assert_eq!(updated["defaultThreadEnvMode"], "worktree");
     assert_eq!(updated["defaultModelSelection"]["instanceId"], "fake");
-    let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    let read = call(&h, &token, "s1_workspace_read", json!({"projectId":id})).await;
     assert_eq!(read["title"], "Renamed");
     assert_eq!(updated["trackedFolders"], replacement);
     assert_eq!(read["trackedFolders"], replacement);
@@ -2594,7 +2586,7 @@ async fn project_tools_register_update_and_delete() {
     let cleared = call(
         &h,
         &token,
-        "s1_project_update",
+        "s1_workspace_update",
         json!({"projectId":id,"defaultModelSelection":null,"defaultThreadEnvMode":null,"autoPull":false,"trackedFolders":[]}),
     )
     .await;
@@ -2606,7 +2598,7 @@ async fn project_tools_register_update_and_delete() {
     let missing = call(
         &h,
         &token,
-        "s1_project_update",
+        "s1_workspace_update",
         json!({"projectId":"prj_missing","title":"X"}),
     )
     .await;
@@ -2632,7 +2624,7 @@ async fn project_tools_register_update_and_delete() {
             now_ms(),
         )
         .unwrap();
-    let busy = call(&h, &token, "s1_project_delete", json!({"projectId":id})).await;
+    let busy = call(&h, &token, "s1_workspace_delete", json!({"projectId":id})).await;
     assert_eq!(busy["code"], "invalid_request");
     assert_eq!(
         busy["message"],
@@ -2642,22 +2634,22 @@ async fn project_tools_register_update_and_delete() {
     let deleted = call(
         &h,
         &token,
-        "s1_project_delete",
+        "s1_workspace_delete",
         json!({"projectId":id,"force":true}),
     )
     .await;
     assert_eq!(deleted["id"], id.as_str(), "{deleted}");
-    let gone = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    let gone = call(&h, &token, "s1_workspace_read", json!({"projectId":id})).await;
     assert_eq!(gone["code"], "invalid_request");
     assert!(std::path::Path::new(&root).is_dir());
-    let deleted_again = call(&h, &token, "s1_project_delete", json!({"projectId":id})).await;
+    let deleted_again = call(&h, &token, "s1_workspace_delete", json!({"projectId":id})).await;
     assert_eq!(deleted_again["message"], "The project was not found.");
 
     let scratch = h.engine.ensure_scratch_project().await.unwrap();
     let refused = call(
         &h,
         &token,
-        "s1_project_delete",
+        "s1_workspace_delete",
         json!({"projectId":scratch.project_id,"force":true}),
     )
     .await;
@@ -2682,19 +2674,19 @@ async fn environment_writes_need_a_live_full_access_default_caller() {
         let token = token_for(&h, &caller);
         for (tool, args) in [
             (
-                "s1_project_create",
+                "s1_workspace_create",
                 json!({"title":"App","workspaceRoot":real_dir(home.path(), "app")}),
             ),
             (
-                "s1_project_update",
+                "s1_workspace_update",
                 json!({"projectId":h.thread.project_id,"title":"X"}),
             ),
             (
-                "s1_project_delete",
+                "s1_workspace_delete",
                 json!({"projectId":h.thread.project_id,"force":true}),
             ),
             (
-                "s1_project_clone",
+                "s1_workspace_clone",
                 json!({"remoteUrl":"https://github.com/acme/demo","destinationPath":home.path().join("clone")}),
             ),
             (
@@ -2864,7 +2856,7 @@ async fn review_guide_tools_report_each_pull_request() {
     );
     assert_eq!(
         written["guides"][1],
-        json!({"host":"github.com","repository":"other/repo","number":3,"url":"https://github.com/other/repo/pull/3","outcome":"failed","detail":"No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_project_create."})
+        json!({"host":"github.com","repository":"other/repo","number":3,"url":"https://github.com/other/repo/pull/3","outcome":"failed","detail":"No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_workspace_create."})
     );
     assert_eq!(
         written["guides"][2],
@@ -2891,7 +2883,7 @@ async fn review_guide_tools_report_each_pull_request() {
     .await;
     assert_eq!(
         unknown["message"],
-        "No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_project_create.",
+        "No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_workspace_create.",
         "{unknown}"
     );
     let unresolved = call(&h, &token, "read_pull_request_guide", json!({})).await;
@@ -3824,7 +3816,7 @@ async fn invisible_tools_stay_unreachable_through_tool_search_and_tool_call() {
 async fn proxy_search_results_fit_the_response_budget() {
     let h = harness().await;
     let session = exposed(&h, "s1code-tool-exposure: deferred-proxy\r\n");
-    let query = "s1_thread_launch create_threads delegate_task s1_thread_send s1_thread_configure s1_queue s1_project_update s1_thread_update s1_thread_transfer s1_project_create";
+    let query = "s1_thread_launch create_threads delegate_task s1_thread_send s1_thread_configure s1_queue s1_workspace_update s1_thread_update s1_thread_transfer s1_workspace_create";
     let result = session.call("tool_search", json!({ "query": query })).await;
     let payload = &result["result"]["structuredContent"];
     assert!(

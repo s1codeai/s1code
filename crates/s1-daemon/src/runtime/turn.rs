@@ -1,6 +1,8 @@
 use super::*;
 use crate::agent::launcher::Start;
+use crate::mcp::Role;
 use crate::store::StoreError;
+use crate::workstream::chats;
 use s1_protocol::model::ProjectSummary;
 use s1_protocol::platform::canonicalize;
 
@@ -381,20 +383,16 @@ impl Runtime {
                 format!("{}\n\n{}", note.text, prompt.text)
             };
         }
-        let changes = self
-            .workstream_note()
-            .filter(|_| !prompt.text.trim_start().starts_with('/'));
+        let mut told = None;
         if !prompt.text.trim_start().starts_with('/')
-            && let Some(chats) = self.news_of_chats()
+            && let Some(news) = self.project_news()
         {
-            prompt.text = format!("{chats}\n\n{}", prompt.text);
-        }
-        if let Some((_, text)) = &changes {
-            prompt.text = format!("{text}\n\n{}", prompt.text);
+            prompt.text = format!("{}\n\n{}", news.text, prompt.text);
+            told = news.revision;
         }
         if self.driver(DriverCommand::Prompt(prompt)) {
             self.background_note = note;
-            self.workstream_note = changes.map(|(revision, _)| revision);
+            self.workstream_note = told;
         } else {
             self.on_driver_closed();
         }
@@ -555,35 +553,60 @@ impl Runtime {
                 .is_ok_and(|now| now.is_some_and(|now| now != view.rendered))
     }
 
-    fn workstream_note(&self) -> Option<(u64, String)> {
+    fn project_news(&mut self) -> Option<ProjectNews> {
+        let role = Role::of(self.store(), &self.thread_id)
+            .inspect_err(|error| {
+                tracing::warn!(thread = %self.thread_id, %error, "project lookup failed");
+            })
+            .ok()?;
+        let mut parts = match role {
+            Role::Chat => return None,
+            Role::ProjectLead => self.news_for_the_lead(),
+            Role::ProjectChat => Vec::new(),
+        };
+        let (revision, changes) = self.project_changes().unzip();
+        parts.extend(changes);
+        (!parts.is_empty()).then(|| ProjectNews {
+            revision,
+            text: format!("[s1code, not the user]\n{}", parts.join("\n")),
+        })
+    }
+
+    fn project_changes(&self) -> Option<(u64, String)> {
         let since = self.conn.as_ref()?.workstream.seen;
         let home = self.shared.mcp.attachments.home();
-        crate::workstream::prompt::change_note(self.store(), &home, &self.thread_id, since)
+        crate::workstream::prompt::changes(self.store(), &home, &self.thread_id, since)
             .unwrap_or_else(|error| {
                 tracing::warn!(thread = %self.thread_id, %error, "project changes read failed");
                 None
             })
     }
 
-    fn news_of_chats(&mut self) -> Option<String> {
+    fn news_for_the_lead(&mut self) -> Vec<String> {
+        let now = now_ms();
         let store = &self.shared.store;
-        let note = match store.thread(&self.thread_id) {
-            Ok(thread) if thread.workstream.is_some() => {
-                crate::workstream::chats::note(store, &self.thread_id)
+        let wrote = store
+            .user_wrote_before(&self.thread_id, self.turn.as_ref())
+            .unwrap_or_else(|error| {
+                tracing::warn!(thread = %self.thread_id, %error, "the user's last message could not be read");
+                None
+            });
+        let mut parts = vec![chats::now_line(now, wrote)];
+        let standings = match chats::standings(store, &self.thread_id, now) {
+            Ok(standings) => standings,
+            Err(error) => {
+                tracing::warn!(thread = %self.thread_id, %error, "a project's chats could not be read");
+                return parts;
             }
-            Ok(_) => return None,
-            Err(error) => Err(error),
+        };
+        if let Some(conn) = &mut self.conn {
+            let view = &mut conn.workstream;
+            if *view.told.get_or_insert_default() != standings.told {
+                view.told = Some(standings.told);
+                parts.push(standings.text);
+            }
         }
-        .unwrap_or_else(|error| {
-            tracing::warn!(thread = %self.thread_id, %error, "a project's chats could not be read");
-            None
-        });
-        let view = &mut self.conn.as_mut()?.workstream;
-        if view.chats_told == note {
-            return None;
-        }
-        view.chats_told.clone_from(&note);
-        note
+        parts
     }
 
     fn session_config(
@@ -594,11 +617,14 @@ impl Runtime {
     ) -> SessionConfig {
         let mounted = match thread.cloud {
             Some(_) => None,
-            None => self
-                .shared
-                .engine
-                .upgrade()
-                .and_then(|engine| self.shared.mcp.mount(thread, kind, &engine.name())),
+            None => self.shared.engine.upgrade().and_then(|engine| {
+                let role = Role::of(self.store(), &thread.thread_id)
+                    .inspect_err(|error| {
+                        tracing::error!(thread = %self.thread_id, %error, "project lookup failed");
+                    })
+                    .ok()?;
+                self.shared.mcp.mount(thread, role, kind, &engine.name())
+            }),
         };
         let (mcp, instructions) = match mounted {
             Some(mount) => (Some(mount.server), mount.instructions),
@@ -844,7 +870,7 @@ impl Runtime {
         if matches!(stop, StopReason::Failed | StopReason::Cancelled)
             && let Some(conn) = &mut self.conn
         {
-            conn.workstream.chats_told = None;
+            conn.workstream.told = None;
         }
         if let Some(conn) = &mut self.conn {
             conn.workstream.ended = Some(Instant::now());

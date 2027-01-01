@@ -244,7 +244,7 @@ fn start_detail(error: &RpcError) -> String {
 
 fn project_not_found(repository: &str) -> String {
     format!(
-        "No project in this environment is a checkout of {repository}, so its pull requests cannot be read here. Add one with s1_project_create."
+        "No project in this environment is a checkout of {repository}, so its pull requests cannot be read here. Add one with s1_workspace_create."
     )
 }
 

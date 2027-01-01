@@ -15983,6 +15983,10 @@ s1tool.object.projectUpdate:
   en: "a project update"
   zh-CN: "项目动态"
 
+s1tool.object.projectQuestion:
+  en: "a question"
+  zh-CN: "一个问题"
+
 s1tool.object.projectMemory:
   en: "project memory"
   zh-CN: "项目记忆"

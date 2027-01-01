@@ -1,5 +1,9 @@
 {
   "claudeSystemAppendBytes": 5549,
   "codexAdditionalContextBytes": 4930,
-  "mcpToolListJsonBytes": 44722
+  "mcpToolListJsonBytes": 40849,
+  "projectLeadRulesBytes": 6217,
+  "projectLeadToolListJsonBytes": 35148,
+  "projectChatRulesBytes": 3780,
+  "projectChatToolListJsonBytes": 31958
 }

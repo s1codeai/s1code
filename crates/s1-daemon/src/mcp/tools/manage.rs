@@ -20,6 +20,7 @@ use super::target::{
 use super::text::first_line_title;
 use super::{Context, active_run, effective_model, last_finished_run};
 use crate::engine::Engine;
+use crate::mcp::Role;
 use crate::mcp::args::{RequestKey, Text};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::time::IsoTime;
@@ -250,6 +251,11 @@ fn parse_iso(raw: &str) -> Option<Timestamp> {
 
 pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<OrganizeResult> {
     ensure_local(args.environment_id.as_deref())?;
+    if args.thread_id.is_none() && cx.scope.role == Role::ProjectLead {
+        return Err(ToolError::invalid(
+            "Pass `threadId`. Without it this would change the Project itself.",
+        ));
+    }
     let id = cx.own_or(args.thread_id.as_ref());
     let (caller, target) = cx.authorize(&id, "The thread was not found.")?;
     let now = cx.engine.clock().now_ms();

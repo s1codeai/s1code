@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use super::Context;
+use super::threads::is_listed;
 use crate::mcp::args::StrictLimit;
 use crate::mcp::error::{ToolResult, ensure_local};
 use crate::mcp::thread_link;
@@ -576,9 +577,12 @@ fn message_hits<'a>(
 pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
     ensure_local(args.environment_id.as_deref())?;
     let caller = cx.caller().ok();
+    let own = cx.project_chats()?;
+    let only_own = !own.is_empty() && args.project_id.is_none();
     let project = args
         .project_id
-        .or_else(|| caller.as_ref().map(|thread| thread.project_id.clone()));
+        .or_else(|| caller.as_ref().map(|thread| thread.project_id.clone()))
+        .filter(|_| !only_own);
     let raw = args.query.0;
     let exact = raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"');
     let query = fold(&raw);
@@ -590,8 +594,11 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
         .map(|project| (project.project_id, project.name))
         .collect();
     let now = cx.engine.clock().now_ms();
-    let mut candidates = cx.store().listed_threads(project.as_ref(), false)?;
-    candidates.retain(|thread| !thread.is_subagent());
+    let mut candidates = cx
+        .store()
+        .listed_threads(project.as_ref(), !own.is_empty())?;
+    candidates
+        .retain(|thread| is_listed(thread, &own) && (!only_own || own.contains(&thread.thread_id)));
     let rank = |typos: Typos| -> Vec<(&ThreadSummary, Ranked)> {
         candidates
             .iter()

@@ -118,10 +118,10 @@ impl Led {
 
     async fn post(&self, token: &str, title: &str) -> String {
         let args = json!({
-            "action": "post", "kind": "ask", "title": title,
+            "title": title,
             "options": [{ "label": "Delete it", "detail": "It is rebuilt once" }, { "label": "Keep it" }]
         });
-        let posted = call(&self.h, token, "project_post", args).await;
+        let posted = call(&self.h, token, "project_ask", args).await;
         posted["id"].as_str().unwrap().to_owned()
     }
 

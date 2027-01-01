@@ -183,6 +183,7 @@ async fn mounted_agents_can_discover_and_use_links_without_restarting_the_sessio
             .mcp()
             .mount(
                 &a.h.thread,
+                s1_daemon::mcp::Role::Chat,
                 s1_protocol::model::AgentKind::Acp,
                 &a.h.engine.name(),
             )
@@ -323,7 +324,7 @@ async fn a_read_only_call_refusal_cannot_expire_a_working_link() {
     let projects = call(
         &a.h,
         &credential,
-        "s1_project_list",
+        "s1_workspace_list",
         json!({"environmentId":b.id}),
     )
     .await;
@@ -374,7 +375,7 @@ async fn a_link_can_manage_its_own_launch_but_cannot_raise_its_mode_or_use_anoth
     let forwarded = call(
         &b.h,
         &token_for(&b.h, &created),
-        "s1_project_list",
+        "s1_workspace_list",
         json!({"environmentId":a.id}),
     )
     .await;
@@ -633,7 +634,7 @@ async fn a_linked_task_matches_the_repository_before_either_machine_opens_the_si
     let listed = call(
         &parent.h,
         &auth,
-        "s1_project_list",
+        "s1_workspace_list",
         json!({"environmentId":remote.id}),
     )
     .await;
@@ -645,7 +646,7 @@ async fn a_linked_task_matches_the_repository_before_either_machine_opens_the_si
     let read = call(
         &parent.h,
         &auth,
-        "s1_project_read",
+        "s1_workspace_read",
         json!({"environmentId":remote.id,"projectId":project["id"]}),
     )
     .await;

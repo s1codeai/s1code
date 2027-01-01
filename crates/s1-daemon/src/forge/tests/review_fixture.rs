@@ -746,6 +746,7 @@ impl ReviewFixture {
             provider_session_id: "fixture".into(),
             agent_id: "fake".into(),
             subagent: false,
+            role: crate::mcp::Role::Chat,
             capabilities: [crate::mcp::Capability::Orchestration].into(),
         }
     }

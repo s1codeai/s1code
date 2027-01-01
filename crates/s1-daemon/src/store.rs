@@ -510,6 +510,14 @@ pub(crate) mod fixtures {
 
     use super::{DelegatedTask, NewThread};
 
+    pub(crate) fn make_project(store: &super::Store, thread: &ThreadId) {
+        use crate::sync::LockExt;
+
+        let look = s1_protocol::workstream::WorkstreamLook::default();
+        let stream = s1_protocol::workstream::Workstream::new(look, PermissionMode::Auto);
+        super::workstreams::write(&store.conn.locked(), thread, &stream).unwrap();
+    }
+
     pub(crate) fn new_thread(project_id: ProjectId) -> NewThread {
         NewThread {
             project_id,

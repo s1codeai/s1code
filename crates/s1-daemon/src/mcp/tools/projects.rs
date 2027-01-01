@@ -174,7 +174,7 @@ pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
     cx.environment_writer()?;
     if args.default_model_selection.is_some() {
         return Err(ToolError::invalid(
-            "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update.",
+            "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_workspace_update.",
         ));
     }
     let Some(root) = args.workspace_root else {

@@ -1,9 +1,8 @@
-use s1_protocol::ids::ThreadId;
 use serde::{Deserialize, Serialize};
 
 use super::Context;
 use crate::mcp::args::Name;
-use crate::mcp::error::{ToolError, ToolResult, ensure_local};
+use crate::mcp::error::{ToolError, ToolResult};
 use crate::mcp::roster::Mark;
 
 #[derive(Debug, Deserialize)]
@@ -77,23 +76,3 @@ pub fn background_wait(
 }
 
 const UNMATCHED: &str = "None of these IDs is running background work on this thread, so this request registers no wait for them. If the task already finished, read its output now. Otherwise pass the task ID of a background command or Monitor you started. Subagent, Agent tool, and Workflow runs already keep the thread working until they finish, and delegate_task IDs don't go here either.";
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowStopArgs {
-    environment_id: Option<String>,
-    thread_id: ThreadId,
-    #[serde(rename = "subagentId")]
-    _subagent_id: Name,
-}
-
-#[derive(Debug, Serialize)]
-pub struct WorkflowStopped {}
-
-pub fn workflow_stop(cx: &Context<'_>, args: WorkflowStopArgs) -> ToolResult<WorkflowStopped> {
-    ensure_local(args.environment_id.as_deref())?;
-    let caller = cx.live_caller()?;
-    let target = cx.thread(&args.thread_id, "The thread was not found.")?;
-    cx.within_limits(&caller, &target)?;
-    Err(ToolError::invalid("This workflow is no longer running."))
-}

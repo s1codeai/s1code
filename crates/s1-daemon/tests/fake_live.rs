@@ -686,8 +686,16 @@ async fn mcp_project_clone_resolves_github_and_leaves_registration_to_project_cr
     };
     let list = rpc("tools/list", json!({})).await;
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_clone"));
-    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_create"));
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "s1_workspace_clone")
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "s1_workspace_create")
+    );
     h.engine
         .store()
         .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
@@ -695,7 +703,7 @@ async fn mcp_project_clone_resolves_github_and_leaves_registration_to_project_cr
     let call =
         |name: &'static str, args: Value| rpc("tools/call", json!({"name":name,"arguments":args}));
     let denied = call(
-        "s1_project_clone",
+        "s1_workspace_clone",
         json!({"remoteUrl":remote.trim(),"destinationPath":destination}),
     )
     .await;
@@ -710,7 +718,7 @@ async fn mcp_project_clone_resolves_github_and_leaves_registration_to_project_cr
     let mut mode = ThreadUpdateParams::new(h.thread.clone());
     mode.permission_mode = Some(PermissionMode::FullAccess);
     h.engine.update_thread(&mode).await.unwrap();
-    let clone = |args: Value| call("s1_project_clone", args);
+    let clone = |args: Value| call("s1_workspace_clone", args);
     let rejected = clone(json!({"remoteUrl":missing,"destinationPath":failed})).await;
     assert_eq!(rejected["result"]["isError"], true, "{rejected}");
     assert_eq!(h.engine.env_snapshot(0).await.unwrap().projects.len(), 1);
@@ -730,7 +738,7 @@ async fn mcp_project_clone_resolves_github_and_leaves_registration_to_project_cr
     assert_eq!(h.engine.env_snapshot(0).await.unwrap().projects.len(), 1);
 
     let created = call(
-        "s1_project_create",
+        "s1_workspace_create",
         json!({"title":"checkout","workspaceRoot":result["cwd"]}),
     )
     .await;

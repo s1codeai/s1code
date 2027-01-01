@@ -5,7 +5,7 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 | What | Where |
 | :--- | :--- |
 | Tool names, descriptions and schemas | [orchestration-tools.json](./orchestration-tools.json), embedded at compile time |
-| Which session sees which tool | `crates/s1-daemon/src/mcp/catalog.rs` |
+| Which role and session gets which tool | `crates/s1-daemon/src/mcp/role.rs`, `crates/s1-daemon/src/mcp/catalog.rs` |
 | Injected instructions | `crates/s1-daemon/src/mcp/instructions.rs`, for ACP agents also `crates/s1-provider/src/instructions.rs` |
 | Size limit on all of it | `crates/s1-daemon/src/mcp/budget.rs`, `crates/s1-daemon/agent-context-budget.json` |
 | Tests | `crates/s1-daemon/tests/mcp.rs`, `evals/mcp-tool-use` |
@@ -13,6 +13,7 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 ## Changing tools or instructions
 
 - Every byte is sent with every session. Cut text before you add any. CI blocks growth unless a maintainer adds the `agent-context-increase` label. `cargo xtask mcp-tool-use --context` prints the current size.
+- Every tool names its roles: normal chat, Project, chat of a Project. A call from another role gets `capability_denied`.
 - Mention a tool only where it is mounted. Instructions for a missing tool steer the model wrong.
 - Expose a field only when a feature stands behind it.
 - An optional parameter has no `null` branch in its schema. `s1_queue.beforeRunId` is the exception, where `null` means "to the end".
@@ -31,7 +32,7 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 - A thread with running children cannot be archived.
 - `clientRequestId` makes every launch safe to retry.
 - There is no limit on depth or number. Projects are the exception (see [Projects](./ARCHITECTURE.md#projects)).
-- A child gets the same tools and rules as its parent, except the pull request watch tools.
+- A child gets the same tools and rules as its parent, except the pull request watch tools. Chats of a Project have a role of their own.
 - Marking a thread done takes effect at the end of its turn, and a failed turn or a new watch cancels it. Background work blocks it only when the agent said it waits for that work.
 
 ## How each agent gets the tools
@@ -52,6 +53,7 @@ Each agent session gets its own bearer token for `/mcp`, bound to the thread and
 ## Other machines
 
 - `environmentId` sends a tool call to a linked machine. The other side applies the narrower of the caller's and the link's permissions.
+- Between machines a renamed tool keeps its old name (`ToolName::peer_name`), because the other side may be older.
 - The shell only sees this machine. To look at files elsewhere, delegate to an agent there. A listed project does not prove that a folder is readable.
 - Only the user can link machines, choose permissions or approve a handoff. The agent proposes and gets a card.
 - A machine that is briefly unreachable keeps its link. Ask for a new one only when it is missing, expired or revoked.

@@ -487,9 +487,8 @@ impl<'session> Turn<'session> {
         )
         .await?;
         self.mcp_call(
-            "project_post",
+            "project_ask",
             json!({
-                "action": "post", "kind": "ask",
                 "title": "The old file cache still takes 1.2 GB, should it go?",
                 "options": [
                     {"label": "Delete it", "detail": "Version 0.1.1 and older rebuild it once"},

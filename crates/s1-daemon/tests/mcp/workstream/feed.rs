@@ -179,11 +179,14 @@ async fn an_answer_reaches_the_chat_and_its_question_leaves_the_message_box() {
     let chat = p.chat("Look at the cache").await.thread_id;
     until_run_ended(&p.h, &chat).await;
     let asks = json!({
-        "action": "post", "kind": "ask", "title": "Delete the old cache?",
+        "title": "Delete the old cache?",
         "options": [{ "label": "Delete it", "detail": "It is rebuilt once" }, { "label": "Keep it" }]
     });
     let token = token_for(&p.h, &p.thread(&chat));
-    let asked = call(&p.h, &token, "project_post", asks).await;
+    let old_way = json!({ "action": "post", "kind": "ask", "title": "Delete the old cache?" });
+    let refused = call(&p.h, &token, "project_post", old_way).await;
+    assert!(refused.to_string().contains("project_ask"), "{refused}");
+    let asked = call(&p.h, &token, "project_ask", asks).await;
     let id = asked["id"].as_str().unwrap();
     let asking = p.thread(p.id()).workstream.unwrap().asking;
     assert_eq!(asking.first(), Some(&chat));
