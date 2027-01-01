@@ -137,7 +137,7 @@ pub(crate) async fn turn_ended(
     stop: StopReason,
 ) -> StoreResult<()> {
     let store = engine.store();
-    if engine.is_closing() {
+    if engine.is_stopping() {
         return Ok(());
     }
     let Some(project) = store.workstream_root(thread)? else {
