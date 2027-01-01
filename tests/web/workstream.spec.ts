@@ -116,11 +116,10 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   const tidy = page.getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" });
   await expect(tidy).toContainText("The build folder went from 1.9 GB to 640 MB");
   await tidy.hover();
-  const done = tidy.getByTestId(/^project-chat-done-/);
-  const before = await done.getAttribute("aria-label");
-  await done.click();
-  await expect(done).not.toHaveAttribute("aria-label", before!);
+  await tidy.getByTestId(/^project-chat-done-/).click();
+  await expect(chats.last()).toContainText("Tidy the build output");
   await tidy.click({ button: "right" });
+  await expect(page.getByTestId("thread-menu-archive")).toContainText("Put back");
   await page.getByTestId("thread-menu-delete").click();
   await expect(page.getByTestId("confirm-dialog")).toContainText("The chat and its posts are deleted.");
   await page.getByTestId("confirm-accept").click();
