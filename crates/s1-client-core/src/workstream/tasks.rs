@@ -79,6 +79,35 @@ fn start(task: &mut ProjectTask, at: Timestamp) {
     log(task, TaskEventKind::Started, None, at);
 }
 
+fn answer(task: &mut ProjectTask, text: &str, at: Timestamp) {
+    let Some(asked) = task.question.take() else {
+        return;
+    };
+    task.body = format!("{}\n\n{} {text}", task.body, asked.title)
+        .trim()
+        .to_owned();
+    recheck(task);
+    task.filling = task.checks.is_empty();
+    log(task, TaskEventKind::Answered, Some(text), at);
+}
+
+fn join(tasks: &mut Vec<ProjectTask>, note: &ProjectTaskId, at: Timestamp) {
+    let parts = |task: &ProjectTask| task.note.as_ref() == Some(note);
+    let Some(first) = tasks.iter().position(parts) else {
+        return;
+    };
+    let text: Vec<&str> = tasks
+        .iter()
+        .filter(|task| parts(task))
+        .flat_map(|task| &task.said)
+        .map(String::as_str)
+        .collect();
+    let mut whole = noted(note, &text.join("\n"), TaskStage::Idea, at);
+    log(&mut whole, TaskEventKind::Joined, None, at);
+    tasks.insert(first, whole);
+    tasks.retain(|task| !parts(task));
+}
+
 pub(super) fn show(edit: &TaskEdit, at: Timestamp, shown: &mut ProjectTasks) {
     let tasks = &mut shown.tasks;
     let place = |tasks: &[ProjectTask], id: &ProjectTaskId| {
@@ -152,34 +181,9 @@ pub(super) fn show(edit: &TaskEdit, at: Timestamp, shown: &mut ProjectTasks) {
             let Some(index) = place(tasks, task_id) else {
                 return;
             };
-            let task = &mut tasks[index];
-            let Some(asked) = task.question.take() else {
-                return;
-            };
-            let text = text.trim();
-            task.body = format!("{}\n\n{} {text}", task.body, asked.title)
-                .trim()
-                .to_owned();
-            recheck(task);
-            task.filling = task.checks.is_empty();
-            log(task, TaskEventKind::Answered, Some(text), at);
+            answer(&mut tasks[index], text.trim(), at);
         }
-        TaskEdit::Join { note } => {
-            let parts = |task: &ProjectTask| task.note.as_ref() == Some(note);
-            let Some(first) = tasks.iter().position(parts) else {
-                return;
-            };
-            let text: Vec<&str> = tasks
-                .iter()
-                .filter(|task| parts(task))
-                .flat_map(|task| &task.said)
-                .map(String::as_str)
-                .collect();
-            let mut whole = noted(note, &text.join("\n"), TaskStage::Idea, at);
-            log(&mut whole, TaskEventKind::Joined, None, at);
-            tasks.insert(first, whole);
-            tasks.retain(|task| !parts(task));
-        }
+        TaskEdit::Join { note } => join(tasks, note, at),
         TaskEdit::Accept { task_id } => {
             let Some(index) = place(tasks, task_id) else {
                 return;
