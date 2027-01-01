@@ -77,7 +77,11 @@ fn message(thread: &ThreadId, text: &str) -> MessageSendParams {
 
 impl Project {
     async fn new(mode: PermissionMode) -> Self {
-        let mut h = paced_harness(Duration::from_millis(20), mode).await;
+        Self::paced(Duration::from_millis(20), mode).await
+    }
+
+    async fn paced(pace: Duration, mode: PermissionMode) -> Self {
+        let mut h = paced_harness(pace, mode).await;
         let home = with_project_home(&h);
         h.thread = create(&h, mode, "project-1").await.unwrap();
         start_parent_turn(&h).await;
@@ -402,7 +406,7 @@ async fn chats_use_the_permission_and_model_chosen_for_the_project() {
 
 #[tokio::test]
 async fn a_worktree_is_made_only_when_its_chat_starts() {
-    let p = Project::new(PermissionMode::FullAccess).await;
+    let p = Project::paced(Duration::from_millis(400), PermissionMode::FullAccess).await;
     let store = p.h.engine.store().clone();
     let root = std::path::PathBuf::from(
         &store
