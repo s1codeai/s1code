@@ -12,65 +12,76 @@ export type SentChat = { itemId: string; threadId: string; envId?: string; outco
 
 export type Steps = { turnId: string; open: boolean };
 
-export type MessageTools = { itemId: string; steps?: Steps };
-
 export type LeadRow = (
   | PartRow
   | { kind: "time"; key: string; gap: Gap; at: number }
-  | { kind: "said"; key: string; gap: Gap; itemId: string; from: string[]; steps?: Steps; toolsBelow?: true }
+  | { kind: "said"; key: string; gap: Gap; itemId: string; from: string[]; steps?: Steps }
   | { kind: "status"; key: string; gap: Gap; lead: Gap; turnId: string; doing: Doing; hold: boolean; steps?: Steps }
   | { kind: "loading"; key: string; gap: Gap; turnId: string }
   | { kind: "ended"; key: string; gap: Gap; stoppedAfterMs?: number; steps?: Steps }
   | { kind: "sent"; key: string; gap: Gap; chats: SentChat[] }
   | { kind: "ask"; key: string; gap: Gap; itemId: string }
-) & { inset?: true; tools?: MessageTools };
+) & { inset?: true };
 
-const PAUSE_MS = 15 * 60 * 1000;
+const MINUTE_MS = 60_000;
+const PAUSE_MS = 5 * MINUTE_MS;
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-const apart = (at: number, before: number) => at - before > PAUSE_MS || !sameDay(at, before);
+const sameMinute = (a: number, b: number) => Math.floor(a / MINUTE_MS) === Math.floor(b / MINUTE_MS);
 
-const gapAbove: Record<LeadRow["kind"], Gap> = {
-  time: 24,
-  worktreeSetup: 16,
-  arrival: 24,
-  bubble: 24,
-  queued: 24,
-  rule: 24,
-  compacting: 24,
-  said: 16,
-  text: 16,
-  step: 16,
-  explored: 16,
-  delegation: 16,
-  delegates: 16,
-  plan: 16,
-  handoff: 16,
-  link: 16,
-  render: 16,
-  ask: 16,
-  status: 12,
-  ended: 12,
-  loading: 12,
-  sent: 6,
+type Clock = { marked?: number; spoke?: number };
+
+function needsTime({ marked, spoke }: Clock, at: number, opens: boolean): boolean {
+  if (marked === undefined || spoke === undefined || !sameDay(at, marked)) return true;
+  return !sameMinute(at, marked) && (opens || at - spoke > PAUSE_MS);
+}
+
+type Side = "user" | "project" | "between";
+
+const sideOf: Record<LeadRow["kind"], Side> = {
+  bubble: "user",
+  queued: "user",
+  time: "between",
+  worktreeSetup: "between",
+  arrival: "between",
+  rule: "between",
+  compacting: "between",
+  said: "project",
+  text: "project",
+  step: "project",
+  explored: "project",
+  delegation: "project",
+  delegates: "project",
+  plan: "project",
+  handoff: "project",
+  link: "project",
+  render: "project",
+  ask: "project",
+  sent: "project",
+  status: "project",
+  ended: "project",
+  loading: "project",
 };
 
-const opensExchange = new Set<LeadRow["kind"]>(["time", "worktreeSetup", "arrival", "bubble", "rule", "compacting"]);
+const quiet = new Set<LeadRow["kind"]>(["status", "ended", "loading"]);
 
-function gapBetween(previous: LeadRow | undefined, kind: LeadRow["kind"], inset: boolean, opensTurn: boolean): Gap {
+function gapBetween(previous: LeadRow | undefined, kind: LeadRow["kind"], inset: boolean): Gap {
   if (!previous) return 0;
-  if (inset && previous.inset) return 4;
-  if (inset) return previous.kind === "said" ? 24 : 8;
-  if (previous.kind === "time") return 16;
-  if (previous.kind === "ask" && !opensExchange.has(kind)) return kind === "ask" ? 8 : 16;
-  if (opensTurn) return 24;
-  if (opensExchange.has(previous.kind)) return 16;
-  return previous.inset && kind === "sent" ? 12 : gapAbove[kind];
+  if (inset) return previous.inset ? 4 : 8;
+  if (previous.kind === "time") return 14;
+  if (kind === "time") return 26;
+  if (sideOf[kind] === "between" || sideOf[previous.kind] === "between") return 24;
+  if (kind === "sent") {
+    if (previous.inset) return 12;
+    return previous.kind === "said" ? 2 : 6;
+  }
+  if (sideOf[kind] !== sideOf[previous.kind] || previous.kind === "sent" || previous.inset) return 16;
+  return quiet.has(kind) || quiet.has(previous.kind) ? 12 : 6;
 }
 
 function follow(above: LeadRow | undefined, row: LeadRow): LeadRow {
-  const gap = gapBetween(above, row.kind, row.inset === true, true);
+  const gap = gapBetween(above, row.kind, row.inset === true);
   if (row.kind === "status") return row.lead === gap ? row : { ...row, lead: gap };
   return row.gap === gap ? row : { ...row, gap };
 }
@@ -79,31 +90,34 @@ class Page implements RowSink {
   readonly rows: LeadRow[] = [];
   readonly root: string | undefined;
   inset = false;
+  clock: Clock;
   private readonly above: LeadRow | undefined;
 
-  constructor(root: string | undefined, above: LeadRow | undefined) {
+  constructor(root: string | undefined, above: LeadRow | undefined, clock: Clock) {
     this.root = root;
     this.above = above;
+    this.clock = clock;
   }
 
   add(row: Gapless<LeadRow>) {
     const last = this.rows.at(-1);
-    const gap = gapBetween(last ?? this.above, row.kind, this.inset, !last);
+    const gap = gapBetween(last ?? this.above, row.kind, this.inset);
     if (this.inset) this.rows.push(Object.assign(row, { gap, inset: true as const }));
     else this.rows.push(Object.assign(row, row.kind === "status" ? { gap: 0 as const, lead: gap } : { gap }));
   }
 
-  hangTools(at: number, gap: Gap) {
-    const [said, below] = [this.rows[at - 1], this.rows[at]];
-    if (said?.kind !== "said" || !below) return;
-    this.rows[at - 1] = { ...said, toolsBelow: true };
-    this.rows[at] = { ...below, gap, tools: { itemId: said.itemId, steps: said.steps } };
+  mark(item: ItemLayout, startedAt = item.createdAt) {
+    const opens = asks(item);
+    const at = Math.max(item.createdAt, startedAt, this.clock.spoke ?? 0);
+    const marks = needsTime(this.clock, at, opens);
+    if (marks) this.add({ kind: "time", key: `time:${opens ? bubbleKey(item) : item.itemId}`, at });
+    this.clock = { marked: marks ? at : this.clock.marked, spoke: at };
   }
 }
 
 type News = { heard: ChatOutcomeView } | { sent: SentChat };
 type Shown = { item: ItemLayout; from: string[] };
-type Part = { mark?: ItemLayout; shown: Shown[]; chats?: Map<string, SentChat>; firstSent?: string };
+type Part = { mark?: ItemLayout; shown: Shown[]; chats?: Map<string, SentChat>; firstSent?: ItemLayout };
 type Split = { parts: [Part, ...Part[]]; late: ItemLayout[]; steps: ItemLayout[]; news: News[]; omits: boolean };
 
 function sentChat(item: ItemLayout): SentChat | undefined {
@@ -146,7 +160,7 @@ function split(items: ItemLayout[], places: Map<string, Place>, endedAt: number 
         news.push({ sent: chat });
         part.chats ??= new Map();
         part.chats.set(chat.threadId, chat);
-        part.firstSent ??= chat.itemId;
+        part.firstSent ??= item;
       }
     } else if (landmark(item)) {
       part = { mark: item, shown: [] };
@@ -190,23 +204,18 @@ function statusOf(items: ItemLayout[], places: Map<string, Place>): { doing: Doi
 }
 
 function addSent(page: Page, part: Part) {
-  if (!part.chats) return;
-  page.add({ kind: "sent", key: `sent:${part.firstSent}`, chats: [...part.chats.values()] });
-  page.hangTools(page.rows.length - 1, gapAbove.sent);
+  if (!part.chats || !part.firstSent) return;
+  if (!part.mark && part.shown.length === 0) page.mark(part.firstSent);
+  page.add({ kind: "sent", key: `sent:${part.firstSent.itemId}`, chats: [...part.chats.values()] });
 }
 
-const addAsk = (page: Page, { itemId }: ItemLayout) => page.add({ kind: "ask", key: `ask:${itemId}`, itemId });
-
-function addLate(page: Page, late: ItemLayout[], endedAt: number) {
-  let shownAt = endedAt;
-  for (const item of late) {
-    if (apart(item.createdAt, shownAt)) page.add({ kind: "time", key: `time:${item.itemId}`, at: item.createdAt });
-    addAsk(page, item);
-    shownAt = item.createdAt;
-  }
+function addAsk(page: Page, item: ItemLayout) {
+  page.mark(item);
+  page.add({ kind: "ask", key: `ask:${item.itemId}`, itemId: item.itemId });
 }
 
 function addCompactTurn(page: Page, command: ItemLayout, steps: ItemLayout[]) {
+  page.mark(command);
   const receipt = steps.find(compaction);
   if (receipt && !isLive(receipt)) addCompaction(page, receipt, bubbleKey(command));
   else page.add({ kind: "compacting", key: bubbleKey(command) });
@@ -230,32 +239,37 @@ function addTurn(page: Page, turnId: string, items: ItemLayout[], turn: TurnView
   const carrier = running || stoppedAfterMs !== undefined ? undefined : lastWords(parts);
   const status = running ? statusOf(items, places) : undefined;
   const wanted = open || parts.some((part) => part.mark?.kind === "userMsg");
-  const addSteps = (part: Part) => {
+  const addSteps = () => {
     if (!steps?.open) return;
-    const first = page.rows.length;
     page.inset = true;
     if (omits) page.add({ kind: "loading", key: `loading:${turnId}`, turnId });
     processRows(page, work, isToggled, work.some(speaks) ? "grouped" : "flat");
     page.inset = false;
-    if (part.chats && part.shown.at(-1)?.item === carrier) page.hangTools(first, 8);
   };
   for (const part of parts) {
-    if (part.mark && !part.mark.answersAsk) addLandmark(page, part.mark);
+    if (part.mark && !part.mark.answersAsk) {
+      if (part.mark.kind === "userMsg") page.mark(part.mark, part === parts.find(({ mark }) => mark) ? turn?.startedAt : undefined);
+      addLandmark(page, part.mark);
+    }
     for (const { item, from } of part.shown) {
-      if (isAsk(item)) addAsk(page, item);
-      else if (isProviderFailure(item)) page.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
+      if (isAsk(item)) {
+        addAsk(page, item);
+        continue;
+      }
+      page.mark(item);
+      if (isProviderFailure(item)) page.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
       else if (speaks(item)) page.add({ kind: "said", key: `said:${item.itemId}`, itemId: item.itemId, from, steps: item === carrier ? steps : undefined });
       else processRows(page, [item], isToggled, "grouped");
-      if (item === carrier) addSteps(part);
+      if (item === carrier) addSteps();
     }
     if (part === last && !carrier) {
       if (status) page.add({ kind: "status", key: `status:${turnId}`, lead: 0, turnId, ...status, steps });
       else if (!running && (stoppedAfterMs !== undefined || (steps && wanted))) page.add({ kind: "ended", key: `ended:${turnId}`, stoppedAfterMs, steps });
-      if (page.rows.length) addSteps(part);
+      if (page.rows.length) addSteps();
     }
     addSent(page, part);
   }
-  if (endedAt !== undefined) addLate(page, late, endedAt);
+  for (const item of late) addAsk(page, item);
   return news;
 }
 
@@ -275,28 +289,26 @@ function settle(rows: LeadRow[], before: LeadRow[]): LeadRow[] {
   });
 }
 
-type Frame = { root?: string; turn?: TurnView; at: number; apart: boolean };
-type Held = Frame & { items: ItemLayout[]; toggles: [key: string, open: boolean][]; rows: LeadRow[]; news: News[] };
+type Frame = { root?: string; turn?: TurnView; clock: Clock };
+type Held = Frame & { after: Clock; items: ItemLayout[]; toggles: [key: string, open: boolean][]; rows: LeadRow[]; news: News[] };
 
 function holds(held: Held, items: ItemLayout[], frame: Frame, isToggled: RowInput["isToggled"]): boolean {
   const { turn } = frame;
-  if (held.root !== frame.root || held.at !== frame.at || held.apart !== frame.apart) return false;
+  if (held.root !== frame.root || !same(held.clock, frame.clock)) return false;
   if (held.turn?.startedAt !== turn?.startedAt || held.turn?.endedAt !== turn?.endedAt || held.turn?.stopReason !== turn?.stopReason) return false;
   if (held.items !== items && (held.items.length !== items.length || items.some((item, index) => item !== held.items[index]))) return false;
   return held.toggles.every(([key, open]) => isToggled(key) === open);
 }
 
 function buildTurn(turnId: string, items: ItemLayout[], frame: Frame, isToggled: RowInput["isToggled"], above: LeadRow | undefined): Held {
-  const time: LeadRow | undefined = frame.apart ? { kind: "time", key: `time:${turnId}`, gap: above ? 24 : 0, at: frame.at } : undefined;
-  const page = new Page(frame.root, time ?? above);
+  const page = new Page(frame.root, above, frame.clock);
   const toggles: Held["toggles"] = [];
   const news = addTurn(page, turnId, items, frame.turn, (key) => {
     const open = isToggled(key);
     toggles.push([key, open]);
     return open;
   });
-  if (time && page.rows.length) page.rows.unshift(time);
-  return { ...frame, items, toggles, rows: page.rows, news };
+  return { ...frame, after: page.clock, items, toggles, rows: page.rows, news };
 }
 
 type SentRow = Extract<LeadRow, { kind: "sent" }>;
@@ -312,13 +324,12 @@ export function createLeadProjector() {
     const sent = new Map<SentChat, SentChat>();
     const hangsAt: number[] = [];
     const rows: LeadRow[] = [];
-    let shownAt: number | undefined;
+    let clock: Clock = {};
     for (const { turnId, items } of grouping(input, turns)) {
       const [first] = items;
       if (!first) continue;
       const turn = turns.get(turnId);
-      const at = turn?.startedAt ?? first.createdAt;
-      const frame: Frame = { root: input.root, turn, at, apart: shownAt === undefined || apart(at, shownAt) };
+      const frame: Frame = { root: input.root, turn, clock };
       const above = rows.at(-1);
       const before = known.get(first.itemId);
       let page = before;
@@ -327,6 +338,7 @@ export function createLeadProjector() {
         if (before) page.rows = settle(page.rows, before.rows);
       }
       page.items = items;
+      clock = page.after;
       held.set(first.itemId, page);
       for (const entry of page.news) {
         if ("sent" in entry) {
@@ -347,8 +359,6 @@ export function createLeadProjector() {
         if (row.kind === "sent") hangsAt.push(rows.length);
         rows.push(row);
       }
-      const last = items.at(-1);
-      shownAt = Math.max(turn?.endedAt ?? at, last && isAsk(last) ? last.createdAt : at);
     }
     const hangs = new Map<string, SentRow>();
     for (const index of hangsAt) {

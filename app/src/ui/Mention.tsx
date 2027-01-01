@@ -1,4 +1,4 @@
-import { Image, View, type JSX, type PressEvent } from "nsh";
+import { context, Image, View, type JSX, type PressEvent } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
 import { corner } from "./control";
 import { FileIcon } from "./FileIcon";
@@ -7,6 +7,8 @@ import type { IconName } from "./icons";
 import { focusRing, linkCursor, referenceHover, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt, type TxtSize } from "./Txt";
+
+export const MentionTags = context(false);
 
 export type MentionPlace = "composer" | "message";
 export type MentionKind = "model" | "machine" | "thread" | "file" | "terminal" | "pullRequest" | "issue" | "skill" | "command"
@@ -29,6 +31,8 @@ export type MentionProps = {
   testID?: string;
   onPress?: (event: PressEvent) => void;
 };
+
+const tagLook = `gap-1 bg-surface-2 pl-1.5 pr-2 hover:bg-surface-3 ${corner.round}`;
 
 const labelSizes: Record<MentionPlace, TxtSize> = { composer: "level", message: "nav" };
 
@@ -72,7 +76,7 @@ const accents: Partial<Record<MentionKind, Tone>> = {
   html: "link",
 };
 
-function mark(props: MentionProps) {
+function mark(props: MentionProps, tag: boolean) {
   const kind = props.kind;
   const id = `reference-icon-${kind}`;
   if (kind === "model" && props.agentKind && hasLogo(props.agentKind)) {
@@ -85,10 +89,11 @@ function mark(props: MentionProps) {
   const icon = marks[kind];
   if (icon === "csv" || icon === "drawio") return <FileIcon glyph={icon} size={14} testID={id} />;
   const state = kind === "pullRequest" && props.state ? stateLooks[props.state] : undefined;
-  return <Icon name={state?.icon ?? icon} size={14} tone={state?.tone ?? accents[kind] ?? "3"} testID={id} />;
+  return <Icon name={state?.icon ?? icon} size={14} tone={state?.tone ?? (tag ? undefined : accents[kind]) ?? "3"} testID={id} />;
 }
 
 export function Mention(props: MentionProps) {
+  const tag = MentionTags();
   const label = () => props.kind === "skill" || props.kind === "command" ? props.label.replace(/^[/$]/u, "") : props.label;
   return (
     <View
@@ -99,14 +104,14 @@ export function Mention(props: MentionProps) {
       role={props.onPress ? "link" : undefined}
       onPress={props.onPress}
       tooltip={props.place === "message" && props.hint ? <Tip label={props.hint.label} detail={props.hint.detail} placement="top" /> : undefined}
-      class={`h-5 max-w-[204px] flex-row items-center gap-0.5 px-px ${corner.glyph} ${referenceHover} ${focusRing}`}
+      class={`h-5 max-w-[204px] flex-row items-center ${tag ? tagLook : `gap-0.5 px-px ${corner.glyph} ${referenceHover}`} ${focusRing}`}
       classList={{ [linkCursor]: props.onPress !== undefined, "h-[18px]": props.size === "small" }}
     >
-      {() => props.leading ?? mark(props)}
+      {() => props.leading ?? mark(props, tag)}
       <View class="pointer-events-none min-w-0 shrink">
         <Txt
-          size={props.size === "small" ? "small" : labelSizes[props.place]}
-          tone="reference" weight="medium" lines={1} middle={props.kind === "file"} inFlow
+          size={tag || props.size === "small" ? "small" : labelSizes[props.place]}
+          tone={tag ? "2" : "reference"} weight={tag ? "normal" : "medium"} lines={1} middle={props.kind === "file"} inFlow
         >
           {label()}
         </Txt>

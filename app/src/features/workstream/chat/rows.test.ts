@@ -35,17 +35,17 @@ test("the space between rows is what the eye sees, with nothing kept for hidden 
   const items = [
     a.asks("Make it fast"), a.says("Looking"), a.runs(), a.sends("cache"), a.runs("running"),
   ];
-  expect(above(show([running(a)], items))).toEqual([["time", 0], ["bubble", 16], ["said", 16], ["status", 12], ["sent", 6]]);
-  expect(above(show([running(a)], items.slice(0, 1)))).toEqual([["time", 0], ["bubble", 16], ["status", 16]]);
+  expect(above(show([running(a)], items))).toEqual([["time", 0], ["bubble", 14], ["said", 16], ["status", 12], ["sent", 6]]);
+  expect(above(show([running(a)], items.slice(0, 1)))).toEqual([["time", 0], ["bubble", 14], ["status", 16]]);
   const more = [
     ...items.slice(0, 4), a.says("Started."),
     b.wakes(["cache", "Faster"]), b.says("The cache is done."),
     c.asks("Thanks"), c.says("Anything else?"), c.asks("No"), c.says("Fine."),
   ];
   expect(above(show([a.turn, b.turn, c.turn], more))).toEqual([
-    ["time", 0], ["bubble", 16], ["said", 16], ["said", 16], ["sent", 6],
-    ["said", 24],
-    ["time", 24], ["bubble", 16], ["said", 16], ["bubble", 24], ["said", 16],
+    ["time", 0], ["bubble", 14], ["said", 16], ["said", 6], ["sent", 2],
+    ["said", 16],
+    ["time", 26], ["bubble", 14], ["said", 16], ["bubble", 16], ["said", 16],
   ]);
 });
 
@@ -107,12 +107,8 @@ test("the opened steps hold the notes and stay open when the answer comes", () =
   expect(kinds(after)).toEqual(["time", "bubble", "said", "said", "step", "text", "step", "sent"]);
   expect(after.filter((row) => row.inset).map((row) => row.gap)).toEqual([8, 4, 4]);
   expect(kinds(show([a.turn], ended))).toEqual(["time", "bubble", "said", "said", "sent"]);
-  const tools = (rows: LeadRow[]) => rows.flatMap((row) => (row.tools || row.kind === "said" ? [[row.kind, row.kind === "said" ? row.toolsBelow : row.tools?.steps?.open]] : []));
-  expect(tools(show([a.turn], ended))).toEqual([["said", undefined], ["said", true], ["sent", false]]);
-  expect(tools(after)).toEqual([["said", undefined], ["said", true], ["step", true]]);
   const alone = show([a.turn], [a.asks("Make it fast"), a.says("Looking"), a.runs(), a.says("Done.")], ["turn:a"]);
-  expect(tools(alone)).toEqual([["said", undefined], ["said", undefined]]);
-  expect(alone.at(-1)?.gap).toBe(24);
+  expect(alone.at(-1)?.gap).toBe(8);
   const writing = show([running(a)], [...items, a.says("Star", { status: "running" })], ["turn:a"]);
   expect(kinds(writing)).toEqual(["time", "bubble", "said", "status", "step", "text", "step", "sent"]);
 });
@@ -137,7 +133,7 @@ test("a wake names its chats, a quiet one leaves nothing, and a follow-up keeps 
   const turns = [a.turn, quiet.turn, b.turn, c.turn];
   const project = createLeadProjector();
   const rows = show(turns, items, [], project);
-  expect(kinds(rows)).toEqual(["time", "bubble", "said", "sent", "time", "said", "bubble", "said", "sent"]);
+  expect(kinds(rows)).toEqual(["time", "bubble", "said", "sent", "time", "said", "time", "bubble", "said", "sent"]);
   expect(rows.flatMap((row) => (row.kind === "said" ? [row.from] : []))).toEqual([[], ["cache"], []]);
   expect(sent(rows)).toEqual([[["cache", false, "380 ms faster"], ["scroll", true, "Still measuring"]], [["cache", true, undefined]]]);
   const again = show(turns, items, [], project);
@@ -176,6 +172,16 @@ test("a turn that was stopped or failed shows that and no note", () => {
   expect(texts(show([failed.turn], broken), broken)).toEqual(["Looking"]);
 });
 
+test("the time stands above what the user says and after a pause, once a minute", () => {
+  const marks = (items: ItemLayout[], turns: TurnView[]) => show(turns, items).flatMap((row) => (row.kind === "time" ? [Math.round(row.at / MINUTE)] : []));
+  const [a, b, c, d] = [chatOf("a", 0), chatOf("b", 2 * MINUTE), chatOf("c", 4 * MINUTE), chatOf("d", 30 * MINUTE)];
+  const items = [a.asks("Go"), a.says("Looking"), a.asks("And the list?"), a.says("Sure"), b.wakes(["cache", "Faster"]), b.says("Done."), c.asks("Thanks"), c.says("Anything else?")];
+  const turns = [a.turn, b.turn, c.turn];
+  expect(marks(items, turns)).toEqual([0, 4]);
+  expect(marks([...items, c.runs(), c.says("Found it.", { createdAt: 12 * MINUTE })], turns)).toEqual([0, 4, 12]);
+  expect(marks([...items, d.wakes(["cache", "Faster"]), d.sends("scroll")], [...turns, d.turn])).toEqual([0, 4, 30]);
+});
+
 test("a request takes its place when it is made and keeps it once it is settled", () => {
   const a = chatOf("a", 0);
   const before = [a.asks("Make it fast"), a.says("Looking"), a.runs(), a.sends("cache")];
@@ -185,18 +191,18 @@ test("a request takes its place when it is made and keeps it once it is settled"
   const shown = (turn: TurnView, items: ItemLayout[]) => show([turn], items, [], project).map((row) => row.key.replace(/\d+$/, ""));
   expect(kinds(show([running(a)], before))).toEqual(["time", "bubble", "said", "status", "sent"]);
   const waiting = shown(running(a), [...before, card]);
-  expect(waiting).toEqual(["time:a", "bubble:a", "said:a", "sent:a", "ask:a", "status:a"]);
+  expect(waiting).toEqual(["time:bubble:a", "bubble:a", "said:a", "sent:a", "ask:a", "status:a"]);
   expect(shown(running(a), [...before, settled])).toEqual(waiting);
   const more = [a.runs(), a.sends("scroll"), a.says("Both are on it.")];
   expect(shown(running(a), [...before, settled, ...more.slice(0, 2)])).toEqual([...waiting, "sent:a"]);
-  expect(shown(a.turn, [...before, settled, ...more])).toEqual(["time:a", "bubble:a", "said:a", "sent:a", "ask:a", "said:a", "sent:a"]);
+  expect(shown(a.turn, [...before, settled, ...more])).toEqual(["time:bubble:a", "bubble:a", "said:a", "sent:a", "ask:a", "said:a", "sent:a"]);
 });
 
 test("nothing follows the request that holds the project up", () => {
   const a = chatOf("a", 0);
   const items = [a.asks("Clean up"), a.says("Looking"), a.runs(), a.says("Which one?"), a.item("question", { status: "pending", blocks: true })];
   expect(kinds(show([running(a)], items))).toEqual(["time", "bubble", "said", "said", "ask"]);
-  expect(show([running(a)], items).at(-1)?.gap).toBe(16);
+  expect(show([running(a)], items).at(-1)?.gap).toBe(6);
 });
 
 test("a request that comes after the turn ended goes below everything", () => {
@@ -205,10 +211,8 @@ test("a request that comes after the turn ended goes below everything", () => {
   const [soon, late, next] = [2, 40, 41].map((minutes) => a.wants({ childThreadId: "cache", createdAt: minutes * MINUTE }));
   expect(kinds(show([a.turn], [...ended, soon!]))).toEqual(["time", "bubble", "said", "sent", "ask"]);
   const rows = show([a.turn, b.turn], [...ended, soon!, late!, next!, b.wakes(["cache", "Faster"]), b.says("The cache is done.")]);
-  expect(above(rows)).toEqual([["time", 0], ["bubble", 16], ["said", 16], ["sent", 6], ["ask", 16], ["time", 24], ["ask", 16], ["ask", 8], ["said", 16]]);
-  expect(rows.flatMap((row) => (row.kind === "time" ? [row.at] : []))).toEqual([0, 40 * MINUTE]);
-  const steps = rows.find((row) => row.kind === "said" && row.itemId === ended[3]!.itemId);
-  expect(steps?.kind === "said" && steps.toolsBelow).toBe(true);
+  expect(above(rows)).toEqual([["time", 0], ["bubble", 14], ["said", 16], ["sent", 2], ["ask", 16], ["time", 26], ["ask", 14], ["ask", 6], ["time", 26], ["said", 14]]);
+  expect(rows.flatMap((row) => (row.kind === "time" ? [row.at] : []))).toEqual([1, 40 * MINUTE, 50 * MINUTE + 2]);
   const stopped = chatOf("c", 0, "cancelled");
   const cut = [stopped.asks("Go"), stopped.runs(), stopped.wants({ childThreadId: "cache", createdAt: 2 * MINUTE })];
   expect(kinds(show([stopped.turn], cut))).toEqual(["time", "bubble", "ended", "ask"]);

@@ -9,7 +9,7 @@ use s1_client_core::draft::{Draft, DraftStore};
 use s1_protocol::attachment::{Attachment, AttachmentRejection};
 use s1_protocol::context::MessageContext;
 use s1_protocol::ids::{ItemId, ThreadId};
-use s1_protocol::item::ItemBody;
+use s1_protocol::item::{Item, ItemBody};
 
 thread_local! {
     static DRAFTS: RefCell<DraftStore> = RefCell::default();
@@ -197,23 +197,39 @@ pub fn message(key: &str) -> DraftMessageView {
     }
 }
 
+fn from_item(item: &Item) -> Option<Draft> {
+    let ItemBody::UserMsg {
+        text,
+        context,
+        attachments,
+        ..
+    } = &item.body
+    else {
+        return None;
+    };
+    Some(Draft::from_sent(
+        text.clone(),
+        context.clone(),
+        attachments.clone(),
+    ))
+}
+
+pub fn queued(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Option<Draft> {
+    crate::state::with_store(env_id, |store| {
+        let queued = store.thread(thread_id)?.queued_messages();
+        from_item(queued.iter().find(|item| item.item_id == *item_id)?)
+    })
+    .flatten()
+}
+
+pub fn append(key: String, next: Draft) {
+    edit(key, |draft| draft.append(next));
+    uploads::sweep();
+}
+
 pub fn edit_message(key: String, env_id: &str, thread_id: ThreadId, item_id: ItemId) -> bool {
     let draft = crate::state::with_store(env_id, |store| {
-        let item = store.thread(&thread_id)?.item(&item_id)?;
-        let ItemBody::UserMsg {
-            text,
-            context,
-            attachments,
-            ..
-        } = &item.body
-        else {
-            return None;
-        };
-        Some(Draft::from_sent(
-            text.clone(),
-            context.clone(),
-            attachments.clone(),
-        ))
+        from_item(store.thread(&thread_id)?.item(&item_id)?)
     });
     let Some(Some(draft)) = draft else {
         return false;

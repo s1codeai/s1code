@@ -634,6 +634,10 @@ queue.keepsPlace:
   en: "Stays in the queue"
   zh-CN: "保存后仍在排队"
 
+queue.recall:
+  en: "Take back into the message box"
+  zh-CN: "撤回到输入框"
+
 queue.remove:
   en: "Remove queued message"
   zh-CN: "移除待发消息"
@@ -14738,6 +14742,10 @@ workstream.showPanel:
   en: "Show project"
   zh-CN: "打开项目面板"
 
+workstream.stopCommands:
+  en: "Stop background commands"
+  zh-CN: "停掉后台命令"
+
 workstream.hidePanel:
   en: "Hide project"
   zh-CN: "收起项目面板"
@@ -14958,9 +14966,6 @@ workstream.chat.quiet:
 workstream.chat.repairing:
   en: "Checks failed, fixing"
   zh-CN: "检查没过，在修"
-workstream.lead.from:
-  en: "Because of %{chats}"
-  zh-CN: "因为%{chats}"
 workstream.lead.reply:
   en: "Reply to this"
   zh-CN: "回复这条"

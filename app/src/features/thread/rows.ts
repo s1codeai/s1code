@@ -10,7 +10,7 @@ export function isProviderFailure(item: ItemLayout): boolean {
       item.systemCode === "cloudAgentNotStarted");
 }
 
-export type Gap = 0 | 2 | 4 | 6 | 8 | 12 | 16 | 24 | 32;
+export type Gap = 0 | 2 | 4 | 6 | 8 | 12 | 14 | 16 | 24 | 26 | 32;
 
 export type TurnFooter = { itemId: string; endedAt: number };
 

@@ -40,7 +40,7 @@ export async function createProject(page: Page, origin: string, name: string, go
   return threadId;
 }
 
-export const messages = (page: Page) => page.getByTestId(/^said-(?!from|reply|copy|steps|more)/).filter({ visible: true });
+export const messages = (page: Page) => page.getByTestId(/^said-itm_/).filter({ visible: true });
 
 export async function toolsOf(message: Locator) {
   const id = (await message.getAttribute("data-testid"))!.slice("said-".length);

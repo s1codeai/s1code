@@ -27,7 +27,9 @@ const kinds: Record<ResultFormat, MentionKind> = {
   html: "html",
 };
 
-export function ResultChip(props: { label: string; contextId: string; draftKey?: string | null; record?: SelectionContextView }) {
+type ResultReference = { label: string; contextId: string; draftKey?: string | null; record?: SelectionContextView };
+
+export function createResultReference(props: ResultReference) {
   const scope = ThreadScopeContext();
   const host = ResultContext();
   const jump = ResultJump();
@@ -83,16 +85,25 @@ export function ResultChip(props: { label: string; contextId: string; draftKey?:
     if (!jump || !record?.sourceItemId || !record.resultFormat) return preview();
     jump.set({ itemId: record.sourceItemId, format: record.resultFormat, excerpt: record.excerpt, fallback: preview });
   };
-  return (
-    <ContextMenu trigger={
-      <Pressable label={props.label} shape="inline" testID={props.record ? "sent-result" : "draft-result"}
-        buttonRef={button => { trigger = button; }} onPress={locate}>
-        <Mention kind={kind()} place={props.record ? "message" : "composer"} label={props.label} copyText={props.label} />
-      </Pressable>
-    }>
+  const items = () => (
+    <>
       <MenuItem icon="file" label={t("result.snapshot")} testID="result-snapshot" onSelect={preview} />
       <MenuSeparator />
       <TextItems selected={() => context()?.excerpt ?? ""} chat={again(host?.quote)} side={again(host?.aside)} testID="result-chip" />
+    </>
+  );
+  return { kind, locate, items, ref: (button: ViewRef) => { trigger = button; } };
+}
+
+export function ResultChip(props: ResultReference) {
+  const { kind, locate, items, ref } = createResultReference(props);
+  return (
+    <ContextMenu trigger={
+      <Pressable label={props.label} shape="inline" testID={props.record ? "sent-result" : "draft-result"} buttonRef={ref} onPress={locate}>
+        <Mention kind={kind()} place={props.record ? "message" : "composer"} label={props.label} copyText={props.label} />
+      </Pressable>
+    }>
+      {items()}
     </ContextMenu>
   );
 }

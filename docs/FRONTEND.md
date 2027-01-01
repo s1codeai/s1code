@@ -50,12 +50,15 @@ What the interface should do and why. Values are in code and mechanical rules in
 
 ### Project chat
 
-The main chat of a project is messages, cards and one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
+The main chat of a project is boxes, cards and one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
 
 - One rule (`messages.ts`) says what is a message, while a turn runs and after it. When in doubt, show it.
 - Believe the phase an agent reports. Until the kind is known, the status line says a reply is being written.
 - The status line names the kind of step, never a command, file, count or time. The answer takes its place.
-- Only what is visible takes space. Controls float in the gap under a message.
+- One message is one box (`projectBubble`): the project left, the user right, one corner radius for every box. The time stands above what the user says and after a pause.
+- Controls sit beside the box on its last line and stay in view while a long message is cut. Sent messages are not edited.
+- A mention of a chat, file or page is one small tag. The chats a message comes from are its last words.
+- Above the composer: only what waits for the user. Background work shows nowhere.
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
 - Only words sent under the quote answer a card.
 - Number keys reach the newest card on screen, a chip those out of sight.

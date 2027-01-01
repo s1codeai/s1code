@@ -265,7 +265,8 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   await expect(page.getByTestId("worked")).toHaveCount(0);
 
   const result = said.filter({ hasText: "The build folder went from 1.9 GB to 640 MB" });
-  await expect(result.getByTestId("said-from")).toHaveAccessibleName(/Tidy the build output/, { timeout: 20000 });
+  const source = result.getByRole("link", { name: "Tidy the build output" });
+  await expect(source).toBeVisible({ timeout: 20000 });
 
   const tools = await toolsOf(opening);
   await expect(tools).toHaveCSS("opacity", "0");
@@ -282,7 +283,7 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   await expect(toggle).toHaveAccessibleName("Show steps");
   await expect(steps).toHaveCount(0);
 
-  await chat("Tidy the build output").click();
+  await source.click();
   await expect(page.getByTestId("project-chat-title")).toHaveText("Tidy the build output");
 
   await chat("Write the release note").click();
@@ -320,9 +321,68 @@ test("what a project says between its steps stays among the steps, while it work
 
   await page.getByTestId("close-workbench").click();
   await page.setViewportSize({ width: 390, height: 800 });
-  await tools.getByTestId("said-more").click();
-  await page.getByTestId("said-steps").click();
+  await answer.hover();
+  await tools.getByTestId("said-steps").click();
   await expect(note).toBeVisible();
+});
+
+test("the buttons of a message stay beside its box at every width and in view while it is long", async ({ page, baseURL }) => {
+  await createProject(page, baseURL!, "Boxes", "Find the slow start", "notes");
+  await page.getByTestId("approval-once").click();
+  const answer = messages(page).filter({ hasText: "The cold start takes 1,120 ms" });
+  await expect(answer).toBeVisible();
+  await page.getByTestId("close-workbench").click();
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  const tools = await toolsOf(answer);
+  const own = page.getByTestId(/^bubble-itm_/).filter({ visible: true }).first();
+  const ownTools = page.getByTestId(/^bubble-actions-/).filter({ visible: true }).first();
+  for (const width of [1200, 700, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [message, buttons, side] of [[answer.getByTestId(/^box-/), tools, 1], [own, ownTools, -1]] as const) {
+      await message.hover();
+      await expect(buttons).toHaveCSS("opacity", "1");
+      const [frame, controls] = [await box(message), await box(buttons.getByRole("button").first())];
+      const last = await box(buttons.getByRole("button").last());
+      expect(frame.width).toBeLessThanOrEqual(560);
+      expect(side > 0 ? controls.x - frame.x - frame.width : frame.x - last.x - last.width).toBeCloseTo(6, 0);
+      expect(controls.y + controls.height).toBeCloseTo(frame.y + frame.height - 8, 0);
+      expect(Math.min(controls.x, frame.x)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(last.x + last.width, frame.x + frame.width)).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test("a message that waits goes back into the message box with its words", async ({ page, baseURL }) => {
+  await createProject(page, baseURL!, "Recall", "Wait for me", "steer");
+  await expect(page.getByTestId("status").filter({ visible: true })).toBeVisible();
+  const input = page.getByTestId("composer-input");
+  await input.locator("textarea").fill("Use the warm path");
+  await page.getByTestId("send").click();
+  await expect(page.getByTestId("queued-message")).toContainText("Use the warm path");
+  await input.locator("textarea").fill("And measure it");
+  await page.getByTestId("queue-recall").click();
+  await expect(page.getByTestId("queued-message")).toHaveCount(0);
+  await expect(input.locator("textarea")).toHaveValue("And measure it\n\nUse the warm path");
+  await expect(input.locator("textarea")).toBeFocused();
+});
+
+test("the name of a project is all its top shows, and a press opens its side", async ({ page, baseURL }) => {
+  await createProject(page, baseURL!, "Plain", "Open in under a second");
+  const pill = page.getByTestId("workstream-pill");
+  const arrow = page.getByTestId("workstream-pill-arrow");
+  const name = pill.getByTestId("thread-title");
+  await expect(page.getByTestId("thread-env")).toHaveCount(0);
+  await page.mouse.move(4, 4);
+  await expect(arrow).toHaveCSS("opacity", "0");
+  const rest = await name.boundingBox();
+  await pill.hover();
+  await expect(arrow).toHaveCSS("opacity", "1");
+  await expect.poll(() => name.boundingBox()).toEqual(rest);
+  await pill.click();
+  await expect(page.getByTestId("project-pane")).toHaveCount(0);
+  await pill.click();
+  await expect(page.getByTestId("project-pane")).toBeVisible();
+  await expect(page.getByTestId("background-work")).toHaveCount(0);
 });
 
 test("one line says what a project does, and the reply takes its place", async ({ page, baseURL }) => {

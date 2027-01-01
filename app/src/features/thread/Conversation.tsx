@@ -96,7 +96,7 @@ function RowView(props: {
     >
       <ResultSource.Provider value={source}>
         <ResultLocator.Provider value={locator}>
-          <View classList={{ "border-l border-line-2 pl-3": inset() }} style={{ paddingBottom: spaceAfter(true) }}>
+          <View classList={{ "ml-3.5 border-l border-line-2 pl-3": inset() }} style={{ paddingBottom: spaceAfter(true) }}>
             {() => props.display.draw(kind(), props.row, place)}
           </View>
         </ResultLocator.Provider>

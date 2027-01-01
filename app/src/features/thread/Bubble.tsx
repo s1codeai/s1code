@@ -10,7 +10,7 @@ import { contextThread } from "./links";
 import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
-import { agentOf, isOnline } from "../../store/session";
+import { agentOf, isOnline, threadOf } from "../../store/session";
 import { modelName } from "../../store/models";
 import { failureText } from "../../shared/failures";
 import { copyText, report, reportAsync } from "../../shared/feedback";
@@ -44,7 +44,7 @@ import { messageReferences } from "./AgentText";
 import { BrowserReference, webLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { EditComposer, QueuedComposer } from "../composer/EditComposer";
-import { ContextMenu, Menu, MenuHeader, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { ResultContext, SelectionArea } from "../../ui/Result";
 import { FileMenu } from "../workbench/FileItems";
 import { isCompactCommand } from "../workbench/compact";
@@ -132,7 +132,7 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
   if (segment.kind === "context") {
     const record = records.find((entry) => entry.contextId === segment.contextId);
     if (record && segment.contextKind === "result") {
-      return { kind: "custom", copyText: segment.label, render: () => (
+      return { kind: "custom", contextId: segment.contextId, copyText: segment.label, render: () => (
         <ResultChip label={segment.label} contextId={segment.contextId} record={record} />
       ) };
     }
@@ -158,6 +158,7 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
       copyText: plainContextText(segment.text),
       hint: threadHint(target, segment.title),
       onPress: () => {
+        if (host?.openChat(threadId ? threadOf(threadId, envId) : undefined, target)) return;
         if (!previewLinkedThread(envId, target.envId, target.threadId)) openThread(target.threadId, target.envId);
       },
     };
@@ -199,13 +200,11 @@ export function rowAttachments(parts: MessagePart[], attachments: AttachmentView
   return attachments.filter(file => staysInRow[attachmentKind(file)] || !inline.has(file.id));
 }
 
-const afloat = "absolute right-0 top-full -mt-0.5 h-6";
-
-function BubbleActions(props: { testID?: string; hidden?: boolean; floating?: boolean; children: JSX.Element }) {
+export function BubbleActions(props: { testID?: string; hidden?: boolean; children: JSX.Element }) {
   return (
-    <View testID={props.testID} class="flex-row items-center justify-end focus-within:opacity-100"
-      classList={{ "mt-1 min-h-6": !props.floating, [afloat]: props.floating === true, "opacity-60": props.floating === true && isNarrow(), "opacity-0 group-hover:opacity-100": props.hidden === true && !isNarrow() }}>
-      <ControlRow height={24} place={props.floating ? "end" : "messageEnd"}>{props.children}</ControlRow>
+    <View testID={props.testID} class="mt-1 min-h-6 flex-row items-center justify-end focus-within:opacity-100"
+      classList={{ "opacity-0 group-hover:opacity-100": props.hidden === true && !isNarrow() }}>
+      <ControlRow height={24} place="messageEnd">{props.children}</ControlRow>
     </View>
   );
 }
@@ -214,7 +213,7 @@ const bubbleTint = "bg-bubble dark:bg-surface-1";
 
 const editingMessage = signal<string | null>(null);
 
-function Brief(props: { identity: string; children: JSX.Element }) {
+export function Brief(props: { identity: string; children: JSX.Element }) {
   return <Clamp limit={64} slack={24} identity={props.identity} testID="brief-more">{props.children}</Clamp>;
 }
 
@@ -236,7 +235,9 @@ function OwnMessageItems(props: { id: (name: string) => string; copy: () => void
   );
 }
 
-export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; floating?: (at: number) => string; fresh: (key: string) => boolean; bound: () => boolean }) {
+export type OwnMessageProps = { itemId: string; rowKey: string; fresh: (key: string) => boolean; bound: () => boolean };
+
+export function createOwnMessage(props: OwnMessageProps) {
   const scope = ThreadScopeContext();
   const host = ChatHostContext();
   const enter = () => arrival(props.fresh(props.rowKey));
@@ -254,11 +255,37 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
   const catalog = ThreadCatalog();
   const parts = computed(() => messageParts(text(), scope.envId() ?? "", value()?.selectionContext, catalog?.invocations(), value()?.attachments, scope.threadId(), host));
   const media = computed(() => rowAttachments(parts(), value()?.attachments));
-  const pending = () => value()?.status === "pending";
   const undelivered = () => {
     const item = value();
     return item?.delivery ? { ...item, delivery: item.delivery } : undefined;
   };
+  return { value, text, parts, media, undelivered, style: motion.style, pending: () => value()?.status === "pending" };
+}
+
+export function OwnAttachments(props: { itemId: string; value: ItemView | undefined; media: AttachmentView[] }) {
+  const scope = ThreadScopeContext();
+  return (
+    <If when={props.media.length > 0}>
+      <MessageAttachments
+        envId={scope.envId() ?? ""}
+        threadId={scope.threadId() ?? ""}
+        attachments={props.media}
+        selections={browserNote(props.value?.selectionContext)}
+        testID={scopedTestId(scope, `attachments-${props.itemId}`)}
+      />
+    </If>
+  );
+}
+
+export function OwnWords(props: { parts: MessagePart[]; testID?: string }) {
+  const scope = ThreadScopeContext();
+  return <MessageText parts={props.parts} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={props.testID} />;
+}
+
+export function Bubble(props: OwnMessageProps & { setup: boolean }) {
+  const scope = ThreadScopeContext();
+  const host = ChatHostContext();
+  const { value, text, parts, media, undelivered, pending, style } = createOwnMessage(props);
   const rewindable = () => !pending() && canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
   const rewind = () => {
     const thread = scope.thread();
@@ -294,19 +321,11 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
     rewind: rewindable() && !rewinding() ? rewind : undefined,
   });
   const message = () => (
-    <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+    <OwnWords parts={parts()} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
   );
   const bubble = (surface: (view: ViewRef) => void) => (
     <View class="max-w-[86%] shrink items-end gap-1">
-      <If when={media().length > 0}>
-        <MessageAttachments
-          envId={scope.thread()?.envId ?? ""}
-          threadId={scope.threadId() ?? ""}
-          attachments={media()}
-          selections={browserNote(value()?.selectionContext)}
-          testID={scopedTestId(scope, `attachments-${props.itemId}`)}
-        />
-      </If>
+      <OwnAttachments itemId={props.itemId} value={value()} media={media()} />
       <If when={text().length > 0}>
         <View ref={surface} testID={scopedTestId(scope, `bubble-${props.itemId}`)} class={bubbleFrame}>
           <If when={value()?.delegatedBy && brief()} else={message()}><Brief identity={props.itemId}>{message()}</Brief></If>
@@ -314,10 +333,6 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
       </If>
     </View>
   );
-  const time = () => {
-    const at = value()?.createdAt ?? 0;
-    return props.floating ? props.floating(at) : formatStamp(at, prefs().timeFormat, sidebarNow());
-  };
   const slot = () => (
     <>
       <If when={props.setup}><WorktreeSetup /></If>
@@ -325,7 +340,7 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
     </>
   );
   return (
-    <View class="group w-full items-end gap-1" classList={{ "-mb-6 pb-6": props.floating !== undefined }} style={motion.style}>
+    <View class="group w-full items-end gap-1" style={style}>
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">
@@ -334,32 +349,19 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
         )}
       </If>
       <Morph class="w-full" tint={bubbleTint} open={editing()} identity={editKey()} rest={(surface) => (
-        <View class="relative w-full items-end" classList={{ "pb-4": isNarrow() && !pending() && !props.floating }}>
+        <View class="relative w-full items-end" classList={{ "pb-4": isNarrow() && !pending() }}>
           <SelectionArea class="items-end">
             {(selected) => <ContextMenu area trigger={bubble(surface)}><OwnMessageItems {...actions(selected)} /></ContextMenu>}
           </SelectionArea>
-          <If when={!pending() && !props.setup} else={
-            <If when={props.floating && !props.setup} else={<MessageSlot>{slot()}</MessageSlot>}>
-              <View class="absolute inset-x-0 top-full items-end">{slot()}</View>
-            </If>
-          }>
-            <BubbleActions hidden floating={props.floating !== undefined} testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
-              <If when={props.floating && isNarrow()} else={
-                <>
-                  <Txt size="small" tone="4" tabular>{time()}</Txt>
-                  <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={words}
-                    testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
-                  <If when={editable()}>
-                    <IconButton icon="rename" label={t("edit.message")}
-                      tooltip={<Tip label={t("edit.message")} placement="bottom" />}
-                      onPress={startEdit} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} />
-                  </If>
-                </>
-              }>
-                <Menu label={t("thread.more")} align="end" trigger={<MenuIconTrigger icon="more" testID={scopedTestId(scope, `bubble-more-${props.itemId}`)} />}>
-                  <MenuHeader label={time()} />
-                  <OwnMessageItems {...actions(() => "")} />
-                </Menu>
+          <If when={!pending() && !props.setup} else={<MessageSlot>{slot()}</MessageSlot>}>
+            <BubbleActions hidden testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)}>
+              <Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat, sidebarNow())}</Txt>
+              <CopyIconButton label={t("thread.copy")} tip={{ placement: "bottom" }} text={words}
+                testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
+              <If when={editable()}>
+                <IconButton icon="rename" label={t("edit.message")}
+                  tooltip={<Tip label={t("edit.message")} placement="bottom" />}
+                  onPress={startEdit} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} />
               </If>
             </BubbleActions>
           </If>
@@ -377,13 +379,38 @@ export function Bubble(props: { itemId: string; rowKey: string; setup: boolean; 
 
 type QueuedAction = { id: string; icon: IconName; label: string; title: string; run: () => void };
 
-export function QueuedBubble(props: { itemId: string }) {
+export function createQueued(props: { itemId: string }) {
   const scope = ThreadScopeContext();
   const host = ChatHostContext();
   const value = computed<ItemView | undefined>((previous: ItemView | undefined) => scope.queued().find((item) => item.itemId === props.itemId) ?? previous);
   const catalog = ThreadCatalog();
   const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations(), value()?.attachments, scope.threadId(), host));
   const media = computed(() => rowAttachments(parts(), value()?.attachments));
+  const busy = () => scope.thread()?.busy === true;
+  const target = () => {
+    const current = scope.thread();
+    const next = value()?.selection;
+    if (!current || !next) return undefined;
+    const agent = agentOf(next.agentId, current.envId);
+    return { sameAgent: next.agentId === current.agentId, name: modelName(agent, next.modelId) || agent?.name || next.agentId };
+  };
+  const compacts = () => isCompactCommand(value()?.text ?? "");
+  const canSteer = () => scope.thread()?.status === "running" && scope.steerable() && !compacts() && target()?.sameAgent !== false;
+  const state = () => {
+    const text = busy() ? t("delegation.queued") : t("queue.pending");
+    const next = target();
+    return next ? `${text} · ${next.name}` : text;
+  };
+  const leave = (run: (action: QueueAction) => void): QueuedAction[] => (busy() && !canSteer() ? [] : [
+    { id: "send", icon: busy() ? "steer" : "arrow-up", label: busy() ? t("composer.steerMessage") : t("composer.send"), title: busy() ? t("composer.steerMessage") : t("composer.send"), run: () => run(busy() ? "steer" : "send") },
+  ]);
+  return { value, parts, media, compacts, state, leave, disabled: () => !isOnline(scope.envId() ?? "") };
+}
+
+export function QueuedBubble(props: { itemId: string }) {
+  const scope = ThreadScopeContext();
+  const host = ChatHostContext();
+  const { value, parts, media, compacts, leave, disabled, ...queued } = createQueued(props);
   const edit = signal<string>();
   const references = computed<DraftReferences>(() => {
     const inline = new Map(parts().flatMap(part => part.kind === "attachment" ? [[part.token, part.render] as const] : []));
@@ -393,33 +420,17 @@ export function QueuedBubble(props: { itemId: string }) {
     };
   });
   const thread = scope.thread;
-  const online = () => isOnline(scope.envId() ?? "");
-  const busy = () => thread()?.busy === true;
-  const compacts = () => isCompactCommand(value()?.text ?? "");
-  const target = () => {
-    const current = thread();
-    const next = value()?.selection;
-    if (!current || !next) return undefined;
-    const agent = agentOf(next.agentId, current.envId);
-    return { sameAgent: next.agentId === current.agentId, name: modelName(agent, next.modelId) || agent?.name || next.agentId };
-  };
   const briefed = () => !!value()?.delegatedBy;
   const slotted = () => (thread()?.awaitingSlot ? thread() : undefined);
-  const words = () => (
-    <MessageText parts={parts()} references={messageReferences(scope)} hostLinks={webLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
-  );
+  const words = () => <OwnWords parts={parts()} />;
   const state = () => {
     const waiting = slotted();
-    if (waiting) return host.waitsFor(waiting);
-    const text = busy() ? t("delegation.queued") : t("queue.pending");
-    const next = target();
-    return next ? `${text} · ${next.name}` : text;
+    return waiting ? host.waitsFor(waiting) : queued.state();
   };
-  const canSteer = () => thread()?.status === "running" && scope.steerable() && !compacts() && target()?.sameAgent !== false;
   const act = async (action: QueueAction) => {
     const target = scope.selection();
     const itemId = props.itemId;
-    if (!target || !online()) return;
+    if (!target || disabled()) return;
     const slot = pressedSlot();
     const typed = action === "edit" ? edit() : undefined;
     const answer = updateQueued(target, itemId, action, typed);
@@ -441,11 +452,8 @@ export function QueuedBubble(props: { itemId: string }) {
     return !text || sideQuestion(text) !== null || isClearCommand(text) || isCompactCommand(text);
   };
   watch(computed(() => props.itemId), () => edit.set(undefined));
-  const disabled = () => !online();
   const actions = computed((): QueuedAction[] => briefed() ? [] : [
-    ...(!busy() || canSteer() ? [{
-      id: "send", icon: busy() ? "steer" as const : "arrow-up" as const, label: busy() ? t("composer.steerMessage") : t("composer.send"), title: busy() ? t("composer.steerMessage") : t("composer.send"), run: () => void act(busy() ? "steer" : "send"),
-    }] : []),
+    ...leave((action) => void act(action)),
     ...(value()?.text && !compacts() ? [{ id: "edit", icon: "rename" as const, label: t("edit.message"), title: t("queue.edit"), run: () => edit.set(value()?.text) }] : []),
     { id: "remove", icon: "trash", label: t("menu.remove"), title: t("queue.remove"), run: () => void act("remove") },
   ]);
@@ -459,15 +467,7 @@ export function QueuedBubble(props: { itemId: string }) {
           <SelectionArea class="items-end">
             {(selected) => (
               <ContextMenu area open={text() || rows().length ? undefined : false} trigger={<View class="min-w-0 max-w-[86%] items-end gap-1 opacity-60">
-                <If when={media().length > 0}>
-                  <MessageAttachments
-                    envId={scope.envId() ?? ""}
-                    threadId={scope.threadId() ?? ""}
-                    attachments={media()}
-                    selections={browserNote(value()?.selectionContext)}
-                    testID={scopedTestId(scope, `attachments-${props.itemId}`)}
-                  />
-                </If>
+                <OwnAttachments itemId={props.itemId} value={value()} media={media()} />
                 <If when={text()}>
                   <View ref={surface} class={bubbleFrame}>
                     <If when={briefed()} else={words()}><Brief identity={props.itemId}>{words()}</Brief></If>

@@ -36,7 +36,6 @@ import { Workbench } from "../workbench/Workbench";
 import { trackWorkstreamPanel } from "../workstream/actions";
 import { displayOf } from "../workstream/chat/display";
 import { NewWorkstreamHost } from "../workstream/NewWorkstream";
-import { ProjectMore } from "../workstream/ProjectMore";
 import { ProjectViewerHost } from "../workstream/ProjectViewer";
 import { WorkstreamDialogHost } from "../workstream/WorkstreamDialogs";
 import { WorkstreamPill } from "../workstream/WorkstreamPill";
@@ -117,7 +116,7 @@ function Main() {
               <If when={hasThread()} else={
                 <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
               }>
-                <If when={project()} else={<Topbar width={width()} room={room()} />}>{(thread) => <ProjectMore thread={thread()} />}</If>
+                <If when={!project()}><Topbar width={width()} room={room()} /></If>
               </If>
             </MainTitleBar>
             <If when={project()}>

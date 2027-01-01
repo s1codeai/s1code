@@ -2055,24 +2055,14 @@ impl Client {
         action: crate::codes::QueueAction,
         text: Option<String>,
     ) -> ActionResult {
-        let thread_id = ThreadId::from_raw(thread_id);
-        let target = crate::state::with_store(&env_id, |s| {
-            s.thread(&thread_id)?
-                .running_turn()
-                .map(|t| t.turn_id.clone())
-        })
-        .flatten();
-        actions::update_queued(
-            &env_id,
-            ops::QueueUpdateParams {
-                thread_id,
-                item_id: ItemId::from_raw(item_id),
-                action: action.into(),
-                text,
-                target,
-            },
-        )
-        .await
+        let update = actions::queue_update(&env_id, thread_id, item_id, action.into(), text);
+        actions::update_queued(&env_id, update).await
+    }
+
+    pub async fn recall_queued(env_id: String, thread_id: String, item_id: String) -> ActionResult {
+        let update =
+            actions::queue_update(&env_id, thread_id, item_id, ops::QueueAction::Remove, None);
+        actions::recall_queued(&env_id, update).await
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
