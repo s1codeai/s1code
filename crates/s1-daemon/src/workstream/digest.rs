@@ -198,6 +198,7 @@ fn wants(
 ) -> StoreResult<Wants> {
     let stream = engine.store().thread(project)?.workstream;
     let post = thread != project
+        && engine.store().run_of_chat(thread)?.is_none()
         && !engine.store().quiet_routine_chat(thread)?
         && engine
             .store()

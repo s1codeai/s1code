@@ -25,7 +25,7 @@ use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams};
 use s1_protocol::workstream::folder::BriefWriteParams;
-use s1_protocol::workstream::task::{ProjectTask, TaskGroup, TasksParams, conditions};
+use s1_protocol::workstream::task::{ProjectTask, TaskGroup, TaskStage, TasksParams, conditions};
 use s1_protocol::workstream::{
     WorkstreamChange, WorkstreamCreateParams, WorkstreamLook, WorkstreamUpdateParams,
 };
@@ -808,6 +808,9 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     .await;
     let beat = lead.play(&Step::Say("现在进展怎么样？")).await;
     show("a day later", &beat);
+    let merged = lead.play(&Step::Say("两件都合并吧")).await;
+    show("merged", &merged);
+    let stages: Vec<_> = merged.tasks.iter().map(|task| task.stage).collect();
     let han = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
     let feed = ask::<WorkstreamFeedGet>(
         &lead.engine,
@@ -823,4 +826,8 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     );
     lead.engine.shutdown().await;
     assert!(beat.reply.chars().filter(|c| han(*c)).count() < 12);
+    assert!(
+        stages.iter().all(|stage| *stage == TaskStage::Done),
+        "{stages:?}"
+    );
 }

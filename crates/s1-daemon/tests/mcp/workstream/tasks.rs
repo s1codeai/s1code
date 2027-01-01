@@ -640,7 +640,8 @@ async fn finished_work_without_a_pull_request_is_merged_into_the_folder() {
     finish(&p, &worker, &chat, done()).await;
     reviewer.prompted().await;
     pass(&p, &reviewer).await;
-    p.change_task(accept()).await.unwrap();
+    p.tasks(json!({ "action": "merge", "ids": [ready.task_id] }))
+        .await;
     let merged = p.task("Search drops a letter").await;
     assert_eq!(merged.stage, TaskStage::Done);
     assert_eq!(kinds(&merged).last(), Some(&TaskEventKind::Merged));

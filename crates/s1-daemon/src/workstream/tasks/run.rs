@@ -6,9 +6,10 @@ use s1_protocol::ids::{ClientMsgId, ProjectTaskId, ThreadId, WAKE_CLIENT_PREFIX}
 use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::ops::MessageSendParams;
-use s1_protocol::pull_request::PullRequestState;
+use s1_protocol::pull_request::{PullRequestState, ThreadPullRequestLink};
 use s1_protocol::settings::FollowUp;
 use s1_protocol::task::{CompletionWake, DelegationMode, Isolation};
+use s1_protocol::workstream::WorkstreamRefusal;
 use s1_protocol::workstream::feed::{BODY_CHARS, PostKind, headline};
 use s1_protocol::workstream::task::{
     CheckState, TaskEventKind, TaskStage, TaskStuck, TaskTrouble, conditions,
@@ -26,6 +27,7 @@ use crate::store::{
     NewEvent, NewMessage, Outcome, QueuedTransition, StoreResult, TaskRow, TaskRun,
 };
 use crate::sync::LockExt;
+use crate::workstream::folder::refused;
 use crate::workstream::weight::{Raise, Table};
 use crate::workstream::{digest, feed, folder, tell_lead};
 
@@ -286,6 +288,7 @@ fn tell(engine: &Engine, project: &ThreadId, worker: &ThreadId, row: &TaskRow) {
         .trim()
         .strip_prefix(first)
         .unwrap_or_default()
+        .trim_start_matches(['。', '！', '？', '.'])
         .trim();
     let pull_request = engine.store().thread(worker).ok().and_then(|chat| {
         let link = chat.pull_requests.last()?;
@@ -522,16 +525,26 @@ fn delivered(engine: &Engine, project: &ThreadId, row: &TaskRow) -> StoreResult<
     Ok(true)
 }
 
-pub(super) async fn accept(
+pub(crate) async fn accept(
     engine: &Arc<Engine>,
     project: &ThreadId,
     mut row: TaskRow,
 ) -> Result<(), RpcError> {
+    if row.stage != TaskStage::Ready {
+        return Err(refused(WorkstreamRefusal::TaskStage));
+    }
     let store = engine.store();
     let at = now_ms();
     let mut kind = TaskEventKind::Accepted;
     if let Some(chat) = chat_of(engine, &row.id, false)? {
         let chat = store.thread(&chat)?;
+        let open = |link: &ThreadPullRequestLink| {
+            let snapshot = link.snapshot.as_ref();
+            snapshot.is_none_or(|snapshot| snapshot.state == PullRequestState::Open)
+        };
+        if chat.pull_requests.iter().any(open) {
+            return Err(refused(WorkstreamRefusal::TaskStage));
+        }
         if chat.worktree_path.is_some() && !chat.worktree_removed && !row.reads {
             let git = engine.git_at(&engine.thread_workspace(&chat.thread_id)?);
             let left = git.uncommitted(true).await?;

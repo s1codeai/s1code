@@ -21,7 +21,7 @@ use super::folder::{publish, refused};
 use crate::engine::Engine;
 use crate::store::{NewEvent, Note, QueueMutation, Store, StoreResult, TaskRow, TaskRun};
 
-pub(crate) use run::{advance, page_changed, pick_up, turn_ended};
+pub(crate) use run::{accept, advance, page_changed, pick_up, turn_ended};
 
 const NOTE_WAKE: &str = "note:";
 
@@ -297,10 +297,7 @@ async fn edit(engine: &Arc<Engine>, project: &ThreadId, edit: TaskEdit) -> Resul
         TaskEdit::Join { note } => join(engine, project, &note)?,
         TaskEdit::Accept { task_id } => {
             let row = find(engine, project, &task_id)?;
-            if row.stage != TaskStage::Ready {
-                return Err(refused(WorkstreamRefusal::TaskStage));
-            }
-            run::accept(engine, project, row).await?;
+            accept(engine, project, row).await?;
         }
     }
     Ok(())

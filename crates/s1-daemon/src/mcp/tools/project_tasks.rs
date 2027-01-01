@@ -26,6 +26,7 @@ enum Action {
     Add,
     Write,
     Start,
+    Merge,
     First,
     Drop,
     Read,
@@ -367,6 +368,17 @@ pub async fn tasks(cx: &Context<'_>, args: TasksArgs) -> ToolResult<TasksView> {
             tasks::start(cx.engine, &project, &ids, |kind| {
                 NewEvent::agent(kind, Some(&project))
             })?;
+            ids
+        }
+        Action::Merge => {
+            let ids: Vec<_> = args.ids.into_iter().chain(args.id).collect();
+            if ids.is_empty() {
+                return Err(ToolError::invalid("`ids` is required for `merge`."));
+            }
+            for id in &ids {
+                let row = tasks::find(cx.engine, &project, id)?;
+                tasks::accept(cx.engine, &project, row).await?;
+            }
             ids
         }
         Action::First => {
