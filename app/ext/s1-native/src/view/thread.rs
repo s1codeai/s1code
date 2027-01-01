@@ -315,6 +315,7 @@ pub struct ProjectChatView {
     pub after: Vec<String>,
     pub quiet: bool,
     pub result: Option<String>,
+    pub work: Option<crate::workstream::WorkPickView>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -466,6 +467,10 @@ pub fn thread(
             after: chat.after.iter().map(ToString::to_string).collect(),
             quiet: chat.quiet,
             result: chat.result.clone(),
+            work: chat.work.map(|work| crate::workstream::WorkPickView {
+                row: work.row.into(),
+                reason: work.reason.into(),
+            }),
         }),
         cloud: t.cloud.is_some(),
         cloud_url: t.cloud.as_ref().map(|run| run.page().to_owned()),

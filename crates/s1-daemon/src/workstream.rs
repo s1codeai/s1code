@@ -14,6 +14,7 @@ pub(crate) mod page;
 pub(crate) mod prompt;
 pub(crate) mod round;
 pub(crate) mod routines;
+pub(crate) mod weight;
 
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ use s1_protocol::item::{DelegationStatus, ItemBody};
 use s1_protocol::model::{Actor, CreationSource, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::task::CompletionDelivery;
+use s1_protocol::workstream::weight::WorkRow;
 use s1_protocol::worktree::WorktreeSetup;
 
 use crate::engine::Engine;
@@ -46,11 +48,11 @@ pub(crate) fn chat_in(engine: &Engine, project: &ThreadSummary, title: &str) -> 
     };
     if let Some(stream) = &project.workstream {
         new.permission_mode = stream.child_permission;
-        if let Some(model) = &stream.child_model {
+        if let Some((model, _)) = weight::set(engine, project, WorkRow::Standard) {
             new.agent_id.clone_from(&model.agent_id);
             new.model_id = Some(model.model_id.clone()).filter(|id| !id.is_empty());
-            new.effort.clone_from(&model.options.effort);
-            new.service_tier.clone_from(&model.options.service_tier);
+            new.effort = model.options.effort;
+            new.service_tier = model.options.service_tier;
         }
     }
     if let Some(caps) = engine.launcher().capabilities(&new.agent_id) {

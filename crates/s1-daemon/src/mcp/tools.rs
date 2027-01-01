@@ -9,6 +9,7 @@ pub mod launch;
 mod links;
 pub mod manage;
 pub mod messaging;
+mod models;
 mod preview;
 pub mod projects;
 pub mod pull_requests;
@@ -121,6 +122,7 @@ s1_protocol::string_enum! {
         WorkstreamBrief => "project_brief",
         WorkstreamSchedule => "project_schedule",
         WorkstreamWatch => "project_watch",
+        WorkstreamModels => "project_models",
         ToolSearch => "tool_search",
     }
 }
@@ -486,6 +488,7 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::WorkstreamBrief => encode(workstream::brief(cx, &decode(args)?)),
         ToolName::WorkstreamSchedule => encode(workstream::schedules(cx, decode(args)?).await),
         ToolName::WorkstreamWatch => encode(workstream::watches(cx, decode(args)?).await),
+        ToolName::WorkstreamModels => encode(models::models(cx, decode(args)?)),
         ToolName::ThreadList => encode(threads::list(cx, decode(args)?)),
         ToolName::ThreadRead => encode(threads::read(cx, decode(args)?)),
         ToolName::WorkspaceList => encode(projects::list(cx, decode(args)?).await),

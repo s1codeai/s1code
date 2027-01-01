@@ -22,6 +22,8 @@ mod feed;
 mod lead;
 #[path = "workstream/shared.rs"]
 mod shared;
+#[path = "workstream/weight.rs"]
+mod weight;
 
 const BLOCKED: &str = "inbox-question";
 

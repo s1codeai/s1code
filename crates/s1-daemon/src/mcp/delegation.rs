@@ -1,25 +1,57 @@
 use s1_protocol::ids::{TaskId, ThreadId, TurnId};
 use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadSummary, now_ms};
-use s1_protocol::task::{CompletionDelivery, CompletionWake, DelegationMode, Isolation};
+use s1_protocol::model_selection::ModelSelection;
+use s1_protocol::task::{
+    CompletionDelivery, CompletionWake, DelegationMode, Isolation, ProviderOption,
+};
 
 use super::tools::messaging::is_provider_subagent;
 use super::tools::text::subagent_title;
 use crate::engine::Engine;
 use crate::store::{DelegatedTask, QueuedMessage, StoreResult, TaskUpdate};
+use crate::workstream::weight::{self, Choice};
 
-pub fn follow_up(
+pub(crate) struct Raised {
+    pub choice: Choice,
+    pub options: Vec<ProviderOption>,
+}
+
+impl Raised {
+    fn keep_on(&self, engine: &Engine, task: &TaskId) -> StoreResult<()> {
+        engine.store().reassign_task(
+            task,
+            &self.choice.selection,
+            &self.options,
+            self.choice.work,
+            now_ms(),
+        )
+    }
+}
+
+pub(crate) fn follow_up(
     engine: &Engine,
     child: &ThreadSummary,
     entry: &QueuedMessage,
+    raised: Option<&Raised>,
 ) -> StoreResult<Option<TaskId>> {
     let Some(parent) = &child.parent_thread_id else {
         return Ok(None);
     };
-    let options = match engine.store().task_for_child(&child.thread_id)? {
-        Some(last) if last.status.is_terminal() => last.options,
-        None if is_provider_subagent(child) => Vec::new(),
-        Some(_) | None => return Ok(None),
+    let current = ModelSelection::from(child);
+    let (options, work) = match engine.store().task_for_child(&child.thread_id)? {
+        Some(last) if last.status.is_terminal() => {
+            let work = weight::given(engine, &last, &current)?;
+            (last.options, work)
+        }
+        None if is_provider_subagent(child) => (Vec::new(), None),
+        Some(last) => {
+            if let Some(raised) = raised {
+                raised.keep_on(engine, &last.task_id)?;
+            }
+            return Ok(None);
+        }
+        None => return Ok(None),
     };
     if engine.store().thread(parent)?.archived {
         return Ok(None);
@@ -30,6 +62,7 @@ pub fn follow_up(
         remote_child: None,
         remote_stop: None,
         after: Vec::new(),
+        work,
         task_id: TaskId::from_raw(format!(
             "{}{}",
             TaskId::PREFIX,
@@ -58,6 +91,9 @@ pub fn follow_up(
         completed_at: None,
     };
     engine.store().insert_task(&task)?;
+    if let Some(raised) = raised {
+        raised.keep_on(engine, &task.task_id)?;
+    }
     engine.publish_background(parent);
     Ok(Some(task.task_id))
 }

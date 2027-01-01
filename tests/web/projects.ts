@@ -15,7 +15,7 @@ export async function removeProjects(origin: string) {
   }
 }
 
-type Listed = { thread_id: string; parent_thread_id?: string; workstream?: { icon?: string; color?: string; unread?: number } };
+type Listed = { thread_id: string; parent_thread_id?: string; workstream?: { icon?: string; color?: string; unread?: number; work_models?: { review?: { model_id: string } } } };
 
 export const threadsOf = async (origin: string) => (await call<{ threads: Listed[] }>(origin, "env.subscribe")).result?.threads ?? [];
 

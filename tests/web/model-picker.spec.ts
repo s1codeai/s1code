@@ -409,13 +409,14 @@ for (const width of [1200, 400]) {
         await id("settings-nav-chat").click();
         await changeEverything(page, "setting-start-with", { agent: "setting-start-with-agent-picker-fixture", beside: "settings-row-settings.start-reset" });
         await changeEverything(page, "setting-text-model", { beside: "settings-row-settings.titlesBy-reset" });
+        await changeEverything(page, "setting-work-review", { agent: "setting-work-review-agent-picker-fixture", beside: "settings-row-work.review-reset" });
         if (width < 600) await id("settings-narrow-back").click();
         await id("settings-nav-git").click();
         await changeEverything(page, "setting-commit-writer-model", { beside: "settings-row-settings.commit.writer-reset" });
       } finally {
         const cleared = await call(baseURL!, "settings.update", {
           chat_defaults: { agent_id: null }, agent_model_patch: { agent_id: "fake", default_model: "", default_effort: "" },
-          text_generation_model_selection: null, source_control_writer_model_selection: null,
+          text_generation_model_selection: null, source_control_writer_model_selection: null, work_model: { row: "review" },
         });
         expect(cleared.ok).toBe(true);
       }

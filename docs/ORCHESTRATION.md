@@ -31,9 +31,18 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 - Stopping the parent stops its children. A failing stop does not keep the others running.
 - A thread with running children cannot be archived.
 - `clientRequestId` makes every launch safe to retry.
-- There is no limit on depth or number. Projects are the exception (see [Projects](./ARCHITECTURE.md#projects)).
-- A child gets the same tools and rules as its parent, except the pull request watch tools. Chats of a Project have a role of their own.
+- There is no limit on depth or number, except in [Projects](./ARCHITECTURE.md#projects).
+- A child gets the tools and rules of its parent, except the pull request watch tools. Chats of a Project have their own.
 - Marking a thread done takes effect at the end of its turn, and a failed turn or a new watch cancels it. Background work blocks it only when the agent said it waits for that work.
+
+## Work by weight
+
+A Project names a `weight`, `workstream/weight.rs` picks agent, model and effort. Order: a named `target`, the Project's row, its model for chats, the machine's row, the default.
+
+- Missing effort levels: the nearest one, or only the model.
+- On `s1_thread_send` it raises the chat for the next turn, never lowers it and keeps a named model.
+- At 90 % of a limit, new work starts on the fallback. Agents that report no limits stay.
+- Linked machines ignore it.
 
 ## How each agent gets the tools
 

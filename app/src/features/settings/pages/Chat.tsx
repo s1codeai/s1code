@@ -5,7 +5,8 @@ import { sendShortcuts } from "../../../shared/shortcuts";
 import { pickerSelection } from "../../../store/models";
 import { agentsIn } from "../../../store/session";
 import { saveChatDefaults, updateSettingsIn, type ChatDefaultsPatch } from "../../../store/settings";
-import type { FollowUp, ModelSelectionView } from "../../../store/types";
+import { supportsWorkModels } from "../../../store/workstreams";
+import type { FollowUp, ModelSelectionView, WorkRow } from "../../../store/types";
 import { keyParts } from "../../../ui/keys";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
@@ -13,9 +14,11 @@ import { ModelPicker } from "../../composer/ModelPicker";
 import { scopedSettings, settingsTarget, settingsWritable } from "../../environments/target";
 import { prefs, setPref } from "../prefs";
 import { pinnedStart } from "../projects/overrides";
-import { Row, SegmentedRow, settingText, SwitchRow } from "../rows";
+import { Row, SegmentedRow, settingText, SwitchRow, type SettingEntry } from "../rows";
 import { SettingsScope } from "../SettingsScope";
 import { TextModelRow } from "../TextModelRow";
+import { workRows } from "../../workstream/work";
+import { WorkModelRow } from "../WorkModelRow";
 
 const rows = {
   start: settingText("settings.start", { aliases: ["settings.start.lastUsed", "settings.model.default", "settings.model.effort"] }),
@@ -26,7 +29,17 @@ const rows = {
   sendKey: settingText("settings.sendKey"),
 };
 
-export const chatRows = () => Object.values(rows);
+const work: Record<WorkRow, SettingEntry> = {
+  light: settingText("work.light"),
+  standard: settingText("work.standard"),
+  heavy: settingText("work.heavy"),
+  review: settingText("work.review"),
+  stronger: settingText("work.stronger"),
+};
+
+const weighs = () => supportsWorkModels(settingsTarget());
+
+export const chatRows = () => [...Object.values(rows), ...(weighs() ? Object.values(work) : [])];
 
 const save = (patch: ChatDefaultsPatch) => saveChatDefaults(settingsTarget(), patch);
 
@@ -111,6 +124,11 @@ export function ChatPage() {
           fallback={t("settings.textModel.chatAgent")}
         />
       </SettingGroup>
+      <If when={weighs()}>
+        <SettingGroup label={t("settings.group.work")}>
+          <Each of={workRows} key={(row) => row}>{(row) => <WorkModelRow row={row()} entry={work[row()]} />}</Each>
+        </SettingGroup>
+      </If>
       <SettingGroup label={t("settings.group.composer")}>
         <SegmentedRow
           entry={rows.sendKey}

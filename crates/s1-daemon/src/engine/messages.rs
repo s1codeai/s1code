@@ -302,7 +302,7 @@ impl Engine {
         if s1_protocol::shell::is_compact_command(&entry.text) {
             return;
         }
-        if let Err(error) = crate::mcp::delegation::follow_up(self, thread, entry) {
+        if let Err(error) = crate::mcp::delegation::follow_up(self, thread, entry, None) {
             tracing::error!(thread = %thread.thread_id, %error, "follow-up task save failed");
         }
     }
