@@ -3,6 +3,7 @@ pub mod feed;
 pub mod folder;
 pub mod routine;
 pub mod watch;
+pub mod weight;
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,7 @@ use crate::model_selection::ModelSelection;
 use crate::ops::ThreadCreateParams;
 use crate::permission::PermissionMode;
 use crate::string_enum;
+use weight::{WorkModelChange, WorkModels, WorkPick};
 
 pub const DEFAULT_CHILD_LIMIT: u32 = 3;
 pub const MAX_CHILD_LIMIT: u32 = 12;
@@ -69,6 +71,8 @@ pub struct ProjectChat {
     pub quiet: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<WorkPick>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +103,8 @@ pub struct Workstream {
     pub child_model: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_model: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "WorkModels::is_empty")]
+    pub work_models: WorkModels,
     pub child_permission: PermissionMode,
     pub child_limit: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -128,6 +134,7 @@ impl WorkstreamChange {
             Self::ChildLimit(limit) => (1..=MAX_CHILD_LIMIT).contains(limit),
             Self::ChildModel(_)
             | Self::FallbackModel(_)
+            | Self::WorkModel(_)
             | Self::ChildPermission(_)
             | Self::Paused(_)
             | Self::AutoMemory(_) => true,
@@ -137,6 +144,7 @@ impl WorkstreamChange {
     pub fn model(&self) -> Option<&ModelSelection> {
         match self {
             Self::ChildModel(model) | Self::FallbackModel(model) => model.as_ref(),
+            Self::WorkModel(change) => change.model.as_ref(),
             Self::Look(_)
             | Self::ChildPermission(_)
             | Self::ChildLimit(_)
@@ -152,6 +160,7 @@ impl Workstream {
             look,
             child_model: None,
             fallback_model: None,
+            work_models: WorkModels::default(),
             child_permission,
             child_limit: DEFAULT_CHILD_LIMIT,
             paused: false,
@@ -167,6 +176,7 @@ impl Workstream {
             WorkstreamChange::Look(look) => self.look = look.clone(),
             WorkstreamChange::ChildModel(model) => self.child_model.clone_from(model),
             WorkstreamChange::FallbackModel(model) => self.fallback_model.clone_from(model),
+            WorkstreamChange::WorkModel(change) => self.work_models.apply(change.clone()),
             WorkstreamChange::ChildPermission(mode) => self.child_permission = *mode,
             WorkstreamChange::ChildLimit(limit) => self.child_limit = *limit,
             WorkstreamChange::Paused(paused) => self.paused = *paused,
@@ -181,6 +191,7 @@ pub enum WorkstreamChange {
     Look(WorkstreamLook),
     ChildModel(Option<ModelSelection>),
     FallbackModel(Option<ModelSelection>),
+    WorkModel(WorkModelChange),
     ChildPermission(PermissionMode),
     ChildLimit(u32),
     Paused(bool),
@@ -245,7 +256,20 @@ mod tests {
             (
                 WorkstreamChange::FallbackModel(Some(model.clone())),
                 Workstream {
-                    fallback_model: Some(model),
+                    fallback_model: Some(model.clone()),
+                    ..stream()
+                },
+            ),
+            (
+                WorkstreamChange::WorkModel(WorkModelChange {
+                    row: weight::WorkRow::Review,
+                    model: Some(model.clone()),
+                }),
+                Workstream {
+                    work_models: WorkModels {
+                        review: Some(model),
+                        ..WorkModels::default()
+                    },
                     ..stream()
                 },
             ),

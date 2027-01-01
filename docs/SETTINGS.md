@@ -28,12 +28,14 @@ Pages are in `app/src/features/settings/pages/`. Layout rules are in [FRONTEND.m
 
 ## Agents and accounts
 
-- An account is a provider instance: its own sign-in, folder, arguments, models and defaults, and nothing inherited from another account. Changing accounts means picking another model. It never happens by itself, not even when a limit is used up.
+- An account is a provider instance: its own sign-in, folder, arguments, models and defaults, and nothing inherited from another account. Changing accounts means picking another model. It never happens by itself, not even when a limit is used up. Only a Project moves its chats, to its fallback model.
 - Codex accounts share sessions and configuration with the original `CODEX_HOME` and keep only `auth.json`, its lock and the model cache apart. Every other agent gets a separate folder.
 - After a configuration change the daemon probes again. Idle chats reconnect on their next turn and running ones finish first.
 - Sign-in state comes from the agent itself, never from an exit code or from a readable model list.
 - Install only with the vendor's own script.
 - Agent updates appear on the Agents page only. An update waits five seconds for a busy agent and then fails with a reason.
+
+- Which model does light, standard and heavy work or a review is kept per machine (`work_models`) and can differ per Project. The Project's row wins.
 
 ## Usage
 

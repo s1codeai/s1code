@@ -23,6 +23,7 @@ import { asksInChat } from "../asks";
 import { chatLine, outcomeLine, type ChatLine } from "../chatLine";
 import { ChatMenu } from "../ChatMenu";
 import { openPullRequestOf } from "../groups";
+import { workText } from "../work";
 import type { SentChat } from "./rows";
 import { openChat } from "./Said";
 
@@ -43,6 +44,7 @@ function SentHint(props: { chat: ThreadView; line: ChatLine; since?: number }) {
         <Txt grow size="small" tone="3" lines={1}>{threadModelLabel(props.chat)}</Txt>
         <If when={props.since}>{(since) => <Txt size="small" tone="4" tabular>{formatElapsed(now() - since())}</Txt>}</If>
       </View>
+      <If when={workText(props.chat)}>{(text) => <Txt size="small" tone="4" lines={2} testID="sent-work">{text()}</Txt>}</If>
     </View>
   );
 }

@@ -597,6 +597,7 @@ pub struct SettingsView {
     pub source_control_custom_instructions: String,
     pub follow_change_request_templates: bool,
     pub source_control_writer_model_selection: Option<ModelSelectionView>,
+    pub work_models: Vec<crate::workstream::WorkModelView>,
     pub review_guides_enabled: bool,
     pub text_generation_model_selection: Option<ModelSelectionView>,
     pub add_project_base_directory: String,
@@ -1020,6 +1021,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_permission: s.permission_mode().into(),
         follow_up: s.follow_up().into(),
         continue_after_restart: s.continue_after_restart(),
+        work_models: crate::workstream::work_models(&s.work_models),
         default_follow_up: s1_protocol::settings::FollowUp::default().into(),
         project_chat_defaults: s
             .project_chat_defaults

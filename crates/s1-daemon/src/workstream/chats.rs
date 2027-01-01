@@ -6,6 +6,7 @@ use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::pull_request::{
     PullRequestChecksState, PullRequestState, ThreadPullRequestSnapshot,
 };
+use s1_protocol::workstream::weight::WorkRow;
 
 use super::clock;
 use crate::store::{DelegatedTask, Store, StoreResult, StoredPost};
@@ -96,7 +97,16 @@ fn line(chat: &ThreadSummary, standing: Standing) -> String {
     } else {
         standing.text().to_owned()
     };
-    format!("- “{}” {}: {standing}{pulls}", chat.title, chat.thread_id)
+    let work = chat.project_chat.as_ref().and_then(|chat| chat.work);
+    let weight = match work.map(|work| work.row) {
+        Some(row @ (WorkRow::Light | WorkRow::Heavy | WorkRow::Review)) => format!(", {row}"),
+        Some(WorkRow::Stronger) => format!(", {}", WorkRow::Heavy),
+        Some(WorkRow::Standard) | None => String::new(),
+    };
+    format!(
+        "- “{}” {}: {standing}{weight}{pulls}",
+        chat.title, chat.thread_id
+    )
 }
 
 fn questions(

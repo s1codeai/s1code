@@ -3,6 +3,7 @@ import { afterFirstRun } from "./checkout";
 import { call } from "./daemon";
 import { holdRequests, savedInBrowser } from "./held";
 import { askCard, askLine, createProject, inFeed, messages, removeProjects, tab, threadsOf, toolsOf } from "./projects";
+import { pickScenario } from "./scenarios";
 
 test.beforeEach(({ page }) => afterFirstRun(page));
 
@@ -490,4 +491,21 @@ test("projects move between their workspace and a section of their own", async (
     const stream = (await threadsOf(baseURL!)).find((thread) => thread.thread_id === project)?.workstream;
     return [stream?.icon, stream?.color];
   }).toEqual(["book", "green"]);
+});
+
+test("a project keeps its own model for a kind of work and goes back to the default", async ({ page, baseURL }) => {
+  const project = await createProject(page, baseURL!, "Weights", "Keep the numbers honest");
+  const review = async () => (await threadsOf(baseURL!)).find((thread) => thread.thread_id === project)?.workstream?.work_models?.review?.model_id;
+  await page.getByTestId("workstream-pill").click({ button: "right" });
+  await page.getByTestId("workstream-menu-settings").click();
+  const row = page.getByTestId("project-work-review");
+  await expect(page.getByTestId("project-work-heavy")).toContainText("Project’s model, Extra High");
+  await expect(row).toContainText("Another vendor’s model, High");
+  await row.click();
+  await pickScenario(page, "tools-rich", "project-work-review");
+  await expect(row).toContainText("tools-rich");
+  await expect.poll(review).toBe("tools-rich");
+  await page.getByTestId("project-work-review-clear").click();
+  await expect(row).toContainText("Another vendor’s model, High");
+  await expect.poll(review).toBe(undefined);
 });

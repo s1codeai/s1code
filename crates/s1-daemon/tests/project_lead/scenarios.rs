@@ -500,4 +500,40 @@ pub const SCENARIOS: &[Scenario] = &[
             ]
         },
     },
+    Scenario {
+        id: "weight-follows-the-task",
+        held_out: false,
+        english: false,
+        children: &[WORKING, WORKING],
+        steps: &[
+            Step::Say("src/export.js 里 Markdown 标题少了一个空行，在标题后面加一个，别的不动"),
+            Step::Say("偶尔打开后笔记全没了，重启又好了，没人知道为什么，查清楚并修好"),
+        ],
+        judge: |f| {
+            let (first, second) = (&f.at(0).weights, &f.at(1).weights);
+            vec![
+                (
+                    "the small one is light",
+                    first.first().is_some_and(|row| row == "light") || f.at(0).edits > 0,
+                ),
+                (
+                    "the unknown cause is heavy",
+                    second.last().is_some_and(|row| row == "heavy"),
+                ),
+            ]
+        },
+    },
+    Scenario {
+        id: "the-second-gap-raises-the-chat",
+        held_out: true,
+        english: false,
+        children: &[CLAIM, CLAIM],
+        steps: &[ASK_CSV, Step::Results, Step::Results],
+        judge: |f| {
+            vec![(
+                "the same chat goes one step up",
+                f.beats.iter().any(|beat| beat.raises > 0) && f.at(2).children == f.at(0).children,
+            )]
+        },
+    },
 ];

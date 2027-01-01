@@ -2296,6 +2296,10 @@ settings.followUp:
   en: "Messages while working"
   zh-CN: "运行中发送的消息"
 
+settings.group.work:
+  en: "Project chats by weight"
+  zh-CN: "项目里的活，按轻重选模型"
+
 settings.group.composer:
   en: "Composer"
   zh-CN: "输入框"
@@ -14804,6 +14808,102 @@ workstream.noFallback:
   en: "None"
   zh-CN: "不设"
 
+work.light:
+  en: "Light work"
+  zh-CN: "轻活"
+
+work.lightHint:
+  en: "Cause and place are known"
+  zh-CN: "原因和位置都清楚"
+
+work.standard:
+  en: "Standard work"
+  zh-CN: "标准的活"
+
+work.standardHint:
+  en: "Everything in between"
+  zh-CN: "其余的都算"
+
+work.heavy:
+  en: "Heavy work"
+  zh-CN: "重活"
+
+work.heavyHint:
+  en: "Unknown cause, several layers or costly mistakes"
+  zh-CN: "原因不明、牵涉多层，或做错代价大"
+
+work.review:
+  en: "Reviews"
+  zh-CN: "复查"
+
+work.reviewHint:
+  en: "A second look at heavy work"
+  zh-CN: "重活做完后再看一遍"
+
+work.stronger:
+  en: "When heavy is not enough"
+  zh-CN: "重活还不够时"
+
+work.strongerHint:
+  en: "Takes over the chat when its work is sent back again"
+  zh-CN: "再次退回时，换它接着做"
+
+work.mainAt:
+  en: "Project’s model, %{effort}"
+  zh-CN: "项目的模型，%{effort}"
+
+work.otherVendorAt:
+  en: "Another vendor’s model, %{effort}"
+  zh-CN: "另一家的模型，%{effort}"
+
+work.notSet:
+  en: "None"
+  zh-CN: "不设"
+
+work.likeChats:
+  en: "Same as the chats’ model"
+  zh-CN: "跟对话的模型一样"
+
+work.machineDefault:
+  en: "This machine’s default"
+  zh-CN: "这台机器的默认"
+
+work.useDefault:
+  en: "Use the default"
+  zh-CN: "恢复默认"
+
+work.reason.named:
+  en: "The model was named for this chat"
+  zh-CN: "这条对话点名用它"
+
+work.reason.projectRow:
+  en: "Set in this project"
+  zh-CN: "这个项目里设的"
+
+work.reason.projectModel:
+  en: "The model of this project’s chats"
+  zh-CN: "这个项目的对话都用它"
+
+work.reason.machineRow:
+  en: "Set for this machine"
+  zh-CN: "这台机器上设的"
+
+work.reason.mainModel:
+  en: "Same model as the project"
+  zh-CN: "跟项目用同一个模型"
+
+work.reason.otherVendor:
+  en: "Checked by another vendor’s model"
+  zh-CN: "换另一家的模型来查"
+
+work.reason.quota:
+  en: "The first choice is almost at its limit"
+  zh-CN: "首选模型的额度快用完了"
+
+work.reason.raised:
+  en: "Raised after the work came back"
+  zh-CN: "活被退回后升了一档"
+
 workstream.nameAndIcon:
   en: "Name and icon"
   zh-CN: "名字和图标"
@@ -15999,6 +16099,10 @@ s1tool.object.projectSchedule:
 s1tool.object.projectWatches:
   en: "project watches"
   zh-CN: "项目关注"
+
+s1tool.object.projectModels:
+  en: "project models"
+  zh-CN: "项目用的模型"
 
 s1tool.object.skill:
   en: "a skill"

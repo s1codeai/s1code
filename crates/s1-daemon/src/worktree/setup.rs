@@ -395,7 +395,7 @@ impl Engine {
 
     fn report_resumed_child(&self, id: &ThreadId) -> Result<(), RpcError> {
         if let Some(entry) = self.store().next_queued(id)? {
-            crate::mcp::delegation::follow_up(self, &self.store().thread(id)?, &entry)?;
+            crate::mcp::delegation::follow_up(self, &self.store().thread(id)?, &entry, None)?;
         }
         Ok(())
     }

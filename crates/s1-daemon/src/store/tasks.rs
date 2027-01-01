@@ -2,10 +2,12 @@ use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::ids::{TaskId, ThreadId, TurnId};
 use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::Timestamp;
+use s1_protocol::model_selection::ModelSelection;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{
     CompletionDelivery, CompletionWake, DelegationMode, InteractionMode, Isolation, ProviderOption,
 };
+use s1_protocol::workstream::weight::WorkPick;
 
 use super::row::RowExt;
 use super::{Store, StoreResult};
@@ -30,6 +32,7 @@ pub struct DelegatedTask {
     pub remote_child: Option<RemoteChild>,
     pub remote_stop: Option<DelegationStatus>,
     pub after: Vec<TaskId>,
+    pub work: Option<WorkPick>,
     pub task_id: TaskId,
     pub parent_thread_id: ThreadId,
     pub parent_run_id: Option<TurnId>,
@@ -98,7 +101,7 @@ pub(super) const COLUMNS: &str =
     "task_id, parent_thread_id, parent_run_id, child_thread_id, title, task,
     role, isolation, mode, provider_instance_id, model, options_json, runtime_mode,
     interaction_mode, status, completion_wake, completion_delivery, summary, client_request_id,
-    created_at, updated_at, completed_at, remote_child, remote_stop, after";
+    created_at, updated_at, completed_at, remote_child, remote_stop, after, work";
 
 pub(super) fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
     Ok(DelegatedTask {
@@ -127,6 +130,7 @@ pub(super) fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
         remote_child: row.json_opt(22)?,
         remote_stop: row.parsed_opt(23, DelegationStatus::parse)?,
         after: row.json_opt(24)?.unwrap_or_default(),
+        work: row.json_opt(25)?,
     })
 }
 
@@ -197,7 +201,7 @@ impl Store {
         self.conn.locked().execute(
             &format!(
                 "INSERT INTO delegated_tasks ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)"
+                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)"
             ),
             params![
                 task.task_id.as_str(),
@@ -230,6 +234,30 @@ impl Store {
                 (!task.after.is_empty())
                     .then(|| serde_json::to_string(&task.after))
                     .transpose()?,
+                task.work.as_ref().map(serde_json::to_string).transpose()?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn reassign_task(
+        &self,
+        task: &TaskId,
+        to: &ModelSelection,
+        options: &[ProviderOption],
+        work: WorkPick,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE delegated_tasks SET provider_instance_id = ?2, model = ?3, options_json = ?4,
+                work = ?5, updated_at = ?6 WHERE task_id = ?1",
+            params![
+                task.as_str(),
+                to.agent_id,
+                Some(&to.model_id).filter(|id| !id.is_empty()),
+                serde_json::to_string(options)?,
+                serde_json::to_string(&work)?,
+                at
             ],
         )?;
         Ok(())

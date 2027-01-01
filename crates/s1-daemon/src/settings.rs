@@ -258,6 +258,13 @@ fn apply(
         }
         validate_model_selection(next, known_agent, selection)?;
     }
+    if let Some(selection) = params
+        .work_model
+        .as_ref()
+        .and_then(|change| change.model.as_ref())
+    {
+        validate_model_selection(next, known_agent, selection)?;
+    }
     if let Some(directory) = params.worktrees_directory.as_deref().map(str::trim)
         && !directory.is_empty()
     {

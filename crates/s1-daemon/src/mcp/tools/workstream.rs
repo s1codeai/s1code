@@ -29,7 +29,7 @@ fn root(cx: &Context<'_>) -> ToolResult<ThreadId> {
         .ok_or_else(|| ToolError::invalid("This thread does not belong to a Project."))
 }
 
-fn owned(cx: &Context<'_>) -> ToolResult<ThreadId> {
+pub(super) fn owned(cx: &Context<'_>) -> ToolResult<ThreadId> {
     let project = root(cx)?;
     if project == cx.scope.thread_id {
         Ok(project)

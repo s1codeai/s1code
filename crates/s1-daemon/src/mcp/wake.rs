@@ -562,6 +562,7 @@ mod tests {
             remote_child: None,
             remote_stop: None,
             after: Vec::new(),
+            work: None,
             task_id: TaskId::from_raw(id),
             parent_thread_id: ThreadId::from_raw("thr_p"),
             parent_run_id: None,

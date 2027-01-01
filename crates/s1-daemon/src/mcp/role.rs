@@ -19,8 +19,11 @@ const LEAD: &[Role] = &[Role::ProjectLead];
 const DELEGATES: &[Role] = &[Role::Chat, Role::ProjectLead];
 const NOT_THE_LEAD: &[Role] = &[Role::Chat, Role::ProjectChat];
 
-pub(super) const ROLE_ARGUMENTS: &[(ToolName, &str, &[Role])] =
-    &[(ToolName::PreviewOpen, "show", CHAT)];
+pub(super) const ROLE_ARGUMENTS: &[(ToolName, &str, &[Role])] = &[
+    (ToolName::PreviewOpen, "show", CHAT),
+    (ToolName::DelegateTask, "weight", LEAD),
+    (ToolName::ThreadSend, "weight", LEAD),
+];
 
 impl Role {
     pub(crate) fn of(store: &Store, thread: &ThreadId) -> StoreResult<Self> {
@@ -125,7 +128,10 @@ impl ToolName {
             | Self::WorkstreamAsk
             | Self::WorkstreamMemory
             | Self::WorkstreamFiles => PROJECT,
-            Self::WorkstreamBrief | Self::WorkstreamSchedule | Self::WorkstreamWatch => LEAD,
+            Self::WorkstreamBrief
+            | Self::WorkstreamSchedule
+            | Self::WorkstreamWatch
+            | Self::WorkstreamModels => LEAD,
         }
     }
 
@@ -195,6 +201,7 @@ mod tests {
                 "project_brief",
                 "project_schedule",
                 "project_watch",
+                "project_models",
             ]
         );
         assert!(

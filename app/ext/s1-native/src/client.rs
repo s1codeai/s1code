@@ -1712,6 +1712,10 @@ impl Client {
         actions::capabilities(&env_id).project_asks
     }
 
+    pub fn supports_work_models(env_id: String) -> bool {
+        actions::capabilities(&env_id).work_models
+    }
+
     pub fn ask_card(source: String) -> String {
         s1_protocol::workstream::ask::card_for(&source).into_string()
     }

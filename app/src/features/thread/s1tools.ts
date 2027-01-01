@@ -85,6 +85,7 @@ const objects = {
   projectBrief: () => t("s1tool.object.projectBrief"),
   projectSchedule: () => t("s1tool.object.projectSchedule"),
   projectWatches: () => t("s1tool.object.projectWatches"),
+  projectModels: () => t("s1tool.object.projectModels"),
   skill: () => t("s1tool.object.skill"),
   backgroundTask: () => t("s1tool.object.backgroundTask"),
   backgroundTasks: () => t("s1tool.object.backgroundTasks"),
@@ -187,6 +188,7 @@ const tools: Record<string, Presentation> = {
   project_brief: { verb: "update", object: "projectBrief" },
   project_schedule: { verb: "update", object: "projectSchedule" },
   project_watch: { verb: "update", object: "projectWatches" },
+  project_models: { verb: "update", object: "projectModels" },
 };
 
 const agentTools: Record<string, Presentation> = {

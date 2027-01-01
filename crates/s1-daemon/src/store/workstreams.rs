@@ -16,12 +16,13 @@ fn selection(model: Option<&ModelSelection>) -> StoreResult<Option<String>> {
 pub(super) fn write(conn: &Connection, id: &ThreadId, stream: &Workstream) -> StoreResult<()> {
     conn.execute(
         "INSERT INTO workstreams(thread_id, icon, color, child_model, fallback_model,
-            child_permission, child_limit, paused, auto_memory)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            child_permission, child_limit, paused, auto_memory, work_models)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(thread_id) DO UPDATE SET icon=excluded.icon, color=excluded.color,
             child_model=excluded.child_model, fallback_model=excluded.fallback_model,
             child_permission=excluded.child_permission, child_limit=excluded.child_limit,
-            paused=excluded.paused, auto_memory=excluded.auto_memory",
+            paused=excluded.paused, auto_memory=excluded.auto_memory,
+            work_models=excluded.work_models",
         params![
             id.as_str(),
             stream.look.icon,
@@ -32,6 +33,7 @@ pub(super) fn write(conn: &Connection, id: &ThreadId, stream: &Workstream) -> St
             stream.child_limit,
             stream.paused,
             stream.auto_memory,
+            serde_json::to_string(&stream.work_models)?,
         ],
     )?;
     Ok(())

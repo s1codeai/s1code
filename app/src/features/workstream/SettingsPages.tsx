@@ -3,11 +3,11 @@ import { t } from "nsh/i18n";
 import { reportAsync } from "../../shared/feedback";
 import { environmentName, shortPath } from "../../shared/names";
 import { renamed } from "../../shared/rename";
-import { environmentOf, isOnline, isScratch, projectOf, threadKey } from "../../store/session";
+import { environmentOf, isOnline, isScratch, projectOf, settingsIn, threadKey } from "../../store/session";
 import { threadModel } from "../../store/models";
 import { renameThread, updatePermission, updateThreadModel } from "../../store/threads";
-import type { ActionResult, ModelSelectionView, PermissionMode, ThreadView } from "../../store/types";
-import { updateWorkstream, workstreamBook, writeBrief } from "../../store/workstreams";
+import type { ActionResult, ModelSelectionView, PermissionMode, ThreadView, WorkRow } from "../../store/types";
+import { supportsWorkModels, updateWorkstream, workstreamBook, writeBrief } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -27,6 +27,7 @@ import { ModelField } from "./ModelField";
 import { Empty, PaneScroll, Waiting } from "./parts";
 import { Stage } from "./Stage";
 import { startTalk } from "./talk";
+import { workDefault, workHint, workRows, workTitle } from "./work";
 
 const LIMITS = [1, 2, 3, 4, 6, 8, 12];
 const BRIEF_CHARS = 16_000;
@@ -41,6 +42,10 @@ export function GeneralPage(props: { project: ThreadView }) {
   const scope = { thread: () => props.project, queued: () => (mainScope.threadId() === props.project.threadId ? mainScope.queued() : []) };
   const own = () => pendingModel(scope) ?? threadModel(props.project);
   const change = (patch: Parameters<typeof updateWorkstream>[1]) => reportAsync(updateWorkstream(props.project, patch));
+  const unsetWork = (row: WorkRow) => {
+    if (row !== "stronger" && stream()?.childModel) return t("work.likeChats");
+    return settingsIn(props.project.envId).workModels.some((set) => set.row === row) ? t("work.machineDefault") : workDefault(row);
+  };
   const chooseOwn = (choice: ModelSelectionView) => {
     if (choice.agentId !== props.project.agentId) return chooseModel(scope, choice);
     chooseModel(scope);
@@ -72,6 +77,16 @@ export function GeneralPage(props: { project: ThreadView }) {
           <ModelField envId={props.project.envId} model={stream()?.childModel ?? undefined} suggested={own()} unset={t("workstream.anyModel")} clearLabel={t("workstream.anyModel")} align="end" testID="project-child-model"
             onChoose={(childModel) => change({ childModel })} onClear={() => void change({ inheritModel: true })} />
         </SettingRow>
+        <If when={supportsWorkModels(props.project.envId)}>
+          <Each of={workRows} key={(row) => row}>
+            {(row) => (
+              <SettingRow reserve title={workTitle(row())} description={workHint(row())}>
+                <ModelField envId={props.project.envId} model={stream()?.workModels.find((set) => set.row === row())?.model ?? undefined} suggested={own()} unset={unsetWork(row())} clearLabel={t("work.useDefault")} align="end" testID={`project-work-${row()}`}
+                  onChoose={(model) => change({ workModel: { row: row(), model } })} onClear={() => void change({ workModel: { row: row() } })} />
+              </SettingRow>
+            )}
+          </Each>
+        </If>
         <SettingRow reserve title={t("workstream.fallback")} description={t("workstream.fallbackHint")}>
           <ModelField envId={props.project.envId} model={stream()?.fallbackModel ?? undefined} suggested={own()} unset={t("workstream.noFallback")} clearLabel={t("workstream.noFallback")} align="end" testID="project-fallback-model"
             onChoose={(fallbackModel) => change({ fallbackModel })} onClear={() => void change({ noFallback: true })} />

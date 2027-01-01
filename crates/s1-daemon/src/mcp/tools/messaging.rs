@@ -1,6 +1,7 @@
 use s1_protocol::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::model::{CreationSource, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::task::CompletionDelivery;
+use s1_protocol::workstream::weight::{Weight, WorkPick};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -10,12 +11,13 @@ use super::text::output_request_problem;
 use super::{Context, active_run, delegated_from};
 use crate::engine::Engine;
 use crate::mcp::args::{Prompt, RequestKey, thread_wait_timeout};
-use crate::mcp::delegation;
+use crate::mcp::delegation::{self, Raised};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::mcp::wake::WAKE_CLIENT_PREFIX;
 use crate::store::background::maintenance_command;
 use crate::store::{NewMessage, Placement, RunRow, Store};
+use crate::workstream::weight::{self, Raise, Table};
 
 const REJECTION_MAX_CHARS: usize = 2_000;
 
@@ -85,6 +87,7 @@ pub struct SendArgs {
     #[serde(default)]
     fresh_context: bool,
     output_schema: Option<Map<String, Value>>,
+    weight: Option<Weight>,
     client_request_id: Option<RequestKey>,
 }
 
@@ -101,6 +104,10 @@ pub struct SendResult {
     delivery: Delivery,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     read: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    work: Option<WorkPick>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    weight_note: Option<String>,
 }
 
 enum Dispatch {
@@ -131,7 +138,20 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     }
     let output_schema = args.output_schema.map(Value::Object);
     check_sendable(&target, &args.message, output_schema.as_ref())?;
-    let carries_request = args.fresh_context || output_schema.is_some();
+    let raise = match args.weight {
+        Some(weight) => raise(cx, &caller, &target, weight)?,
+        None => Raising::default(),
+    };
+    let transition = match &raise.to {
+        Some(raised) => {
+            let to = raised.choice.selection.clone();
+            let mut transition = cx.engine.prepare_selection(&target, to)?;
+            transition.automatic = true;
+            Some(transition)
+        }
+        None => None,
+    };
+    let carries_request = args.fresh_context || output_schema.is_some() || transition.is_some();
     let plan = SendPlan {
         mode: effective_mode(args.mode, carries_request),
         supports_steer: cx
@@ -144,7 +164,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     };
     let dispatch = plan_dispatch(cx, &caller, &target, &plan)?;
     let message = NewMessage {
-        transition: None,
+        transition,
         dispatch: None,
         text: args.message.as_str().to_owned(),
         delegated_from: Some(delegated_from(&caller)),
@@ -180,7 +200,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     let task_id = match (&dispatch, entry.as_ref()) {
         (Dispatch::Steer(_), _) | (_, None) => None,
         (_, Some(_)) if caller.thread_id == target.thread_id => None,
-        (_, Some(entry)) => delegation::follow_up(cx.engine, &target, entry)?,
+        (_, Some(entry)) => delegation::follow_up(cx.engine, &target, entry, raise.to.as_ref())?,
     };
     let result = SendResult {
         thread_id: target.thread_id.clone(),
@@ -190,10 +210,72 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         task_id,
         status,
         read: (delivery == Delivery::Steered).then_some(false),
+        work: raise.to.map(|raised| raised.choice.work),
+        weight_note: raise.note.map(str::to_owned),
         delivery,
     };
     cx.remember(&command, &result)?;
     Ok(result)
+}
+
+#[derive(Default)]
+struct Raising {
+    to: Option<Raised>,
+    note: Option<&'static str>,
+}
+
+fn raise(
+    cx: &Context<'_>,
+    project: &ThreadSummary,
+    chat: &ThreadSummary,
+    weight: Weight,
+) -> ToolResult<Raising> {
+    if project.workstream.is_none() || chat.parent_thread_id.as_ref() != Some(&project.thread_id) {
+        return Err(ToolError::invalid(
+            "`weight` works only for a chat this Project sent out. Send again without it.",
+        ));
+    }
+    if chat.cloud.is_some() {
+        let note = Some("Sent. A cloud chat keeps its model.");
+        return Ok(Raising { to: None, note });
+    }
+    let store = cx.store();
+    let current = store
+        .queued(&chat.thread_id)?
+        .into_iter()
+        .rev()
+        .find_map(|entry| Some(entry.transition?.handoff.to))
+        .unwrap_or_else(|| chat.into());
+    let given = match store.task_for_child(&chat.thread_id)? {
+        Some(last) => weight::given(cx.engine, &last, &current)?,
+        None => None,
+    };
+    let keeps_model = store.fallback(&chat.thread_id)?.is_some();
+    let agents = cx.engine.agents();
+    let table = Table {
+        engine: cx.engine,
+        agents: &agents,
+        project,
+    };
+    Ok(match table.raise(&current, given, keeps_model, weight) {
+        Raise::To(choice) => Raising {
+            to: Some(Raised {
+                options: table.options(&choice.selection),
+                choice,
+            }),
+            note: None,
+        },
+        Raise::AlreadyThere => Raising {
+            to: None,
+            note: Some(
+                "Sent. The chat already works at this weight or above, so nothing was raised.",
+            ),
+        },
+        Raise::AtTheTop => Raising {
+            to: None,
+            note: Some("Sent. There is no step above: same model, same effort."),
+        },
+    })
 }
 
 pub fn is_provider_subagent(thread: &ThreadSummary) -> bool {

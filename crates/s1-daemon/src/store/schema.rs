@@ -503,6 +503,8 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE client_devices ADD COLUMN machine_id TEXT;
         ALTER TABLE client_devices ADD COLUMN scopes TEXT;
         ALTER TABLE auth_sessions ADD COLUMN machine_id TEXT;")),
+    (62, Step::Sql("ALTER TABLE workstreams ADD COLUMN work_models TEXT NOT NULL DEFAULT '{}';
+        ALTER TABLE delegated_tasks ADD COLUMN work TEXT;")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {
@@ -992,6 +994,55 @@ mod tests {
             assert_eq!(issuer, "fixture-session");
             assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_project_and_its_tasks_start_without_a_weight_table() -> anyhow::Result<()> {
+        use crate::store::Store;
+        use s1_protocol::ids::{TaskId, ThreadId};
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("fixture.sqlite3");
+        std::fs::write(
+            &path,
+            include_bytes!("../../tests/fixtures/schema-v61.sqlite3"),
+        )?;
+        let store = Store::open(&path)?;
+        let stream = store
+            .thread(&ThreadId::from_raw("lead"))?
+            .workstream
+            .unwrap();
+        assert!(stream.work_models.is_empty());
+        assert_eq!(stream.child_model.unwrap().agent_id, "codex");
+        assert!(
+            store
+                .task(&TaskId::from_raw("task"))?
+                .unwrap()
+                .work
+                .is_none()
+        );
+        let chat = store.thread(&ThreadId::from_raw("chat"))?;
+        assert!(chat.project_chat.unwrap().work.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_stored_reason_nobody_knows_is_an_error() -> anyhow::Result<()> {
+        use crate::store::Store;
+        use s1_protocol::ids::TaskId;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("fixture.sqlite3");
+        std::fs::write(
+            &path,
+            include_bytes!("../../tests/fixtures/schema-v61.sqlite3"),
+        )?;
+        drop(Store::open(&path)?);
+        Connection::open(&path)?.execute(
+            "UPDATE delegated_tasks SET work = '{\"row\":\"heavy\",\"reason\":\"mood\"}'",
+            [],
+        )?;
+        let store = Store::open(&path)?;
+        assert!(store.task(&TaskId::from_raw("task")).is_err());
         Ok(())
     }
 
