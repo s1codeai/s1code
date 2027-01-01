@@ -1,18 +1,18 @@
 import { untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { leaveProjectPage, pressProjectTab, projectDepth, projectPage, projectTab, showProjectTab, type ProjectPage, type ProjectTab } from "../../shared/projectPanel";
+import { pressProjectTab, projectTab, setProjectSide, type ProjectTab } from "../../shared/projectPanel";
 import { threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
+import { shortcuts } from "../../shared/shortcuts";
+import { FloatingIconButton } from "../../ui/IconButton";
+import { isNarrow } from "../../ui/layout";
 import { Turned } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
-import { MemoryLinesPage } from "./MemoryLines";
+import { pillBarHeight, TitleBar } from "../../ui/TitleBar";
 import { PaneInset } from "./parts";
 import { ProjectChats } from "./ProjectChats";
 import { ProjectFeed } from "./ProjectFeed";
 import { ProjectFiles } from "./ProjectFiles";
-import { RoutinePage } from "./ProjectRoutines";
-import { BriefView } from "./SettingsPages";
-import { WatchPage } from "./WatchPage";
 
 const labels: Record<ProjectTab, () => string> = {
   feed: () => t("workstream.tab.feed"),
@@ -30,39 +30,22 @@ function Tab(props: { project: ThreadView; tab: ProjectTab }) {
   }
 }
 
-function Page(props: { project: ThreadView; page: ProjectPage }) {
-  const { page } = props;
-  switch (page.kind) {
-    case "watch": return <WatchPage project={props.project} watchId={page.watchId} />;
-    case "routine": return <RoutinePage project={props.project} routineId={page.routineId} onBack={() => leaveProjectPage(props.project)} />;
-    case "memory": return <MemoryLinesPage project={props.project} text={page.text} shown={page.shown} />;
-    case "brief": return <BriefView project={props.project} />;
-  }
-}
-
-export function ProjectTabs(props: { project: ThreadView; active: boolean; beside: boolean; onOpen: () => void }) {
+export function ProjectTabs(props: { project: ThreadView }) {
   return (
-    <PageTabs variant={props.beside ? "pill" : "capsule"} label={t("workstream.title")} value={props.active ? projectTab(props.project) : ""}
-      options={order.map((tab) => ({ value: tab as ProjectTab | "", label: labels[tab](), testID: `project-tab-${tab}` }))}
-      onChange={(tab) => {
-        if (!tab) return;
-        if (props.active) pressProjectTab(props.project, tab);
-        else showProjectTab(props.project, tab);
-        props.onOpen();
-      }} />
+    <PageTabs variant="capsule" label={t("workstream.title")} value={projectTab(props.project)}
+      options={order.map((tab) => ({ value: tab, label: labels[tab](), testID: `project-tab-${tab}` }))} onChange={(tab) => pressProjectTab(props.project, tab)} />
   );
 }
 
-type Spot = { owner: string; tab: ProjectTab; depth: number };
+type Spot = { owner: string; tab: ProjectTab };
 
 function turned(before: Spot, now: Spot): number | undefined {
   if (before.owner !== now.owner) return undefined;
-  return now.depth - before.depth || order.indexOf(now.tab) - order.indexOf(before.tab) || undefined;
+  return order.indexOf(now.tab) - order.indexOf(before.tab) || undefined;
 }
 
 export function ProjectPane(props: { project: ThreadView; inset: number }) {
-  const spot = (): Spot => ({ owner: threadKey(props.project), tab: projectTab(props.project), depth: projectDepth(props.project) });
-  const shown = () => ({ ...spot(), page: projectPage(props.project) });
+  const spot = (): Spot => ({ owner: threadKey(props.project), tab: projectTab(props.project) });
   let last = untracked(spot);
   const from = () => {
     const now = spot();
@@ -73,14 +56,25 @@ export function ProjectPane(props: { project: ThreadView; inset: number }) {
   return (
     <PaneInset.Provider value={() => props.inset}>
       <View class="min-h-0 flex-1" testID="project-pane">
-        <Each of={[shown()]} key={({ owner, tab, page }) => `${owner}\n${page ? JSON.stringify(page) : tab}`}>
-          {(at) => (
-            <Turned from={untracked(from)} class="min-h-0 flex-1">
-              <If when={at().page} else={<Tab project={props.project} tab={at().tab} />}>{(page) => <Page project={props.project} page={page()} />}</If>
-            </Turned>
-          )}
+        <Each of={[spot()]} key={({ owner, tab }) => `${owner}\n${tab}`}>
+          {(at) => <Turned from={untracked(from)} class="min-h-0 flex-1"><Tab project={props.project} tab={at().tab} /></Turned>}
         </Each>
       </View>
     </PaneInset.Provider>
+  );
+}
+
+export function ProjectSide(props: { project: ThreadView }) {
+  return (
+    <View class="relative min-h-0 w-full flex-1 bg-background" testID="project-side">
+      <ProjectPane project={props.project} inset={pillBarHeight()} />
+      <View class="absolute inset-x-0 top-0 z-20 pointer-events-box-none">
+        <TitleBar pill left={isNarrow()} right>
+          <View class="flex-1" />
+          <FloatingIconButton icon="close" label={t("workbench.hide")} tip={{ shortcut: shortcuts.workbench }} testID="project-side-close" onPress={() => setProjectSide(props.project, false)} />
+        </TitleBar>
+        <View class="absolute inset-0 items-center justify-center px-12 pointer-events-box-none"><ProjectTabs project={props.project} /></View>
+      </View>
+    </View>
   );
 }

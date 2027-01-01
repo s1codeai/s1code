@@ -45,7 +45,7 @@ test("a thumb on a post teaches the project one line that can be forgotten", asy
   await expect(line).toContainText("from 1 post");
   await line.getByTestId("memory-forget").click();
   await expect(line).toHaveCount(0);
-  await page.getByTestId("project-page-back").click();
+  await page.getByTestId("project-viewer-close").click();
   await expect(post).toBeVisible();
 
   await post.getByTestId(/-more$/).click();
@@ -103,7 +103,7 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   const chats = page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/);
   await expect(chats).toHaveCount(5);
   await chats.filter({ hasText: "Check the long tables" }).click();
-  await expect(page.getByTestId("project-chat-title")).toHaveText("Check the long tables");
+  await expect(page.getByTestId("project-viewer-title")).toHaveText("Check the long tables");
   await expect(page.getByTestId("workstream-pill")).toHaveAccessibleName("Startup");
   await expect(page.getByTestId("project-chat").locator("textarea")).toHaveCount(0);
   const answer = page.getByTestId("project-chat-answer");
@@ -111,13 +111,8 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   await askCard(page, "echo fake-inbox").getByTestId("approval-once").click();
   await expect(answer).toHaveCount(0);
 
-  await page.keyboard.press("ControlOrMeta+Alt+E");
+  await expect(page.getByTestId("project-viewer")).toHaveCount(0);
   const tidy = page.getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" });
-  await tidy.click();
-  await expect(page.getByTestId("project-chat-title")).toHaveText("Tidy the build output");
-  await page.getByTestId("maximize-workbench").click();
-  await page.getByTestId("project-chat-back").click();
-
   await expect(tidy).toContainText("The build folder went from 1.9 GB to 640 MB");
   await tidy.hover();
   await tidy.getByTestId(/^project-chat-done-/).click();
@@ -284,7 +279,8 @@ test("the project chat keeps to messages and hangs its chats under them", async 
   await expect(steps).toHaveCount(0);
 
   await source.click();
-  await expect(page.getByTestId("project-chat-title")).toHaveText("Tidy the build output");
+  await expect(page.getByTestId("project-viewer-title")).toHaveText("Tidy the build output");
+  await page.getByTestId("project-viewer-close").click();
 
   await chat("Write the release note").click();
   await expect(page.getByTestId("side-queue-state")).toHaveText("After Compare startup time");
@@ -319,7 +315,7 @@ test("what a project says between its steps stays among the steps, while it work
   await tools.getByTestId("said-steps").click();
   await expect(note).toHaveCount(0);
 
-  await page.getByTestId("close-workbench").click();
+  await page.getByTestId("project-side-close").click();
   await page.setViewportSize({ width: 390, height: 800 });
   await answer.hover();
   await tools.getByTestId("said-steps").click();
@@ -331,7 +327,7 @@ test("the buttons of a message stay beside its box at every width and in view wh
   await page.getByTestId("approval-once").click();
   const answer = messages(page).filter({ hasText: "The cold start takes 1,120 ms" });
   await expect(answer).toBeVisible();
-  await page.getByTestId("close-workbench").click();
+  await page.getByTestId("project-side-close").click();
   const box = async (target: Locator) => (await target.boundingBox())!;
   const tools = await toolsOf(answer);
   const own = page.getByTestId(/^bubble-itm_/).filter({ visible: true }).first();
@@ -452,9 +448,10 @@ test("what a project watches, its instructions and memory are kept", async ({ pa
   await page.getByTestId("routine-enabled").click();
   await page.getByTestId("routine-repeat").click();
   await page.getByTestId("routine-repeat-workdays").click();
-  await page.getByTestId("project-page-back").click();
+  await page.getByTestId("project-viewer-back").click();
   await expect(watching).toContainText("Weekdays · 09:00 · Off");
   await expect(daily).not.toBeChecked();
+  await page.getByTestId("project-viewer-close").click();
 
   await page.getByTestId("workstream-pill").click({ button: "right" });
   await page.getByTestId("workstream-menu-settings").click();

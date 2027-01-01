@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { threadTitle } from "../../shared/names";
-import { activeWorkbenchPane } from "../../shared/panes";
+import { projectSideOpen, toggleProjectSide } from "../../shared/projectPanel";
 import { isRenaming } from "../../shared/rename";
 import { threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -15,16 +15,15 @@ import { Txt } from "../../ui/Txt";
 import { shortcuts } from "../../shared/shortcuts";
 import { finishThreadRename } from "../sidebar/actions";
 import { threadFailure } from "../sidebar/view";
-import { toggleWorkstreamPanel } from "./actions";
 import { WorkstreamMenu } from "./WorkstreamMenu";
 
 export function WorkstreamPill(props: { thread: ThreadView }) {
-  const shown = () => activeWorkbenchPane()?.kind === "workstream";
+  const shown = () => projectSideOpen(props.thread);
   const editing = () => isRenaming(threadKey(props.thread), "title");
   const name = () => (
     <View role="button" focusable testID="workstream-pill" accessibilityLabel={threadTitle(props.thread)} accessibilityState={{ expanded: shown() }}
       tooltip={<Tip label={shown() ? t("workstream.hidePanel") : t("workstream.showPanel")} shortcut={shortcuts.workbench} placement="bottom" />}
-      class={`group relative ${pill.row} ${focusRing} ${pressScale}`} onPress={toggleWorkstreamPanel}>
+      class={`group relative ${pill.row} ${focusRing} ${pressScale}`} onPress={() => toggleProjectSide(props.thread)}>
       <View class={pill.ground} />
       <PickBadge look={props.thread.workstream ?? {}} size={24} />
       <Txt size="title" weight="semibold" lines={1} shrink testID="thread-title">{threadTitle(props.thread)}</Txt>

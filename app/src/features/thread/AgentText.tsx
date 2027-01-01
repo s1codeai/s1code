@@ -14,7 +14,6 @@ import { LinkMenu } from "../forge/LinkItems";
 import { FileMenu } from "../workbench/FileItems";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
-import { ChatHostContext } from "./host";
 import { fileHint, forgeReference, threadHint } from "./references";
 import { QuotableText } from "./QuotableText";
 import { rowText } from "./reading";
@@ -26,7 +25,6 @@ const ABOVE = 36;
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
   const scope = ThreadScopeContext();
   const host = ResultContext();
-  const chatHost = ChatHostContext();
   const failure = failureSlot();
   const url = () => safeDecode(props.node.attributes?.href ?? "");
   const label = () => props.node.text ?? "";
@@ -36,10 +34,6 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
   const kind = (): MentionKind => {
     if (thread()) return "thread";
     return forge()?.kind ?? "file";
-  };
-  const openedChat = () => {
-    const target = thread();
-    return !!target && chatHost.openChat(scope.thread(), target);
   };
   const hint = () => {
     const target = thread();
@@ -58,7 +52,7 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
       size={props.size}
       copyText={forge() ? url() : label()}
       hint={hint()}
-      onPress={(event) => { if (!openedChat()) openLink(url(), event?.modifiers, scope.thread(), host); }}
+      onPress={(event) => openLink(url(), event?.modifiers, scope.thread(), host)}
     >
       <FailureMark slot={failure} />
     </Mention>

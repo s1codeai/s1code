@@ -2,11 +2,7 @@ import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { reportAsync } from "../../shared/feedback";
-import { activeWorkbenchPane, hideWorkbench, openWorkbench, workbenchChoice, workbenchOpen, workbenchOwner } from "../../shared/panes";
-import { splitFits } from "../../shared/layout";
-import { watch } from "../../lib/reactive";
-import { currentThread } from "../../store/selection";
-import { allThreads, defaultEnvId, isDone, NO_WORKSPACE, threadKey, threadOf } from "../../store/session";
+import { allThreads, defaultEnvId, NO_WORKSPACE, threadOf } from "../../store/session";
 import { supportsWorkstreams, updateWorkstream, type WorkstreamHome } from "../../store/workstreams";
 import type { ThreadRef, ThreadView, WorkstreamLookView } from "../../store/types";
 
@@ -37,23 +33,11 @@ export const setPaused = (thread: ThreadRef, paused: boolean) => reportAsync(upd
 
 export const canCreateIn = (envId: string) => supportsWorkstreams(envId);
 
-export function toggleWorkstreamPanel() {
-  if (activeWorkbenchPane()?.kind === "workstream") hideWorkbench();
-  else openWorkbench("workstream");
-}
-
-export function trackWorkstreamPanel() {
-  watch(() => {
-    const thread = currentThread();
-    return thread?.workstream && !isDone(thread) && splitFits() && workbenchOwner() === threadKey(thread) && !workbenchChoice(thread) && !workbenchOpen();
-  }, (unseen) => { if (unseen) openWorkbench("workstream"); });
-}
-
 export const childrenOf = (thread: ThreadRef) =>
   allThreads().filter((child) => child.envId === thread.envId && child.parentThreadId === thread.threadId && child.creationSource !== "sideChat");
 
-export const linkOwner = (thread: ThreadView, url: string): ThreadView =>
-  [thread, ...(thread.workstream ? childrenOf(thread) : [])].find((entry) => entry.pullRequests.some((pr) => pr.url === url)) ?? thread;
+export const linkOwner = (project: ThreadView, url: string): ThreadView =>
+  [project, ...childrenOf(project)].find((chat) => chat.pullRequests.some((pr) => pr.url === url)) ?? project;
 
 export function deletionNote(thread: ThreadView): string | undefined {
   if (!thread.workstream) return undefined;

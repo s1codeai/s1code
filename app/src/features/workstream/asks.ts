@@ -4,8 +4,9 @@ import { sustained, watch } from "../../lib/reactive";
 import { drawerOpen, searchOpen, settingsOpen } from "../../shared/dialogs";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { failureText } from "../../shared/failures";
-import { workbenchCoversChat } from "../../shared/panes";
-import { reachedAsk, summonedAsk, type Summons } from "../../shared/projectPanel";
+import { projectSideOverlay, reachedAsk, summonedAsk, type Summons } from "../../shared/projectPanel";
+import { currentThread } from "../../store/selection";
+import { dialogShown } from "../../ui/Dialog";
 import { approvalsFor, hasApproval, isOnline, threadKey } from "../../store/session";
 import { plainContextText } from "../../store/threads";
 import type { ActionResult, AskView, ItemLayout, ThreadRef, ThreadView } from "../../store/types";
@@ -269,7 +270,12 @@ export function createAskTrail(scope: ThreadScope) {
 
 export const composerRests = signal(false);
 
-export const chatCovered = () => settingsOpen() || searchOpen() || drawerOpen() || workbenchCoversChat();
+function sideCovers() {
+  const thread = currentThread();
+  return thread !== undefined && projectSideOverlay(thread) !== undefined;
+}
+
+export const chatCovered = () => settingsOpen() || searchOpen() || drawerOpen() || dialogShown() || sideCovers();
 
 type Typed = { ask: AskRef; values: Readonly<Record<string, string>> };
 const secrets = signal<readonly Typed[]>([]);

@@ -2,7 +2,6 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDay, joinDots, tn } from "../../i18n/format";
 import { reportAsync } from "../../shared/feedback";
-import { type MemoryShown } from "../../shared/projectPanel";
 import { isOnline } from "../../store/session";
 import type { MemoryBy, MemoryEntryView, ThreadView } from "../../store/types";
 import { forgetMemory, workstreamBook } from "../../store/workstreams";
@@ -16,8 +15,10 @@ import { Txt } from "../../ui/Txt";
 import { sidebarNow } from "../sidebar/view";
 import { memoryItem } from "./items";
 import { memoryLines } from "./memory";
-import { Empty, Filtered, PageBar, PaneScroll, Waiting } from "./parts";
+import { Empty, Filtered, PaneScroll, Waiting } from "./parts";
+import { Stage } from "./Stage";
 import { startTalk, talkAbout } from "./talk";
+import type { MemoryShown } from "./viewer";
 
 const shownLabels: Record<MemoryShown, () => string> = {
   all: () => t("memory.all"),
@@ -84,28 +85,26 @@ export function MemoryLinesPage(props: { project: ThreadView; text?: string; sho
   const shown = signal<MemoryShown>(props.shown ?? "all");
   const open = signal(props.text ?? null);
   const lines = () => memoryLines(book().entries, shown(), props.text);
-  const head = () => (
-    <>
-      <PageBar project={props.project} title={t("workstream.page.memory")} actions={<Button icon="plus" quiet="3" label={t("memory.new")} testID="memory-new" onPress={() => startTalk(props.project, "memory")} />} />
-      <View class="h-10 shrink-0 flex-row items-center px-2">
-        <PageTabs variant="pill" label={t("workstream.page.memory")} value={shown()} options={shownOrder.map((value) => ({ value, label: shownLabels[value](), testID: `memory-shown-${value}` }))}
-          onChange={(value) => shown.set(value)} />
-      </View>
-    </>
-  );
   return (
-    <PaneScroll project={props.project} testID="project-memory-lines" head={head()}>
-      <Waiting loaded={book().contentsLoaded} error={book().error}>
-        <Filtered value={shown()} order={shownOrder} class="flex-1 pb-6">
-          {(kind) => (
-            <If when={lines().length > 0} else={<Empty title={t("memory.empty")} text={emptyHints[kind]()} testID="memory-empty" />}>
-              <Each of={lines()} key={(entry) => `${entry.topic ?? ""}\n${entry.text}`}>
-                {(entry) => <Line project={props.project} entry={entry()} open={open() === entry().text} onOpen={() => open.set(open() === entry().text ? null : entry().text)} />}
-              </Each>
-            </If>
-          )}
-        </Filtered>
-      </Waiting>
-    </PaneScroll>
+    <Stage project={props.project} testID="project-memory-lines" title={t("workstream.page.memory")} icon={<Icon name="history" tone="2" />}
+      actions={<Button icon="plus" quiet="3" label={t("memory.new")} testID="memory-new" onPress={() => startTalk(props.project, "memory")} />}>
+      <PaneScroll project={props.project}>
+        <View class="h-12 shrink-0 flex-row items-center px-2">
+          <PageTabs variant="pill" label={t("workstream.page.memory")} value={shown()} options={shownOrder.map((value) => ({ value, label: shownLabels[value](), testID: `memory-shown-${value}` }))}
+            onChange={(value) => shown.set(value)} />
+        </View>
+        <Waiting loaded={book().contentsLoaded} error={book().error}>
+          <Filtered value={shown()} order={shownOrder} class="flex-1 pb-6">
+            {(kind) => (
+              <If when={lines().length > 0} else={<Empty title={t("memory.empty")} text={emptyHints[kind]()} testID="memory-empty" />}>
+                <Each of={lines()} key={(entry) => `${entry.topic ?? ""}\n${entry.text}`}>
+                  {(entry) => <Line project={props.project} entry={entry()} open={open() === entry().text} onOpen={() => open.set(open() === entry().text ? null : entry().text)} />}
+                </Each>
+              </If>
+            )}
+          </Filtered>
+        </Waiting>
+      </PaneScroll>
+    </Stage>
   );
 }

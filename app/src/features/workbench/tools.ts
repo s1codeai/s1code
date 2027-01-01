@@ -1,7 +1,7 @@
 import {
   detailsRowVisible, setSectionOpen, toolPanel, toolsBeside, toolsCovering, toolsExpanded, toolsPreference, type SummaryKind, type ToolPanel,
 } from "../../shared/layout";
-import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchCoversChat, workbenchOpen } from "../../shared/panes";
+import { openIssue, openPullRequest, openWorkbench, showsOwnPage, toggleWorkbench, workbenchCoversChat, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { chatColumn } from "../../ui/appearance";
@@ -10,7 +10,7 @@ import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
 import { TOOLS_WIDTH } from "./ToolsPanel";
 
-export const toolsOffered = () => !workbenchCoversChat() && !currentThread()?.workstream;
+export const toolsOffered = () => !workbenchCoversChat() && !showsOwnPage();
 export const detailsOpen = () => toolsOffered() && toolsPreference() && (toolsBeside() || !workbenchOpen());
 
 const RAIL_RESERVE = 36;

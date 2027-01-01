@@ -4,7 +4,7 @@ import { openThread } from "../../store/selection";
 import { isDone, isOnline } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
-import { EndItems, LinkedItem, NewOnBranchItem, RenameItem } from "../sidebar/threadItems";
+import { EndItems, NewOnBranchItem, RenameItem } from "../sidebar/threadItems";
 import { talkAboutChat } from "./talk";
 
 export function ChatMenu(props: { project: ThreadView; thread: ThreadView; onModel?: () => void }) {
@@ -19,7 +19,6 @@ export function ChatMenu(props: { project: ThreadView; thread: ThreadView; onMod
       <MenuSeparator />
       <RenameItem thread={props.thread} renameIn="panel" />
       <NewOnBranchItem thread={props.thread} />
-      <LinkedItem thread={props.thread} />
       <MenuSeparator />
       <EndItems thread={props.thread} />
     </>

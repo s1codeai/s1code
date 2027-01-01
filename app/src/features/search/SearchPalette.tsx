@@ -3,10 +3,10 @@ import { updateAction } from "../updates/actions";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { detailsOpen, toggleDetails, toggleThreadWorkbench, toolsOffered } from "../workbench/tools";
+import { detailsOpen, toggleDetails, toolsOffered } from "../workbench/tools";
 import { openWorktreeSettings } from "../environments/target";
 import { openSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
-import { openWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
+import { hasWorkbench, openWorkbench, toggleWorkbenchMaximized } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
 import { LOCAL, agentsIn, environmentOf, environments, gitWorktreeOf, hasPermission, isLive, isScratch, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
@@ -42,6 +42,7 @@ import { agentName, environmentName, machineName, threadTitle, workspaceName } f
 import { machineKeywords } from "../../shared/machineSearch";
 import { checkoutTargets } from "../newthread/ProjectMachines";
 import { revealThread } from "../shell/navigation";
+import { chatSide, toggleSide } from "../shell/side";
 import { canMove, showMove, offersMove } from "../thread/move";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
@@ -257,14 +258,14 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
-    { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: workbenchOpen() ? "workbench-on" : "workbench", run: toggleThreadWorkbench },
+    { id: "action:workbench", label: chatSide().open ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: chatSide().open ? "workbench-on" : "workbench", run: toggleSide },
     ...(toolsOffered() ? [{ id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details" as const, run: toggleDetails }] : []),
-    { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
+    ...(active && !hasWorkbench(active) ? [] : [{ id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize" as const, run: toggleWorkbenchMaximized }]),
     ...(active && compactSupported(active) ? [compact] : []),
-    ...(nativeBrowser && active ? [{ id: "action:browser", label: t("browser.recent"), group, icon: "web" as const, disabled: launcherBlocked("browser") !== null,
+    ...(nativeBrowser && active && hasWorkbench(active) ? [{ id: "action:browser", label: t("browser.recent"), group, icon: "web" as const, disabled: launcherBlocked("browser") !== null,
       run: () => void openRecentBrowser(active) }] : []),
     ...(activeWorkbenchPane()?.kind === "browser" ? [{ id: "action:annotate", label: t("browser.annotate"), group, icon: "rename" as const, run: annotateCurrent }] : []),
-    ...launcherEntries().map((entry): PaletteCommand => ({
+    ...(active && !hasWorkbench(active) ? [] : launcherEntries()).map((entry): PaletteCommand => ({
       id: `action:launch-${entry.kind}`,
       label: entry.kind === "browser" ? t("browser.newTab") : entry.label(),
       group,
@@ -321,7 +322,7 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
     { id: "action:clone-project", label: t("clone.title"), keywords: ["git clone", "GitHub", t("new.addProject"), t("clone.url")],
       group, disabled: !isLive(), icon: "branch", run: () => openAddProject("clone") },
   ];
-  if (active?.gitStatus || summaryOf(active)?.repo) {
+  if (active && hasWorkbench(active) && (active.gitStatus || summaryOf(active)?.repo)) {
     actions.push({ id: "action:git-changes", label: t("search.gitChanges"), keywords: ["git diff", "commit", "提交"],
       group, icon: "diff", run: () => openWorkbench("changes") });
   }

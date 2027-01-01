@@ -1,4 +1,4 @@
-import type { MemoryShown } from "../../shared/projectPanel";
+import type { MemoryShown } from "./viewer";
 import type { MemoryEntryView } from "../../store/types";
 
 const kept: Record<MemoryShown, (entry: MemoryEntryView) => boolean> = {

@@ -5,15 +5,14 @@ import { keptScroll } from "../../lib/scroll";
 import { failureText } from "../../shared/failures";
 import { agentKind } from "../../shared/models";
 import { threadTitle } from "../../shared/names";
-import { workbenchIsMaximized } from "../../shared/panes";
-import { leaveProjectPage, projectChat, projectPage, projectTab, projectTops, showProjectChat } from "../../shared/projectPanel";
-import { threadKey, threadOf } from "../../store/session";
+import { projectTops } from "../../shared/projectPanel";
+import { threadOf } from "../../store/session";
 import type { ActionResult, FailureCode, ThreadRef, ThreadView } from "../../store/types";
 import { AgentLogo, GitHubLogo } from "../../ui/AgentLogo";
 import { corner } from "../../ui/control";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
-import { FloatingIconButton, IconButton, MicroButton } from "../../ui/IconButton";
+import { IconButton, MicroButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
 import { Turned } from "../../ui/motion";
@@ -26,6 +25,7 @@ import { classes, fieldFocus, sayFrame, searchFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { SkeletonRows } from "../../ui/Skeleton";
 import { EdgeFade } from "../thread/EdgeFade";
+import { showProjectChat } from "./viewer";
 
 export function Face(props: { project: ThreadView; threadId: string }) {
   const chat = () => props.threadId === props.project.threadId ? undefined : threadOf(props.threadId, props.project.envId);
@@ -56,43 +56,12 @@ export function OutsideFace(props: { label: string; testID: string; onPress: () 
 
 export const PaneInset = context<Accessor<number>>(() => 0);
 
-export const chatsBeside = () => workbenchIsMaximized() && !isNarrow();
-
-function backFrom(project: ThreadRef): { label: string; testID: string; go: () => void } | undefined {
-  if (projectPage(project)) return { label: t("chrome.back"), testID: "project-page-back", go: () => leaveProjectPage(project) };
-  if (projectTab(project) !== "chats" || !projectChat(threadKey(project)) || chatsBeside()) return undefined;
-  return { label: t("workstream.allChats"), testID: "project-chat-back", go: () => showProjectChat(project, null) };
-}
-
-export function BackButton(props: { project: ThreadRef; floating?: boolean }) {
-  const Shown = props.floating ? FloatingIconButton : IconButton;
-  return (
-    <If when={backFrom(props.project)}>
-      {(back) => <Shown icon="chevron-left" label={back().label} tip testID={back().testID} onPress={() => back().go()} />}
-    </If>
-  );
-}
-
 export function PaneBar(props: { children: JSX.Element; actions?: JSX.Element; testID?: string }) {
   return (
     <View testID={props.testID} class="shrink-0 flex-row items-center border-b border-line-1 pl-1.5 pr-2" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>
       <View class="h-full min-w-0 flex-1 flex-row items-center">{props.children}</View>
       <If when={props.actions}><ControlRow height={28}>{props.actions}</ControlRow></If>
     </View>
-  );
-}
-
-export function PageBar(props: { project: ThreadRef; title: string; editor?: JSX.Element; actions?: JSX.Element }) {
-  const inset = PaneInset();
-  return (
-    <PaneBar actions={props.actions}>
-      <View class="min-w-0 flex-1" classList={{ "pl-2.5": inset() > 0 }}>
-        <ControlRow height={28} fit="grow">
-          <If when={inset() === 0}><BackButton project={props.project} /></If>
-          <If when={props.editor} else={<Txt weight="semibold" lines={1} shrink testID="project-page-title">{props.title}</Txt>}>{(editor) => editor()}</If>
-        </ControlRow>
-      </View>
-    </PaneBar>
   );
 }
 

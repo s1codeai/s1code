@@ -33,13 +33,14 @@ import { livePages, trackBrowser } from "../workbench/browser/state";
 import { BrowserPages } from "../workbench/browser/BrowserPanel";
 import { ToolsVeil } from "../workbench/DetailsCard";
 import { Workbench } from "../workbench/Workbench";
-import { trackWorkstreamPanel } from "../workstream/actions";
 import { displayOf } from "../workstream/chat/display";
 import { NewWorkstreamHost } from "../workstream/NewWorkstream";
+import { shownProject, trackProjectPage } from "../workstream/page";
+import { ProjectSide } from "../workstream/ProjectPane";
 import { ProjectViewerHost } from "../workstream/ProjectViewer";
 import { WorkstreamDialogHost } from "../workstream/WorkstreamDialogs";
 import { WorkstreamPill } from "../workstream/WorkstreamPill";
-import { currentThread, currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
 import { panelSlide } from "./panelSlide";
 import { ConfirmHost } from "../../shared/confirm";
@@ -60,24 +61,22 @@ import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { AddProjectHost } from "../newthread/AddProject";
 import { MainTitleBar } from "./Chrome";
+import { chatSide, toggleSide } from "./side";
 import { goBack, goForward, toggleSidebar, trackPlace, trackRemovedMachines } from "./navigation";
 import {
   activeSideChat,
   activeWorkbenchPane,
   reopenClosedPane,
   restoreWorkbenchForThread,
-  workbenchCoversChat,
-  workbenchOverlay,
   workbenchOwner,
   toggleWorkbenchMaximized,
   toggleWorkbenchPane,
-  workbenchIsMaximized,
   workbenchOpen,
 } from "../../shared/panes";
 import { besideWorkbench, setWorkbenchWidth, splitWidth, toolPanel, toolsCovering, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue, type WorkbenchRoom } from "../../shared/layout";
 import { drawerOpen, openSettings, setDrawerOpen, settingsOpen, settingsPage } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
-import { toggleDetails, toggleThreadWorkbench, toolsClearance } from "../workbench/tools";
+import { toggleDetails, toolsClearance } from "../workbench/tools";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
@@ -101,7 +100,7 @@ function Main() {
   const width = signal(0);
   const room = signal(0);
   const clearance = () => toolsClearance(width());
-  const project = () => currentThread()?.workstream ? currentThread() : undefined;
+  const project = shownProject;
   return (
     <View
       testID={hasThread() ? "main" : "new-thread"}
@@ -109,7 +108,7 @@ function Main() {
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
       <NoticeHost />
-      <ThreadResults hidden={workbenchCoversChat()}>
+      <ThreadResults hidden={chatSide().covers}>
         <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
           <View class="shrink-0" classList={{ "absolute inset-x-0 top-0 z-20": !!project() }}>
             <MainTitleBar besideWorkbench>
@@ -174,6 +173,7 @@ export function Shell() {
   trackGit();
   trackAutoPull();
   trackContext();
+  trackProjectPage();
   watch(workbenchOwner, restoreWorkbenchForThread);
   watch(workbenchOpen, () => toolsCovering.set(false));
   trackBrowser();
@@ -185,7 +185,6 @@ export function Shell() {
     if (ready) void refreshAccount();
   });
   trackProactivePanels();
-  trackWorkstreamPanel();
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();
@@ -209,7 +208,7 @@ export function Shell() {
   });
   const inThread = computed(() => currentThreadId() !== null && !covered() && !forgePage());
   watch(inThread, active => active ? keymap.bind({
-    [shortcuts.workbench]: toggleThreadWorkbench,
+    [shortcuts.workbench]: toggleSide,
     [shortcuts.details]: toggleDetails,
     [shortcuts.maximize]: toggleWorkbenchMaximized,
     [shortcuts.changes]: () => toggleWorkbenchPane("changes"),
@@ -330,25 +329,21 @@ function WorkspaceContent(props: { covered: boolean }) {
 }
 
 function Content(props: { covered: boolean }) {
-  const overlay = computed(workbenchOverlay);
+  const side = computed(chatSide);
   const pages = livePages();
-  const maximized = () => !overlay() && workbenchIsMaximized();
   const opening = computed<Opening | null>((last: Opening | null | undefined) => {
-    const owner = workbenchOwner();
-    if (!owner || !workbenchOpen()) return null;
-    if (owner === last?.owner) return last;
-    const kind = activeWorkbenchPane()?.kind;
-    return { owner, browser: kind === "browser" || kind === "render" };
+    const { owner, open, room } = side();
+    if (!owner || !open) return null;
+    return owner === last?.owner ? last : { owner, browser: room === "browser" };
   });
   const room = computed((): WorkbenchRoom => {
-    const kind = activeWorkbenchPane()?.kind;
-    if (currentThread()?.workstream && (kind === "workstream" || kind === "chat")) return "project";
+    if (side().room === "project") return "project";
     return opening()?.browser ? "browser" : "tools";
   });
   const slide = panelSlide({
-    open: workbenchOpen,
-    owner: workbenchOwner,
-    slides: () => !overlay() && !maximized() && !!currentThread()?.workstream,
+    open: () => side().open,
+    owner: () => side().owner,
+    slides: () => !side().overlay && side().room === "project",
     width: () => workbenchWidthValue(room()),
   });
   return (
@@ -359,23 +354,25 @@ function Content(props: { covered: boolean }) {
         minSize={workbenchMinWidth}
         maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, besideWorkbench()))}
         label={t("workbench.resize")}
-        firstVisible={!maximized()}
-        secondVisible={workbenchOpen()}
-        overlaySecond={overlay()}
-        maximizeSecond={maximized()}
+        firstVisible={!side().maximized}
+        secondVisible={side().open}
+        overlaySecond={side().overlay}
+        maximizeSecond={side().maximized}
         sliding={slide.sliding()}
         first={<If when={!props.covered}><View class="h-full w-full flex-row" style={slide.page()}><Main /></View></If>}
         onResize={(width) => setWorkbenchWidth(width, room())}
         second={
-          <If when={workbenchOpen() || pages().length > 0}>
-            <View class="relative h-full w-full flex-col" style={slide.panel()} classList={{ "border-l border-line-1": overlay() === "edge", "-ml-px border-l border-line-1 bg-background": slide.sliding() }} testID="workbench-pane">
-              <If when={workbenchOpen() && !props.covered}><Workbench /></If>
+          <If when={side().open || pages().length > 0}>
+            <View class="relative h-full w-full flex-col" style={slide.panel()} classList={{ "border-l border-line-1": side().overlay === "edge", "-ml-px border-l border-line-1 bg-background": slide.sliding() }} testID="workbench-pane">
+              <If when={side().open && !props.covered}>
+                <If when={shownProject()} else={<Workbench />}>{(project) => <ProjectSide project={project()} />}</If>
+              </If>
               <BrowserPages pages={pages()} covered={props.covered} />
             </View>
           </If>
         }
       />
-      <If when={!props.covered && (maximized() || overlay() === "full")}><NoticeHost /></If>
+      <If when={!props.covered && (side().maximized || side().overlay === "full")}><NoticeHost /></If>
     </View>
   );
 }

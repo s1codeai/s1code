@@ -3696,6 +3696,10 @@ workbench.openInMain:
   en: "Open in main view"
   zh-CN: "在主视图打开"
 
+workbench.launcher.noPanel:
+  en: "Not available here"
+  zh-CN: "这里用不了"
+
 workbench.launcher.noThread:
   en: "Open a chat first"
   zh-CN: "先打开一个对话"
@@ -14908,10 +14912,6 @@ workstream.chatDeleteBody:
   en: "The chat and its posts are deleted. Pull requests and files it saved to the project stay."
   zh-CN: "这条对话和它发的动态会删掉。PR 和存进资料的文件都留着。"
 
-workstream.showChat:
-  en: "Show chat"
-  zh-CN: "显示聊天"
-
 workstream.tab.feed:
   en: "Activity"
   zh-CN: "动态"
@@ -14931,18 +14931,6 @@ workstream.emptyHint:
 workstream.newChat:
   en: "Start a chat in this project"
   zh-CN: "派一条新对话"
-
-workstream.allChats:
-  en: "All chats"
-  zh-CN: "所有对话"
-
-workstream.pickChat:
-  en: "Pick a chat"
-  zh-CN: "选一条对话"
-
-workstream.pickChatHint:
-  en: "It opens here, next to the list"
-  zh-CN: "会在列表右边打开"
 
 workstream.changeModel:
   en: "Change model"

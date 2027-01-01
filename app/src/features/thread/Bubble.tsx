@@ -5,12 +5,10 @@ import { bubbleFrame } from "../../ui/styles";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
 import { computed, createMotion, Scroll, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { previewLinkedThread } from "../environments/linkedView";
 import { contextThread } from "./links";
-import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
-import { agentOf, isOnline, threadOf } from "../../store/session";
+import { agentOf, isOnline } from "../../store/session";
 import { modelName } from "../../store/models";
 import { failureText } from "../../shared/failures";
 import { copyText, report, reportAsync } from "../../shared/feedback";
@@ -37,9 +35,9 @@ import type { AttachmentSubject } from "./openFile";
 import { itemMentions } from "../composer/MentionPanel";
 import { ResultChip } from "../composer/ResultChip";
 import { agentName } from "../../shared/names";
-import { openFileInWorkbench } from "../../shared/panes";
+import { openAssetPanel, openFileInWorkbench, showsOwnPage } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
-import { openLink } from "./open";
+import { openChat, openLink } from "./open";
 import { messageReferences } from "./AgentText";
 import { BrowserReference, webLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
@@ -157,15 +155,12 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
       label: segment.title,
       copyText: plainContextText(segment.text),
       hint: threadHint(target, segment.title),
-      onPress: () => {
-        if (host?.openChat(threadId ? threadOf(threadId, envId) : undefined, target)) return;
-        if (!previewLinkedThread(envId, target.envId, target.threadId)) openThread(target.threadId, target.envId);
-      },
+      onPress: () => openChat(envId, target),
     };
   }
   if (segment.kind === "file") {
     const path = segment.path;
-    const open = () => openFileInWorkbench(path);
+    const open = () => (showsOwnPage() ? openAssetPanel({ kind: "workspace", envId, threadId, path }) : openFileInWorkbench(path));
     return {
       kind: "mention", mention: "file", label: segment.label, copyText: segment.text, hint: fileHint(path), onPress: open,
       menu: (trigger) => <FileMenu subject={{ kind: "workspace", envId, threadId, path }} trigger={trigger} open={open} />,

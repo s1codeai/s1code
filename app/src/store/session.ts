@@ -176,6 +176,8 @@ export function threadOf(threadId: string, envId?: string): ThreadView | undefin
   return threadsByKey().get(threadKey({ envId, threadId }));
 }
 
+export const threadByKey = (key: string) => threadsByKey().get(key);
+
 export function movedCopy(thread: ThreadView): boolean {
   const move = thread.handoff;
   if (move?.phase !== "moved" || !move.threadId) return false;
