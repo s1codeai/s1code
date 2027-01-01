@@ -4,11 +4,12 @@ import { task } from "../../lib/reactive";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
+import { showProjectTab } from "../../shared/projectPanel";
 import { newThreadSelection, openThread } from "../../store/selection";
 import { allThreads, environmentOf, environments, hasPermission, isOnline, NO_WORKSPACE, workspacesIn } from "../../store/session";
 import { launchKey } from "../../store/threads";
 import type { ModelSelectionView, WorkstreamLookView } from "../../store/types";
-import { createWorkstream, supportsProjectOpening, supportsWorkstreams, type WorkstreamHome } from "../../store/workstreams";
+import { createWorkstream, supportsProjectOpening, supportsProjectTasks, supportsWorkstreams, type WorkstreamHome } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogField } from "../../ui/Dialog";
 import { Select, type SelectOption } from "../../ui/Select";
@@ -70,6 +71,7 @@ function NewWorkstream(props: { home: WorkstreamHome }) {
     if (!created?.ok || !created.id) return failure.set(failureText(created?.code, created?.detail));
     closeNewWorkstream();
     setDrawerOpen(false);
+    if (supportsProjectTasks(envId)) showProjectTab({ envId, threadId: created.id }, "chats");
     openThread(created.id, envId);
   });
   return (
