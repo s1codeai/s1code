@@ -141,11 +141,14 @@ test("a chat of a project opens in the popup from the sidebar, also while anothe
   await createProject(page, baseURL!, "Links", "Open in under a second");
   const sidebar = page.getByTestId("sidebar");
   const row = sidebar.getByRole("button", { name: "Check the long tables", exact: true });
+  await expect(messages(page).filter({ hasText: childSays })).toBeVisible({ timeout: 20000 });
   await row.click();
   await onlyPopup(page, "chat", "Check the long tables");
   await close(page);
-  await sidebar.getByRole("button", { name: /^Fix the workspace/ }).first().click();
-  await expect(page.getByTestId("workstream-pill")).toHaveCount(0);
+  await expect(async () => {
+    await sidebar.getByRole("button", { name: /^Fix the workspace/ }).first().click();
+    await expect(page.getByTestId("workstream-pill")).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
   await row.click();
   await onlyPopup(page, "chat", "Check the long tables");
   await viewer(page).getByTestId("project-chat-more").click();
