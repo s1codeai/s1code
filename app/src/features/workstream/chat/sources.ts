@@ -1,6 +1,6 @@
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-const plainTitle = (title: string) => title.replaceAll("[", "(").replaceAll("]", ")").replace(/[\n`]+/g, " ").trim();
+const plainTitle = (title: string) => title.replaceAll("[", "(").replaceAll("]", ")").replace(/[\s`]+/g, " ").trim();
 
 export const chatLink = (chat: { envId: string; threadId: string }, title: string) =>
   `[${plainTitle(title)}](s1-thread://v2/${encodeURIComponent(chat.envId)}/${encodeURIComponent(chat.threadId)})`;

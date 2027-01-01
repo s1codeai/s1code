@@ -18,7 +18,7 @@ import { createResultReference } from "../../composer/ResultChip";
 import { BubbleActions, createOwnMessage, createQueued, OwnAttachments, OwnWords, type OwnMessageProps } from "../../thread/Bubble";
 import { DeliveryLine } from "../../thread/DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
-import { Beside, touch } from "./Beside";
+import { Beside, besideRoom, touch } from "./Beside";
 import { replyTo } from "./Said";
 import { dateAndTime } from "./TimeMark";
 
@@ -45,12 +45,13 @@ function splitQuotes(parts: MessagePart[], records: SelectionContextView[] = [],
   return { quotes, words: first?.kind === "text" ? [{ ...first, text: first.text.trimStart() }, ...rest] : words };
 }
 
-function Words(props: { parts: MessagePart[]; records?: SelectionContextView[]; threadId: string | null; testID: string; textID?: string }) {
+function Words(props: { parts: MessagePart[]; records?: SelectionContextView[]; threadId: string | null; testID: string; textID?: string; children?: JSX.Element }) {
   const split = computed(() => splitQuotes(props.parts, props.records, props.threadId));
   return (
     <View testID={props.testID} class={projectBubble.user}>
       <Each of={split().quotes} key={(record) => record.contextId}>{(record) => <Quote record={record()} />}</Each>
       <MentionTags.Provider value><OwnWords parts={split().words} testID={props.textID} /></MentionTags.Provider>
+      {props.children}
     </View>
   );
 }
@@ -65,23 +66,25 @@ export function Asked(props: OwnMessageProps) {
   const words = () => messageCopyText(parts());
   const id = (name: string) => scopedTestId(scope, `${name}-${props.itemId}`);
   const reply = replyTo(() => props.itemId, words);
+  const beside = () => (
+    <If when={!pending()}>
+      <Beside side="start" itemId={props.itemId} testID={id("bubble-actions")}>
+        <CopyIconButton label={t("thread.copy")} tip={{ placement: "top" }} text={words} testID={id("bubble-copy")} />
+        <If when={reply()}>{(run) => <IconButton icon="reply" label={t("workstream.lead.reply")} tip={{ placement: "top" }} testID={id("bubble-reply")} onPress={() => run()()} />}</If>
+      </Beside>
+    </If>
+  );
   const box = () => (
-    <View class="min-w-0 items-end gap-1.5" focusable={false} onPress={touch(() => props.itemId)}>
+    <View class="min-w-0 items-end gap-1.5" focusable={false} onPress={touch(props.itemId)}>
       <OwnAttachments itemId={props.itemId} value={value()} media={media()} />
-      <If when={text().length > 0}>
-        <Words parts={parts()} records={value()?.selectionContext} threadId={scope.threadId()} testID={id("bubble")} textID={id("bubble-text")} />
+      <If when={text().length > 0} else={beside()}>
+        <Words parts={parts()} records={value()?.selectionContext} threadId={scope.threadId()} testID={id("bubble")} textID={id("bubble-text")}>{beside()}</Words>
       </If>
     </View>
   );
   return (
     <View class="w-full items-end" style={style}>
-      <View class="group w-full flex-row justify-end">
-        <If when={!pending()}>
-          <Beside side="start" itemId={props.itemId} testID={id("bubble-actions")}>
-            <CopyIconButton label={t("thread.copy")} tip={{ placement: "top" }} text={words} testID={id("bubble-copy")} />
-            <If when={reply()}>{(run) => <IconButton icon="reply" label={t("workstream.lead.reply")} tip={{ placement: "top" }} testID={id("bubble-reply")} onPress={() => run()()} />}</If>
-          </Beside>
-        </If>
+      <View class="group w-full flex-row justify-end" style={{ paddingLeft: besideRoom }}>
         <Right>
           <SelectionArea class="items-end">
             {(selected) => (

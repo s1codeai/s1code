@@ -39,9 +39,10 @@ export const askRoom = "w-full max-w-[560px] p-px";
 export const projectFrame = `${corner.bubble} border border-line-2 bg-raised`;
 export const messageRoom = "min-w-0 max-w-[560px] shrink";
 export const projectBubble = {
-  agent: `max-w-full px-[13px] py-[7px] ${projectFrame}`,
-  user: `max-w-full ${corner.bubble} bg-surface-3 px-3.5 py-2`,
+  agent: `relative max-w-full px-[13px] py-[7px] ${projectFrame}`,
+  user: `relative max-w-full ${corner.bubble} bg-surface-3 px-3.5 py-2`,
 };
+export const besideBox = { start: "justify-end pr-1.5", end: "pl-[7px]" };
 export const askInset = { head: "px-[13px] pt-[11px]", list: "px-[7px] pb-[7px] pt-1", body: "px-[13px] py-1", foot: "flex-row items-center gap-1.5 p-[7px]", note: "px-[13px] pb-[11px]" };
 export const replyInset = { line: "pl-[7px] pr-1", stacked: "pl-3.5 pr-[11px]" };
 export const dockInset = { head: "w-full flex-row items-center px-[5px] pt-[5px]", list: "px-[5px] pb-2.5", text: "pl-[30px] pr-1.5" };
@@ -77,7 +78,7 @@ export const titlePill = `h-9.5 max-w-full min-w-0 flex-row items-center gap-2 p
 const pillMove = "duration-180 ease-out motion-reduce:transition-none";
 export const projectPill = {
   row: `h-9.5 max-w-full min-w-0 flex-row items-center gap-2 pl-[7px] pr-4 ${corner.round}`,
-  ground: `pointer-events-none absolute inset-y-0 left-0 right-0 shadow-md transition-[right] ${pillMove} ${floating} ${corner.round} group-hover:-right-3.5`,
+  ground: `pointer-events-none absolute inset-y-0 left-0 right-0 shadow-md transition-all ${pillMove} ${floating} ${corner.round} group-hover:-right-3.5`,
   arrow: `pointer-events-none absolute inset-y-0 -right-0.5 justify-center opacity-0 transition-opacity ${pillMove} group-hover:opacity-100`,
 };
 export const reelFrame = `h-8.5 ${corner.box}`;

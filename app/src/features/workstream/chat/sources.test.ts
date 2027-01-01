@@ -18,5 +18,5 @@ test("a table, code or picture at the end keeps its shape", () => {
 
 test("any title becomes one reference", () => {
   const tagged = createLinkTagger()(withSources("Done.", [chatLink({ envId: "local", threadId: "thr_A" }, "Fix [list] `rows`\n<fast>")]), undefined, false);
-  expect(tagged).toBe('Done. <s1link kind="thread" href="s1-thread%3A%2F%2Fv2%2Flocal%2Fthr_A">Fix (list)  rows  &lt;fast&gt;</s1link>');
+  expect(tagged).toBe('Done. <s1link kind="thread" href="s1-thread%3A%2F%2Fv2%2Flocal%2Fthr_A">Fix (list) rows &lt;fast&gt;</s1link>');
 });

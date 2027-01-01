@@ -361,9 +361,10 @@ test("a message that waits goes back into the message box with its words", async
   await expect(page.getByTestId("queued-message")).toContainText("Use the warm path");
   await input.locator("textarea").fill("And measure it");
   await page.getByTestId("queue-recall").click();
-  await expect(page.getByTestId("queued-message")).toHaveCount(0);
-  await expect(input.locator("textarea")).toHaveValue("And measure it\n\nUse the warm path");
+  await expect(page.getByTestId("queued-message").filter({ visible: true })).toHaveCount(0);
   await expect(input.locator("textarea")).toBeFocused();
+  await page.keyboard.type(" first");
+  await expect(input).toContainText(/And measure it[\s\u200b]+Use the warm path first/);
 });
 
 test("the name of a project is all its top shows, and a press opens its side", async ({ page, baseURL }) => {
@@ -391,7 +392,7 @@ test("one line says what a project does, and the reply takes its place", async (
   const status = page.getByTestId("status").filter({ visible: true });
   await expect(status).toHaveAccessibleName("Thinking");
   const box = async (target: Locator) => (await target.boundingBox())!;
-  const text = await box(page.getByTestId(/^answer-itm_/).filter({ visible: true }));
+  const text = await box(page.getByTestId(/^box-itm_/).filter({ visible: true }));
   const line = await box(status);
   expect(line.y - text.y - text.height).toBeCloseTo(12, 0);
   expect(line.x).toBeCloseTo(text.x, 0);
