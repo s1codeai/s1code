@@ -141,6 +141,7 @@ impl ToolName {
             | Self::WorkstreamMemory
             | Self::WorkstreamFiles => PROJECT,
             Self::WorkstreamBrief
+            | Self::WorkstreamGoal
             | Self::WorkstreamSchedule
             | Self::WorkstreamWatch
             | Self::WorkstreamModels
@@ -216,6 +217,7 @@ mod tests {
                 "send_to_user",
                 "html_render",
                 "project_brief",
+                "project_goal",
                 "project_schedule",
                 "project_watch",
                 "project_models",

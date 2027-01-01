@@ -16,6 +16,7 @@ const unread: WorkstreamBookView = {
 
 export const supportsWorkModels = (envId: string) => Client.supportsWorkModels(envId);
 export const supportsProjectTasks = (envId: string) => Client.supportsProjectTasks(envId);
+export const supportsProjectOpening = (envId: string) => Client.supportsProjectOpening(envId);
 export const supportsWorkstreams = (envId: string) => Client.supportsWorkstreams(envId);
 
 export function workstreamBook(thread: () => ThreadRef | undefined): Accessor<WorkstreamBookView> {

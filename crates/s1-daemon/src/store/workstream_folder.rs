@@ -14,6 +14,7 @@ s1_protocol::string_enum! {
         Tidied => "tidied",
         File => "file",
         FileGone => "file_gone",
+        Goal => "goal",
     }
 }
 
@@ -96,6 +97,40 @@ fn move_attached(
     Ok(())
 }
 
+pub(super) fn record(
+    tx: &rusqlite::Transaction<'_>,
+    id: &ThreadId,
+    change: &NewChange<'_>,
+    writer: Writer<'_>,
+    at: Timestamp,
+) -> StoreResult<u64> {
+    let revision = advance(tx, id)?;
+    tx.execute(
+        "INSERT INTO workstream_changes(workstream_id, revision, kind, path, text, before,
+            after, author, source_thread_id, created_at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            id.as_str(),
+            row::to_db(revision),
+            change.kind.as_str(),
+            change.path,
+            change.text,
+            change.before,
+            change.after,
+            writer.author.as_str(),
+            writer.thread.map(ThreadId::as_str),
+            at,
+        ],
+    )?;
+    tx.execute(
+        "DELETE FROM workstream_changes WHERE workstream_id = ?1 AND revision <= (
+            SELECT revision FROM workstream_changes WHERE workstream_id = ?1
+            ORDER BY revision DESC LIMIT 1 OFFSET ?2)",
+        params![id.as_str(), CHANGES_KEPT],
+    )?;
+    Ok(revision)
+}
+
 const CHANGE: &str = "SELECT kind, path, text, before, after FROM workstream_changes";
 
 impl Store {
@@ -112,30 +147,7 @@ impl Store {
     ) -> StoreResult<u64> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let revision = advance(&tx, id)?;
-        tx.execute(
-            "INSERT INTO workstream_changes(workstream_id, revision, kind, path, text, before,
-                after, author, source_thread_id, created_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                id.as_str(),
-                row::to_db(revision),
-                change.kind.as_str(),
-                change.path,
-                change.text,
-                change.before,
-                change.after,
-                writer.author.as_str(),
-                writer.thread.map(ThreadId::as_str),
-                at,
-            ],
-        )?;
-        tx.execute(
-            "DELETE FROM workstream_changes WHERE workstream_id = ?1 AND revision <= (
-                SELECT revision FROM workstream_changes WHERE workstream_id = ?1
-                ORDER BY revision DESC LIMIT 1 OFFSET ?2)",
-            params![id.as_str(), CHANGES_KEPT],
-        )?;
+        let revision = record(&tx, id, change, writer, at)?;
         tx.commit()?;
         Ok(revision)
     }

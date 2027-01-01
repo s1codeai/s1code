@@ -13,6 +13,7 @@ const refusals = {
   file_name: () => t("failure.workstream.fileName"),
   file_too_large: () => t("failure.workstream.fileTooLarge"),
   memory_text: () => t("failure.workstream.memoryText"),
+  goal_too_long: () => t("failure.workstream.goalTooLong"),
   memory_too_long: () => t("failure.workstream.memoryTooLong"),
   memory_topic: () => t("failure.workstream.fileName"),
   memory_full: () => t("failure.workstream.memoryFull"),

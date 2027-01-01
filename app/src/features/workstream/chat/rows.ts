@@ -1,6 +1,6 @@
 import type { ChatOutcomeView, ItemLayout, TurnView } from "../../../store/types";
 import {
-  addCompaction, addLandmark, asksToCompact, bubbleKey, compaction, createGrouping, isDelegation, isLive, isProviderFailure, landmark,
+  addCompaction, addLandmark, asksToCompact, bubbleKey, compaction, createGrouping, goalSaved, isDelegation, isLive, isProviderFailure, landmark,
   placeSetup, processRows, staysOpen, turnKey,
   type Gap, type Gapless, type PartRow, type RowInput, type RowSink,
 } from "../../thread/rows";
@@ -22,6 +22,7 @@ export type LeadRow = (
   | { kind: "sent"; key: string; gap: Gap; chats: SentChat[] }
   | { kind: "ask"; key: string; gap: Gap; itemId: string }
   | { kind: "files"; key: string; gap: Gap; itemIds: string[] }
+  | { kind: "goal"; key: string; gap: Gap; itemId: string }
 ) & { inset?: true };
 
 const MINUTE_MS = 60_000;
@@ -48,6 +49,7 @@ const sideOf: Record<LeadRow["kind"], Side> = {
   arrival: "between",
   rule: "between",
   compacting: "between",
+  goal: "between",
   said: "project",
   text: "project",
   step: "project",
@@ -132,7 +134,7 @@ function sentChat(item: ItemLayout): SentChat | undefined {
 
 const isAsk = (item: ItemLayout) => item.kind === "ask" || item.kind === "question" || item.kind === "secretRequest";
 
-const isCard = (item: ItemLayout) => staysOpen(item) || isProviderFailure(item);
+const isCard = (item: ItemLayout) => staysOpen(item) || isProviderFailure(item) || goalSaved(item);
 
 const speaks = (item: ItemLayout) => item.kind === "agentMsg" || item.kind === "sentMessage";
 
@@ -267,6 +269,7 @@ function addTurn(page: Page, turnId: string, items: ItemLayout[], turn: TurnView
       page.mark(item);
       if (isProviderFailure(item)) page.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
       else if (speaks(item)) page.add({ kind: "said", key: `said:${item.itemId}`, itemId: item.itemId, from, steps: item === carrier ? steps : undefined });
+      else if (goalSaved(item)) page.add({ kind: "goal", key: `goal:${item.itemId}`, itemId: item.itemId });
       else if (item.savedFile) page.add({ kind: "files", key: `files:${item.itemId}`, itemIds: [item.itemId] });
       else processRows(page, [item], isToggled, "grouped");
       if (item === carrier) addSteps();

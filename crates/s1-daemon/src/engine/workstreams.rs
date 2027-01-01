@@ -7,7 +7,9 @@ use s1_protocol::workstream::folder::{
     BriefWriteParams, FileAddParams, FileEdit, FileEditParams, MemoryEdit, MemoryEditParams,
     MemoryFileParams, MemoryText, WorkstreamContents, note, topic_name,
 };
-use s1_protocol::workstream::{WorkstreamChatParams, WorkstreamRefusal, WorkstreamUpdateParams};
+use s1_protocol::workstream::{
+    WorkstreamChange, WorkstreamChatParams, WorkstreamRefusal, WorkstreamUpdateParams, goal,
+};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::Engine;
@@ -18,7 +20,11 @@ impl Engine {
     pub(crate) fn update_workstream(
         &self,
         params: &WorkstreamUpdateParams,
+        writer: Writer<'_>,
     ) -> Result<ThreadSummary, RpcError> {
+        if let WorkstreamChange::Goal(text) = &params.change {
+            goal(text).map_err(refused)?;
+        }
         if !params.change.is_valid() {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "workstream"));
         }
@@ -31,7 +37,7 @@ impl Engine {
         }
         let thread = self
             .store()
-            .change_workstream(&params.thread_id, &params.change)?;
+            .change_workstream(&params.thread_id, &params.change, writer)?;
         self.hub().thread_upserted(&thread);
         self.notices().slots_changed(&thread.thread_id);
         self.workstream_alarm.notify_one();

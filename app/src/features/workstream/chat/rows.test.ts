@@ -275,3 +275,11 @@ test("a change in one turn leaves the rows of the others untouched", () => {
   expect(kinds(open).filter((kind) => kind === "step").length).toBe(1);
   expect(kinds(show(turns, items, [], project))).toEqual(kinds(rows));
 });
+
+test("a saved goal is a line of its own where it was said, while and after the turn runs", () => {
+  const a = chatOf("goal", 0);
+  const saved = a.item("generic", { tool: "project_goal_saved", target: "Start in one second" });
+  const items = [a.asks("The goal is one second"), a.item("generic", { tool: "mcp__s1code__project_goal" }), saved, a.says("Noted.")];
+  expect(kinds(show([a.turn], items))).toEqual(["time", "bubble", "goal", "said"]);
+  expect(kinds(show([{ ...a.turn, endedAt: null } as TurnView], items)).slice(0, 3)).toEqual(["time", "bubble", "goal"]);
+});

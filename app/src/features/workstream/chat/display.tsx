@@ -8,6 +8,7 @@ import { Ask } from "./AskCard";
 import { ChatFiles } from "./ChatFiles";
 import { Asked, Waiting } from "./Asked";
 import { DoingLine } from "./DoingLine";
+import { GoalSaved } from "./Goal";
 import { Ended, StepsOnDemand } from "./OpenSteps";
 import { createLeadProjector, type LeadRow } from "./rows";
 import { Said } from "./Said";
@@ -49,6 +50,8 @@ export const leadDisplay: Display<LeadRow> = {
         return <Ask itemId={as<"ask">().itemId} arrived={() => place.arrived(as<"ask">().key)} />;
       case "files":
         return <ChatFiles itemIds={as<"files">().itemIds} />;
+      case "goal":
+        return <GoalSaved itemId={as<"goal">().itemId} />;
       case "sent":
         return <SentChats chats={as<"sent">().chats} />;
       default:

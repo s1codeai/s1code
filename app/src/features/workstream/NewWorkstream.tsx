@@ -8,7 +8,7 @@ import { newThreadSelection, openThread } from "../../store/selection";
 import { allThreads, environmentOf, environments, hasPermission, isOnline, NO_WORKSPACE, workspacesIn } from "../../store/session";
 import { launchKey } from "../../store/threads";
 import type { ModelSelectionView, WorkstreamLookView } from "../../store/types";
-import { createWorkstream, supportsWorkstreams, type WorkstreamHome } from "../../store/workstreams";
+import { createWorkstream, supportsProjectOpening, supportsWorkstreams, type WorkstreamHome } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogField } from "../../ui/Dialog";
 import { Select, type SelectOption } from "../../ui/Select";
@@ -42,7 +42,6 @@ function NewWorkstream(props: { home: WorkstreamHome }) {
   const name = signal("");
   const goal = signal("");
   const model = signal<{ envId: string; selection: ModelSelectionView } | null>(null);
-  const fallback = signal<{ envId: string; selection: ModelSelectionView } | null>(null);
   const chosen = signal<WorkstreamLookView | null>(null);
   const picked = signal<string | null>(null);
   const failure = signal<string | null>(null);
@@ -57,10 +56,6 @@ function NewWorkstream(props: { home: WorkstreamHome }) {
     const picked = model();
     return picked?.envId === envId() ? picked.selection : newThreadSelection(home()[1] === NO_WORKSPACE ? undefined : home()[1], envId());
   };
-  const chosenFallback = () => {
-    const picked = fallback();
-    return picked?.envId === envId() ? picked.selection : undefined;
-  };
   const ready = () => name().trim().length > 0 && !!chosenModel() && options.some((option) => option.value === place());
   const create = task(async () => {
     const selection = chosenModel();
@@ -68,7 +63,7 @@ function NewWorkstream(props: { home: WorkstreamHome }) {
     failure.set(null);
     const [envId, projectId] = home();
     const title = name().trim();
-    const start = { look: look(), goal: goal().trim() || undefined, fallbackModel: chosenFallback() };
+    const start = { look: look(), goal: goal().trim() || undefined };
     const request = JSON.stringify([envId, projectId, title, selection, start]);
     if (attempt?.request !== request) attempt = { request, commandId: launchKey(envId) };
     const created = await createWorkstream({ envId, projectId }, attempt.commandId, title, selection, start).catch(() => null);
@@ -89,15 +84,11 @@ function NewWorkstream(props: { home: WorkstreamHome }) {
             disabled={create.busy()} onEdit={(next) => name.set(next)} />
         </View>
       </DialogField>
-      <DialogField label={t("workstream.goal")}>
-        <TextField multiline short testID="new-workstream-goal" label={t("workstream.goal")} placeholder={t("workstream.goalPlaceholder")} value={goal()} width="full" disabled={create.busy()} onEdit={(next) => goal.set(next)} />
+      <DialogField label={t("workstream.goal")} hint={supportsProjectOpening(envId()) ? undefined : t("workstream.goalSent")}>
+        <TextField testID="new-workstream-goal" label={t("workstream.goal")} placeholder={t("workstream.goalPlaceholder")} value={goal()} width="full" disabled={create.busy()} onEdit={(next) => goal.set(next)} />
       </DialogField>
       <DialogField label={t("workstream.modelField")}>
         <ModelField envId={envId()} model={chosenModel()} align="start" testID="new-workstream-model" onChoose={(selection) => { model.set({ envId: envId(), selection }); }} />
-      </DialogField>
-      <DialogField label={t("workstream.fallback")} hint={t("workstream.fallbackHint")}>
-        <ModelField envId={envId()} model={chosenFallback()} suggested={chosenModel()} unset={t("workstream.noFallback")} clearLabel={t("workstream.noFallback")} align="start" testID="new-workstream-fallback"
-          onChoose={(selection) => { fallback.set({ envId: envId(), selection }); }} onClear={() => fallback.set(null)} />
       </DialogField>
       <DialogField label={t("workstream.workspace")}>
         <Select fill testID="new-workstream-workspace" label={t("workstream.workspace")} value={place()} options={options} disabled={create.busy()} onChange={(next) => picked.set(next)} />

@@ -1722,6 +1722,10 @@ impl Client {
         actions::capabilities(&env_id).project_tasks
     }
 
+    pub fn supports_project_opening(env_id: String) -> bool {
+        actions::capabilities(&env_id).project_opening
+    }
+
     pub fn project_task_page(
         env_id: String,
         thread_id: String,

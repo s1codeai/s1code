@@ -539,7 +539,8 @@ const MIGRATIONS: &[(i64, Step)] = &[
         kind TEXT NOT NULL, text TEXT, thread_id TEXT, author TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE INDEX workstream_task_log_by_task ON workstream_task_log(task_id);")),
     (66, Step::Sql("ALTER TABLE workstream_tasks ADD COLUMN passed TEXT;
-        ALTER TABLE workstreams ADD COLUMN went_on INTEGER NOT NULL DEFAULT 0;")),
+        ALTER TABLE workstreams ADD COLUMN went_on INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE workstreams ADD COLUMN goal TEXT;")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {

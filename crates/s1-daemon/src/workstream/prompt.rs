@@ -142,6 +142,10 @@ const PLACES: &str = r#"- **Library** (`project_files`): finished pages, reports
 const LEAD_PLACES: &str = r#"- **Instructions** (`project_brief`): "always do it this way". Saving replaces the whole text: send what is there together with the new line.
 - **Every day** (`project_schedule`), **keep an eye on** (`project_watch`), **which model does which work** (`project_models`)."#;
 
+const GOAL: &str = r#"## Project goal
+
+What the user wants this Project to reach. They wrote it when they created the Project, or said it later. Every piece of work serves it. Only the user changes it: when they state a new goal, save it with `project_goal`."#;
+
 const MEMORY: &str = r#"## Project memory
 
 One fact per line. A linked file in `memory/` holds the details, open it when the work touches it. Lines marked `votes` come from the user's thumbs on posts."#;
@@ -322,6 +326,9 @@ pub(crate) fn context(
             text,
         })
         .collect();
+    if let Some(goal) = lead_goal(store, &root, &thread.thread_id)? {
+        instructions.extend(sections("s1code_project_goal", GOAL, &goal));
+    }
     let brief = read(folder.brief());
     if !brief.trim().is_empty() {
         instructions.extend(sections(
@@ -353,6 +360,16 @@ pub(crate) fn revision(store: &Store, thread: &ThreadId) -> StoreResult<Option<u
         .transpose()
 }
 
+fn lead_goal(store: &Store, root: &ThreadId, reader: &ThreadId) -> StoreResult<Option<String>> {
+    if root != reader {
+        return Ok(None);
+    }
+    Ok(store
+        .thread(root)?
+        .workstream
+        .and_then(|stream| stream.goal))
+}
+
 fn change_line(change: &ChangeRow) -> Option<String> {
     match change.kind {
         ChangeKind::Brief => Some("- The instructions changed. Read AGENTS.md again.".into()),
@@ -364,6 +381,7 @@ fn change_line(change: &ChangeRow) -> Option<String> {
         }
         ChangeKind::Forgotten if change.path == MEMORY_ARCHIVE => None,
         ChangeKind::Forgotten => Some(format!("- No longer true: {}", change.text)),
+        ChangeKind::Goal => None,
         ChangeKind::File => Some(format!("- New or changed file: files/{}", change.path)),
         ChangeKind::FileGone => Some(format!("- Removed file: files/{}", change.path)),
     }
@@ -382,7 +400,18 @@ pub(crate) fn changes(
     let mut lines: Vec<String> = Vec::new();
     let mut room = NOTE_BYTES;
     let mut left_out = 0;
-    for line in changes.iter().filter_map(change_line) {
+    let goal = if root == *thread && changes.iter().any(|change| change.kind == ChangeKind::Goal) {
+        Some(match lead_goal(store, &root, thread)? {
+            Some(goal) => format!("- The user's goal for this Project is now: {goal}"),
+            None => "- The Project has no goal any more.".into(),
+        })
+    } else {
+        None
+    };
+    for line in goal
+        .into_iter()
+        .chain(changes.iter().filter_map(change_line))
+    {
         if lines.contains(&line) {
             continue;
         }

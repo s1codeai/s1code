@@ -38,8 +38,9 @@ use tools::ToolName;
 pub const SERVER_NAME: &str = "s1code";
 pub const DIRECT_SERVER_NAME: &str = "s1code-direct";
 pub const DIRECT_TOOLS: [ToolName; 2] = [ToolName::ThreadWait, ToolName::DelegateTask];
-pub const UNASKED_TOOLS: [&str; 5] = [
+pub const UNASKED_TOOLS: [&str; 6] = [
     "project_ask",
+    "project_goal",
     "project_memory",
     "project_post",
     "project_schedule",

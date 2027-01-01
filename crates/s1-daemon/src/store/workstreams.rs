@@ -6,6 +6,7 @@ use s1_protocol::workstream::{Workstream, WorkstreamChange};
 
 use super::tasks::{COLUMNS, read_task};
 use super::threads::read_thread;
+use super::workstream_folder::{ChangeKind, NewChange, Writer, record};
 use super::*;
 use crate::mcp::tools::tasks::Role;
 
@@ -16,13 +17,13 @@ fn selection(model: Option<&ModelSelection>) -> StoreResult<Option<String>> {
 pub(super) fn write(conn: &Connection, id: &ThreadId, stream: &Workstream) -> StoreResult<()> {
     conn.execute(
         "INSERT INTO workstreams(thread_id, icon, color, child_model, fallback_model,
-            child_permission, child_limit, paused, auto_memory, work_models)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            child_permission, child_limit, paused, auto_memory, work_models, goal)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT(thread_id) DO UPDATE SET icon=excluded.icon, color=excluded.color,
             child_model=excluded.child_model, fallback_model=excluded.fallback_model,
             child_permission=excluded.child_permission, child_limit=excluded.child_limit,
             paused=excluded.paused, auto_memory=excluded.auto_memory,
-            work_models=excluded.work_models",
+            work_models=excluded.work_models, goal=excluded.goal",
         params![
             id.as_str(),
             stream.look.icon,
@@ -34,6 +35,7 @@ pub(super) fn write(conn: &Connection, id: &ThreadId, stream: &Workstream) -> St
             stream.paused,
             stream.auto_memory,
             serde_json::to_string(&stream.work_models)?,
+            stream.goal,
         ],
     )?;
     Ok(())
@@ -75,6 +77,7 @@ impl Store {
         &self,
         id: &ThreadId,
         change: &WorkstreamChange,
+        writer: Writer<'_>,
     ) -> StoreResult<ThreadSummary> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
@@ -83,9 +86,21 @@ impl Store {
             .workstream
             .as_mut()
             .ok_or(StoreError::NotFound("workstream"))?;
+        let goal = stream.goal.clone();
         stream.apply(change);
         write(&tx, id, stream)?;
-        stream.revision = advance(&tx, id)?;
+        stream.revision = if stream.goal == goal {
+            advance(&tx, id)?
+        } else {
+            let change = NewChange {
+                kind: ChangeKind::Goal,
+                path: "",
+                text: stream.goal.as_deref().unwrap_or_default(),
+                before: goal.as_deref(),
+                after: stream.goal.as_deref(),
+            };
+            record(&tx, id, &change, writer, s1_protocol::model::now_ms())?
+        };
         tx.commit()?;
         Ok(thread)
     }

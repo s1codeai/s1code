@@ -21,22 +21,38 @@ export const threadsOf = async (origin: string) => (await call<{ threads: Listed
 
 export const tab = (page: Page, name: "feed" | "files" | "chats") => page.getByTestId(`project-tab-${name}`).click();
 
-export async function createProject(page: Page, origin: string, name: string, goal = "", scenario = "project") {
+export async function openDialog(page: Page, name: string) {
   await page.goto("/");
   await page.getByTestId(/^workspace-prj_/).first().hover();
   await page.getByTestId(/^workspace-new-prj_/).first().click();
   await page.getByTestId("workspace-menu-new-project").click();
   await page.getByTestId("new-workstream-name").locator("input").fill(name);
+}
+
+export async function remember(page: Page, origin: string) {
+  const { threadId } = await activeThread(page, origin);
+  made.push(threadId);
+  return threadId;
+}
+
+export async function createProject(page: Page, origin: string, name: string, goal = "", scenario = "project") {
+  await openDialog(page, name);
   if (goal) {
-    await page.getByTestId("new-workstream-goal").locator("textarea").fill(goal);
+    await page.getByTestId("new-workstream-goal").locator("input").fill(goal);
     await page.getByTestId("new-workstream-model").click();
     await pickScenario(page, scenario, "new-workstream-model");
   }
   await page.getByTestId("new-workstream-create").click();
   await expect(page.getByTestId("workstream-pill")).toHaveAccessibleName(name);
   await expect(page.getByTestId("project-pane")).toBeVisible();
-  const { threadId } = await activeThread(page, origin);
-  made.push(threadId);
+  const threadId = await remember(page, origin);
+  await tab(page, "feed");
+  if (goal) {
+    await page.getByTestId("composer-input").locator("textarea").fill(goal);
+    await page.getByTestId("send").click();
+    await expect(page.getByTestId(/^bubble-text-/).filter({ hasText: goal, visible: true })).toBeVisible();
+    await expect(page.getByTestId("queued-message").filter({ visible: true })).toHaveCount(0);
+  }
   return threadId;
 }
 

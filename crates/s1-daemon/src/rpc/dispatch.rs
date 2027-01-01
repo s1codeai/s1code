@@ -302,7 +302,7 @@ routes! {
         ThreadCreate => |e, p| e.create_thread(p),
         ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         WorkstreamCreate => |e, p| e.create_workstream(p),
-        WorkstreamUpdate => |e, p| ready(e.update_workstream(&p)),
+        WorkstreamUpdate => |e, p| ready(e.update_workstream(&p, crate::store::Writer::USER)),
         WorkstreamChat => |e, p| e.open_workstream_chat(p),
         WorkstreamContentsGet => |e, p| ready(e.workstream_contents(&p.thread_id)),
         WorkstreamBriefWrite => |e, p| ready(e.write_workstream_brief(&p)),

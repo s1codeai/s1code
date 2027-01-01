@@ -7,7 +7,7 @@ import { environmentOf, isOnline, isScratch, projectOf, settingsIn, threadKey } 
 import { threadModel } from "../../store/models";
 import { renameThread, updatePermission, updateThreadModel } from "../../store/threads";
 import type { ActionResult, ModelSelectionView, PermissionMode, ThreadView, WorkRow } from "../../store/types";
-import { supportsWorkModels, updateWorkstream, workstreamBook, writeBrief } from "../../store/workstreams";
+import { supportsProjectOpening, supportsWorkModels, updateWorkstream, workstreamBook, writeBrief } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -51,6 +51,13 @@ export function GeneralPage(props: { project: ThreadView }) {
     chooseModel(scope);
     return reportAsync(updateThreadModel(props.project, choice));
   };
+  const refusedGoal = signal<string | null>(null);
+  const saveGoal = async (goal: string) => {
+    refusedGoal.set(null);
+    const result = await updateWorkstream(props.project, { goal });
+    if (!result.ok) refusedGoal.set(goal);
+    return result;
+  };
   const allow = (mode: PermissionMode) => {
     const before = stream()?.childPermission;
     const own = updatePermission(props.project.envId, props.project.threadId, mode);
@@ -72,6 +79,14 @@ export function GeneralPage(props: { project: ThreadView }) {
               if (title) void reportAsync(renameThread(props.project, title));
             }} />
         </SettingRow>
+        <If when={supportsProjectOpening(props.project.envId)}>
+          <SettingRow title={t("workstream.goal")} description={t("workstream.goalHint")} body={
+            <View class="flex-row">
+              <TextField testID="project-goal-field" label={t("workstream.goal")} placeholder={t("workstream.goalPlaceholder")} value={stream()?.goal ?? ""} unsaved={refusedGoal()} disabled={!online()} width="full"
+                onCommit={(text) => void reportAsync(saveGoal(text))} />
+            </View>
+          } />
+        </If>
         <SettingRow reserve title={t("workstream.model")}><ModelField envId={props.project.envId} model={own()} align="end" testID="project-model" onChoose={chooseOwn} /></SettingRow>
         <SettingRow reserve title={t("workstream.childModel")}>
           <ModelField envId={props.project.envId} model={stream()?.childModel ?? undefined} suggested={own()} unset={t("workstream.anyModel")} clearLabel={t("workstream.anyModel")} align="end" testID="project-child-model"

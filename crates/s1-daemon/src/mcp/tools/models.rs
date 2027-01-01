@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Context;
 use super::target::{Target, resolve_agent, resolve_model};
-use super::workstream::owned;
+use super::workstream::{owned, writer};
 use crate::mcp::args::Name;
 use crate::mcp::error::{ToolError, ToolResult};
 use crate::workstream::weight::Table;
@@ -59,10 +59,13 @@ pub fn models(cx: &Context<'_>, args: ModelsArgs) -> ToolResult<Models> {
             } else {
                 Some(row_model(cx, &agents, &project, args)?)
             };
-            cx.engine.update_workstream(&WorkstreamUpdateParams {
-                thread_id: project.thread_id,
-                change: WorkstreamChange::WorkModel(WorkModelChange { row, model }),
-            })?
+            cx.engine.update_workstream(
+                &WorkstreamUpdateParams {
+                    thread_id: project.thread_id,
+                    change: WorkstreamChange::WorkModel(WorkModelChange { row, model }),
+                },
+                writer(cx),
+            )?
         }
     };
     let table = Table {

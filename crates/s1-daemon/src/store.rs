@@ -278,7 +278,7 @@ const THREAD_SELECT: &str =
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
            AND (threads.status = 'waiting_approval' OR json_extract(payload_json, '$.by_message'))
          ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, cloud, handoff, remote_parent,
-    (SELECT json_object('icon', icon, 'color', color, 'child_model', json(child_model),
+    (SELECT json_object('icon', icon, 'color', color, 'goal', goal, 'child_model', json(child_model),
         'fallback_model', json(fallback_model), 'work_models', json(work_models),
         'child_permission', child_permission, 'child_limit', child_limit,
         'paused', json(CASE WHEN paused THEN 'true' ELSE 'false' END),

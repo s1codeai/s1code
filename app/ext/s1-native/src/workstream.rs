@@ -101,6 +101,7 @@ pub fn work_models(table: &weight::WorkModels) -> Vec<WorkModelView> {
 pub struct WorkstreamView {
     pub icon: Option<String>,
     pub color: Option<WorkstreamColor>,
+    pub goal: Option<String>,
     pub child_model: Option<ModelSelectionView>,
     pub fallback_model: Option<ModelSelectionView>,
     pub work_models: Vec<WorkModelView>,
@@ -117,6 +118,7 @@ impl From<Workstream> for WorkstreamView {
         Self {
             icon: stream.look.icon,
             color: stream.look.color.bridge(),
+            goal: stream.goal,
             child_model: stream.child_model.map(Into::into),
             fallback_model: stream.fallback_model.map(Into::into),
             work_models: work_models(&stream.work_models),
@@ -143,6 +145,7 @@ pub struct WorkstreamStart {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct WorkstreamPatch {
+    pub goal: Option<String>,
     pub look: Option<WorkstreamLookView>,
     pub child_model: Option<ModelSelectionView>,
     pub inherit_model: bool,
@@ -168,6 +171,7 @@ impl WorkstreamPatch {
             .or_else(|| self.no_fallback.then_some(None));
         [
             self.look.map(|look| Change::Look(look.into())),
+            self.goal.map(Change::Goal),
             model.map(Change::ChildModel),
             fallback.map(Change::FallbackModel),
             self.work_model

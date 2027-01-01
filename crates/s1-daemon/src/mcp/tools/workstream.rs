@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use s1_protocol::ids::{PostId, RoutineId, ThreadId, WatchId};
-use s1_protocol::item::ItemBody;
+use s1_protocol::item::{ActionCode, GOAL_TOOL, ItemBody};
 use s1_protocol::model::Actor;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
@@ -13,6 +13,7 @@ use s1_protocol::workstream::routine::{
 use s1_protocol::workstream::watch::{
     UpstreamWait, WatchBlock, WatchEdit, WatchEditParams, WatchKind, WorkstreamWatch,
 };
+use s1_protocol::workstream::{WorkstreamChange, WorkstreamUpdateParams};
 use serde::{Deserialize, Serialize};
 
 use super::Context;
@@ -41,14 +42,18 @@ pub(super) fn owned(cx: &Context<'_>) -> ToolResult<ThreadId> {
     }
 }
 
+pub(super) fn writer<'a>(cx: &'a Context<'_>) -> Writer<'a> {
+    Writer {
+        author: Actor::Agent,
+        thread: Some(&cx.scope.thread_id),
+    }
+}
+
 fn book<'a>(cx: &'a Context<'_>, project: &'a ThreadId) -> Book<'a> {
     Book {
         engine: cx.engine,
         project,
-        writer: Writer {
-            author: Actor::Agent,
-            thread: Some(&cx.scope.thread_id),
-        },
+        writer: writer(cx),
     }
 }
 
@@ -374,6 +379,44 @@ pub fn brief(cx: &Context<'_>, args: &BriefArgs) -> ToolResult<Saved> {
     book(cx, &project).write_brief(&args.text)?;
     Ok(Saved {
         message: "Saved. Every new chat reads it.",
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GoalArgs {
+    goal: String,
+}
+
+pub async fn goal(cx: &Context<'_>, args: GoalArgs) -> ToolResult<Saved> {
+    let project = cx.store().thread(&owned(cx)?)?;
+    let before = project.workstream.and_then(|stream| stream.goal);
+    let change = WorkstreamUpdateParams {
+        thread_id: project.thread_id,
+        change: WorkstreamChange::Goal(args.goal),
+    };
+    let saved = cx.engine.update_workstream(&change, writer(cx))?;
+    let goal = saved.workstream.and_then(|stream| stream.goal);
+    if goal == before {
+        return Ok(Saved {
+            message: "This already is the goal.",
+        });
+    }
+    let line = ItemBody::Generic {
+        action: ActionCode::Call,
+        tool: GOAL_TOOL.into(),
+        server: None,
+        target: goal,
+        input: None,
+        result: None,
+        viewed_image_path: None,
+    };
+    let shown = cx.engine.runtime(&cx.scope.thread_id).show(line).await;
+    Ok(Saved {
+        message: if shown.is_ok() {
+            "Saved. The user sees a line with it in this chat, do not repeat it."
+        } else {
+            "Saved. No line was shown, this chat has no running turn."
+        },
     })
 }
 

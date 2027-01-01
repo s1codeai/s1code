@@ -133,6 +133,7 @@ fn refusal_text(refusal: WorkstreamRefusal) -> &'static str {
         WorkstreamRefusal::FolderChanges => {
             "The Project's folder holds changes that are not committed."
         }
+        WorkstreamRefusal::GoalTooLong => "A goal is one line of at most 300 characters.",
         WorkstreamRefusal::MemoryText => {
             "Save one sentence of at most 400 characters. Put more in `detail` with a `topic`."
         }

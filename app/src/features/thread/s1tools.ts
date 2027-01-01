@@ -83,6 +83,7 @@ const objects = {
   projectMemory: () => t("s1tool.object.projectMemory"),
   projectFiles: () => t("s1tool.object.projectFiles"),
   projectBrief: () => t("s1tool.object.projectBrief"),
+  projectGoal: () => t("s1tool.object.projectGoal"),
   projectSchedule: () => t("s1tool.object.projectSchedule"),
   projectWatches: () => t("s1tool.object.projectWatches"),
   projectTasks: () => t("s1tool.object.projectTasks"),
@@ -187,6 +188,7 @@ const tools: Record<string, Presentation> = {
   project_ask: { verb: "post", object: "projectQuestion" },
   project_memory: { verb: "update", object: "projectMemory" },
   project_files: { verb: "update", object: "projectFiles" },
+  project_goal: { verb: "update", object: "projectGoal" },
   project_brief: { verb: "update", object: "projectBrief" },
   project_schedule: { verb: "update", object: "projectSchedule" },
   project_watch: { verb: "update", object: "projectWatches" },
@@ -239,7 +241,7 @@ const agentTools: Record<string, Presentation> = {
   generateimage: { verb: "create", object: "image" },
 };
 
-const standalone = new Set(["send_to_user", "request_secret", "s1_environment_link", "s1_thread_handoff", "html_render"]);
+const standalone = new Set(["send_to_user", "request_secret", "s1_environment_link", "s1_thread_handoff", "html_render", "project_goal"]);
 
 const SERVERS = new Set(["s1code", "s1code-direct", "s1code_direct", "s1"]);
 const PREFIXED = /^mcp_{1,2}(?:s1code(?:[-_]direct)?|s1)_{1,2}([a-z0-9_]+)$/;

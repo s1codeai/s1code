@@ -388,12 +388,10 @@ for (const width of [1200, 400]) {
       await id(/^workspace-prj_/).first().hover();
       await id(/^workspace-new-prj_/).first().click();
       await id("workspace-menu-new-project").click();
-      for (const [button, beside] of [["new-workstream-model"], ["new-workstream-fallback", "new-workstream-fallback-clear"]] as const) {
-        const panel = await changeEverything(page, button, { agent: `${button}-agent-picker-fixture`, beside });
-        const field = (await id("new-workstream-goal").boundingBox())!;
-        expect.soft(Math.abs(panel.x - field.x), `${button} opens away from its left edge`).toBeLessThanOrEqual(1);
-        expect.soft(panel.x + panel.width).toBeLessThanOrEqual(field.x + field.width);
-      }
+      const panel = await changeEverything(page, "new-workstream-model", { agent: "new-workstream-model-agent-picker-fixture" });
+      const field = (await id("new-workstream-goal").boundingBox())!;
+      expect.soft(Math.abs(panel.x - field.x), "opens away from its left edge").toBeLessThanOrEqual(1);
+      expect.soft(panel.x + panel.width).toBeLessThanOrEqual(field.x + field.width);
     });
   });
 

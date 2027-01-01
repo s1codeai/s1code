@@ -8,13 +8,11 @@ use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::model::{Actor, CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
 use s1_protocol::ops::{
-    MessageSendParams, ThreadCreateParams, ThreadProvisionParams, ThreadUpdateParams,
-    WorkspaceStrategy,
+    ThreadCreateParams, ThreadProvisionParams, ThreadUpdateParams, WorkspaceStrategy,
 };
 use s1_protocol::task::InteractionMode;
 use s1_protocol::workbench::ThreadForkParams;
-use s1_protocol::workstream::folder::BriefWriteParams;
-use s1_protocol::workstream::{Workstream, WorkstreamCreateParams};
+use s1_protocol::workstream::{Workstream, WorkstreamCreateParams, goal};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::Engine;
@@ -22,6 +20,7 @@ use crate::runtime::Command;
 use crate::store::NewThread;
 use crate::sync::LockExt;
 use crate::workstream::asks;
+use crate::workstream::folder::refused;
 use crate::worktree::ThreadStart;
 
 pub(crate) struct Caller {
@@ -549,8 +548,10 @@ impl Engine {
         if !params.look.is_valid() || !matches!(plan.strategy, WorkspaceStrategy::Root { .. }) {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "workstream"));
         }
+        let goal = goal(params.goal.as_deref().unwrap_or_default()).map_err(refused)?;
         let mut workstream = Workstream::new(params.look, plan.new.permission_mode);
         workstream.fallback_model = params.fallback_model;
+        workstream.goal = goal;
         let start = ThreadStart {
             launch: Some(receipt),
             workstream: Some(&workstream),
@@ -561,28 +562,6 @@ impl Engine {
             .prepare()
             .map_err(RpcError::internal)?;
         crate::workstream::outside::seed(self, project)?;
-        if let Some(goal) = params
-            .goal
-            .as_deref()
-            .map(str::trim)
-            .filter(|g| !g.is_empty())
-        {
-            self.write_workstream_brief(&BriefWriteParams {
-                thread_id: project.clone(),
-                text: format!("{goal}\n"),
-            })?;
-            self.accept_message(MessageSendParams {
-                follow_up: None,
-                thread_id: project.clone(),
-                client_msg_id: ClientMsgId::initial(project),
-                text: goal.to_owned(),
-                title_seed: None,
-                fresh_context: false,
-                context: None,
-                attachments: Vec::new(),
-            })
-            .await?;
-        }
         Ok(self.store().thread(project)?)
     }
 
