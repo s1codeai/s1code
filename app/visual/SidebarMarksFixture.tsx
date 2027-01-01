@@ -53,7 +53,7 @@ const samples: Array<[id: string, title: string, extra: Partial<ThreadView>]> = 
     pullRequests: pullRequests([{ number: 24, state: "closed" }, { number: 25, state: "merged" }]),
   }],
   ["asking", "Needs an answer", { waitingOnUser: true }],
-  ["working", "Agent at work", { status: "running", busy: true }],
+  ["working", "Agent at work", { status: "running", busy: true, runStartedAt: Date.now() - 750_000 }],
   ["subagent", "Subagent at work", { backgroundWaiting: true, backgroundRunning: true }],
   ["failed", "Failed run", { status: "failed" }],
   ["waiting", "Waiting for checks", { backgroundWaiting: true }],
