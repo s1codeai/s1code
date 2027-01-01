@@ -35,20 +35,30 @@ export type DialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-const sizes: Record<DialogSize, { box: string; bare?: boolean }> = {
+const sizes: Record<DialogSize, { box: string; bare?: boolean; whole?: boolean }> = {
   small: { box: "w-[380px] max-h-[70%] max-w-[92%]" },
   default: { box: "w-[480px] max-h-[70%] max-w-[92%]" },
   wide: { box: "w-[560px] max-h-[70%] max-w-[92%]" },
   canvas: { box: "w-[1080px] max-h-[70%] max-w-[92%]" },
   pages: { box: "h-[560px] w-[740px] max-h-[86%] max-w-[92%]", bare: true },
-  stage: { box: "h-[92%] w-[1280px] max-w-[94%]", bare: true },
+  stage: { box: "h-[92%] w-[1280px] max-w-[94%]", bare: true, whole: true },
 };
 
 const sizeOf = (props: Pick<DialogProps, "size">) => sizes[props.size ?? "default"];
 
+const insets = {
+  paddingLeft: "env(safe-area-inset-left)",
+  paddingRight: "env(safe-area-inset-right)",
+  paddingBottom: "env(safe-area-inset-bottom)",
+} as const;
+
+const asSheet = (props: Pick<DialogProps, "size">) => isNarrow() && !sizeOf(props).whole;
+const frameOf = (props: Pick<DialogProps, "size">) =>
+  isNarrow() ? "h-full w-full bg-background" : `m-auto ${sizeOf(props).box} ${sizeOf(props).whole ? corner.bubble : corner.dock} ${floating} shadow-xl`;
+
 function Content(props: DialogProps) {
   return <If when={sizeOf(props).bare} else={<Letter {...props} />}><FreshRow>
-    <View class="h-full min-h-0 w-full flex-row" style={isNarrow() ? { height: Math.round(windowSize().height * 0.74) } : undefined} {...ownInput}>{props.children}</View>
+    <View class="h-full min-h-0 w-full flex-row" style={asSheet(props) ? { height: Math.round(windowSize().height * 0.74) } : undefined} {...ownInput}>{props.children}</View>
   </FreshRow></If>;
 }
 
@@ -147,7 +157,7 @@ export function Dialog(props: DialogProps) {
   return (
     <HoldOpen.Provider value={hold}>
     <If
-      when={isNarrow()}
+      when={asSheet(props)}
       else={
         <BaseDialog
           testID={props.testID}
@@ -159,7 +169,8 @@ export function Dialog(props: DialogProps) {
           closeOnBackdropPress={!sticky()}
           onOpen={onOpen}
           onOpenChange={(event) => change(event.open)}
-          class={`m-auto ${sizeOf(props).box} overflow-hidden ${corner.dock} ${floating} shadow-xl`}
+          class={`overflow-hidden ${frameOf(props)}`}
+          style={isNarrow() ? { ...insets, paddingTop: "env(safe-area-inset-top)" } : undefined}
           backdropClass="bg-scrim"
         >
           <Content {...props} onOpenChange={change} />
@@ -170,11 +181,7 @@ export function Dialog(props: DialogProps) {
       <Sheet open={props.open} label={props.title} sticky={sticky()} testID={props.testID} onOpen={onOpen} onOpenChange={change}>
         <View
           class="min-h-0 shrink"
-          style={{
-            paddingLeft: "env(safe-area-inset-left)",
-            paddingRight: "env(safe-area-inset-right)",
-            paddingBottom: "env(safe-area-inset-bottom)",
-          }}
+          style={insets}
         >
           <Content {...props} onOpenChange={change} />
         </View>

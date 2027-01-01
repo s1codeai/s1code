@@ -22,7 +22,7 @@ What the interface should do and why. Values are in code and mechanical rules in
 
 - Chat, composer and dock share one center line. Size inside a panel comes from container queries (`@[360px]:`), never from measuring and writing back.
 - When a layout switches, move the same view. Do not rebuild it.
-- Panels remember tabs, scroll position and width per chat. A link to a line wins over the remembered position.
+- Panels keep tabs, scroll position and width per chat.
 - Touch targets are at least 44 pt on narrow screens.
 
 ### Sidebar
@@ -57,6 +57,7 @@ The main chat of a project is boxes, cards and one status line, drawn by `app/sr
 - Controls sit beside the box and stay in view. Sent messages are not edited.
 - A mention is one small tag. The chats a message comes from are its last words.
 - Above the composer: only what waits for the user.
+- No workbench. The side holds three lists, everything opens in one popup (`showInProject`).
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
 - Only words sent under the quote answer a card.
 - Number keys reach the newest card on screen, a chip those out of sight.
@@ -173,7 +174,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Motion
 
 - Motion explains where something went. First load, reconnect, switching chats and reduced motion go straight to the end state.
-- Use the helpers in `app/src/ui/motion.tsx`. Popovers and menus only fade.
+- Use the helpers in `app/src/ui/motion.tsx`.
 - A row that leaves and the rows that close the gap move in one layout pass.
 - After something moved by itself, a press is ignored for a moment.
 

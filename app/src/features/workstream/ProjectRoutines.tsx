@@ -7,6 +7,7 @@ import { isOnline } from "../../store/session";
 import type { RoutineChange, RoutineRunStatus, RoutineRunView, RoutineScheduleView, RoutineView, ThreadView } from "../../store/types";
 import { runRoutine, saveRoutine, workstreamBook } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { SettingRow, SettingRows } from "../../ui/Setting";
@@ -17,9 +18,10 @@ import { prefs } from "../settings/prefs";
 import { sidebarNow } from "../sidebar/view";
 import type { Tone } from "../../ui/styles";
 import { routineItem } from "./items";
-import { PageBar, PaneScroll, Waiting } from "./parts";
+import { PaneScroll, Waiting } from "./parts";
 import { readTime, repeatOf, repeatOptions, scheduleFor, MORNING, type Repeat } from "./routine";
 import { renamingRoutine, RoutineItems, RoutineName } from "./RoutineItems";
+import { Stage } from "./Stage";
 import { talkAbout } from "./talk";
 
 const runLabels: Record<RoutineRunStatus, { tone: Tone; text: () => string }> = {
@@ -65,14 +67,14 @@ function RoutineDetail(props: { project: ThreadView; routine: RoutineView; onBac
   const save = (change: RoutineChange) => reportAsync(saveRoutine(props.project, props.routine.routineId, change));
   const renaming = computed(() => renamingRoutine(props.routine));
   return (
-    <PaneScroll project={props.project} testID="routine-detail" class="px-4 pb-8 pt-4" head={
-      <PageBar project={props.project} title={props.routine.name} editor={renaming() ? <RoutineName project={props.project} routine={props.routine} /> : undefined} actions={<>
+    <Stage project={props.project} testID="routine-detail" title={props.routine.name} icon={<Icon name="play" tone="2" />}
+      editor={renaming() ? <RoutineName project={props.project} routine={props.routine} /> : undefined} actions={<>
         <Button variant="outline" icon="play" label={t("routine.runNow")} disabled={!online()} testID="routine-run" onPress={() => void reportAsync(runRoutine(props.project, props.routine.routineId))} />
         <Menu label={t("routine.more")} align="end" trigger={<MenuIconTrigger icon="more" label={t("routine.more")} testID="routine-more" />}>
           <RoutineItems project={props.project} routine={props.routine} />
         </Menu>
-      </>} />
-    }>
+      </>}>
+      <PaneScroll project={props.project} class="px-4 pb-8 pt-4">
       <View class="gap-1 pb-3">
         <Txt size="small" tone="3">{t("routine.what")}</Txt>
         <View selectable><Txt size="step" testID="routine-prompt">{props.routine.prompt}</Txt></View>
@@ -86,7 +88,8 @@ function RoutineDetail(props: { project: ThreadView; routine: RoutineView; onBac
         </SettingRows>
       </View>
       <If when={props.routine.runs.length > 0}><Runs runs={props.routine.runs} /></If>
-    </PaneScroll>
+      </PaneScroll>
+    </Stage>
   );
 }
 

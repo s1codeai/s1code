@@ -1,14 +1,12 @@
 import { signal } from "nsh";
-import { threadKey } from "../store/session";
-import type { ThreadRef } from "../store/types";
+import { json, persisted } from "../lib/persisted";
+import { isDone, threadKey } from "../store/session";
+import type { ThreadRef, ThreadView } from "../store/types";
+import { isNarrow } from "../ui/layout";
+import { splitFits } from "./layout";
+import { retiredWorkbenches } from "./panes";
 
 export type ProjectTab = "feed" | "files" | "chats";
-export type ProjectPage =
-  | { kind: "watch"; watchId?: string }
-  | { kind: "routine"; routineId: string }
-  | { kind: "memory"; text?: string; shown?: MemoryShown }
-  | { kind: "brief" };
-export type MemoryShown = "all" | "yours" | "learned";
 export type FeedFilter = "all" | "results" | "findings" | "outside";
 export type ShelfFilter = "all" | "known" | "made" | "reference";
 export type ChatFilter = "open" | "done";
@@ -17,36 +15,43 @@ type Filters = { feed: FeedFilter; files: ShelfFilter; chats: ChatFilter };
 const start: Filters = { feed: "all", files: "all", chats: "open" };
 
 const tabs = signal<Readonly<Record<string, ProjectTab>>>({});
-const pages = signal<Readonly<Record<string, readonly ProjectPage[]>>>({});
-const chats = signal<Readonly<Record<string, ThreadRef>>>({});
 const filters = signal<Readonly<Record<string, Filters>>>({});
 
+type Sides = Readonly<Record<string, boolean>>;
+const sides = persisted<Sides>("project-side", {}, json((data) =>
+  data && typeof data === "object" && !Array.isArray(data) && Object.values(data).every((open) => typeof open === "boolean") ? { ...data } : undefined));
+const over = signal<string | null>(null);
+
+export function adoptRetiredSides() {
+  const retired = retiredWorkbenches();
+  if (retired.size) sides.update((all) => ({ ...Object.fromEntries(retired), ...all }));
+}
+
+export const projectSideOpen = (project: ThreadView) =>
+  splitFits() ? sides()[threadKey(project)] ?? !isDone(project) : over() === threadKey(project);
+
+export function setProjectSide(project: ThreadRef, open: boolean) {
+  if (splitFits()) sides.update((all) => ({ ...all, [threadKey(project)]: open }));
+  else over.set(open ? threadKey(project) : null);
+}
+
+export const toggleProjectSide = (project: ThreadView) => setProjectSide(project, !projectSideOpen(project));
+export const uncoverProject = () => over.set(null);
+
+export function projectSideOverlay(project: ThreadView): "full" | "edge" | undefined {
+  if (splitFits() || !projectSideOpen(project)) return undefined;
+  return isNarrow() ? "full" : "edge";
+}
+
 export const projectTab = (project: ThreadRef): ProjectTab => tabs()[threadKey(project)] ?? "feed";
-export const projectPage = (project: ThreadRef): ProjectPage | undefined => pages()[threadKey(project)]?.at(-1);
-export const projectDepth = (project: ThreadRef): number => pages()[threadKey(project)]?.length ?? 0;
-
-const setPages = (project: ThreadRef, change: (open: readonly ProjectPage[]) => readonly ProjectPage[]) =>
-  pages.update((all) => ({ ...all, [threadKey(project)]: change(all[threadKey(project)] ?? []) }));
-
-export const showProjectPage = (project: ThreadRef, page: ProjectPage) => setPages(project, (open) => [...open, page]);
-export const leaveProjectPage = (project: ThreadRef) => setPages(project, (open) => open.slice(0, -1));
 
 export function showProjectTab(project: ThreadRef, tab: ProjectTab) {
-  setPages(project, () => []);
   tabs.update((all) => ({ ...all, [threadKey(project)]: tab }));
 }
 
 export const projectFilter = <T extends ProjectTab>(project: ThreadRef, tab: T): Filters[T] => (filters()[threadKey(project)] ?? start)[tab];
 export const chooseFilter = <T extends ProjectTab>(project: ThreadRef, tab: T, filter: Filters[T]) =>
   filters.update((all) => ({ ...all, [threadKey(project)]: { ...(all[threadKey(project)] ?? start), [tab]: filter } }));
-
-export const projectChat = (owner: string): ThreadRef | undefined => chats()[owner];
-
-export function showProjectChat(project: ThreadRef, chat: ThreadRef | null) {
-  const owner = threadKey(project);
-  chats.update(({ [owner]: _, ...rest }) => (chat ? { ...rest, [owner]: { envId: chat.envId, threadId: chat.threadId } } : rest));
-  if (chat) showProjectTab(project, "chats");
-}
 
 const aim = signal<{ owner: string; postId: string } | null>(null);
 export const projectAim = (project: ThreadRef): string | undefined => (aim()?.owner === threadKey(project) ? aim()?.postId : undefined);
@@ -55,6 +60,7 @@ export function showProjectPost(project: ThreadRef, postId: string) {
   showProjectTab(project, "feed");
   chooseFilter(project, "feed", "all");
   aim.set({ owner: threadKey(project), postId });
+  setProjectSide(project, true);
 }
 
 export type Summons = { from?: string; itemId?: string; at: number };
@@ -68,10 +74,6 @@ export const projectTops = (project: ThreadRef): number => tops()[threadKey(proj
 
 export function pressProjectTab(project: ThreadRef, tab: ProjectTab) {
   const owner = threadKey(project);
-  if (projectTab(project) !== tab || projectPage(project)) return showProjectTab(project, tab);
-  if (tab === "chats" && projectChat(owner)) return showProjectChat(project, null);
+  if (projectTab(project) !== tab) return showProjectTab(project, tab);
   tops.update((all) => ({ ...all, [owner]: (all[owner] ?? 0) + 1 }));
 }
-
-export const watchedProjectChat = (owner: string | null): ThreadRef | undefined =>
-  owner !== null && tabs()[owner] === "chats" && !pages()[owner]?.length ? chats()[owner] : undefined;

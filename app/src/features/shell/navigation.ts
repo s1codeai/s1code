@@ -9,7 +9,7 @@ import { openedReview } from "../forge/targets";
 import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
 import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, type History, type Place } from "./history";
 import { drawerOpen, setDrawerOpen, setSettingsOpen, settingsOpen } from "../../shared/dialogs";
-import { openSideChat } from "../../shared/panes";
+import { hasWorkbench, openSideChat } from "../../shared/panes";
 import { showAsk } from "../../shared/projectPanel";
 import type { ReviewScope, ThreadView } from "../../store/types";
 
@@ -72,7 +72,7 @@ export function revealThread(thread: ThreadView) {
     return;
   }
   openSideChat(thread.threadId, thread.envId, parent.threadId, parent.envId);
-  if (currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
+  if (hasWorkbench(parent) && currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
 }
 
 export const sidebarShown = () => (isNarrow() ? drawerOpen() : !sidebarCollapsed());

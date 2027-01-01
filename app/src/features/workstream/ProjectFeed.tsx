@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { chooseFilter, projectFilter, showProjectPage, type FeedFilter } from "../../shared/projectPanel";
+import { chooseFilter, projectFilter, type FeedFilter } from "../../shared/projectPanel";
 import type { ThreadView } from "../../store/types";
 import { workstreamBook } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
@@ -16,6 +16,7 @@ import { createFeed, type FeedState } from "./feedState";
 import { NearContext, nearScroll } from "../../lib/near";
 import { Empty, Filtered, PaneBar, PaneInset, PaneScroll, Waiting } from "./parts";
 import { PostCard } from "./PostCard";
+import { showProjectPage } from "./viewer";
 
 const filterLabels: Record<FeedFilter, () => string> = {
   all: () => t("feed.filter.all"),

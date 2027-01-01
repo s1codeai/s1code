@@ -4,6 +4,7 @@ import { copiesPictures } from "../lib/pictures";
 import { nextFrame, pending } from "../lib/timers";
 import { sustained, watch } from "../lib/reactive";
 import { ControlRow } from "./ControlRow";
+import { Dialog } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ContextMenu, MenuItem, MenuSeparator } from "./Menu";
 import { Pressable } from "./Pressable";
@@ -169,7 +170,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
   );
 }
 
-export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; aside?: ResultHost["aside"]; copier: ResultHost["copier"]; children: JSX.Element }) {
+export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; aside?: ResultHost["aside"]; copier: ResultHost["copier"]; popup?: boolean; children: JSX.Element }) {
   const reader = signal<Reader | null>(null);
   const clear = () => {
     if (dismiss === clear) dismiss = undefined;
@@ -199,7 +200,11 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
       {props.children}
       <If when={reader()}>
         {(current) => (
-          <ReaderView reader={current()} close={close} />
+          <If when={props.popup} else={<ReaderView reader={current()} close={close} />}>
+            <Dialog open size="stage" title={current().title} dismissLabel={t("common.close")} onOpenChange={(open) => { if (!open) close(); }}>
+              <View class="relative min-w-0 flex-1"><ReaderView reader={current()} close={close} /></View>
+            </Dialog>
+          </If>
         )}
       </If>
     </ResultContext.Provider>

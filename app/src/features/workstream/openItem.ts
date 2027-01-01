@@ -1,8 +1,7 @@
-import { openWorkbench } from "../../shared/panes";
-import { showProjectPage, showProjectPost } from "../../shared/projectPanel";
+import { showProjectPost } from "../../shared/projectPanel";
 import { threadOf } from "../../store/session";
 import type { ProjectItemKind, SelectionContextView, ThreadView } from "../../store/types";
-import { showProjectFile } from "./viewer";
+import { showProjectFile, showProjectPage } from "./viewer";
 
 const opens: Record<ProjectItemKind, (project: ThreadView, id: string, record: SelectionContextView) => void> = {
   post: (project, id) => showProjectPost(project, id),
@@ -21,6 +20,5 @@ export function projectOfThread(threadId: string | null, envId: string): ThreadV
 
 export function openProjectItem(project: ThreadView, record: SelectionContextView) {
   if (!record.projectItem) return;
-  if (record.projectItem !== "file") openWorkbench("workstream");
   opens[record.projectItem](project, record.projectItemId ?? "", record);
 }

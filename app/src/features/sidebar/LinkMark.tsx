@@ -1,5 +1,5 @@
 import { setDrawerOpen } from "../../shared/dialogs";
-import { openIssue, openPullRequest, openWorkbench } from "../../shared/panes";
+import { hasWorkbench, openIssue, openLinked, openPullRequest, openWorkbench } from "../../shared/panes";
 import { threadKey } from "../../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
@@ -17,7 +17,10 @@ export function LinkMark(props: { thread: ThreadView; links: Link[]; label: stri
     const [only] = props.links;
     revealThread(props.thread);
     setDrawerOpen(false);
-    if (props.links.length !== 1 || !only) openWorkbench("linked");
+    if (props.links.length !== 1 || !only) {
+      if (hasWorkbench(props.thread)) openWorkbench("linked");
+      else openLinked(props.thread);
+    }
     else if ("key" in only) openIssue(props.thread, only);
     else openPullRequest(props.thread, only);
   };

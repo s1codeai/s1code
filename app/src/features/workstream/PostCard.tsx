@@ -4,7 +4,7 @@ import { formatClock } from "../../i18n/format";
 import { confirmAndRun } from "../../shared/confirm";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { threadTitle } from "../../shared/names";
-import { projectAim, reachedProjectAim, showProjectChat, showProjectPage } from "../../shared/projectPanel";
+import { projectAim, reachedProjectAim } from "../../shared/projectPanel";
 import { watch } from "../../lib/reactive";
 import { nextFrame } from "../../lib/timers";
 import { landed, moving, Reveal, Swap } from "../../ui/motion";
@@ -32,6 +32,7 @@ import { postItem, postText, postTitle } from "./items";
 import { chatTitle, Face, OutsideFace } from "./parts";
 import { PostAround, PostFile, PostLink, PostPull } from "./PostParts";
 import { talkAbout } from "./talk";
+import { showProjectChat, showProjectPage } from "./viewer";
 
 const BODY_HEIGHT = 66;
 const BODY_SLACK = 10;

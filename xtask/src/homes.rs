@@ -2059,6 +2059,24 @@ const HOMES: &[Home] = &[
         homes: &[],
         fix: "the ordinary chat does not know projects: take a parameter, or ask `ChatHostContext` from app/src/features/thread/host.ts",
     },
+    Home {
+        name: "project-in-panel",
+        pattern: r#"from\s+["'](?:\.\./)+(?:features/)?workstream/|\.workstream\b(?!["'`])"#,
+        scan: &["app/src/features/workbench", "app/src/shared/panes.ts"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "the right panel does not know projects: a chat with a page of its own registers it with `setOwnPage` in app/src/shared/panes.ts",
+    },
+    Home {
+        name: "panel-in-project",
+        pattern: r"\b(?:\w+Workbench\w*|workbench(?:Open|Panes|Choice|IsMaximized|CoversChat))\b",
+        scan: &["app/src/features/workstream"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workstream/page.ts"],
+        fix: "a project has no right panel: open things with `showInProject` in app/src/features/workstream/viewer.ts",
+    },
 ];
 
 static TEST_MODULE: LazyLock<Regex> = LazyLock::new(|| {
@@ -2286,6 +2304,16 @@ mod tests {
                 "compact-command",
                 "text.trim().toLowerCase() === \"/compact\"",
                 "{ name: \"compact\", token: \"/compact\" }",
+            ),
+            (
+                "project-in-panel",
+                "const owner = thread.workstream ? thread : undefined;",
+                "const RETIRED_KIND = \"workstream\";",
+            ),
+            (
+                "panel-in-project",
+                "onPress={() => openWorkbench(\"linked\")}",
+                "onPress={() => showInProject(project, view)}",
             ),
             (
                 "project-in-chat",

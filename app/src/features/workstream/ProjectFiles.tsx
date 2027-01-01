@@ -7,7 +7,7 @@ import { confirmAndRun } from "../../shared/confirm";
 import { rejectionText } from "../../shared/drafts";
 import { failureText } from "../../shared/failures";
 import { report, reportAsync, reveal } from "../../shared/feedback";
-import { chooseFilter, projectFilter, showProjectPage, type ShelfFilter } from "../../shared/projectPanel";
+import { chooseFilter, projectFilter, type ShelfFilter } from "../../shared/projectPanel";
 import { isOnline, LOCAL } from "../../store/session";
 import { composerDrafts, type Chosen } from "../../store/threads";
 import type { MemoryEntryView, ThreadView, WorkstreamFileView, WorkstreamUploadView } from "../../store/types";
@@ -41,7 +41,7 @@ import { NearContext, nearScroll } from "../../lib/near";
 import { Empty, Filtered, PaneBar, PaneScroll, Search, Waiting } from "./parts";
 import { PagePreview } from "./PostParts";
 import { talkAbout } from "./talk";
-import { projectFile, showProjectFile } from "./viewer";
+import { projectFile, showProjectFile, showProjectPage } from "./viewer";
 
 const SLASH = "/";
 const stamp = (at: number) => formatStamp(at, prefs().timeFormat, sidebarNow());

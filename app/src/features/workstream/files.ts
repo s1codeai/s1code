@@ -32,6 +32,12 @@ export function shelvesOf(files: WorkstreamFileView[], filter: ShelfFilter): { p
     .filter(({ shelf }) => shelf.pages.length + shelf.rows.length > 0);
 }
 
+export function besides(files: WorkstreamFileView[], path: string): WorkstreamFileView[] {
+  const folder = parentOf(path);
+  const shelves = folder ? [shelfOf(files, folder, "")] : shelvesOf(files, "all").map(({ shelf }) => shelf);
+  return shelves.flatMap(({ pages, rows }) => [...pages, ...rows]).filter((file) => !file.folder);
+}
+
 export const crumbs = (folder: string) => folder.split("/").map((name, index, all) => ({ name, path: all.slice(0, index + 1).join("/") }));
 
 export function freeName(taken: ReadonlySet<string>, wanted: string): string {

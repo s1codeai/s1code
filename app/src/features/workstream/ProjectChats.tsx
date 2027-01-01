@@ -1,12 +1,12 @@
-import { computed, untracked, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { slow } from "../../lib/reactive";
 import { report, reportAsync } from "../../shared/feedback";
 import { agentKind } from "../../shared/models";
 import { threadTitle } from "../../shared/names";
-import { chooseFilter, projectChat, projectFilter, showProjectChat, type ChatFilter } from "../../shared/projectPanel";
+import { chooseFilter, projectFilter, type ChatFilter } from "../../shared/projectPanel";
 import { isRenaming } from "../../shared/rename";
-import { isOnline, threadKey, threadOf } from "../../store/session";
+import { isOnline, threadKey } from "../../store/session";
 import { cancelRun, stageMessage } from "../../store/threads";
 import type { FeedStoppedView, ThreadView } from "../../store/types";
 import { workstreamBook } from "../../store/workstreams";
@@ -18,11 +18,10 @@ import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
-import { Spinner, Turned } from "../../ui/motion";
+import { Spinner } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { StatusGlyph } from "../sidebar/StatusGlyph";
 import { Txt } from "../../ui/Txt";
-import { createPickerPanel, SidePickerPanel } from "../composer/ModelPicker";
 import { doneAction, finishThreadRename } from "../sidebar/actions";
 import { isBeingRemoved, rowAge, threadFailure } from "../sidebar/view";
 import { systemText } from "../thread/describe";
@@ -32,9 +31,9 @@ import type { CrewMember } from "../workbench/crew";
 import { memberLine } from "./chatLine";
 import { ChatMenu } from "./ChatMenu";
 import { chatRows, openPullRequestOf, type ChatGroup } from "./groups";
-import { BackButton, chatsBeside, Empty, Filtered, PaneBar, PaneScroll } from "./parts";
-import { ProjectChatView } from "./ProjectChatView";
+import { Empty, Filtered, PaneBar, PaneScroll } from "./parts";
 import { startTalk } from "./talk";
+import { showProjectChat } from "./viewer";
 
 const filterLabels: Record<ChatFilter, () => string> = {
   open: () => t("workstream.chats.open"),
@@ -56,15 +55,15 @@ function ChatMark(props: { member: CrewMember; group: ChatGroup }) {
   );
 }
 
-function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGroup; stopped?: FeedStoppedView; selected: boolean; onModel: () => void }) {
+function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGroup; stopped?: FeedStoppedView }) {
   const thread = () => props.member.thread;
   const editing = computed(() => isRenaming(threadKey(thread()), "panel"));
   const online = () => isOnline(thread().envId);
   const removing = slow(() => isBeingRemoved(thread()));
-  const menu = () => <ChatMenu project={props.project} thread={thread()} onModel={props.onModel} />;
+  const menu = () => <ChatMenu project={props.project} thread={thread()} onModel={() => showProjectChat(props.project, thread(), true)} />;
   return (
     <ContextMenu failure={threadFailure(thread())} trigger={
-      <ListItem testID={`project-chat-${thread().threadId}`} label={threadTitle(thread())} tone="1" selected={props.selected}
+      <ListItem testID={`project-chat-${thread().threadId}`} label={threadTitle(thread())} tone="1"
         editor={editing() ? <InlineInput testID="project-chat-name" value={thread().title} label={t("more.rename")} onDone={(value) => finishThreadRename(thread(), value)} /> : undefined}
         leading={<View class="size-4 shrink-0 items-center justify-center"><ChatMark member={props.member} group={props.group} /></View>}
         description={<Txt size="small" tone={props.group === "waiting" ? "warning" : "3"} lines={1}>{props.stopped ? systemText(props.stopped.code) : memberLine(props.member)}</Txt>}
@@ -93,7 +92,7 @@ function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGr
   );
 }
 
-function ChatList(props: { project: ThreadView; selected?: string; onModel: (thread: ThreadView) => void }) {
+export function ProjectChats(props: { project: ThreadView }) {
   const book = workstreamBook(() => props.project);
   const filter = () => projectFilter(props.project, "chats");
   const rows = computed(() => chatRows(membersOf(props.project), filter()));
@@ -110,55 +109,11 @@ function ChatList(props: { project: ThreadView; selected?: string; onModel: (thr
         {(shown) => (
           <If when={rows().length > 0} else={<Empty title={shown === "done" ? t("workstream.noneDone") : t("workstream.empty")} text={shown === "done" ? t("workstream.noneDoneHint") : t("workstream.emptyHint")} testID="project-chats-empty" />}>
             <Each of={rows()} key={(row) => threadKey(row.member.thread)}>
-              {(row) => <ChatRow project={props.project} member={row().member} group={row().group} stopped={stopped(row().member.thread)} selected={row().member.thread.threadId === props.selected}
-                onModel={() => props.onModel(row().member.thread)} />}
+              {(row) => <ChatRow project={props.project} member={row().member} group={row().group} stopped={stopped(row().member.thread)} />}
             </Each>
           </If>
         )}
       </Filtered>
     </PaneScroll>
-  );
-}
-
-export function ProjectChats(props: { project: ThreadView }) {
-  const picker = createPickerPanel();
-  const open = computed(() => {
-    const chosen = projectChat(threadKey(props.project));
-    return chosen ? threadOf(chosen.threadId, chosen.envId) : undefined;
-  });
-  let listed = untracked(open) === undefined;
-  const from = () => {
-    const step = listed && !chatsBeside() ? 1 : undefined;
-    listed = false;
-    return step;
-  };
-  const back = () => {
-    const step = listed || chatsBeside() ? undefined : -1;
-    listed = true;
-    return step;
-  };
-  const chooseModel = (thread: ThreadView) => {
-    showProjectChat(props.project, thread);
-    picker.set({});
-  };
-  return (
-    <SidePickerPanel.Provider value={picker}>
-      <View class="min-h-0 flex-1 flex-row">
-        <If when={chatsBeside() || !open()}>
-          <View class="min-h-0" classList={{ "w-85 shrink-0 border-r border-line-1": chatsBeside(), "flex-1": !chatsBeside() }}>
-            <Turned from={untracked(back)} class="min-h-0 flex-1">
-              <ChatList project={props.project} selected={chatsBeside() ? open()?.threadId : undefined} onModel={chooseModel} />
-            </Turned>
-          </View>
-        </If>
-        <If when={open()} else={<If when={chatsBeside()}><Empty title={t("workstream.pickChat")} text={t("workstream.pickChatHint")} testID="project-chat-none" /></If>}>
-          {(chat) => (
-            <Turned from={untracked(from)} class="min-h-0 min-w-0 flex-1">
-              <ProjectChatView project={props.project} chat={chat()} onModel={() => chooseModel(chat())} lead={<BackButton project={props.project} />} />
-            </Turned>
-          )}
-        </If>
-      </View>
-    </SidePickerPanel.Provider>
   );
 }

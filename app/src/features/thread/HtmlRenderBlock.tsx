@@ -60,7 +60,7 @@ function PageSkeleton() {
   );
 }
 
-export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "render" }> }) {
+export function HtmlRenderPanel(props: { pane: Omit<Extract<WorkbenchPane, { kind: "render" }>, "id" | "kind"> }) {
   const { page, document } = useHtml(() => props.pane.envId, () => props.pane.threadId, () => props.pane.attachmentId);
   const height = signal(0);
   const unavailable = () => <Txt size="small" tone="3">{t("render.pageUnavailable", { title: props.pane.title })}</Txt>;

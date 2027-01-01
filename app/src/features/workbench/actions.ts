@@ -17,6 +17,7 @@ import {
   activeWorkbenchPane,
   removePanes,
   forgetPane,
+  hasWorkbench,
   openSideChat,
   openSideDraftPane,
   openThreadPullRequests,
@@ -89,6 +90,7 @@ export function sideChatBlocked(thread: ThreadView) {
 export function launcherBlocked(kind: LauncherKind): string | null {
   const thread = currentThread();
   if (!thread) return t("workbench.launcher.noThread");
+  if (!hasWorkbench(thread)) return t("workbench.launcher.noPanel");
   if (kind === "pr" && !thread.pullRequests.length) return t("pr.noLink");
   if (kind === "crew" && !crewRows(thread, allThreads()).length) return t("crew.empty");
   if (kind === "side") return sideChatBlocked(thread);

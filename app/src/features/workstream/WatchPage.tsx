@@ -2,7 +2,6 @@ import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, joinDots, tn } from "../../i18n/format";
 import { reportAsync } from "../../shared/feedback";
-import { showProjectPage } from "../../shared/projectPanel";
 import { isOnline, threadKey } from "../../store/session";
 import type { RoutineView, ThreadView, UpstreamWaitView, WatchBlock, WatchKind, WatchOrigin, WatchView } from "../../store/types";
 import { lookAtWatch, removeWatch, saveRoutine, switchWatch, workstreamBook } from "../../store/workstreams";
@@ -18,10 +17,12 @@ import { Txt } from "../../ui/Txt";
 import { sidebarNow } from "../sidebar/view";
 import { openLink } from "../thread/open";
 import { watchItem } from "./items";
-import { PageBar, PaneScroll, Waiting } from "./parts";
+import { PaneScroll, Waiting } from "./parts";
 import { nextText, scheduleText } from "./routine";
 import { renamingRoutine, RoutineItems, RoutineName } from "./RoutineItems";
+import { Stage } from "./Stage";
 import { startTalk, talkAbout } from "./talk";
+import { showProjectPage } from "./viewer";
 import { watchTitle } from "./watch";
 
 type WatchLook = { icon: () => JSX.Element; text: (watch: WatchView) => string; every: () => string };
@@ -178,8 +179,8 @@ export function WatchPage(props: { project: ThreadView; watchId?: string }) {
   const learned = () => book().entries.filter((entry) => entry.by === "votes").length;
   const toggle = (watchId: string) => open.set(open() === watchId ? null : watchId);
   return (
-    <PaneScroll project={props.project} testID="project-watch" class="px-2 pb-8" place={`project-watch:${threadKey(props.project)}`}
-      head={<PageBar project={props.project} title={t("watch.title")} />}>
+    <Stage project={props.project} testID="project-watch" title={t("watch.title")} icon={<Icon name="bell" tone="2" />}>
+    <PaneScroll project={props.project} class="px-2 pb-8" place={`project-watch:${threadKey(props.project)}`}>
       <Waiting loaded={book().watchesLoaded} error={book().error}>
         <Group label={t("watch.group.findings")}>
           <Each of={own()} key={(watch) => watch.watchId}>{(watch) => <WatchRow project={props.project} watch={watch()} open={false} />}</Each>
@@ -212,5 +213,6 @@ export function WatchPage(props: { project: ThreadView; watchId?: string }) {
         </View>
       </Waiting>
     </PaneScroll>
+    </Stage>
   );
 }

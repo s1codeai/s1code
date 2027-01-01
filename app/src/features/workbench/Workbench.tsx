@@ -4,13 +4,12 @@ import { watch } from "../../lib/reactive";
 import { launchOf } from "../../store/launches";
 import { threadModel } from "../../store/models";
 import { isOnline, LOCAL, projectOf, threadKey } from "../../store/session";
-import { loadForgePullRequest } from "../../store/forge";
 import type { ThreadView } from "../../store/types";
 import { currentThread, openThread } from "../../store/selection";
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
-import { FloatingIconButton, IconButton } from "../../ui/IconButton";
+import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { chatColumn } from "../../ui/appearance";
 import { composerGutter, isNarrow, readingPane } from "../../ui/layout";
@@ -19,7 +18,7 @@ import { PanelTab } from "../../ui/PanelTab";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { SortableTabs } from "../../ui/SortableTabs";
-import { pillBarHeight, TitleBar } from "../../ui/TitleBar";
+import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { Composer } from "../composer/Composer";
 import {
@@ -46,6 +45,7 @@ import {
 import { markSeen, sidebarCollapsed } from "../sidebar/view";
 import { LaunchComposer, LaunchPage } from "../newthread/LaunchPage";
 import { StartComposer, type StartIds } from "../newthread/StartComposer";
+import { chatDisplay } from "../thread/chatDisplay";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { ThreadResults } from "../thread/ThreadResults";
@@ -63,21 +63,13 @@ import { FilesPanel } from "./FilesPanel";
 import { workspaceFile } from "./FileView";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
-import { PullRequestPanel } from "./PullRequestPanel";
 import { WorkbenchToggle } from "./DetailsCard";
 import { CrewPanel } from "./AgentCrew";
-import { linkOwner } from "../workstream/actions";
-import { displayOf } from "../workstream/chat/display";
-import { BackButton } from "../workstream/parts";
-import { ProjectPane, ProjectTabs } from "../workstream/ProjectPane";
+import { IssuePane, PullPane } from "./ForgePanes";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
-import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
 import { cancelReviewConfirmation } from "../forge/confirmation";
-import { addToComposer } from "../forge/handoff";
-import { issueThing, LinkHereItem, LinkItems, pullThing } from "../forge/LinkItems";
-import { PullRequestDetail } from "../forge/PullRequestDetail";
-import { pullRequestTarget, reviewEntryKey } from "../forge/targets";
+import { issueThing, LinkItems, pullThing } from "../forge/LinkItems";
 import { shortcuts } from "../../shared/shortcuts";
 import { workbenchWidthValue } from "../../shared/layout";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -115,48 +107,16 @@ function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
     case "linked":
       return <LinkedItemsPanel thread={props.thread} />;
     case "issue":
-      return (
-        <If when={props.thread.issues.find((link) => link.url === pane.url)} else={<Unlinked text={t("issue.noLink")} />}>
-          {(link) => <IssuePanel thread={props.thread} issue={link()} />}
-        </If>
-      );
-    case "pr": {
-      const owner = () => linkOwner(props.thread, pane.url);
-      const pr = () => {
-        const links = owner().pullRequests;
-        const linked = links.find((link) => link.url === pane.url);
-        if (linked) return linked;
-        const anchor = links.find((link) => link.url === pane.stackAnchor);
-        if (!anchor) return null;
-        return { host: anchor.host, repository: anchor.repository, number: pane.number, url: pane.url, isDraft: false, watching: false, repairs: 0 };
-      };
-      const issueTarget = () => {
-        const issue = props.thread.issues.find((item) => item.url === pane.issueAnchor);
-        if (!issue) return;
-        return pullRequestTarget(pane.url, { envId: props.thread.envId, projectId: props.thread.projectId,
-          repository: issue.key.scope, host: issue.key.host, number: pane.number });
-      };
-      return (
-        <If when={pr()} else={
-          <If when={issueTarget()} else={<Unlinked text={t("pr.noLink")} />}>
-            {(target) => <PullRequestDetail target={target()} allowWrite={!props.thread.archived}
-              handoff={props.thread.archived ? undefined : (message) => addToComposer(props.thread, pane.url, pane.number, message)}
-              url={pane.url} scopeKey={reviewEntryKey({ kind: "pullRequests", target: target(), url: pane.url })}
-              readKey={() => JSON.stringify(target())} read={(section, cursor, key) => loadForgePullRequest(target(), section, cursor, key)}
-              slots={{ linkItem: () => <LinkHereItem thread={props.thread} thing={pullThing(pane)} /> }} />}
-          </If>
-        }>
-          {(link) => <PullRequestPanel thread={owner()} pr={link()} />}
-        </If>
-      );
-    }
+      return <IssuePane thread={props.thread} url={pane.url} none={<Unlinked text={t("issue.noLink")} />} />;
+    case "pr":
+      return <PullPane thread={props.thread} place={pane} none={<Unlinked text={t("pr.noLink")} />} />;
   }
 }
 
 function tabTone(pane: WorkbenchPane) {
   if (pane.kind !== "pr") return undefined;
   const thread = currentThread();
-  const current = thread && linkOwner(thread, pane.url).pullRequests.find((link) => link.url === pane.url);
+  const current = thread?.pullRequests.find((link) => link.url === pane.url);
   return current ? pullRequestTone(current) : undefined;
 }
 
@@ -190,10 +150,10 @@ function TabItems(props: { pane: WorkbenchPane }) {
         </>
       );
     case "pr":
-      return <LinkItems thing={pullThing(pane)} thread={thread && linkOwner(thread, pane.url)} />;
+      return <LinkItems thing={pullThing(pane)} thread={thread} />;
     case "issue":
       return <LinkItems thing={issueThing(pane)} thread={thread} />;
-    case "changes": case "history": case "files": case "crew": case "workstream": case "linked": case "render": case "browser": case "terminal":
+    case "changes": case "history": case "files": case "crew": case "linked": case "render": case "browser": case "terminal":
       return undefined;
   }
 }
@@ -243,40 +203,17 @@ function LaunchItems(props: { testPrefix: string }) {
   );
 }
 
-const projectThread = () => {
-  const thread = currentThread();
-  return thread?.workstream ? thread : undefined;
-};
-
 function MaximizeButton() {
   const label = () => (workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize"));
-  return (
-    <If when={workbenchIsMaximized() && projectThread()} else={
-      <IconButton icon={workbenchIsMaximized() ? "minimize" : "maximize"} label={label()} tip={{ shortcut: shortcuts.maximize }} onPress={toggleWorkbenchMaximized} testID="maximize-workbench" />
-    }>
-      <Button icon="minimize" label={t("workstream.showChat")} testID="maximize-workbench" onPress={toggleWorkbenchMaximized} />
-    </If>
-  );
+  return <IconButton icon={workbenchIsMaximized() ? "minimize" : "maximize"} label={label()} tip={{ shortcut: shortcuts.maximize }} onPress={toggleWorkbenchMaximized} testID="maximize-workbench" />;
 }
 
-const besideProject = () => workbenchPanes().filter((pane) => pane.kind !== "workstream");
-const projectAlone = () => (besideProject().length === 0 && activeWorkbenchPane()?.kind === "workstream" ? projectThread() : undefined);
-
 function Strip() {
-  const project = projectThread;
-  const tabs = () => (project() ? besideProject() : workbenchPanes());
-  const alone = projectAlone;
-  const Tabs = (props: { project: ThreadView }) => (
-    <ProjectTabs project={props.project} active={activeWorkbenchPane()?.kind === "workstream"} beside={alone() === undefined} onOpen={() => openWorkbench("workstream")} />
-  );
   return (
-    <View class="shrink-0" classList={{ "relative border-b border-line-1": alone() === undefined, "absolute inset-x-0 top-0 z-20 pointer-events-box-none": alone() !== undefined }}>
-      <TitleBar pill={alone() !== undefined} left={isNarrow() || (workbenchIsMaximized() && sidebarCollapsed())} right>
+    <View class="relative shrink-0 border-b border-line-1">
+      <TitleBar left={isNarrow() || (workbenchIsMaximized() && sidebarCollapsed())} right>
         <ControlRow height={28} spacing="mixed" fit="grow" class="h-full">
-          <If when={alone()} else={<If when={project()}>{(thread) => <Tabs project={thread()} />}</If>}>
-            {(thread) => <BackButton floating project={thread()} />}
-          </If>
-          <SortableTabs items={tabs()} keyOf={(pane) => pane.id} active={workbenchActiveId()} identity={workbenchOwner()} testID="workbench-tabs" onOrder={orderPanes}>
+          <SortableTabs items={workbenchPanes()} keyOf={(pane) => pane.id} active={workbenchActiveId()} identity={workbenchOwner()} testID="workbench-tabs" onOrder={orderPanes}>
             {(pane, dragging) => (
               <ContextMenu
                 trigger={
@@ -302,22 +239,15 @@ function Strip() {
               </ContextMenu>
             )}
           </SortableTabs>
-          <If when={!project()}>
-            <Menu label={t("workbench.openPanel")} trigger={<MenuIconTrigger icon="plus" testID="workbench-add-trigger" />}>
-              <LaunchItems testPrefix="add" />
-            </Menu>
-          </If>
+          <Menu label={t("workbench.openPanel")} trigger={<MenuIconTrigger icon="plus" testID="workbench-add-trigger" />}>
+            <LaunchItems testPrefix="add" />
+          </Menu>
         </ControlRow>
         <ControlRow height={28}>
-          <If when={alone()} else={<><MaximizeButton /><WorkbenchToggle /></>}>
-            <ControlRow height={28} spacing="buttons">
-              <If when={workbenchIsMaximized()}><FloatingIconButton icon="minimize" label={t("workstream.showChat")} tip={{ shortcut: shortcuts.maximize }} testID="maximize-workbench" onPress={toggleWorkbenchMaximized} /></If>
-              <FloatingIconButton icon="close" label={t("workbench.hide")} tip={{ shortcut: shortcuts.workbench }} testID="close-workbench" onPress={hideWorkbench} />
-            </ControlRow>
-          </If>
+          <MaximizeButton />
+          <WorkbenchToggle />
         </ControlRow>
       </TitleBar>
-      <If when={alone()}>{(thread) => <View class="absolute inset-0 items-center justify-center px-12 pointer-events-box-none"><Tabs project={thread()} /></View>}</If>
     </View>
   );
 }
@@ -459,7 +389,7 @@ function SideChat(props: { pane: ChatPane }) {
             </View>
           </If>
           <If when={draft()} else={<>
-            <Conversation display={displayOf(thread())} />
+            <Conversation display={chatDisplay} />
             <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: chatColumn() }}>
               <Composer />
             </View>
@@ -479,7 +409,7 @@ function trackLinkedTargets() {
     if (!thread || !pane || !isOnline(thread.envId) || threadKey(thread) !== workbenchOwner()) return null;
     if (pane.kind === "issue" && !thread.issues.some((issue) => issue.url === pane.url)) return pane.id;
     if (pane.kind === "pr" && !thread.gitStatus?.prLookupFailed &&
-      !linkOwner(thread, pane.url).pullRequests.some((pr) => pr.url === pane.url || pr.url === pane.stackAnchor)
+      !thread.pullRequests.some((pr) => pr.url === pane.url || pr.url === pane.stackAnchor)
       && !thread.issues.some((issue) => issue.url === pane.issueAnchor)) return pane.id;
     return null;
   }, (id) => {
@@ -524,7 +454,6 @@ export function Workbench() {
               {(thread) => (
                 <>
                   <If when={pane().kind === "crew"}><CrewPanel thread={thread()} /></If>
-                  <If when={pane().kind === "workstream" && thread().workstream}><ProjectPane project={thread()} inset={projectAlone() ? pillBarHeight() : 0} /></If>
                   <Each of={activeForgePanes(pane())} key={(entry) => `${threadKey(thread())}/${entry.id}`}>
                     {(entry) => <ForgePanel thread={thread()} pane={entry()} />}
                   </Each>

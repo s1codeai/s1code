@@ -2,6 +2,7 @@ import { signal, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { draftPlace } from "../../shared/drafts";
 import { copyFeedback, report } from "../../shared/feedback";
+import { showsOwnPage } from "../../shared/panes";
 import { projectOf, threadKey } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import { pressedSlot } from "../../ui/failure";
@@ -53,7 +54,7 @@ export function ThreadResults(props: { hidden?: boolean; children: JSX.Element }
     appendQuote(place, { ...result, threadId });
   };
   return (
-    <ResultPane scope={props.hidden ? "" : key()} copier={copyFeedback} quote={quotable() ? quote : undefined} aside={besides() ? aside : undefined}>
+    <ResultPane scope={props.hidden ? "" : key()} copier={copyFeedback} popup={scope.role === "main" && showsOwnPage()} quote={quotable() ? quote : undefined} aside={besides() ? aside : undefined}>
       <ResultJump.Provider value={destination}>
         <ThreadCatalog.Provider value={catalog}>{props.children}</ThreadCatalog.Provider>
       </ResultJump.Provider>

@@ -4,7 +4,7 @@ import { desktopText } from "../../i18n/locale";
 import { task, watch } from "../../lib/reactive";
 import { copyFeedback, reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, workbenchPanes } from "../../shared/panes";
+import { browserPane, openAssetPanel, openBrowserPane, openFileInWorkbench, showsOwnPage, workbenchPanes } from "../../shared/panes";
 import { assetResource, fileAction, fileKey, fileKind, filePath, fileText, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -223,6 +223,16 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
   );
 }
 
+export function FileContent(props: { subject: FileSubject; source?: boolean }) {
+  return (
+    <View class="relative min-h-0 flex-1" testID="file-viewer">
+      <ResultPane scope={fileKey(props.subject)} copier={copyFeedback}>
+        <FilePreview subject={props.subject} source={props.source} />
+      </ResultPane>
+    </View>
+  );
+}
+
 export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
   return (
     <View class="min-h-0 flex-1" testID="files-panel">
@@ -231,11 +241,7 @@ export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
         <DownloadButton subject={props.subject} testID="file-download" />
         <If when={!props.source && isMarkdown(fileName(props.subject))}><MarkdownToggle /></If>
       </PanelBar>
-      <View class="relative min-h-0 flex-1" testID="file-viewer">
-        <ResultPane scope={fileKey(props.subject)} copier={copyFeedback}>
-          <FilePreview subject={props.subject} source={props.source} />
-        </ResultPane>
-      </View>
+      <FileContent subject={props.subject} source={props.source} />
     </View>
   );
 }
@@ -280,6 +286,7 @@ function openHtml(subject: FileSubject) {
 
 export function openFile(request: OpenFileRequest) {
   const { subject, host } = request;
+  if (showsOwnPage()) return openAssetPanel(subject, false, request.gallery);
   const panel = () => {
     if (subject.kind === "workspace" && subject.envId === currentEnvId() && subject.threadId === currentThreadId()) {
       openFileInWorkbench(subject.path, subject.line);

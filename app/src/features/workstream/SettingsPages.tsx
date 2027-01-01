@@ -10,6 +10,7 @@ import type { ActionResult, ModelSelectionView, PermissionMode, ThreadView } fro
 import { updateWorkstream, workstreamBook, writeBrief } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { Select } from "../../ui/Select";
@@ -23,7 +24,8 @@ import { mainScope } from "../thread/scope";
 import { setLook } from "./actions";
 import { LookButton } from "./LookPicker";
 import { ModelField } from "./ModelField";
-import { Empty, PageBar, PaneScroll, Waiting } from "./parts";
+import { Empty, PaneScroll, Waiting } from "./parts";
+import { Stage } from "./Stage";
 import { startTalk } from "./talk";
 
 const LIMITS = [1, 2, 3, 4, 6, 8, 12];
@@ -127,18 +129,22 @@ export function BriefPage(props: { project: ThreadView }) {
 
 export function BriefView(props: { project: ThreadView }) {
   const book = workstreamBook(() => props.project);
+  const editing = signal(false);
   return (
-    <PaneScroll project={props.project} testID="project-brief-page" class="px-4 pb-8 pt-4" head={
-      <PageBar project={props.project} title={t("workstream.page.brief")} actions={
-        <Button icon="chat" quiet="3" label={t("talk.change")} testID="brief-talk" onPress={() => startTalk(props.project, "brief")} />
-      } />
-    }>
-      <Waiting loaded={book().contentsLoaded} error={book().error}>
-        <If when={book().brief.trim()} else={<Empty title={t("workstream.briefEmpty")} text={t("workstream.briefEmptyHint")} testID="project-brief-empty" />}>
-          {(text) => <View testID="project-brief-text"><Markdown text={text()} onLinkPress={(url, modifiers) => openLink(url, modifiers, props.project)} /></View>}
-        </If>
-      </Waiting>
-    </PaneScroll>
+    <Stage project={props.project} testID="project-brief-page" title={t("workstream.page.brief")} icon={<Icon name="details" tone="2" />} actions={<>
+      <Button icon="chat" quiet="3" label={t("talk.change")} testID="brief-talk" onPress={() => startTalk(props.project, "brief")} />
+      <IconButton icon="rename" label={t("edit.message")} tip selected={editing()} testID="brief-edit" onPress={() => editing.update((on) => !on)} />
+    </>}>
+      <If when={!editing()} else={<View class="min-h-0 w-full max-w-155 flex-1 self-center"><BriefPage project={props.project} /></View>}>
+        <PaneScroll project={props.project} class="px-4 pb-8 pt-4">
+          <Waiting loaded={book().contentsLoaded} error={book().error}>
+            <If when={book().brief.trim()} else={<Empty title={t("workstream.briefEmpty")} text={t("workstream.briefEmptyHint")} testID="project-brief-empty" />}>
+              {(text) => <View testID="project-brief-text"><Markdown text={text()} onLinkPress={(url, modifiers) => openLink(url, modifiers, props.project)} /></View>}
+            </If>
+          </Waiting>
+        </PaneScroll>
+      </If>
+    </Stage>
   );
 }
 

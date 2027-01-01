@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { threadTitle } from "../../shared/names";
 import { isRenaming } from "../../shared/rename";
@@ -27,8 +27,6 @@ import { ThreadResults } from "../thread/ThreadResults";
 import { LinkRow, pullRequestLook } from "../workbench/LinkRow";
 import { pullRequestFocus } from "../workbench/pullRequestStatus";
 import { asksFrom } from "./asks";
-import type { ProjectItemRecord } from "./items";
-import { PaneInset } from "./parts";
 import { talkAboutChat, toAskOf } from "./talk";
 import { showProjectPull } from "./viewer";
 
@@ -61,23 +59,25 @@ export function ChatControls(props: { project: ThreadView; chat: ThreadView; onM
   );
 }
 
-export function ProjectChatView(props: { project: ThreadView; chat: ThreadView; lead?: JSX.Element; trail?: JSX.Element; about?: ProjectItemRecord; onModel?: () => void }) {
-  const inset = PaneInset();
-  const picker = SidePickerPanel() ?? createPickerPanel();
+function Title(props: { chat: ThreadView }) {
+  return (
+    <View class="min-w-0 flex-1 pl-1">
+      <If when={isRenaming(threadKey(props.chat), "panel")} else={<Txt tone="2" lines={1} testID="project-chat-title">{threadTitle(props.chat)}</Txt>}>
+        <InlineInput testID="project-chat-title-input" value={props.chat.title} label={t("more.rename")} onDone={(value) => finishThreadRename(props.chat, value)} />
+      </If>
+    </View>
+  );
+}
+
+export function ProjectChatView(props: { project: ThreadView; chat: ThreadView; beside?: boolean }) {
+  const picker = (props.beside ? undefined : SidePickerPanel()) ?? createPickerPanel();
   const ready = () => sideScope.threadId() === props.chat.threadId && sideScope.envId() === props.chat.envId;
   return (
     <ThreadScopeContext.Provider value={sideScope}>
-      <View testID="project-chat" class={`relative min-h-0 min-w-0 flex-1 flex-col bg-background ${readingPane}`} style={{ paddingTop: inset() }}>
-        <PanelBar height={24}>
-          <If when={inset() === 0}>{props.lead}</If>
-          <View class="min-w-0 flex-1" classList={{ "pl-1": inset() === 0, "pl-2": inset() > 0 }}>
-            <If when={isRenaming(threadKey(props.chat), "panel")} else={<Txt tone="2" lines={1} testID="project-chat-title">{threadTitle(props.chat)}</Txt>}>
-              <InlineInput testID="project-chat-title-input" value={props.chat.title} label={t("more.rename")} onDone={(value) => finishThreadRename(props.chat, value)} />
-            </If>
-          </View>
-          <ChatControls project={props.project} chat={props.chat} onModel={props.onModel} />
-          {props.trail}
-        </PanelBar>
+      <View testID="project-chat" class={`relative min-h-0 min-w-0 flex-1 flex-col bg-background ${readingPane}`}>
+        <If when={props.beside}>
+          <PanelBar height={24}><Title chat={props.chat} /><ChatControls project={props.project} chat={props.chat} onModel={() => picker.set({})} /></PanelBar>
+        </If>
         <If when={ready()}>
           <ThreadResults>
             <Conversation display={chatDisplay} />
@@ -87,7 +87,7 @@ export function ProjectChatView(props: { project: ThreadView; chat: ThreadView; 
                 <If when={asksFrom(props.project, props.chat)}>
                   <Button variant="solid" icon="reply" label={t("tools.answer")} testID="project-chat-answer" onPress={() => toAskOf(props.project, props.chat)} />
                 </If>
-                <Button variant="outline" icon="chat" label={t("talk.short")} testID="project-chat-talk" onPress={() => talkAboutChat(props.project, props.chat, ...(props.about ? [props.about] : []))} />
+                <Button variant="outline" icon="chat" label={t("talk.short")} testID="project-chat-talk" onPress={() => talkAboutChat(props.project, props.chat)} />
                 <View class="flex-1" />
                 <ThreadPicker panel={picker} />
               </View>

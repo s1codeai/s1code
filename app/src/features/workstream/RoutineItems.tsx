@@ -2,13 +2,13 @@ import { untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { confirmAndRun } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
-import { showProjectChat } from "../../shared/projectPanel";
 import { endRename, isRenaming, renamed, startRename } from "../../shared/rename";
 import { isOnline, threadOf } from "../../store/session";
 import type { RoutineView, ThreadView } from "../../store/types";
 import { removeRoutine, saveRoutine } from "../../store/workstreams";
 import { InlineInput } from "../../ui/InlineInput";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { showProjectChat } from "./viewer";
 
 type RoutineProps = { project: ThreadView; routine: RoutineView };
 

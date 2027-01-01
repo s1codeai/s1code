@@ -6,7 +6,7 @@ import { IconButton } from "../../ui/IconButton";
 import { TitleBar } from "../../ui/TitleBar";
 import { isNarrow, isWide } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { workbenchOpen } from "../../shared/panes";
+import { chatSide } from "./side";
 import { sidebarCollapsed } from "../sidebar/view";
 import { canBack, canForward, goBack, goForward, sidebarShown, toggleSidebar } from "./navigation";
 import { shortcuts } from "../../shared/shortcuts";
@@ -65,7 +65,7 @@ export function SidebarHeader(props: { settings?: boolean }) {
 export function MainTitleBar(props: { children?: JSX.Element; besideWorkbench?: boolean; left?: boolean; right?: boolean }) {
   const leads = () => props.left ?? true;
   return (
-    <TitleBar left={leads() && (isNarrow() || sidebarCollapsed())} right={props.right ?? !(props.besideWorkbench && isWide() && workbenchOpen())}>
+    <TitleBar left={leads() && (isNarrow() || sidebarCollapsed())} right={props.right ?? !(props.besideWorkbench && isWide() && chatSide().open)}>
       <If when={leads()}>
         <If when={isNarrow()} else={<If when={sidebarCollapsed()}><WindowControls /></If>}>
           <SidebarToggle testID="open-drawer" />

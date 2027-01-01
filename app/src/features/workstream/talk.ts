@@ -2,8 +2,7 @@ import { t } from "nsh/i18n";
 import { appendDraftContext, draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { report } from "../../shared/feedback";
 import { threadTitle } from "../../shared/names";
-import { hideWorkbench, toggleWorkbenchMaximized, workbenchCoversChat, workbenchIsMaximized } from "../../shared/panes";
-import { showAsk } from "../../shared/projectPanel";
+import { showAsk, uncoverProject } from "../../shared/projectPanel";
 import { currentThread, openThread } from "../../store/selection";
 import { approvalsFor, threadKey, threads } from "../../store/session";
 import type { ApprovalView, ThreadRef, ThreadView } from "../../store/types";
@@ -31,8 +30,7 @@ function uncoverChat(project: ThreadRef) {
   closeProjectViewer();
   const shown = currentThread();
   if (!shown || threadKey(shown) !== threadKey(project)) openThread(project.threadId, project.envId);
-  if (workbenchIsMaximized()) toggleWorkbenchMaximized();
-  if (workbenchCoversChat()) hideWorkbench();
+  uncoverProject();
 }
 
 function toChat(project: ThreadRef) {
