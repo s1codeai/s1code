@@ -8,7 +8,7 @@ test.beforeEach(({ page }) => afterFirstRun(page));
 
 test.afterEach(({ baseURL }) => removeProjects(baseURL!));
 
-const tall = { width: 1200, height: 1500 };
+const tall = { width: 1200, height: 1600 };
 
 const input = (page: Page) => page.getByTestId("composer-input");
 const words = (page: Page) => input(page).locator("textarea");
