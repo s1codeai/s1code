@@ -238,7 +238,7 @@ test("questions and cards stay in place between the messages", () => {
 test("files saved one after the other share a row until the project speaks", () => {
   const a = chatOf("a", 0);
   const file = (path: string) => a.item("projectFile", { savedFile: { fileId: path, path } });
-  const items = [a.asks("Show me"), a.runs(), file("before.html"), a.runs(), file("after.png"), a.says("The second one is faster."), file("numbers.csv"), a.says("Done.")];
+  const items = [a.asks("Show me"), a.runs(), file("before.html"), a.runs(), a.item("htmlRender", { savedFile: { path: "after.html" } }), a.says("The second one is faster."), file("numbers.csv"), a.says("Done.")];
   const rows = show([a.turn], items);
   expect(kinds(rows)).toEqual(["time", "bubble", "files", "said", "files", "said"]);
   expect(rows.flatMap((row) => row.kind === "files" ? [row.itemIds.length] : [])).toEqual([2, 1]);
