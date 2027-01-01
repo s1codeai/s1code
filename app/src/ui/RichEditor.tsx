@@ -39,6 +39,8 @@ export type MarkdownStyle = "syntax" | "concealed" | "strong" | "emphasis" | "st
 
 export const markdownWidgets = {
   bullet: "mx-1 size-1.5 align-middle rounded-full bg-fg-2",
+  box: "mr-1.5 size-3.5 align-middle rounded-(--radius-glyph) border border-fg-4",
+  boxDone: "mr-1.5 size-3.5 align-middle rounded-(--radius-glyph) bg-fg-3",
 };
 
 export type MarkdownBlock = "quote" | "fence" | "fenceTop" | "fenceBottom" | "fenceOnly";
@@ -79,6 +81,7 @@ export type RichEditorProps = {
   placeholder: string;
   hasAttachmentButton?: boolean;
   annotation?: boolean;
+  page?: boolean;
   stacked?: boolean;
   roomy?: boolean;
   autoFocus?: boolean;
@@ -89,6 +92,12 @@ export type RichEditorProps = {
 };
 
 export type PastedFiles = RichEditorPastedFiles;
+
+function roomFor(props: RichEditorProps) {
+  if (props.page) return undefined;
+  if (props.annotation) return 110;
+  return props.stacked ? composerTextMaxHeight() : composerLineHeight;
+}
 
 export function RichEditor(props: RichEditorProps) {
   return (
@@ -105,14 +114,15 @@ export function RichEditor(props: RichEditorProps) {
       class={props.annotation ? "min-w-0 text-[14px] leading-[22px] text-fg-1" : "min-w-0 text-[15px] leading-6 text-fg-1"}
       classList={{
         "min-h-[22px] flex-1": props.annotation === true,
-        "min-h-6": !props.annotation && props.roomy !== true,
+        "min-h-6": !props.annotation && !props.page && props.roomy !== true,
         "min-h-12": props.roomy === true,
-        "flex-1 pr-2": !props.annotation && !props.stacked,
+        "min-h-40 w-full": props.page === true,
+        "flex-1 pr-2": !props.annotation && !props.page && !props.stacked,
         "pl-2": !props.stacked && props.hasAttachmentButton,
-        "pl-[5px]": !props.annotation && !props.stacked && !props.hasAttachmentButton,
+        "pl-[5px]": !props.annotation && !props.page && !props.stacked && !props.hasAttachmentButton,
         "w-full": props.stacked === true,
       }}
-      style={props.annotation ? { maxHeight: 110 } : { maxHeight: props.stacked ? composerTextMaxHeight() : composerLineHeight }}
+      style={{ maxHeight: roomFor(props) }}
       classes={{
         nodes: { mention: "align-baseline", attachment: props.annotation ? "align-middle" : "align-baseline" },
         content: props.stacked ? "overflow-hidden pl-3 pr-3" : "overflow-hidden",

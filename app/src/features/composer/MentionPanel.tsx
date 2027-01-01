@@ -37,6 +37,7 @@ const looks: Record<Group, { heading: () => string; icon?: IconName }> = {
   watch: { heading: () => t("watch.title"), icon: "bell" },
   routine: { heading: () => t("workstream.routines"), icon: "play" },
   shelf: { heading: () => t("workstream.tab.files"), icon: "folder" },
+  task: { heading: () => t("workstream.tab.tasks"), icon: "check-circle" },
   brief: { heading: () => t("talk.inProject"), icon: "details" },
 };
 
@@ -126,7 +127,7 @@ export function MentionList(props: { width: number; tall?: boolean; suggestions:
   );
 }
 
-export const itemMentions: Record<ProjectItemKind, MentionKind> = { post: "post", memory: "memory", watch: "watch", routine: "routine", file: "file" };
+export const itemMentions: Record<ProjectItemKind, MentionKind> = { post: "post", memory: "memory", watch: "watch", routine: "routine", file: "file", task: "task" };
 
 export function MentionChip(props: { id: string; label: string; envId: string; draftKey?: string | null }) {
   const result = () => {

@@ -99,6 +99,10 @@ impl Store {
         )
     }
 
+    pub(crate) fn open_local_children(&self, parent: &ThreadId) -> StoreResult<usize> {
+        Ok(open_children(&self.conn.locked(), parent)?.len())
+    }
+
     pub(crate) fn claim_ready_children(
         &self,
         parent: &ThreadId,

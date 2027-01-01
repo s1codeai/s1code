@@ -55,10 +55,10 @@ The main chat of a project is drawn by `app/src/features/workstream/chat/`. The 
 - Believe the phase an agent reports. Until it is known, the status says a reply is being written.
 - The status line names the kind of step, never a command, file, count or time. The answer takes its place.
 - One message is one box (`projectBubble`), the project left, the user right, all with one radius. The time stands above the user's words and after a pause.
-- Controls sit beside the box, in view. Sent messages are not edited.
+- Controls sit beside it. Sent messages are not edited.
 - A mention is one tag. The chats a message comes from are its last words.
 - Above the composer: only what waits for the user.
-- No workbench. Three lists at the side, everything opens in one popup (`showInProject`).
+- No workbench. Three lists beside it, everything opens in one popup (`showInProject`), tasks over the chat.
 - A file is one `ItemCard` in chat, Activity and library. A newer version folds the older card.
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
 - Only words under its quote answer a card.

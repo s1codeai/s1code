@@ -55,7 +55,7 @@ function ChatMark(props: { member: CrewMember; group: ChatGroup }) {
   );
 }
 
-function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGroup; stopped?: FeedStoppedView }) {
+export function ChatRow(props: { project: ThreadView; member: CrewMember; group: ChatGroup; stopped?: FeedStoppedView }) {
   const thread = () => props.member.thread;
   const editing = computed(() => isRenaming(threadKey(thread()), "panel"));
   const online = () => isOnline(thread().envId);

@@ -1,6 +1,7 @@
 import { showProjectPost } from "../../shared/projectPanel";
 import { threadOf } from "../../store/session";
 import type { ProjectItemKind, SelectionContextView, ThreadView } from "../../store/types";
+import { openTask } from "./taskView";
 import { showProjectFile, showProjectPage } from "./viewer";
 
 const opens: Record<ProjectItemKind, (project: ThreadView, id: string, record: SelectionContextView) => void> = {
@@ -9,6 +10,7 @@ const opens: Record<ProjectItemKind, (project: ThreadView, id: string, record: S
   watch: (project, id) => showProjectPage(project, { kind: "watch", watchId: id }),
   routine: (project, id) => showProjectPage(project, { kind: "routine", routineId: id }),
   file: (project, id) => showProjectFile(project, id),
+  task: (project, id) => openTask(project, id),
 };
 
 export function projectOfThread(threadId: string | null, envId: string): ThreadView | undefined {

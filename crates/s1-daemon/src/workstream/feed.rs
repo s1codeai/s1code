@@ -5,13 +5,13 @@ use s1_protocol::model::{
     Actor, PendingRequestKind, ThreadStatus, ThreadSummary, Timestamp, now_ms,
 };
 use s1_protocol::ops::MessageSendParams;
+use s1_protocol::workstream::WorkstreamRefusal;
 use s1_protocol::workstream::feed::{
     BODY_CHARS, DETAIL_CHARS, FEED_MOST, FeedNeed, FeedParams, NeedKind, OPTION_CHARS, POST_FILES,
     POST_OPTIONS, PostContext, PostEdit, PostEditParams, PostFile, PostKind, PostOption, PostStep,
     REPLY_CHARS, WorkstreamFeed, WorkstreamPost, bounded, headline,
 };
 use s1_protocol::workstream::folder::MEMORY_INDEX;
-use s1_protocol::workstream::{WorkstreamChatParams, WorkstreamRefusal};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::folder::{Folder, publish, refused};
@@ -40,7 +40,7 @@ fn body(text: Option<&str>) -> Result<Option<String>, RpcError> {
     }
 }
 
-fn checked_options(options: &[PostOption]) -> Result<Vec<PostOption>, RpcError> {
+pub(crate) fn checked_options(options: &[PostOption]) -> Result<Vec<PostOption>, RpcError> {
     if options.len() > POST_OPTIONS {
         return Err(refused(WorkstreamRefusal::PostOptions));
     }
@@ -122,6 +122,19 @@ fn changed(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
     let cards = engine.store().refresh_asks(project, &[], now_ms())?;
     asks::publish(engine.hub(), project, cards);
     publish(engine, project)
+}
+
+pub(crate) fn answered(
+    engine: &Engine,
+    project: &ThreadId,
+    post: &PostId,
+    text: &str,
+) -> StoreResult<()> {
+    let at = now_ms();
+    engine
+        .store()
+        .add_reply(project, post, text, &clock::day_of(at), at)?;
+    changed(engine, project)
 }
 
 pub(crate) fn remove(
@@ -392,14 +405,8 @@ impl Engine {
                 None
             }
             PostStep::Open => {
-                let chat = self
-                    .open_workstream_chat(WorkstreamChatParams {
-                        command_id: ClientMsgId::new(),
-                        thread_id: project.clone(),
-                        text,
-                    })
-                    .await?;
-                Some(chat.thread_id)
+                super::tasks::order(self, project, &text).await?;
+                None
             }
             PostStep::Tell { thread_id } => {
                 self.accept_message(MessageSendParams {
@@ -427,6 +434,9 @@ impl Engine {
         post: &WorkstreamPost,
         text: &str,
     ) -> Result<(), RpcError> {
+        if super::tasks::answer_from_post(self, project, &post.post_id, text)? {
+            return Ok(());
+        }
         let message = MessageSendParams {
             follow_up: None,
             thread_id: post.thread_id.clone(),

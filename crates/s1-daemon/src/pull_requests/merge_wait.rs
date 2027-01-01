@@ -203,7 +203,7 @@ fn record(
             }
         });
     match updated {
-        Ok(((), Some(thread))) => engine.hub().thread_upserted(&thread),
+        Ok(((), Some(thread))) => engine.pull_requests_changed(&thread),
         Ok(((), None)) => {}
         Err(error) => {
             tracing::warn!(thread_id = %target.thread, %error, "could not record a waiting merge");

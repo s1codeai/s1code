@@ -11,6 +11,7 @@ pub mod manage;
 pub mod messaging;
 mod models;
 mod preview;
+mod project_tasks;
 pub mod projects;
 pub mod pull_requests;
 pub mod queue;
@@ -123,6 +124,8 @@ s1_protocol::string_enum! {
         WorkstreamSchedule => "project_schedule",
         WorkstreamWatch => "project_watch",
         WorkstreamModels => "project_models",
+        ProjectTasks => "project_tasks",
+        ProjectReport => "project_report",
         ToolSearch => "tool_search",
     }
 }
@@ -489,6 +492,8 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::WorkstreamSchedule => encode(workstream::schedules(cx, decode(args)?).await),
         ToolName::WorkstreamWatch => encode(workstream::watches(cx, decode(args)?).await),
         ToolName::WorkstreamModels => encode(models::models(cx, decode(args)?)),
+        ToolName::ProjectTasks => encode(project_tasks::tasks(cx, decode(args)?).await),
+        ToolName::ProjectReport => encode(project_tasks::report(cx, decode(args)?).await),
         ToolName::ThreadList => encode(threads::list(cx, decode(args)?)),
         ToolName::ThreadRead => encode(threads::read(cx, decode(args)?)),
         ToolName::WorkspaceList => encode(projects::list(cx, decode(args)?).await),
@@ -558,18 +563,12 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
         ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
         ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
-        ToolName::PreviewOpen => preview::open(cx, decode(args)?).await.map_err(Into::into),
-        ToolName::PreviewStatus => preview::status(cx, decode(args)?).await.map_err(Into::into),
-        ToolName::PreviewSnapshot => preview::snapshot(cx, decode(args)?)
-            .await
-            .map_err(Into::into),
-        ToolName::PreviewNavigate => preview::navigate(cx, decode(args)?)
-            .await
-            .map_err(Into::into),
-        ToolName::PreviewAct => preview::act(cx, decode(args)?).await.map_err(Into::into),
-        ToolName::PreviewWaitFor => preview::wait_for(cx, decode(args)?)
-            .await
-            .map_err(Into::into),
+        ToolName::PreviewOpen => plain(preview::open(cx, decode(args)?).await),
+        ToolName::PreviewStatus => plain(preview::status(cx, decode(args)?).await),
+        ToolName::PreviewSnapshot => plain(preview::snapshot(cx, decode(args)?).await),
+        ToolName::PreviewNavigate => plain(preview::navigate(cx, decode(args)?).await),
+        ToolName::PreviewAct => plain(preview::act(cx, decode(args)?).await),
+        ToolName::PreviewWaitFor => plain(preview::wait_for(cx, decode(args)?).await),
         ToolName::HtmlRender => encode(html::render(cx, decode(args)?).await),
         ToolName::ToolSearch => encode(super::exposure::search(cx, decode(args)?)),
     }
@@ -577,6 +576,10 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
 
 fn decode<T: DeserializeOwned>(args: JsonObject) -> Result<T, CallError> {
     serde_json::from_value(Value::Object(args)).map_err(|err| CallError::Arguments(err.to_string()))
+}
+
+fn plain(result: ToolResult<Value>) -> Result<Value, CallError> {
+    result.map_err(Into::into)
 }
 
 fn encode<T: Serialize>(result: ToolResult<T>) -> Result<Value, CallError> {

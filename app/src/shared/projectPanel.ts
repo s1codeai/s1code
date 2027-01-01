@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { json, persisted } from "../lib/persisted";
 import { isDone, threadKey } from "../store/session";
-import type { ThreadRef, ThreadView } from "../store/types";
+import type { TaskGroup, ThreadRef, ThreadView } from "../store/types";
 import { isNarrow } from "../ui/layout";
 import { splitFits } from "./layout";
 import { retiredWorkbenches } from "./panes";
@@ -52,6 +52,17 @@ export function showProjectTab(project: ThreadRef, tab: ProjectTab) {
 export const projectFilter = <T extends ProjectTab>(project: ThreadRef, tab: T): Filters[T] => (filters()[threadKey(project)] ?? start)[tab];
 export const chooseFilter = <T extends ProjectTab>(project: ThreadRef, tab: T, filter: Filters[T]) =>
   filters.update((all) => ({ ...all, [threadKey(project)]: { ...(all[threadKey(project)] ?? start), [tab]: filter } }));
+
+export type TaskSection = TaskGroup | "chats";
+const foldedAtFirst: Record<TaskSection, boolean> = { you: false, working: false, queued: false, idea: false, chats: true, done: true };
+const folds = signal<Readonly<Record<string, boolean>>>({});
+const limits = signal<Readonly<Record<string, number>>>({});
+const sectionKey = (project: ThreadRef, section: TaskSection) => `${threadKey(project)}\n${section}`;
+export const taskFold = (project: ThreadRef, section: TaskSection, alone = false): boolean => folds()[sectionKey(project, section)] ?? (alone || !foldedAtFirst[section]);
+export const foldTasks = (project: ThreadRef, section: TaskSection, open: boolean) => folds.update((all) => ({ ...all, [sectionKey(project, section)]: open }));
+export const taskLimit = (project: ThreadRef, section: TaskSection): number => limits()[sectionKey(project, section)] ?? 0;
+export const moreTasks = (project: ThreadRef, section: TaskSection, more: number) =>
+  limits.update((all) => ({ ...all, [sectionKey(project, section)]: (all[sectionKey(project, section)] ?? 0) + more }));
 
 const aim = signal<{ owner: string; postId: string } | null>(null);
 export const projectAim = (project: ThreadRef): string | undefined => (aim()?.owner === threadKey(project) ? aim()?.postId : undefined);

@@ -5,6 +5,7 @@ use s1_protocol::pull_request::{
     PullRequestIdentity, PullRequestState, ThreadPullRequestKey, visible_pull_requests,
 };
 use s1_protocol::wake::{child_place, heading};
+use s1_protocol::workstream::task::TaskStage;
 
 use crate::engine::Engine;
 use crate::store::{DelegatedTask, StoreResult};
@@ -38,6 +39,27 @@ pub(crate) fn follow(engine: &Engine, task: &DelegatedTask) -> StoreResult<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn hears_remarks(engine: &Engine, chat: &ThreadId) -> bool {
+    let store = engine.store();
+    let works = || -> StoreResult<bool> {
+        let (Some(run), Some(project)) = (store.run_of_chat(chat)?, store.workstream_root(chat)?)
+        else {
+            return Ok(false);
+        };
+        Ok(!run.review
+            && store
+                .task_row(&project, &run.task_id)?
+                .is_some_and(|row| match row.stage {
+                    TaskStage::Work | TaskStage::Review | TaskStage::Ready => true,
+                    TaskStage::Idea | TaskStage::Queue | TaskStage::Done => false,
+                }))
+    };
+    works().unwrap_or_else(|error| {
+        tracing::warn!(%chat, %error, "the task of a chat could not be read");
+        false
+    })
 }
 
 pub(crate) fn repaired_by_a_chat(

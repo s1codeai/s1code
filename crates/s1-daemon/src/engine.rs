@@ -65,6 +65,7 @@ pub struct Engine {
     restart: tokio::sync::Notify,
     stop: tokio::sync::Notify,
     closing: tokio::sync::watch::Sender<bool>,
+    stopping: std::sync::atomic::AtomicBool,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
     pub(crate) setup: onboarding::Setup,
@@ -158,6 +159,7 @@ impl Engine {
             restart: tokio::sync::Notify::new(),
             stop: tokio::sync::Notify::new(),
             closing: tokio::sync::watch::Sender::new(false),
+            stopping: std::sync::atomic::AtomicBool::new(false),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
             setup: Default::default(),
@@ -276,6 +278,10 @@ impl Engine {
 
     pub async fn stop_requested(&self) {
         self.stop.notified().await;
+    }
+
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn closing(&self) -> tokio::sync::watch::Receiver<bool> {
@@ -453,6 +459,8 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.stopping
+            .store(true, std::sync::atomic::Ordering::Release);
         self.agent_updates.shutdown().await;
         self.project_clones.shutdown().await;
         self.terminals.close_all();

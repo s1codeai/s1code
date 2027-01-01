@@ -101,7 +101,7 @@ test("a page of a project opens over the window and closes on its own", async ({
 test("the chats of a project open, answer and go in its own tab", async ({ page, baseURL }) => {
   const project = await createProject(page, baseURL!, "Startup", "Open in under a second");
   await tab(page, "chats");
-  const chats = page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/);
+  const chats = page.getByTestId("project-tasks").getByTestId(/^project-chat-thr_/);
   await expect(chats).toHaveCount(5);
   await chats.filter({ hasText: "Check the long tables" }).click();
   await expect(page.getByTestId("project-viewer-title")).toHaveText("Check the long tables");
@@ -117,9 +117,9 @@ test("the chats of a project open, answer and go in its own tab", async ({ page,
   await expect(tidy).toContainText("The build folder went from 1.9 GB to 640 MB");
   await tidy.hover();
   await tidy.getByTestId(/^project-chat-done-/).click();
-  await expect(tidy).toHaveCount(0);
-  await page.getByTestId("project-chats-done").click();
+  await expect(chats.last()).toContainText("Tidy the build output");
   await tidy.click({ button: "right" });
+  await expect(page.getByTestId("thread-menu-archive")).toContainText("Put back");
   await page.getByTestId("thread-menu-delete").click();
   await expect(page.getByTestId("confirm-dialog")).toContainText("The chat and its posts are deleted.");
   await page.getByTestId("confirm-accept").click();
@@ -151,7 +151,7 @@ test("an open menu and a half-typed name outlast changes to the project", async 
     await expect(input).toHaveCount(0);
   };
   await tab(page, "chats");
-  const chat = id("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" });
+  const chat = id("project-tasks").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" });
   const thread_id = ((await chat.getAttribute("data-testid")) ?? "").replace("project-chat-", "");
   await chat.click({ button: "right" });
   await expect(id("thread-menu-delete")).toBeVisible();
@@ -193,7 +193,7 @@ test("what the panel shows is talked about in the project chat", async ({ page, 
   await expect(post).toBeInViewport();
 
   await tab(page, "chats");
-  await page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" }).click();
+  await page.getByTestId("project-tasks").getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" }).click();
   await page.getByTestId("project-chat-talk").click();
   await expect(input).toContainText("Tidy the build output");
 });

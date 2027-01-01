@@ -177,15 +177,20 @@ impl Session {
     }
 }
 
-pub(super) async fn captured() -> (Harness, mpsc::UnboundedReceiver<Session>) {
+fn capturing() -> (Arc<Launcher>, mpsc::UnboundedReceiver<Session>) {
     let (sessions, started) = mpsc::unbounded_channel();
-    let store = Arc::new(Store::open_in_memory().unwrap());
     let launcher = Launcher::new(
         AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
         Env::new(),
     )
     .with_provider(AgentKind::Fake, Arc::new(Capture(sessions)));
-    let engine = Engine::new(store.clone(), Arc::new(launcher), "test");
+    (Arc::new(launcher), started)
+}
+
+pub(super) async fn captured() -> (Harness, mpsc::UnboundedReceiver<Session>) {
+    let (launcher, started) = capturing();
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store.clone(), launcher, "test");
     let dir = tempfile::tempdir().unwrap();
     let project = store
         .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
@@ -243,6 +248,21 @@ impl Led {
             started,
             _home: home,
         }
+    }
+
+    pub(super) async fn restart(&mut self) {
+        self.h.engine.shutdown().await;
+        let (launcher, started) = capturing();
+        let engine = Engine::new(self.h.engine.store().clone(), launcher, "test");
+        engine.refresh_agents().await;
+        engine.recover().unwrap();
+        self.h.endpoint = engine.start_mcp().await.unwrap();
+        self.h.engine = engine;
+        self.started = started;
+    }
+
+    pub(super) async fn started(&mut self) -> Session {
+        self.started.recv().await.unwrap()
     }
 
     pub(super) async fn next_chat(&mut self) -> Session {
@@ -324,7 +344,7 @@ async fn the_lead_hears_how_its_chats_stand_when_that_changes() {
     assert!(told.starts_with("[s1code, not the user]\nNow: "), "{told}");
     assert!(told.contains(" The user last wrote just now.\n"), "{told}");
     assert!(
-        told.contains("\nWaiting for the user: none\nChats:\n"),
+        told.contains("\nWaiting for the user: none\nThe list: none\nOther chats:\n"),
         "{told}"
     );
     assert!(told.contains("“Measure startup” thr_"), "{told}");
@@ -334,7 +354,7 @@ async fn the_lead_hears_how_its_chats_stand_when_that_changes() {
     say(&p.h, "Thanks").await;
     let told = p.lead.turn().await;
     assert!(told.ends_with(" just now.\n\nThanks"), "{told}");
-    assert!(!told.contains("Chats:"), "{told}");
+    assert!(!told.contains("Other chats:"), "{told}");
     chat.end(StopReason::Failed, None);
     let woken = p.lead.turn().await;
     assert!(woken.contains("“Measure startup” thr_"), "{woken}");
@@ -380,7 +400,7 @@ async fn a_question_in_the_chat_can_be_the_whole_answer() {
     let told = p.lead.prompted().await;
     assert!(
         told.contains(
-            "Waiting for the user:\n- “Delete the old cache?” asked by you just now\nChats: none\n"
+            "Waiting for the user:\n- “Delete the old cache?” asked by you just now\nThe list: none\nOther chats: none\n"
         ),
         "{told}"
     );

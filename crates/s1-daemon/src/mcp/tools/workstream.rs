@@ -26,7 +26,7 @@ use crate::workstream::routines;
 
 const POSTS_LISTED: u32 = 20;
 
-fn root(cx: &Context<'_>) -> ToolResult<ThreadId> {
+pub(super) fn root(cx: &Context<'_>) -> ToolResult<ThreadId> {
     cx.store()
         .workstream_root(&cx.scope.thread_id)?
         .ok_or_else(|| ToolError::invalid("This thread does not belong to a Project."))

@@ -116,7 +116,7 @@ test("one file is the same popup from the chat, the activity and the library", a
 test("the popup goes from a chat to what it names and back, without a second layer", async ({ page, baseURL }) => {
   await linkedProject(page, baseURL!);
   await tab(page, "chats");
-  const row = page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" });
+  const row = page.getByTestId("project-tasks").getByTestId(/^project-chat-thr_/).filter({ hasText: "Tidy the build output" });
   const back = viewer(page).getByTestId("project-viewer-back");
   await row.click();
   await onlyPopup(page, "chat", "Tidy the build output");

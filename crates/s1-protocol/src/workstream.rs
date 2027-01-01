@@ -2,6 +2,7 @@ pub mod ask;
 pub mod feed;
 pub mod folder;
 pub mod routine;
+pub mod task;
 pub mod watch;
 pub mod weight;
 
@@ -39,6 +40,8 @@ string_enum! {
         FileMissing => "file_missing",
         FileName => "file_name",
         FileTooLarge => "file_too_large",
+        FolderBranch => "folder_branch",
+        FolderChanges => "folder_changes",
         MemoryText => "memory_text",
         MemoryTooLong => "memory_too_long",
         MemoryTopic => "memory_topic",
@@ -56,6 +59,12 @@ string_enum! {
         RoutinePrompt => "routine_prompt",
         RoutineSchedule => "routine_schedule",
         RoutinesFull => "routines_full",
+        TaskBody => "task_body",
+        TaskChanged => "task_changed",
+        TaskMissing => "task_missing",
+        TaskStage => "task_stage",
+        TaskTitle => "task_title",
+        TasksFull => "tasks_full",
         WatchKnown => "watch_known",
         WatchMissing => "watch_missing",
         WatchName => "watch_name",

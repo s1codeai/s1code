@@ -168,7 +168,7 @@ impl PushTarget {
 }
 
 impl Git {
-    async fn mutation(&self, args: &[&str]) -> Result<GitOutput, RpcError> {
+    pub(super) async fn mutation(&self, args: &[&str]) -> Result<GitOutput, RpcError> {
         self.index_mutation(self.command(args), None, None).await
     }
 
@@ -180,7 +180,7 @@ impl Git {
             .unbounded()
     }
 
-    async fn index_mutation(
+    pub(super) async fn index_mutation(
         &self,
         mut command: GitCommand,
         index: Option<&TempIndex>,
@@ -477,7 +477,7 @@ impl Git {
             .with("branch", created.to_owned())
     }
 
-    async fn merge_in_progress(&self) -> bool {
+    pub(super) async fn merge_in_progress(&self) -> bool {
         self.line(&[
             "rev-parse",
             "--path-format=absolute",

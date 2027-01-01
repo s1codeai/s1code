@@ -515,6 +515,29 @@ const MIGRATIONS: &[(i64, Step)] = &[
         )
         UPDATE threads SET run_started_at = runs.started, replied_at = runs.ended
         FROM runs WHERE runs.thread_id = threads.thread_id;")),
+    (65, Step::Sql("CREATE TABLE workstream_tasks (
+        task_id TEXT PRIMARY KEY,
+        workstream_id TEXT NOT NULL REFERENCES workstreams(thread_id) ON DELETE CASCADE,
+        title TEXT NOT NULL, stage TEXT NOT NULL, body TEXT NOT NULL, said TEXT NOT NULL,
+        mine TEXT NOT NULL, area TEXT NOT NULL, after TEXT NOT NULL, weight TEXT,
+        reads INTEGER NOT NULL, place INTEGER NOT NULL, question TEXT, stuck TEXT, summary TEXT,
+        written INTEGER NOT NULL, note_id TEXT, note_text TEXT, rounds INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        CREATE INDEX workstream_tasks_by_stage ON workstream_tasks(workstream_id, stage, updated_at);
+        CREATE TABLE workstream_task_runs (
+        run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES workstream_tasks(task_id) ON DELETE CASCADE,
+        thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+        review INTEGER NOT NULL, nudged INTEGER NOT NULL DEFAULT 0,
+        closed INTEGER NOT NULL DEFAULT 0, head TEXT, report TEXT NOT NULL,
+        created_at INTEGER NOT NULL);
+        CREATE INDEX workstream_task_runs_by_task ON workstream_task_runs(task_id);
+        CREATE INDEX workstream_task_runs_by_thread ON workstream_task_runs(thread_id);
+        CREATE TABLE workstream_task_log (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES workstream_tasks(task_id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, text TEXT, thread_id TEXT, author TEXT NOT NULL, at INTEGER NOT NULL);
+        CREATE INDEX workstream_task_log_by_task ON workstream_task_log(task_id);")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {

@@ -18,6 +18,9 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { openAddProject } from "../newthread/actions";
 import { openNewWorkstream } from "../workstream/actions";
+import { projectOfThread } from "../workstream/openItem";
+import { startTask } from "../workstream/taskView";
+import { supportsProjectTasks } from "../../store/workstreams";
 import { openAddMachine } from "../environments/actions";
 import { addMachineEntry } from "../environments/MachinesSection";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
@@ -184,11 +187,19 @@ function hereAsHome() {
   return project && !isScratch(project) ? { envId: project.envId, projectId: project.projectId } : undefined;
 }
 
+function newTask(group: string): PaletteCommand[] {
+  const thread = currentThread();
+  const project = thread && projectOfThread(thread.threadId, thread.envId);
+  if (!project || !supportsProjectTasks(project.envId)) return [];
+  return [{ id: "action:new-task", label: t("task.new"), group, icon: "plus", run: () => startTask(project) }];
+}
+
 function appCommands(): PaletteCommand[] {
   const group = t("search.actions");
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: startNewThreadHere },
     { id: "action:new-workstream", label: t("workstream.new"), group, disabled: !isLive(), icon: "project", run: () => openNewWorkstream(hereAsHome()) },
+    ...newTask(group),
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("folder") },
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: () => openAddProject("blank") },
     { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openAddMachine,

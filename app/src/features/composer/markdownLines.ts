@@ -209,3 +209,21 @@ export function breakLine(lines: string[], line: number, column: number): LineCh
     split: prefixOf(own ? { ...next, marker: own.text } : next),
   };
 }
+
+export type LineStyle = "heading" | "bullet" | "check" | "quote" | "text";
+
+const LINE_MARKS: Record<LineStyle, string> = { heading: "## ", bullet: "- ", check: "- [ ] ", quote: "> ", text: "" };
+const HEADING = /^#{1,6}\s+/;
+
+export function styleLines(lines: string[], first: number, last: number, style: LineStyle): LineChange {
+  const fenced = fencedLines(lines);
+  const all = Array.from({ length: last - first + 1 }, (_, at) => first + at).filter((line) => !fenced[line]);
+  const old = (line: number) => {
+    const text = lines[line] ?? "";
+    const item = itemOf(text);
+    return item ? prefixOf(item) : (HEADING.exec(text) ?? QUOTE.exec(text))?.[0] ?? "";
+  };
+  const wanted = LINE_MARKS[style];
+  const next = all.every((line) => old(line).trimStart() === wanted) ? "" : wanted;
+  return { edits: all.filter((line) => old(line) !== next).map((line) => ({ line, from: 0, to: old(line).length, text: next })) };
+}

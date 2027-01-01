@@ -4,16 +4,18 @@ import { watch } from "../lib/reactive";
 import { newThreadPermission } from "./selection";
 import { isOnline, NO_WORKSPACE, threadKey } from "./session";
 import { ensureScratchProject, type Chosen } from "./threads";
-import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, ThreadRef, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
+import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, TaskStep, ThreadRef, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
 
 export type WorkstreamHome = { envId: string; projectId: string };
 
 const unread: WorkstreamBookView = {
   contentsLoaded: false, feedLoaded: false, routinesLoaded: false, watchesLoaded: false, root: "", brief: "", memory: [], entries: [], notes: [], files: [], uploads: [],
   seenAt: 0, startedAt: 0, questions: [], stopped: [], asks: [], posts: [], more: false, routines: [], watches: [],
+  tasksLoaded: false, tasks: [], tasksDone: 0,
 };
 
 export const supportsWorkModels = (envId: string) => Client.supportsWorkModels(envId);
+export const supportsProjectTasks = (envId: string) => Client.supportsProjectTasks(envId);
 export const supportsWorkstreams = (envId: string) => Client.supportsWorkstreams(envId);
 
 export function workstreamBook(thread: () => ThreadRef | undefined): Accessor<WorkstreamBookView> {
@@ -100,6 +102,15 @@ export const takePostStep = ({ envId, threadId }: ThreadRef, postId: string, tex
 export const removePost = ({ envId, threadId }: ThreadRef, postId: string) => Client.removePost(envId, threadId, postId);
 export const showMorePosts = ({ envId, threadId }: ThreadRef) => Client.showMorePosts(envId, threadId);
 export const seeFeed = ({ envId, threadId }: ThreadRef, at: number) => Client.seeWorkstreamFeed(envId, threadId, at);
+
+export const taskPage = ({ envId, threadId }: ThreadRef, taskId: string) => Client.projectTaskPage(envId, threadId, taskId) ?? undefined;
+export const newTaskId = () => Client.newProjectTaskId();
+export const createTask = ({ envId, threadId }: ThreadRef, taskId: string, text: string, start: boolean) => Client.createProjectTask(envId, threadId, taskId, text, start);
+export const renameTask = ({ envId, threadId }: ThreadRef, taskId: string, title: string) => Client.renameProjectTask(envId, threadId, taskId, title);
+export const writeTask = ({ envId, threadId }: ThreadRef, taskId: string, before: string, text: string) => Client.writeProjectTask(envId, threadId, taskId, before, text);
+export const startTasks = ({ envId, threadId }: ThreadRef, taskIds: string[]) => Client.startProjectTasks(envId, threadId, taskIds);
+export const answerTask = ({ envId, threadId }: ThreadRef, taskId: string, text: string) => Client.answerProjectTask(envId, threadId, taskId, text);
+export const moveTask = ({ envId, threadId }: ThreadRef, taskId: string, step: TaskStep) => Client.moveProjectTask(envId, threadId, taskId, step);
 
 export const saveRoutine = ({ envId, threadId }: ThreadRef, routineId: string | undefined, change: RoutineChange) =>
   Client.saveRoutine(envId, threadId, routineId ?? null, change);

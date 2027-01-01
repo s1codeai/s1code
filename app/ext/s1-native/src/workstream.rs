@@ -1,3 +1,5 @@
+pub mod tasks;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -10,8 +12,8 @@ use s1_protocol::model::Actor;
 use s1_protocol::ops::{
     WorkstreamBriefWrite, WorkstreamContentsGet, WorkstreamFeedGet, WorkstreamFeedSeen,
     WorkstreamFileAdd, WorkstreamFileEdit, WorkstreamMemoryEdit, WorkstreamMemoryRead,
-    WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamUpdate,
-    WorkstreamWatchEdit, WorkstreamWatchesGet,
+    WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamTaskEdit,
+    WorkstreamTasksGet, WorkstreamUpdate, WorkstreamWatchEdit, WorkstreamWatchesGet,
 };
 use s1_protocol::workstream::feed::{
     self, Basis, FeedParams, FeedSeenParams, NeedKind, PostContext, PostEdit, PostEditParams,
@@ -24,6 +26,7 @@ use s1_protocol::workstream::folder::{
 use s1_protocol::workstream::routine::{
     RoutineEdit, RoutineEditParams, RoutinePatch, RoutineSchedule, WorkstreamRoutine,
 };
+use s1_protocol::workstream::task::{ProjectTasks, TaskEditParams, TasksParams};
 use s1_protocol::workstream::watch::{WatchEdit, WatchEditParams, WorkstreamWatch};
 use s1_protocol::workstream::weight;
 use s1_protocol::workstream::{
@@ -419,6 +422,9 @@ pub struct WorkstreamBookView {
     pub more: bool,
     pub routines: Vec<RoutineView>,
     pub watches: Vec<WatchView>,
+    pub tasks_loaded: bool,
+    pub tasks: Vec<tasks::TaskRowView>,
+    pub tasks_done: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -456,6 +462,13 @@ fn origin(source: Option<WorkstreamSource>) -> Origin {
         thread_title: source
             .title
             .map(|title| s1_protocol::context::plain_context_text(&title).into_owned()),
+    }
+}
+
+fn option(option: feed::PostOption) -> PostOptionView {
+    PostOptionView {
+        label: option.label,
+        detail: option.detail,
     }
 }
 
@@ -591,14 +604,7 @@ fn posted(post: WorkstreamPost) -> PostView {
             })
             .collect(),
         pull_request: post.pull_request,
-        options: post
-            .options
-            .into_iter()
-            .map(|option| PostOptionView {
-                label: option.label,
-                detail: option.detail,
-            })
-            .collect(),
+        options: post.options.into_iter().map(option).collect(),
         answered: post.answered,
         vote: post.vote.bridge(),
         learning: post.learning,
@@ -756,6 +762,11 @@ pub fn view(env_id: &str, id: &ThreadId) -> WorkstreamBookView {
             view.watches_loaded = true;
             view.watches = watches.watches.into_iter().map(watched).collect();
         }
+        if let Some(shown) = books.tasks(id) {
+            view.tasks_loaded = true;
+            view.tasks_done = shown.done;
+            view.tasks = shown.tasks.into_iter().map(tasks::row).collect();
+        }
         view
     })
     .unwrap_or_default();
@@ -813,10 +824,12 @@ pub fn follow(env_id: &str, all: bool, changed: &[ThreadId]) {
 
 fn refresh(env_id: &str, id: &ThreadId) {
     let key = (env_id.to_owned(), id.to_string());
+    let listed = crate::actions::capabilities(env_id).project_tasks;
     let found = crate::state::with_store(env_id, |store| {
         let current = store.env().thread(id)?.workstream.as_ref()?.revision;
         let behind: Vec<BookPage> = BookPage::ALL
             .into_iter()
+            .filter(|page| listed || *page != BookPage::Tasks)
             .filter(|page| store.workstreams.revision(id, *page) < Some(current))
             .collect();
         Some((behind, stuck(id, store.env().threads())))
@@ -880,9 +893,22 @@ async fn load(env_id: &str, id: &ThreadId, page: BookPage) -> Result<(), Failure
         BookPage::Watches => {
             BookReply::Watches(rpc::call::<WorkstreamWatchesGet>(env_id, &project).await?)
         }
+        BookPage::Tasks => {
+            let base = saved_tasks(env_id, id);
+            let params = TasksParams {
+                thread_id: id.clone(),
+                known: base.as_ref().map(ProjectTasks::marks).unwrap_or_default(),
+            };
+            let fresh = rpc::call::<WorkstreamTasksGet>(env_id, &params).await?;
+            BookReply::Tasks(fresh.filled(base.as_ref()))
+        }
     };
     live::with_live(env_id, |l| l.store.workstreams.received(id, reply));
     Ok(())
+}
+
+fn saved_tasks(env_id: &str, id: &ThreadId) -> Option<ProjectTasks> {
+    crate::state::with_store(env_id, |store| store.workstreams.saved_tasks(id).cloned()).flatten()
 }
 
 fn feed_limit(env_id: &str, id: &ThreadId) -> u32 {
@@ -956,7 +982,7 @@ pub async fn update(
     Ok(())
 }
 
-async fn send(session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError> {
+async fn send(env_id: &str, session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError> {
     Ok(match edit {
         BookEdit::Brief(params) => {
             BookReply::Contents(session.request::<WorkstreamBriefWrite>(params).await?)
@@ -976,6 +1002,15 @@ async fn send(session: &Session, edit: &BookEdit) -> Result<BookReply, RpcError>
         BookEdit::Watch(params) => {
             BookReply::Watches(session.request::<WorkstreamWatchEdit>(params).await?)
         }
+        BookEdit::Task(params) => {
+            let base = saved_tasks(env_id, &params.thread_id);
+            let params = TaskEditParams {
+                known: base.as_ref().map(ProjectTasks::marks).unwrap_or_default(),
+                ..params.clone()
+            };
+            let fresh = session.request::<WorkstreamTaskEdit>(&params).await?;
+            BookReply::Tasks(fresh.filled(base.as_ref()))
+        }
     })
 }
 
@@ -989,7 +1024,7 @@ async fn edit(env_id: &str, edit: BookEdit) -> Result<(), Failure> {
     .ok_or(FailureCode::Disconnected)?;
     let ticket = ticket.map_err(FailureCode::from)?;
     post(env_id, &id);
-    let result = send(&session, &edit).await;
+    let result = send(env_id, &session, &edit).await;
     let (reply, outcome) = match result {
         Ok(reply) => (Some(reply), Ok(())),
         Err(error) => (None, Err(error.into())),

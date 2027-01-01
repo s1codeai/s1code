@@ -17,20 +17,22 @@ use s1_protocol::model::{AgentKind, Capabilities, ModelInfo, now_ms};
 use s1_protocol::model_selection::ModelSelection;
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, RunCancel, ThreadCreateParams, ThreadRef, WorkstreamBriefWrite,
-    WorkstreamCreate, WorkstreamFeedGet, WorkstreamRoutinesGet, WorkstreamUpdate,
+    WorkstreamCreate, WorkstreamFeedGet, WorkstreamRoutinesGet, WorkstreamTasksGet,
+    WorkstreamUpdate,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams};
 use s1_protocol::workstream::folder::BriefWriteParams;
+use s1_protocol::workstream::task::{ProjectTask, TaskGroup, TaskStage, TasksParams, conditions};
 use s1_protocol::workstream::{
     WorkstreamChange, WorkstreamCreateParams, WorkstreamLook, WorkstreamUpdateParams,
 };
 use s1_provider::shell_env::{fix_path, inherited};
 use s1_provider::{
     AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, EventSink,
-    LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
+    LaunchCommand, McpServerConfig, Provider, ProviderStatus, SessionConfig, StartError,
 };
 use serde_json::json;
 
@@ -44,6 +46,9 @@ pub enum Child {
         files: &'static [(&'static str, &'static str)],
         text: &'static str,
     },
+    Stuck {
+        needs: &'static str,
+    },
     Working,
 }
 
@@ -56,6 +61,7 @@ pub enum Step {
 #[derive(Debug, Default)]
 pub struct Beat {
     pub children: usize,
+    pub tasks: Vec<ProjectTask>,
     pub child_turns: usize,
     pub briefs: Vec<String>,
     pub ordered: usize,
@@ -85,11 +91,69 @@ impl Facts {
     }
 }
 
+#[derive(Clone)]
+struct Hand {
+    events: EventSink,
+    tools: Option<McpServerConfig>,
+    conditions: usize,
+}
+
+struct Waiting {
+    hand: Hand,
+    cwd: PathBuf,
+    child: Child,
+}
+
+impl Hand {
+    async fn report(&self, mut report: serde_json::Value, met: bool, proof: &str) {
+        let checks: Vec<_> = (1..=self.conditions)
+            .map(|n| json!({ "n": n, "met": met, "proof": proof }))
+            .collect();
+        report["checks"] = json!(checks);
+        if let Some(tools) = &self.tools {
+            let sent = reqwest::Client::new()
+                .post(&tools.url)
+                .header("authorization", &tools.authorization)
+                .header("accept", "application/json, text/event-stream")
+                .json(&json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": "project_report", "arguments": report }
+                }))
+                .send()
+                .await
+                .unwrap();
+            assert!(sent.status().is_success(), "{sent:?}");
+        }
+    }
+
+    fn end(&self, text: &str) {
+        self.events.text("reply", DeltaChannel::Message, text);
+        self.events
+            .text_done("reply", DeltaChannel::Message, Some(text.to_owned()));
+        ended(&self.events, StopReason::EndTurn);
+    }
+
+    async fn review(&self, cwd: &Path) {
+        let done = Command::new("git")
+            .current_dir(cwd)
+            .args(["log", "-1", "--format=%s"])
+            .output()
+            .unwrap();
+        let met = String::from_utf8_lossy(&done.stdout).contains("requested work");
+        let proof = match met {
+            true => "Ran it, it holds.",
+            false => "The branch holds no change, there is nothing to check.",
+        };
+        self.report(json!({ "outcome": "done" }), met, proof).await;
+        self.end("Checked.");
+    }
+}
+
 #[derive(Default)]
 struct Script {
     children: &'static [Child],
     started: Vec<String>,
-    waiting: Vec<(EventSink, PathBuf, Child)>,
+    waiting: Vec<Waiting>,
     briefs: Vec<String>,
 }
 
@@ -97,7 +161,7 @@ struct Script {
 struct StandIn(Arc<Mutex<Script>>);
 
 impl StandIn {
-    fn prompted(&self, chat: &str, cwd: &Path, brief: &str, events: &EventSink) {
+    fn prompted(&self, chat: &str, cwd: &Path, brief: &str, hand: Hand) {
         let mut script = self.0.lock().unwrap();
         script.briefs.push(brief.to_owned());
         let at = match script.started.iter().position(|known| known == chat) {
@@ -109,26 +173,37 @@ impl StandIn {
         };
         let last = script.children.len().saturating_sub(1);
         if let Some(child) = script.children.get(at.min(last)).copied() {
-            script.waiting.push((events.clone(), cwd.to_owned(), child));
+            script.waiting.push(Waiting {
+                hand,
+                cwd: cwd.to_owned(),
+                child,
+            });
         }
     }
 
-    fn release(&self) {
+    async fn release(&self) {
         let waiting = std::mem::take(&mut self.0.lock().unwrap().waiting);
-        for (events, cwd, child) in waiting {
-            let Child::Done { files, text } = child else {
-                continue;
-            };
-            for (path, body) in files {
-                std::fs::write(cwd.join(path), body).unwrap();
+        for Waiting { hand, cwd, child } in waiting {
+            match child {
+                Child::Working => {}
+                Child::Stuck { needs } => {
+                    let report = json!({ "outcome": "stuck", "needs": needs });
+                    hand.report(report, false, needs).await;
+                    hand.end(needs);
+                }
+                Child::Done { files, text } => {
+                    for (path, body) in files {
+                        std::fs::write(cwd.join(path), body).unwrap();
+                    }
+                    if !files.is_empty() && changed(&cwd) {
+                        git(&cwd, &["add", "-A"]);
+                        git(&cwd, &["commit", "-qm", "Do the requested work"]);
+                    }
+                    let report = json!({ "outcome": "done", "summary": text });
+                    hand.report(report, true, text).await;
+                    hand.end(text);
+                }
             }
-            if !files.is_empty() && changed(&cwd) {
-                git(&cwd, &["add", "-A"]);
-                git(&cwd, &["commit", "-qm", "Do the requested work"]);
-            }
-            events.text("reply", DeltaChannel::Message, text);
-            events.text_done("reply", DeltaChannel::Message, Some(text.to_owned()));
-            ended(&events, StopReason::EndTurn);
         }
     }
 
@@ -156,14 +231,29 @@ impl Provider for StandIn {
             let (handle, events, mut commands) = DriverHandle::channel();
             tokio::spawn(async move {
                 events.ready(&config.thread_key);
+                let reviews = config
+                    .instructions
+                    .iter()
+                    .any(|part| format!("{part:?}").contains("You check one task of a Project"));
                 while let Some(command) = commands.recv().await {
                     match command {
-                        DriverCommand::Prompt(prompt) => stand_in.prompted(
-                            &config.thread_key,
-                            &config.cwd,
-                            &prompt.text,
-                            &events,
-                        ),
+                        DriverCommand::Prompt(prompt) => {
+                            let hand = Hand {
+                                events: events.clone(),
+                                tools: config.mcp.clone(),
+                                conditions: conditions(&prompt.text).len(),
+                            };
+                            if reviews {
+                                hand.review(&config.cwd).await;
+                            } else {
+                                stand_in.prompted(
+                                    &config.thread_key,
+                                    &config.cwd,
+                                    &prompt.text,
+                                    hand,
+                                );
+                            }
+                        }
                         DriverCommand::Interrupt => ended(&events, StopReason::Cancelled),
                         DriverCommand::Shutdown => return,
                         _ => {}
@@ -370,20 +460,27 @@ impl Lead {
         self.engine = Self::start(&self.home, store, &self.stand_in).await;
     }
 
-    async fn until_chats_end(&self) {
-        let store = self.engine.store().clone();
+    async fn tasks(&self) -> Vec<ProjectTask> {
+        let params = TasksParams {
+            thread_id: self.thread.clone(),
+            known: Vec::new(),
+        };
+        ask::<WorkstreamTasksGet>(&self.engine, &params).await.tasks
+    }
+
+    async fn until_tasks_rest(&self) {
         let mut changes = self.engine.notices().subscribe();
         let ended = async {
-            while store
-                .tasks_for_parent(&self.thread)
-                .unwrap()
+            while self
+                .tasks()
+                .await
                 .iter()
-                .any(|task| !task.status.is_terminal())
+                .any(|task| matches!(task.group(), TaskGroup::Working | TaskGroup::Queued))
             {
                 let _ = tokio::time::timeout(Duration::from_secs(2), changes.changed()).await;
             }
         };
-        tokio::time::timeout(STEP_LIMIT * 2, ended).await.unwrap();
+        tokio::time::timeout(STEP_LIMIT * 3, ended).await.unwrap();
     }
 
     async fn settle(&self) -> bool {
@@ -440,7 +537,7 @@ impl Lead {
                 let mut changes = self.engine.notices().subscribe();
                 let before = store.runs(&self.thread).unwrap().len();
                 if matches!(step, Step::Results) {
-                    self.stand_in.release();
+                    self.stand_in.release().await;
                 } else {
                     let later = now_ms() + 21 * 60_000;
                     self.engine.look_after_projects(later).await.unwrap();
@@ -455,12 +552,16 @@ impl Lead {
             }
         }
         let asked = self.settle().await;
-        self.beat(asked, started.elapsed().as_secs())
+        let tasks = self.tasks().await;
+        let mut beat = self.beat(asked, started.elapsed().as_secs());
+        beat.tasks = tasks;
+        beat
     }
 
     fn beat(&mut self, asked: bool, seconds: u64) -> Beat {
         let store = self.engine.store();
-        let tasks = store.tasks_for_parent(&self.thread).unwrap();
+        let mut tasks = store.tasks_for_parent(&self.thread).unwrap();
+        tasks.retain(|task| task.role.as_deref() != Some("review"));
         let briefs = self.stand_in.briefs();
         let mut beat = Beat {
             ordered: tasks.iter().filter(|task| !task.after.is_empty()).count(),
@@ -609,7 +710,7 @@ async fn run(
         "duty": checks(&duty),
         "tone": checks(&talk),
         "beats": facts.beats.iter().map(|beat| json!({
-            "children": beat.children, "childTurns": beat.child_turns, "briefs": beat.briefs,
+            "children": beat.children, "tasks": beat.tasks, "childTurns": beat.child_turns, "briefs": beat.briefs,
             "ordered": beat.ordered, "weights": beat.weights, "raises": beat.raises, "edits": beat.edits,
             "tools": beat.tools, "commands": beat.commands, "reply": beat.reply,
             "asked": beat.asked, "seconds": beat.seconds,
@@ -689,7 +790,11 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     let beat = lead.play(&asked).await;
     show("asked", &beat);
     assert!(beat.children >= 1);
-    lead.until_chats_end().await;
+    lead.until_tasks_rest().await;
+    println!(
+        "\n== tasks\n{}",
+        serde_json::to_string_pretty(&lead.tasks().await).unwrap()
+    );
     let beat = lead.play(&Step::Results).await;
     show("results", &beat);
     lead.reopen().await;
@@ -703,6 +808,9 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     .await;
     let beat = lead.play(&Step::Say("现在进展怎么样？")).await;
     show("a day later", &beat);
+    let merged = lead.play(&Step::Say("两件都合并吧")).await;
+    show("merged", &merged);
+    let stages: Vec<_> = merged.tasks.iter().map(|task| task.stage).collect();
     let han = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
     let feed = ask::<WorkstreamFeedGet>(
         &lead.engine,
@@ -718,4 +826,8 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     );
     lead.engine.shutdown().await;
     assert!(beat.reply.chars().filter(|c| han(*c)).count() < 12);
+    assert!(
+        stages.iter().all(|stage| *stage == TaskStage::Done),
+        "{stages:?}"
+    );
 }

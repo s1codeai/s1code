@@ -258,7 +258,29 @@ impl Table<'_> {
         }
     }
 
-    pub(crate) fn raise(
+    pub(crate) fn step_up(
+        &self,
+        chat: &ThreadSummary,
+        weight: impl FnOnce(Weight) -> Weight,
+    ) -> StoreResult<Raise> {
+        let store = self.engine.store();
+        let current = store
+            .queued(&chat.thread_id)?
+            .into_iter()
+            .rev()
+            .find_map(|entry| Some(entry.transition?.handoff.to))
+            .unwrap_or_else(|| chat.into());
+        let given = match store.task_for_child(&chat.thread_id)? {
+            Some(last) => given(self.engine, &last, &current)?,
+            None => None,
+        };
+        let keeps_model = store.fallback(&chat.thread_id)?.is_some();
+        let from = given.and_then(|work| work.row.weight());
+        let weight = weight(from.unwrap_or(Weight::Standard));
+        Ok(self.raise(&current, given, keeps_model, weight))
+    }
+
+    fn raise(
         &self,
         current: &ModelSelection,
         given: Option<WorkPick>,

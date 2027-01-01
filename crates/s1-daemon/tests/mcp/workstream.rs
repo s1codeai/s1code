@@ -22,6 +22,8 @@ mod feed;
 mod lead;
 #[path = "workstream/shared.rs"]
 mod shared;
+#[path = "workstream/tasks.rs"]
+mod tasks;
 #[path = "workstream/weight.rs"]
 mod weight;
 

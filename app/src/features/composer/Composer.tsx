@@ -13,6 +13,7 @@ import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isRelayed, is
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
 import { asksInChat, composerRests, createAskReply, createAskTrail, dropSettledSecrets, waitingAsks } from "../workstream/asks";
+import { createTaskTalk } from "../workstream/taskTalk";
 import { createProjectAsks, type Asked } from "./projectAsks";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
 import { createQuestionFlow } from "./questionFlow";
@@ -292,7 +293,8 @@ export function Composer(props: { floating?: boolean }) {
     const envId = scope.envId();
     return threadId && envId ? { envId, threadId } : null;
   };
-  const draft = () => draftOf(draftTarget());
+  const talk = createTaskTalk(() => (scope === mainScope && scope.thread()?.workstream ? scope.thread() : undefined));
+  const draft = () => draftOf(talk()?.draftKey ?? draftTarget());
   const attachments = () => {
     const thread = scope.thread();
     const next = pendingModel(scope);
@@ -382,10 +384,12 @@ export function Composer(props: { floating?: boolean }) {
   const ways = {
     dock: { placeholder: () => requests.flow.placeholder(), disabled: requests.questionLocked, send: () => requests.flow.advance() },
     reply: { placeholder: () => t("question.answer"), disabled: () => !draft().trim() || reply.locked(), send: (text: string) => reply.send(text) },
+    task: { placeholder: () => talk()?.placeholder ?? "", disabled: () => !draft().trim() || !reachable(), send: (text: string, mode?: FollowUp) => talk()?.send(text, mode, send) },
     message: { placeholder, disabled: () => !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable(), send },
   };
   const composing = () => {
     if (answering()) return ways.dock;
+    if (talk()) return ways.task;
     return reply.ask() ? ways.reply : ways.message;
   };
   return (
@@ -427,19 +431,21 @@ export function Composer(props: { floating?: boolean }) {
           plusID={id("plus-menu")}
           sendID={id("send")}
           stopID={id("stop")}
-          attachments={attachments() && !answering() && !reply.ask()}
-          attachKey={answering() ? null : threadDraftKey(draftTarget())}
-          reply={reply.ask() ? { testID: id("reply-bar"), label: t("workstream.ask.replying", { question: reply.question() }), onRemove: reply.remove } : undefined}
+          attachments={attachments() && !answering() && !talk() && !reply.ask()}
+          attachKey={answering() ? null : talk()?.draftKey ?? threadDraftKey(draftTarget())}
+          draftKey={answering() ? undefined : talk()?.draftKey}
+          sendAction={answering() ? undefined : talk()?.action}
+          reply={talk()?.reply ?? (reply.ask() ? { testID: id("reply-bar"), label: t("workstream.ask.replying", { question: reply.question() }), onRemove: reply.remove } : undefined)}
           onFocusChange={(next) => focused.set(next)}
           draft={answering() ? requests.flow.draft().custom : draft()}
           onChange={(value, edit) => {
             if (answering()) return requests.flow.type(value);
             requests.typed();
-            setDraft(draftTarget(), value, edit);
+            setDraft(talk()?.draftKey ?? draftTarget(), value, edit);
           }}
           placeholder={composing().placeholder()}
-          followUp={answering() || reply.ask() ? undefined : followUp()}
-          showStop={busy() && stopsAlone(scope.thread()) && !sendable(draft())}
+          followUp={answering() || talk() || reply.ask() ? undefined : followUp()}
+          showStop={busy() && stopsAlone(scope.thread()) && !sendable(draft()) && !talk()}
           disabled={composing().disabled()}
           onSend={(text, mode) => composing().send(text, mode)}
           actions={answering() ? () => (

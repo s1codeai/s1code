@@ -146,6 +146,7 @@ test("number keys reach only the newest card on screen, and never while someone 
   await page.setViewportSize(tall);
   await createProject(page, baseURL!, "Keys", "Open in under a second");
   await expect(approval(page)).toBeVisible();
+  await expect(messages(page).filter({ hasText: "all 212 tests pass" })).toBeVisible();
   const badge = (card: Locator, label: string) => option(card, label).getByText(/^\d$/).locator("xpath=../..");
   const plain = "rgba(0, 0, 0, 0)";
   await expect(badge(question(page), "Unicode")).not.toHaveCSS("background-color", plain);
@@ -161,6 +162,7 @@ test("number keys reach only the newest card on screen, and never while someone 
   await expect(decision(page)).toBeVisible();
 
   await question(page).getByTestId("question-submit").click();
+  await expect(question(page).getByTestId("ask-progress")).toHaveText("2/2");
   await question(page).getByTestId("ask-write").click();
   await words(page).fill("Empty files");
   await page.keyboard.press("Enter");
@@ -275,13 +277,13 @@ test("cards that scrolled away are one press off, the oldest first", async ({ pa
 
   await page.setViewportSize({ width: 1200, height: 560 });
   await tab(page, "chats");
-  await page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click();
+  await page.getByTestId("project-tasks").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click();
   await page.getByTestId("project-chat-answer").click();
   await expect(approval(page)).toBeInViewport({ ratio: 0.9 });
 
   await page.setViewportSize({ width: 390, height: 640 });
   await page.getByTestId("workstream-pill").click();
-  await page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click();
+  await page.getByTestId("project-tasks").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click();
   await page.getByTestId("project-chat-answer").click();
   await approval(page).getByTestId("approval-once").click();
   await expect(askLine(page, "echo fake-inbox")).toContainText("Allowed once");

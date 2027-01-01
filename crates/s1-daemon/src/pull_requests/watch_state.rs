@@ -16,6 +16,7 @@ pub(super) struct Changes {
     pub end_watch: bool,
     pub broken: Vec<String>,
     pub still_failing: Vec<String>,
+    pub remarks: Vec<String>,
 }
 
 pub(super) fn millis(value: &str) -> Option<Timestamp> {
@@ -102,9 +103,11 @@ pub(super) fn evaluate(
     }
     let (remark_count, remarks) = advance_remarks(watch, read);
     let remarks_only = lines.is_empty() && remark_count > 0;
+    let mut said = Vec::new();
     if remark_count > 0 {
-        lines.push(format!("- {remark_count} new comments or reviews:"));
-        lines.extend(remarks);
+        said.push(format!("- {remark_count} new comments or reviews:"));
+        said.extend(remarks);
+        lines.extend_from_slice(&said);
     }
     if !read.incomplete_checks && (read.head.is_some() || !read.checks.is_empty()) {
         watch.awaiting_baseline = None;
@@ -124,6 +127,11 @@ pub(super) fn evaluate(
         end_watch,
         broken,
         still_failing,
+        remarks: if watch.wakes <= REMARK_WAKE_LIMIT {
+            said
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -209,6 +217,7 @@ fn check_changes(
         broken,
         still_failing,
         end_watch: false,
+        remarks: Vec::new(),
     }
 }
 

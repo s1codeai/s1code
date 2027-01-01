@@ -1,0 +1,698 @@
+use s1_protocol::event::StopReason;
+use s1_protocol::ids::ProjectTaskId;
+use s1_protocol::ops::{WorkstreamTaskEdit, WorkstreamTasksGet};
+use s1_protocol::workstream::task::{
+    BodyEdit, CheckState, ProjectTask, ProjectTasks, TaskEdit, TaskEditParams, TaskEventKind,
+    TaskGroup, TaskStage, TaskTrouble, TasksParams,
+};
+
+use super::lead::{Led, Session, say};
+use super::*;
+
+const SEARCH: &str = "- [ ] `npm test` passes\n- [ ] both boxes wait";
+
+impl Led {
+    fn project(&self) -> ThreadId {
+        self.h.thread.thread_id.clone()
+    }
+
+    fn folder(&self, chat: &ThreadId) -> std::path::PathBuf {
+        let store = self.h.engine.store();
+        let chat = store.thread(chat).unwrap();
+        let root = store.project(&chat.project_id).unwrap().workspace_root;
+        chat.worktree_path.unwrap_or(root).into()
+    }
+
+    async fn list(&self) -> ProjectTasks {
+        let thread_id = self.project();
+        ask::<WorkstreamTasksGet>(
+            &self.h.engine,
+            &TasksParams {
+                thread_id,
+                known: Vec::new(),
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn change_task(&self, edit: TaskEdit) -> Result<ProjectTasks, ErrorCode> {
+        let thread_id = self.project();
+        ask::<WorkstreamTaskEdit>(
+            &self.h.engine,
+            &TaskEditParams {
+                thread_id,
+                edit,
+                known: Vec::new(),
+            },
+        )
+        .await
+    }
+
+    async fn task(&self, title: &str) -> ProjectTask {
+        let list = self.list().await;
+        let found = list.tasks.iter().find(|task| task.title == title);
+        found
+            .unwrap_or_else(|| panic!("{title} in {list:?}"))
+            .clone()
+    }
+
+    async fn until_task(&self, title: &str, reached: impl Fn(&ProjectTask) -> bool) -> ProjectTask {
+        let mut events = self.h.engine.hub().subscribe_env();
+        tokio::time::timeout(EVENT_WAIT, async {
+            loop {
+                let task = self.task(title).await;
+                if reached(&task) {
+                    return task;
+                }
+                let _ = events.recv().await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{title} did not get there"))
+    }
+
+    async fn tasks(&self, args: Value) -> Value {
+        call(&self.h, &self.token, "project_tasks", args).await
+    }
+
+    async fn add(&self, tasks: Value) -> Value {
+        let added = self.tasks(json!({ "action": "add", "tasks": tasks })).await;
+        assert!(added["tasks"].is_array(), "{added}");
+        added
+    }
+
+    async fn hand_in(&self, chat: &ThreadId, args: Value) -> Value {
+        let chat = self.h.engine.store().thread(chat).unwrap();
+        call(&self.h, &token_for(&self.h, &chat), "project_report", args).await
+    }
+
+    async fn settles(&self) {
+        self.lead.end(StopReason::EndTurn, None);
+        until_run_ended(&self.h, &self.project()).await;
+    }
+}
+
+fn search() -> Value {
+    json!({
+        "title": "Search drops a letter", "said": ["Look after launch speed"], "body": SEARCH,
+        "area": ["src/search"], "weight": "light"
+    })
+}
+
+fn all(met: [bool; 2]) -> Value {
+    json!([
+        { "n": 1, "met": met[0], "proof": "ran it" },
+        { "n": 2, "met": met[1], "proof": "settings still drops it" }
+    ])
+}
+
+fn done() -> Value {
+    json!({ "outcome": "done", "summary": "No letter is lost.", "checks": all([true, true]) })
+}
+
+fn kinds(task: &ProjectTask) -> Vec<TaskEventKind> {
+    task.events.iter().map(|event| event.kind).collect()
+}
+
+async fn finish(p: &Led, chat: &Session, thread: &ThreadId, args: Value) {
+    let handed = p.hand_in(thread, args).await;
+    assert!(handed["conditions"].is_array(), "{handed}");
+    chat.end(StopReason::EndTurn, None);
+}
+
+#[tokio::test]
+async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    assert!(worker.instructions.contains("You do one task of a Project"));
+    assert!(!worker.instructions.contains("project_post"));
+    let task = p.task("Search drops a letter").await;
+    assert_eq!(
+        (task.stage, task.group()),
+        (TaskStage::Work, TaskGroup::Working)
+    );
+    let chat = task.chat.clone().unwrap();
+
+    let one = json!({ "checks": [{ "n": 1, "met": true, "proof": "48 tests" }] });
+    let handed = p.hand_in(&chat, one).await;
+    assert_eq!(handed["conditions"][0]["state"], "met", "{handed}");
+    let claimed = p.task("Search drops a letter").await;
+    assert_eq!(claimed.checks[0].state, CheckState::Claimed);
+    assert_eq!(claimed.checks[1].state, CheckState::Open);
+    let early = json!({ "outcome": "done", "summary": "x" });
+    let refused = p.hand_in(&chat, early).await;
+    assert!(
+        refused.to_string().contains("No entry for condition 2"),
+        "{refused}"
+    );
+    finish(&p, &worker, &chat, done()).await;
+
+    let mut reviewer = p.next_chat().await;
+    assert!(reviewer.instructions.contains("You check one task"));
+    let checking = p.task("Search drops a letter").await;
+    assert_eq!(checking.stage, TaskStage::Review);
+    assert_eq!(checking.summary.as_deref(), Some("No letter is lost."));
+    let second = checking.reviewer.clone().unwrap();
+    assert_ne!(second, chat);
+    let found = json!({
+        "outcome": "done", "checks": all([true, false]), "found": ["The settings page is slow."]
+    });
+    finish(&p, &reviewer, &second, found).await;
+
+    let back = worker.prompted().await;
+    assert!(
+        back.contains("- both boxes wait\n  settings still drops it"),
+        "{back}"
+    );
+    assert!(!back.contains("npm test"), "{back}");
+    let idea = p.task("The settings page is slow.").await;
+    assert_eq!(idea.stage, TaskStage::Idea);
+    assert_eq!(
+        idea.events[0].text.as_deref(),
+        Some("Search drops a letter")
+    );
+    finish(&p, &worker, &chat, done()).await;
+    let again = reviewer.prompted().await;
+    assert!(again.contains("The author changed it"), "{again}");
+    let good = json!({ "outcome": "done", "checks": all([true, true]) });
+    finish(&p, &reviewer, &second, good).await;
+
+    let passed = p
+        .until_task("Search drops a letter", |task| {
+            task.stage == TaskStage::Ready
+        })
+        .await;
+    assert_eq!(passed.group(), TaskGroup::You);
+    assert!(
+        passed
+            .checks
+            .iter()
+            .all(|check| check.state == CheckState::Met)
+    );
+    use TaskEventKind::{Passed, Reviewing, Said, SentBack, Working};
+    assert_eq!(
+        kinds(&passed),
+        [
+            Said, Working, Reviewing, SentBack, Working, Reviewing, Passed
+        ]
+    );
+    let store = p.h.engine.store();
+    assert_eq!(store.queue_len(&p.project()).unwrap(), 0);
+    assert!(
+        store
+            .runs(&p.project())
+            .unwrap()
+            .iter()
+            .all(|run| !run.is_active())
+    );
+
+    let accepted = TaskEdit::Accept {
+        task_id: passed.task_id.clone(),
+    };
+    let list = p.change_task(accepted).await.unwrap();
+    assert_eq!(
+        (list.done, list.tasks.last().unwrap().stage),
+        (1, TaskStage::Done)
+    );
+}
+
+#[tokio::test]
+async fn an_order_starts_an_idea_waits_and_tasks_in_one_place_take_turns() {
+    let mut p = Led::new().await;
+    let idea = json!({ "title": "New icon", "said": ["Look after launch speed"], "idea": true, "reads": true });
+    let own = json!({ "title": "One search box", "idea": true, "body": "Two copies" });
+    let beside = json!({
+        "title": "Search by keyboard", "said": ["launch speed"], "body": "- [ ] arrows move",
+        "area": ["src/search/keys.rs"]
+    });
+    let vague = json!({
+        "title": "Nicer settings", "said": ["launch speed"],
+        "question": { "title": "Which part?", "options": [{ "label": "Opening" }] }
+    });
+    p.add(json!([search(), beside, idea, own, vague])).await;
+    p.settles().await;
+    let _worker = p.next_chat().await;
+    let stages = |list: &ProjectTasks| -> Vec<(String, TaskGroup)> {
+        list.tasks
+            .iter()
+            .map(|task| (task.title.clone(), task.group()))
+            .collect()
+    };
+    let list = p.list().await;
+    assert_eq!(
+        stages(&list),
+        [
+            ("Search drops a letter".to_owned(), TaskGroup::Working),
+            ("Search by keyboard".to_owned(), TaskGroup::Queued),
+            ("New icon".to_owned(), TaskGroup::Idea),
+            ("One search box".to_owned(), TaskGroup::Idea),
+            ("Nicer settings".to_owned(), TaskGroup::You),
+        ]
+    );
+    assert_eq!(kinds(&list.tasks[3]), [TaskEventKind::Found]);
+
+    let id = |title: &str| {
+        let task = list.tasks.iter().find(|task| task.title == title);
+        task.unwrap().task_id.clone()
+    };
+    let start = TaskEdit::Start {
+        task_ids: vec![id("New icon")],
+    };
+    p.change_task(start).await.unwrap();
+    let mut icon = p.next_chat().await;
+    let text = icon.instructions.clone();
+    assert!(text.contains("You do one task"), "{text}");
+    let started = p.task("New icon").await;
+    assert_eq!(started.stage, TaskStage::Work);
+    let handed = json!({ "outcome": "done", "summary": "Three icons are drawn." });
+    finish(&p, &icon, &started.chat.unwrap(), handed).await;
+    let _ = &mut icon;
+
+    say(&p.h, "How does it stand?").await;
+    let told = p.lead.prompted().await;
+    assert!(told.contains("The list:\n- ptk_"), "{told}");
+    assert!(
+        told.contains("“Nicer settings”: queued, waits for the user's answer"),
+        "{told}"
+    );
+    p.settles().await;
+    let answer = TaskEdit::Answer {
+        task_id: id("Nicer settings"),
+        text: "Opening".into(),
+    };
+    p.change_task(answer).await.unwrap();
+    let asked = p.lead.prompted().await;
+    assert!(asked.contains("Which part? Opening"), "{asked}");
+    let written = p
+        .tasks(json!({
+            "action": "write", "id": id("Nicer settings"), "area": ["src/settings"],
+            "edits": [{ "text": "- [ ] opens in 100 ms" }]
+        }))
+        .await;
+    assert_eq!(written["tasks"][0]["state"], "queued", "{written}");
+}
+
+#[tokio::test]
+async fn words_nobody_said_and_pages_without_a_condition_are_refused() {
+    let p = Led::new().await;
+    for (task, why) in [
+        (
+            json!({ "title": "a", "said": ["Make it blue"], "body": SEARCH, "area": ["a"] }),
+            "is not in the user's messages",
+        ),
+        (
+            json!({ "title": "a", "said": ["launch speed"], "area": ["a"] }),
+            "has no condition",
+        ),
+        (
+            json!({ "title": "a", "said": ["launch speed"], "body": SEARCH }),
+            "`area` is missing",
+        ),
+        (
+            json!({ "title": "a", "body": SEARCH, "area": ["a"] }),
+            "set `idea`",
+        ),
+        (
+            json!({ "title": "a", "idea": true, "after": ["nope"] }),
+            "nope",
+        ),
+        (
+            json!({ "title": "a", "idea": true, "later": true }),
+            "later",
+        ),
+    ] {
+        let refused = p
+            .tasks(json!({ "action": "add", "tasks": [search(), task] }))
+            .await;
+        assert!(refused.to_string().contains(why), "{refused}");
+    }
+    assert!(p.list().await.tasks.is_empty());
+    let listed = rpc(&p.h, &p.token, "tools/list", json!({})).await;
+    let listed = listed["result"]["tools"].to_string();
+    assert!(listed.contains("project_tasks"));
+    assert!(!listed.contains("delegate_task") && !listed.contains("project_report"));
+}
+
+#[tokio::test]
+async fn a_note_is_shown_at_once_completed_by_the_lead_and_started_by_the_user() {
+    let mut p = Led::new().await;
+    p.settles().await;
+    let note = ProjectTaskId::new();
+    let text = "侧栏会跳\n时间对不齐\n点通知没反应";
+    let create = TaskEdit::Create {
+        task_id: note.clone(),
+        text: text.into(),
+        start: false,
+    };
+    let list = p.change_task(create.clone()).await.unwrap();
+    assert_eq!(list.tasks.len(), 1);
+    assert_eq!(list.tasks[0].title, "侧栏会跳");
+    assert!(list.tasks[0].filling);
+    assert_eq!(p.change_task(create).await.unwrap().tasks.len(), 1);
+    let asked = p.lead.prompted().await;
+    assert!(
+        asked.contains(note.as_str()) && asked.contains("点通知没反应"),
+        "{asked}"
+    );
+
+    let split = json!({ "action": "add", "from": note, "tasks": [
+        { "title": "侧栏的两处", "said": ["侧栏会跳", "时间对不齐"], "body": "- [ ] 不跳", "area": ["side"] },
+        { "title": "点通知没反应", "said": ["点通知没反应"], "body": "- [ ] 会跳过去", "area": ["note"] }
+    ]});
+    p.tasks(split.clone()).await;
+    p.settles().await;
+    let list = p.list().await;
+    let ideas = list.tasks.iter().all(|task| task.stage == TaskStage::Idea);
+    assert!(ideas && list.tasks.len() == 2, "{list:?}");
+    assert_eq!(list.tasks[0].note.as_ref(), Some(&note));
+
+    let joined = p
+        .change_task(TaskEdit::Join { note: note.clone() })
+        .await
+        .unwrap();
+    assert_eq!(joined.tasks.len(), 1);
+    assert_eq!(
+        (joined.tasks[0].body.as_str(), joined.tasks[0].filling),
+        (text, true)
+    );
+    let whole = p.lead.prompted().await;
+    assert!(whole.contains("do not split it"), "{whole}");
+    let theirs = p
+        .tasks(json!({ "action": "write", "id": note, "edits": [{ "old": "侧栏会跳", "text": "好了" }] }))
+        .await;
+    assert!(theirs.to_string().contains("it stays as it is"), "{theirs}");
+    p.settles().await;
+    let given_up = p.until_task("侧栏会跳", |task| !task.filling).await;
+    assert_eq!(given_up.stage, TaskStage::Idea);
+
+    p.change_task(TaskEdit::Start {
+        task_ids: vec![note.clone()],
+    })
+    .await
+    .unwrap();
+    let _chat = p.next_chat().await;
+    assert_eq!(p.task("侧栏会跳").await.stage, TaskStage::Work);
+    let body = BodyEdit {
+        before: "old".into(),
+        text: "new".into(),
+    };
+    let stale = TaskEdit::Write {
+        task_id: note.clone(),
+        title: None,
+        body: Some(body),
+    };
+    assert_eq!(
+        p.change_task(stale).await.unwrap_err(),
+        ErrorCode::WorkstreamRefused
+    );
+    p.change_task(TaskEdit::Shelve {
+        task_id: note.clone(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(p.task("侧栏会跳").await.stage, TaskStage::Idea);
+    p.change_task(TaskEdit::Drop { task_id: note })
+        .await
+        .unwrap();
+    assert!(p.list().await.tasks.is_empty());
+}
+
+#[tokio::test]
+async fn silence_is_asked_about_once_and_then_told_to_the_lead() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    worker.end(StopReason::EndTurn, None);
+    let nudge = worker.prompted().await;
+    assert!(nudge.contains("without a complete hand-in"), "{nudge}");
+    worker.end(StopReason::EndTurn, None);
+    let told = p.lead.prompted().await;
+    assert!(told.contains("is stuck (silent)"), "{told}");
+    let stuck = p.task("Search drops a letter").await;
+    assert_eq!(stuck.stuck.clone().unwrap().trouble, TaskTrouble::Silent);
+    assert_eq!(stuck.group(), TaskGroup::You);
+
+    let beside = json!({ "threadId": stuck.chat, "message": "Use another colour" });
+    let beside = call(&p.h, &p.token, "s1_thread_send", beside).await;
+    assert!(beside.to_string().contains("on its page"), "{beside}");
+    let again = json!({ "action": "start", "ids": [stuck.task_id] });
+    let again = p.tasks(again).await;
+    assert_eq!(again["tasks"][0]["state"], "in work", "{again}");
+    let more = worker.prompted().await;
+    assert!(more.contains("stopped before it was handed in"), "{more}");
+    let chat = stuck.chat.unwrap();
+    let needs = json!({ "outcome": "stuck", "needs": "a signing key" });
+    finish(&p, &worker, &chat, needs).await;
+    let needs = p
+        .until_task("Search drops a letter", |task| task.stuck.is_some())
+        .await;
+    assert_eq!(needs.stuck.unwrap().text.as_deref(), Some("a signing key"));
+}
+
+#[tokio::test]
+async fn a_change_of_the_page_reaches_running_work_and_reopens_finished_work() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let worker = p.next_chat().await;
+    let task = p.task("Search drops a letter").await;
+    let chat = task.chat.clone().unwrap();
+    finish(&p, &worker, &chat, done()).await;
+    let reviewer = p.next_chat().await;
+    let second = p.task("Search drops a letter").await.reviewer.unwrap();
+    let good = json!({ "outcome": "done", "checks": all([true, true]) });
+    finish(&p, &reviewer, &second, good).await;
+    p.until_task("Search drops a letter", |task| {
+        task.stage == TaskStage::Ready
+    })
+    .await;
+
+    let text = format!("{SEARCH}\n- [ ] the phone too");
+    let body = BodyEdit {
+        before: task.body,
+        text,
+    };
+    let more = TaskEdit::Write {
+        task_id: task.task_id,
+        title: None,
+        body: Some(body),
+    };
+    p.change_task(more).await.unwrap();
+    let mut worker = worker;
+    let told = worker.prompted().await;
+    assert!(told.contains("the phone too"), "{told}");
+    let open = p.task("Search drops a letter").await;
+    assert_eq!(open.stage, TaskStage::Work);
+    let states: Vec<_> = open.checks.iter().map(|check| check.state).collect();
+    assert_eq!(states, [CheckState::Met, CheckState::Met, CheckState::Open]);
+}
+
+#[tokio::test]
+async fn work_goes_on_after_a_restart() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let _worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let one = json!({ "checks": [{ "n": 1, "met": true, "proof": "48 tests" }] });
+    p.hand_in(&chat, one).await;
+    p.restart().await;
+    let mut worker = p.started().await;
+    let told = worker.prompted().await;
+    assert!(
+        told.contains("stopped before it was handed in") && told.contains("both boxes wait"),
+        "{told}"
+    );
+    let goes_on = p.task("Search drops a letter").await;
+    assert_eq!(goes_on.stage, TaskStage::Work);
+    assert_eq!(goes_on.chat.as_ref(), Some(&chat));
+    assert_eq!(goes_on.checks[0].state, CheckState::Claimed);
+    use TaskEventKind::{Said, Working};
+    assert_eq!(kinds(&goes_on), [Said, Working, Working]);
+}
+
+#[tokio::test]
+async fn only_the_user_settles_a_condition_that_is_theirs() {
+    let mut p = Led::new().await;
+    let look = json!([{
+        "title": "New icon", "said": ["launch speed"], "reads": true,
+        "body": "- [ ] three drawings\n- [ ] @you looks calm"
+    }]);
+    p.add(look).await;
+    p.settles().await;
+    let worker = p.next_chat().await;
+    let chat = p.task("New icon").await.chat.unwrap();
+    finish(&p, &worker, &chat, done()).await;
+    let reviewer = p.next_chat().await;
+    let second = p.task("New icon").await.reviewer.unwrap();
+    let good = json!({
+        "outcome": "done", "checks": [{ "n": 1, "met": true, "proof": "three are there" }]
+    });
+    finish(&p, &reviewer, &second, good).await;
+    let ready = p
+        .until_task("New icon", |task| task.stage == TaskStage::Ready)
+        .await;
+    let states =
+        |task: &ProjectTask| -> Vec<_> { task.checks.iter().map(|c| (c.yours, c.state)).collect() };
+    assert_eq!(
+        states(&ready),
+        [(false, CheckState::Met), (true, CheckState::Open)]
+    );
+    let task_id = ready.task_id;
+    p.change_task(TaskEdit::Accept { task_id }).await.unwrap();
+    let accepted = p.task("New icon").await;
+    assert_eq!(states(&accepted)[1], (true, CheckState::Met));
+}
+
+fn git(at: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(at)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?} {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn commit(at: &std::path::Path, file: &str, text: &str) {
+    std::fs::write(at.join(file), text).unwrap();
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "-qm", file]);
+}
+
+fn passes() -> Value {
+    json!({ "outcome": "done", "checks": all([true, true]) })
+}
+
+async fn to_ready(p: &mut Led, worker: &Session, chat: &ThreadId) -> ProjectTask {
+    finish(p, worker, chat, done()).await;
+    let reviewer = p.next_chat().await;
+    pass(p, &reviewer).await
+}
+
+async fn pass(p: &Led, reviewer: &Session) -> ProjectTask {
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    finish(p, reviewer, &checker, passes()).await;
+    p.until_task("Search drops a letter", |task| {
+        task.stage == TaskStage::Ready
+    })
+    .await
+}
+
+#[tokio::test]
+async fn finished_work_without_a_pull_request_is_merged_into_the_folder() {
+    let mut p = Led::new().await;
+    let root = p.folder(&p.project());
+    git(&root, &["init", "-qb", "main"]);
+    git(&root, &["config", "user.name", "Test"]);
+    git(&root, &["config", "user.email", "test@example.com"]);
+    commit(&root, "search.txt", "one");
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let tree = p.folder(&chat);
+    assert_ne!(tree, root);
+    commit(&tree, "search.txt", "two");
+    let ready = to_ready(&mut p, &worker, &chat).await;
+    let accept = || TaskEdit::Accept {
+        task_id: ready.task_id.clone(),
+    };
+
+    std::fs::write(root.join("search.txt"), "half done").unwrap();
+    let refused = p.change_task(accept()).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(
+        p.task("Search drops a letter").await.stage,
+        TaskStage::Ready
+    );
+
+    commit(&root, "search.txt", "mine");
+    p.change_task(accept()).await.unwrap();
+    let told = worker.prompted().await;
+    assert!(
+        told.contains("conflicts with `main`") && told.contains("- search.txt"),
+        "{told}"
+    );
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+    let back = p.task("Search drops a letter").await;
+    assert_eq!(back.stage, TaskStage::Work);
+
+    git(&tree, &["merge", "-q", "-X", "ours", "main"]);
+    std::fs::write(tree.join("left.txt"), "x").unwrap();
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.started().await;
+    reviewer.prompted().await;
+    pass(&p, &reviewer).await;
+    p.change_task(accept()).await.unwrap();
+    let told = worker.prompted().await;
+    assert!(
+        told.contains("not committed") && told.contains("- left.txt"),
+        "{told}"
+    );
+
+    std::fs::remove_file(tree.join("left.txt")).unwrap();
+    finish(&p, &worker, &chat, done()).await;
+    reviewer.prompted().await;
+    pass(&p, &reviewer).await;
+    p.tasks(json!({ "action": "merge", "ids": [ready.task_id] }))
+        .await;
+    let merged = p.task("Search drops a letter").await;
+    assert_eq!(merged.stage, TaskStage::Done);
+    assert_eq!(kinds(&merged).last(), Some(&TaskEventKind::Merged));
+    assert_eq!(
+        std::fs::read_to_string(root.join("search.txt")).unwrap(),
+        "two"
+    );
+}
+
+#[tokio::test]
+async fn a_change_made_during_the_check_is_checked_too() {
+    let mut p = Led::new().await;
+    let root = p.folder(&p.project());
+    git(&root, &["init", "-qb", "main"]);
+    commit(&root, "search.txt", "one");
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let tree = p.folder(&chat);
+    commit(&tree, "search.txt", "two");
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.next_chat().await;
+    commit(&tree, "search.txt", "three");
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    finish(&p, &reviewer, &checker, passes()).await;
+    let told = reviewer.prompted().await;
+    assert!(told.contains("Check every condition again"), "{told}");
+    pass(&p, &reviewer).await;
+}
+
+#[tokio::test]
+async fn work_that_is_sent_back_twice_goes_on_with_more_effort() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let effort = |p: &Led| p.h.engine.store().thread(&chat).unwrap().effort;
+    let first = effort(&p);
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.next_chat().await;
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    let fails = || json!({ "outcome": "done", "checks": all([true, false]) });
+    finish(&p, &reviewer, &checker, fails()).await;
+    worker.prompted().await;
+    assert_eq!(effort(&p), first);
+    finish(&p, &worker, &chat, done()).await;
+    reviewer.prompted().await;
+    finish(&p, &reviewer, &checker, fails()).await;
+    let told = worker.prompted().await;
+    assert!(told.contains("Not met yet"), "{told}");
+    assert_ne!(effort(&p), first);
+}

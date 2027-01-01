@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { joinList, tn } from "../../i18n/format";
-import type { MemoryEntryView, PostView, ProjectItemKind, RoutineView, SurroundingsView, WatchView, WorkstreamFileView } from "../../store/types";
+import type { MemoryEntryView, PostView, ProjectItemKind, RoutineView, SurroundingsView, TaskRowView, WatchView, WorkstreamFileView } from "../../store/types";
 import { baseName } from "../thread/paths";
 import { plainMarkdown } from "../thread/preview";
 import { scheduleText } from "./routine";
@@ -43,4 +43,5 @@ export const memoryItem = (entry: MemoryEntryView) => record("memory", entry.tex
 export const watchItem = (watch: WatchView) => record("watch", watchTitle(watch), watch.watchId, watchTitle(watch));
 export const routineItem = (routine: RoutineView) =>
   record("routine", routine.name, routine.routineId, [routine.name, scheduleText(routine.schedule), routine.prompt].join("\n"));
+export const taskItem = (task: TaskRowView, quote?: string | null) => record("task", task.title, task.taskId, quote ?? "");
 export const fileItem = (file: WorkstreamFileView) => record("file", baseName(file.path), file.file, "");

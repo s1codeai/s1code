@@ -317,6 +317,7 @@ string_enum! {
         Watch => "watch",
         Routine => "routine",
         File => "file",
+        Task => "task",
     }
 }
 

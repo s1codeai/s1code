@@ -82,7 +82,11 @@ pub(crate) fn follow_up(
         runtime_mode: child.permission_mode,
         interaction_mode: child.interaction_mode,
         status: DelegationStatus::Running,
-        completion_wake: CompletionWake::Always,
+        completion_wake: if engine.store().run_of_chat(&child.thread_id)?.is_some() {
+            CompletionWake::SettledOnly
+        } else {
+            CompletionWake::Always
+        },
         completion_delivery: None,
         summary: None,
         client_request_id: None,

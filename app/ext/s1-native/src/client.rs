@@ -12,7 +12,7 @@ use std::num::NonZeroU32;
 use nsh_core::prelude::*;
 use s1_client_core::ask::Reply;
 use s1_client_core::links::LinkChange;
-use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
+use s1_protocol::ids::{ItemId, ProjectId, ProjectTaskId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
@@ -32,6 +32,7 @@ use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 use s1_protocol::workstream::feed::PostEdit;
 use s1_protocol::workstream::folder::{FileEdit, MemoryEdit};
 use s1_protocol::workstream::routine::RoutineEdit;
+use s1_protocol::workstream::task::{BodyEdit, TaskEdit};
 use s1_protocol::workstream::watch::WatchEdit;
 use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
@@ -98,6 +99,7 @@ use crate::workbench::{
     WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
+use crate::workstream::tasks::{self, TaskPageView, TaskStep};
 use crate::workstream::{
     self, MemoryTextView, RoutineChange, WorkstreamBookView, WorkstreamPatch, WorkstreamStart,
 };
@@ -1714,6 +1716,104 @@ impl Client {
 
     pub fn supports_work_models(env_id: String) -> bool {
         actions::capabilities(&env_id).work_models
+    }
+
+    pub fn supports_project_tasks(env_id: String) -> bool {
+        actions::capabilities(&env_id).project_tasks
+    }
+
+    pub fn project_task_page(
+        env_id: String,
+        thread_id: String,
+        task_id: String,
+    ) -> Option<TaskPageView> {
+        tasks::page(
+            &env_id,
+            &ThreadId::from_raw(thread_id),
+            &ProjectTaskId::from_raw(task_id),
+        )
+    }
+
+    pub fn new_project_task_id() -> String {
+        ProjectTaskId::made_by(&live::client_msg_id()).into_string()
+    }
+
+    pub async fn create_project_task(
+        env_id: String,
+        thread_id: String,
+        task_id: String,
+        text: String,
+        start: bool,
+    ) -> ActionResult {
+        let edit = TaskEdit::Create {
+            task_id: task_id.into(),
+            text,
+            start,
+        };
+        actions::done(tasks::change(&env_id, thread_id, edit).await)
+    }
+
+    pub async fn rename_project_task(
+        env_id: String,
+        thread_id: String,
+        task_id: String,
+        title: String,
+    ) -> ActionResult {
+        let edit = TaskEdit::Write {
+            task_id: task_id.into(),
+            title: Some(title),
+            body: None,
+        };
+        actions::done(tasks::change(&env_id, thread_id, edit).await)
+    }
+
+    pub async fn write_project_task(
+        env_id: String,
+        thread_id: String,
+        task_id: String,
+        before: String,
+        text: String,
+    ) -> ActionResult {
+        let edit = TaskEdit::Write {
+            task_id: task_id.into(),
+            title: None,
+            body: Some(BodyEdit { before, text }),
+        };
+        actions::done(tasks::change(&env_id, thread_id, edit).await)
+    }
+
+    pub async fn start_project_tasks(
+        env_id: String,
+        thread_id: String,
+        task_ids: Vec<String>,
+    ) -> ActionResult {
+        let edit = TaskEdit::Start {
+            task_ids: task_ids.into_iter().map(Into::into).collect(),
+        };
+        actions::done(tasks::change(&env_id, thread_id, edit).await)
+    }
+
+    pub async fn answer_project_task(
+        env_id: String,
+        thread_id: String,
+        task_id: String,
+        text: String,
+    ) -> ActionResult {
+        let edit = TaskEdit::Answer {
+            task_id: task_id.into(),
+            text,
+        };
+        actions::done(tasks::change(&env_id, thread_id, edit).await)
+    }
+
+    pub async fn move_project_task(
+        env_id: String,
+        thread_id: String,
+        task_id: String,
+        step: TaskStep,
+    ) -> ActionResult {
+        let edit = step.edit(task_id.into());
+        actions::done(tasks::change(&env_id, thread_id, edit).await)
     }
 
     pub fn ask_card(source: String) -> String {
