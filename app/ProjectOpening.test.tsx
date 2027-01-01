@@ -4,11 +4,11 @@ import { appReady, missingKeys, wide } from "./LiveTestKit";
 const words = {
   en: {
     new: "New project", changed: "Goal changed to: A faster start", tooLong: "A goal can be up to 300 characters",
-    hint: "Only the main chat sees it. It checks every result against it",
+    hint: "Only the main chat sees it",
   },
   "zh-CN": {
     new: "新项目", changed: "目标改成了：A faster start", tooLong: "目标最多 300 个字",
-    hint: "只有主对话看得到，每个结果都拿它对照",
+    hint: "只有主对话看得到",
   },
 } as const;
 

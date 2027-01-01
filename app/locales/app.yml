@@ -14770,8 +14770,8 @@ workstream.goalPlaceholder:
   zh-CN: "想做到什么（选填）"
 
 workstream.goalHint:
-  en: "Only the main chat sees it. It checks every result against it"
-  zh-CN: "只有主对话看得到，每个结果都拿它对照"
+  en: "Only the main chat sees it"
+  zh-CN: "只有主对话看得到"
 
 workstream.goalSent:
   en: "This machine runs an older s1code: the goal is sent as your first message"
