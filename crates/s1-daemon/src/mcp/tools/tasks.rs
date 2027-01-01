@@ -5,7 +5,7 @@ use std::time::Duration;
 use s1_protocol::ids::{ClientMsgId, RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ActionCode, DelegationStatus};
 use s1_protocol::model::{
-    CloudRun, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+    AgentInfo, CloudRun, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{
@@ -192,23 +192,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     }
     let agents = cx.engine.agents();
     let isolation = args.isolation.unwrap_or(Isolation::Shared);
-    let work = parent
-        .workstream
-        .is_some()
-        .then(|| {
-            let table = Table {
-                engine: cx.engine,
-                agents: &agents,
-                project: &parent,
-            };
-            weigh(
-                &table,
-                &mut target,
-                work_row(args.role, args.weight),
-                isolation,
-            )
-        })
-        .transpose()?;
+    let work = weigh_child(cx, &agents, &parent, &mut target, &args)?;
     let mut child = resolve_child(
         cx.engine,
         &agents,
@@ -221,13 +205,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         child.move_to_cloud()?;
     }
     let mode = args.mode.unwrap_or(DelegationMode::Async);
-    let ordinal = cx.store().tasks_for_parent(&parent.thread_id)?.len() + 1;
-    let title = subagent_title(
-        &parent.title,
-        args.title.as_deref().and_then(first_line_title).as_deref(),
-        &args.task,
-        ordinal,
-    );
+    let title = child_title(cx, &parent, &args)?;
     let at = now_ms();
     let project = cx.store().project(&parent.project_id)?;
     let reservation =
@@ -289,6 +267,39 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             await_settled(cx.engine, &task.task_id, wait_budget(args.timeout_ms)).await
         }
     }
+}
+
+fn weigh_child(
+    cx: &Context<'_>,
+    agents: &[AgentInfo],
+    project: &ThreadSummary,
+    target: &mut Target,
+    args: &DelegateArgs,
+) -> ToolResult<Option<WorkPick>> {
+    if project.workstream.is_none() {
+        return Ok(None);
+    }
+    let table = Table {
+        engine: cx.engine,
+        agents,
+        project,
+    };
+    let isolation = args.isolation.unwrap_or(Isolation::Shared);
+    weigh(&table, target, work_row(args.role, args.weight), isolation).map(Some)
+}
+
+fn child_title(
+    cx: &Context<'_>,
+    parent: &ThreadSummary,
+    args: &DelegateArgs,
+) -> ToolResult<String> {
+    let ordinal = cx.store().tasks_for_parent(&parent.thread_id)?.len() + 1;
+    Ok(subagent_title(
+        &parent.title,
+        args.title.as_deref().and_then(first_line_title).as_deref(),
+        &args.task,
+        ordinal,
+    ))
 }
 
 fn work_row(role: Option<Role>, weight: Option<Weight>) -> WorkRow {

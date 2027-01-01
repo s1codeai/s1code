@@ -14,11 +14,11 @@ import { closeWorkstreamDialog, projectSettingsPage, showProjectSettings, type P
 import { MemoryPage } from "./MemoryPage";
 import { BriefPage, GeneralPage, RepositoriesPage } from "./SettingsPages";
 
-const pages: Record<ProjectSettingsPage, { icon: IconName; label: () => string; view: (project: ThreadView) => JSX.Element }> = {
-  general: { icon: "settings", label: () => t("workstream.page.general"), view: (project) => <GeneralPage project={project} /> },
-  brief: { icon: "details", label: () => t("workstream.page.brief"), view: (project) => <BriefPage project={project} /> },
-  memory: { icon: "history", label: () => t("workstream.page.memory"), view: (project) => <MemoryPage project={project} /> },
-  repositories: { icon: "folder", label: () => t("workstream.page.repositories"), view: (project) => <RepositoriesPage project={project} /> },
+const pages: Record<ProjectSettingsPage, { icon: IconName; label: () => string; view: (project: () => ThreadView) => JSX.Element }> = {
+  general: { icon: "settings", label: () => t("workstream.page.general"), view: (project) => <GeneralPage project={project()} /> },
+  brief: { icon: "details", label: () => t("workstream.page.brief"), view: (project) => <BriefPage project={project()} /> },
+  memory: { icon: "history", label: () => t("workstream.page.memory"), view: (project) => <MemoryPage project={project()} /> },
+  repositories: { icon: "folder", label: () => t("workstream.page.repositories"), view: (project) => <RepositoriesPage project={project()} /> },
 };
 const order: ProjectSettingsPage[] = ["general", "brief", "memory", "repositories"];
 
@@ -43,7 +43,7 @@ export function ProjectSettings(props: { project: ThreadView }) {
             </View>
           </If>
           <View class="min-h-0 min-w-0 flex-1">
-            <Each of={[projectSettingsPage()]}>{(page) => pages[page()].view(props.project)}</Each>
+            <Each of={[projectSettingsPage()]}>{(page) => pages[page()].view(() => props.project)}</Each>
           </View>
         </View>
       </View>
