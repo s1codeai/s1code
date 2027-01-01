@@ -11,6 +11,7 @@ pub mod notices;
 pub mod prompt;
 mod push_approval;
 pub mod registry;
+pub mod role;
 pub mod roster;
 pub mod server;
 pub mod time;
@@ -28,14 +29,17 @@ use s1_provider::{AgentKind, Instruction, McpServerConfig};
 
 pub use notices::Notices;
 pub use registry::{Capability, Registry, Scope};
+pub use role::Role;
 
 use crate::clock::Clock;
 use crate::engine::Engine;
+use tools::ToolName;
 
 pub const SERVER_NAME: &str = "s1code";
 pub const DIRECT_SERVER_NAME: &str = "s1code-direct";
-pub const DIRECT_TOOLS: [&str; 2] = ["s1_thread_wait", "delegate_task"];
-pub const UNASKED_TOOLS: [&str; 4] = [
+pub const DIRECT_TOOLS: [ToolName; 2] = [ToolName::ThreadWait, ToolName::DelegateTask];
+pub const UNASKED_TOOLS: [&str; 5] = [
+    "project_ask",
     "project_memory",
     "project_post",
     "project_schedule",
@@ -75,7 +79,13 @@ impl Mcp {
         self.endpoint()?.strip_suffix("/mcp")
     }
 
-    pub fn mount(&self, thread: &ThreadSummary, kind: AgentKind, label: &str) -> Option<Mount> {
+    pub fn mount(
+        &self,
+        thread: &ThreadSummary,
+        role: Role,
+        kind: AgentKind,
+        label: &str,
+    ) -> Option<Mount> {
         let url = self.endpoint()?.to_owned();
         let mut capabilities: BTreeSet<Capability> = [
             Capability::Orchestration,
@@ -98,14 +108,15 @@ impl Mcp {
                 direct_name: DIRECT_SERVER_NAME.into(),
                 url,
                 authorization: format!("Bearer {token}"),
-                direct_tools: DIRECT_TOOLS.map(str::to_owned).to_vec(),
+                direct_tools: DIRECT_TOOLS
+                    .into_iter()
+                    .filter(|tool| role.may_use(*tool))
+                    .map(|tool| tool.as_str().to_owned())
+                    .collect(),
                 unasked_tools: UNASKED_TOOLS.map(str::to_owned).to_vec(),
                 timeout: TOOL_TIMEOUT,
             },
-            instructions: match thread.workstream {
-                Some(_) => instructions::for_lead(label),
-                None => instructions::for_host(kind, label),
-            },
+            instructions: instructions::for_role(role, kind, label),
         })
     }
 }

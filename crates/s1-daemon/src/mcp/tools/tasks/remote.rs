@@ -70,7 +70,7 @@ async fn project(
         .await;
     let Some(identity) = identity else {
         return Err(required(
-            "No repository to match. Choose target.projectId from s1_project_list there or target.scratch:true for a machine task.",
+            "No repository to match. Choose target.projectId from s1_workspace_list there or target.scratch:true for a machine task.",
         ));
     };
     let key = identity.checkout_key();
@@ -80,7 +80,7 @@ async fn project(
         let page = call(
             cx,
             env,
-            ToolName::ProjectList,
+            ToolName::WorkspaceList,
             json!({"cursor":cursor,"limit":100}),
         )
         .await?;

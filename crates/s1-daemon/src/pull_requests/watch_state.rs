@@ -15,6 +15,7 @@ pub(super) struct Changes {
     pub lines: Vec<String>,
     pub end_watch: bool,
     pub broken: Vec<String>,
+    pub still_failing: Vec<String>,
 }
 
 pub(super) fn millis(value: &str) -> Option<Timestamp> {
@@ -78,7 +79,12 @@ pub(super) fn evaluate(
         watch.head_sha.clone_from(&read.head);
     }
     let baseline = watch.awaiting_baseline;
-    let (mut lines, mut broken) = check_changes(watch, read, now);
+    let Changes {
+        mut lines,
+        mut broken,
+        still_failing,
+        ..
+    } = check_changes(watch, read, now);
     if read.snapshot.mergeability == Some(PullRequestMergeability::Conflicting)
         && !watch.conflicting
     {
@@ -117,6 +123,7 @@ pub(super) fn evaluate(
         lines,
         end_watch,
         broken,
+        still_failing,
     }
 }
 
@@ -124,7 +131,7 @@ fn check_changes(
     watch: &mut ThreadPullRequestWatch,
     read: &WatchObservation,
     now: Timestamp,
-) -> (Vec<String>, Vec<String>) {
+) -> Changes {
     let checks: Vec<_> = read
         .checks
         .iter()
@@ -158,6 +165,7 @@ fn check_changes(
         append_checks(&mut lines, &newly_failed);
     }
     let broken = lines.clone();
+    let mut still_failing = Vec::new();
     if !waiting.is_empty() && watch.approval_announced != Some(true) && !baseline {
         lines.push("- Checks are waiting for approval or action from a maintainer:".into());
         append_checks(&mut lines, &waiting);
@@ -172,7 +180,7 @@ fn check_changes(
             .extend(names(newly_failed.iter().copied()));
     }
     if !checks.is_empty() && !read.incomplete_checks {
-        update_gate(
+        still_failing = update_gate(
             watch,
             &checks,
             &failed,
@@ -196,7 +204,12 @@ fn check_changes(
     } else if awaiting {
         watch.checks_pending = Some(true);
     }
-    (lines, broken)
+    Changes {
+        lines,
+        broken,
+        still_failing,
+        end_watch: false,
+    }
 }
 
 fn update_gate(
@@ -206,7 +219,8 @@ fn update_gate(
     previous_failures: &[String],
     told_failed: bool,
     lines: &mut Vec<String>,
-) {
+) -> Vec<String> {
+    let mut still_failing = Vec::new();
     let required: Vec<_> = checks
         .iter()
         .copied()
@@ -256,11 +270,12 @@ fn update_gate(
             && (!owed.is_empty() || rerun || (told_failed && failed.len() < checks.len()))
         {
             let passed = checks.iter().filter(|check| passed(check)).count();
-            lines.push(format!(
+            still_failing.push(format!(
                 "- Every check has finished: {passed} passed, {} still failing:",
                 failed.len()
             ));
-            append_checks(lines, failed);
+            append_checks(&mut still_failing, failed);
+            lines.extend_from_slice(&still_failing);
         }
     } else if !owed.is_empty() {
         watch.owed_checks = Some(owed);
@@ -278,6 +293,7 @@ fn update_gate(
     } else {
         names_now
     };
+    still_failing
 }
 
 fn failure(check: &PullRequestCheck) -> bool {

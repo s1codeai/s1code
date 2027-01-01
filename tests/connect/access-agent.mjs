@@ -40,7 +40,7 @@ async function projects(server) {
   const { links } = await call("s1_environment_links");
   const titles = [];
   for (const { environmentId } of links) {
-    const { projects } = await call("s1_project_list", { environmentId });
+    const { projects } = await call("s1_workspace_list", { environmentId });
     titles.push(...projects.map(project => project.title));
   }
   return JSON.stringify(titles);

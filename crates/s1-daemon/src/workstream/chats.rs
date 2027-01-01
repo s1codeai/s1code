@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{PostId, ThreadId};
 use s1_protocol::item::DelegationStatus;
-use s1_protocol::model::ThreadSummary;
+use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::pull_request::{
     PullRequestChecksState, PullRequestState, ThreadPullRequestSnapshot,
 };
 
-use crate::store::{DelegatedTask, Store, StoreResult};
+use super::clock;
+use crate::store::{DelegatedTask, Store, StoreResult, StoredPost};
 
 const NAMED: usize = 8;
 const NOTE_BYTES: usize = 1_500;
@@ -79,8 +80,8 @@ fn line(chat: &ThreadSummary, standing: Standing) -> String {
                 PullRequestState::Closed | PullRequestState::Merged => "",
             };
             Some(format!(
-                ", {} {}{checks}",
-                link.identity.url, snapshot.state
+                ", #{} ({}) {}{checks}",
+                link.identity.key.number, link.identity.url, snapshot.state
             ))
         })
         .collect();
@@ -90,36 +91,39 @@ fn line(chat: &ThreadSummary, standing: Standing) -> String {
         .flat_map(|chat| &chat.after)
         .map(ThreadId::as_str)
         .collect();
-    let after = if after.is_empty() {
-        String::new()
+    let standing = if standing == Standing::Queued && !after.is_empty() {
+        format!("waits for {}", after.join(", "))
     } else {
-        format!(" after {}", after.join(", "))
+        standing.text().to_owned()
     };
-    format!(
-        "- “{}” {}: {}{after}{pulls}",
-        chat.title,
-        chat.thread_id,
-        standing.text()
-    )
+    format!("- “{}” {}: {standing}{pulls}", chat.title, chat.thread_id)
 }
 
-fn open_questions(store: &Store, project: &ThreadId) -> StoreResult<Option<String>> {
-    let asked = store.open_asks(project)?;
-    if asked.is_empty() {
-        return Ok(None);
-    }
-    let lines: Vec<_> = asked
+fn questions(
+    store: &Store,
+    project: &ThreadId,
+    asked: &[StoredPost],
+    now: Timestamp,
+) -> StoreResult<Vec<String>> {
+    asked
         .iter()
         .take(NAMED)
-        .map(|asked| format!("- {}", asked.post.title))
-        .collect();
-    Ok(Some(format!(
-        "Questions the user has not answered yet:\n{}",
-        lines.join("\n")
-    )))
+        .map(|StoredPost { post, .. }| {
+            let by = if post.thread_id == *project {
+                "you".to_owned()
+            } else {
+                format!("“{}”", store.thread(&post.thread_id)?.title)
+            };
+            Ok(format!(
+                "- “{}” asked by {by} {}",
+                post.title,
+                clock::ago(post.created_at, now)
+            ))
+        })
+        .collect()
 }
 
-pub(crate) fn note(store: &Store, project: &ThreadId) -> StoreResult<Option<String>> {
+fn lines(store: &Store, project: &ThreadId) -> StoreResult<Vec<String>> {
     let mut seen = BTreeSet::new();
     let mut chats = Vec::new();
     for task in store.tasks_for_parent(project)?.iter().rev() {
@@ -133,10 +137,6 @@ pub(crate) fn note(store: &Store, project: &ThreadId) -> StoreResult<Option<Stri
         if !chat.archived && !chat.organization.is_done() {
             chats.push((Standing::of(&chat, task), chat));
         }
-    }
-    let questions = open_questions(store, project)?;
-    if chats.is_empty() {
-        return Ok(questions.map(|questions| format!("Note: {questions}")));
     }
     chats.sort_by_key(|(standing, _)| *standing);
     let mut lines = Vec::new();
@@ -152,9 +152,54 @@ pub(crate) fn note(store: &Store, project: &ThreadId) -> StoreResult<Option<Stri
     if chats.len() > lines.len() {
         lines.push(format!("- and {} more", chats.len() - lines.len()));
     }
-    let questions = questions.map_or_else(String::new, |text| format!("\n\n{text}"));
-    Ok(Some(format!(
-        "Note: the chats you sent out, as they stand now:\n{}{questions}",
-        lines.join("\n")
-    )))
+    Ok(lines)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Told {
+    asked: Vec<PostId>,
+    chats: Vec<String>,
+}
+
+pub(crate) struct Standings {
+    pub told: Told,
+    pub text: String,
+}
+
+pub(crate) fn standings(
+    store: &Store,
+    project: &ThreadId,
+    now: Timestamp,
+) -> StoreResult<Standings> {
+    let asked = store.open_asks(project)?;
+    let chats = lines(store, project)?;
+    let text = [
+        (
+            "Waiting for the user",
+            questions(store, project, &asked, now)?,
+        ),
+        ("Chats", chats.clone()),
+    ]
+    .into_iter()
+    .map(|(name, lines)| match lines.as_slice() {
+        [] => format!("{name}: none"),
+        lines => format!("{name}:\n{}", lines.join("\n")),
+    })
+    .collect::<Vec<_>>()
+    .join("\n");
+    Ok(Standings {
+        told: Told {
+            asked: asked.into_iter().map(|asked| asked.post.post_id).collect(),
+            chats,
+        },
+        text,
+    })
+}
+
+pub(crate) fn now_line(now: Timestamp, last_wrote: Option<Timestamp>) -> String {
+    let now_is = format!("Now: {}.", clock::stamp(now));
+    match last_wrote {
+        Some(at) => format!("{now_is} The user last wrote {}.", clock::ago(at, now)),
+        None => now_is,
+    }
 }

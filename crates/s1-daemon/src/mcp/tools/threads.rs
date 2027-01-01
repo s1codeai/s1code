@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
 
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
@@ -186,20 +187,27 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts, now: Timestamp) -> Lis
     }
 }
 
+pub(super) fn is_listed(thread: &ThreadSummary, own: &BTreeSet<ThreadId>) -> bool {
+    !thread.is_subagent() || (own.contains(&thread.thread_id) && !is_provider_subagent(thread))
+}
+
 pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
     ensure_local(args.environment_id.as_deref())?;
+    let own = cx.project_chats()?;
+    let only_own = !own.is_empty() && args.project_id.is_none() && !args.all_projects;
     let project = match args.project_id {
         Some(project) => Some(project),
-        None if args.all_projects => None,
+        None if args.all_projects || only_own => None,
         None => Some(cx.caller()?.project_id),
     };
     let title = args.title_contains.as_deref().map(str::to_lowercase);
     let now = cx.engine.clock().now_ms();
     let mut threads: Vec<ThreadSummary> = cx
         .store()
-        .listed_threads(project.as_ref(), args.include_subagents)?
+        .listed_threads(project.as_ref(), args.include_subagents || !own.is_empty())?
         .into_iter()
-        .filter(|t| args.include_subagents || !t.is_subagent())
+        .filter(|t| !only_own || own.contains(&t.thread_id))
+        .filter(|t| args.include_subagents || is_listed(t, &own))
         .filter(|t| {
             args.done
                 .is_none_or(|done| t.organization.is_done() == done)

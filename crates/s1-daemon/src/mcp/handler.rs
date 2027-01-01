@@ -11,9 +11,10 @@ use s1_provider::{TOOL_CALL, TOOL_EXPOSURE_HEADER, TOOL_SEARCH, ToolExposure};
 use serde_json::Value;
 
 use super::catalog;
-use super::error::FailurePayload;
+use super::error::{FailureCode, FailurePayload, ToolError};
 use super::exposure;
 use super::registry::{Capability, Scope};
+use super::role::Role;
 use super::tools::{self, CallError, Context, ToolName};
 use crate::engine::Engine;
 
@@ -82,6 +83,12 @@ pub fn invalid_arguments(tool: &Tool, message: &str) -> CallToolResult {
     ))])
 }
 
+fn failure(error: &ToolError) -> Result<CallToolResult, McpError> {
+    let payload = serde_json::to_string(&FailurePayload::from(error))
+        .map_err(|err| McpError::internal_error(err.to_string(), None))?;
+    Ok(CallToolResult::error(vec![ContentBlock::text(payload)]))
+}
+
 impl ServerHandler for Handler {
     fn get_info(&self) -> InitializeResult {
         InitializeResult::new(
@@ -103,7 +110,7 @@ impl ServerHandler for Handler {
     ) -> Result<ListToolsResult, McpError> {
         let scope = self
             .github_scope(
-                self.preview_scope(self.workstream_scope(self.peer_scope(scope_of(&context)?))),
+                self.preview_scope(self.role_scope(self.peer_scope(scope_of(&context)?))?),
             )
             .await;
         let mut cx = Context::new(&self.engine, &scope);
@@ -141,17 +148,28 @@ impl Handler {
         exposure: Option<ToolExposure>,
         context: &RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let scope = self.workstream_scope(self.peer_scope(scope_of(context)?));
-        let scope = match tools::ToolName::parse(name) {
+        let scope = self.role_scope(self.peer_scope(scope_of(context)?))?;
+        let named = ToolName::parse(name);
+        if let Some(tool) = named
+            && !scope.role.may_use(tool)
+        {
+            return Ok(failure(&ToolError::new(
+                FailureCode::CapabilityDenied,
+                scope.role.refusal(),
+            ))?
+            .into());
+        }
+        let scope = match named {
             Some(tool) if tool.pull_request() || tool.issue() || tool == ToolName::ToolSearch => {
                 self.github_scope(self.preview_scope(scope)).await
             }
             Some(tool) if tool.preview() => self.preview_scope(scope),
             _ => scope,
         };
-        let (Some(tool), Some(definition)) =
-            (catalog::resolve(name, &scope), catalog::definition(name))
-        else {
+        let (Some(tool), Some(definition)) = (
+            catalog::resolve(name, &scope),
+            catalog::offered(name, &scope),
+        ) else {
             return Err(McpError::invalid_params(
                 format!("Unknown tool: {name}"),
                 None,
@@ -177,8 +195,8 @@ impl Handler {
                 responses: request.input_responses.as_ref(),
             },
         };
-        let outcome = match catalog::normalize_arguments(definition, arguments) {
-            Ok(args) if tool == tools::ToolName::ProjectClone => tokio::select! {
+        let outcome = match catalog::normalize_arguments(&definition, arguments) {
+            Ok(args) if tool == tools::ToolName::WorkspaceClone => tokio::select! {
                 biased;
                 () = context.ct.cancelled() => return Err(McpError::invalid_request("Project clone cancelled", None)),
                 outcome = tools::call(&cx, tool, args) => outcome,
@@ -206,15 +224,11 @@ impl Handler {
             }
             Ok(value) => CallToolResult::structured(value),
             Err(CallError::InputRequired(input)) => return Ok(input.into()),
-            Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
+            Err(CallError::Arguments(message)) => invalid_arguments(&definition, &message),
             Err(CallError::Failed(error)) if tool.issue() => {
                 CallToolResult::error(vec![ContentBlock::text(error.message)])
             }
-            Err(CallError::Failed(error)) => {
-                let payload = serde_json::to_string(&FailurePayload::from(&error))
-                    .map_err(|err| McpError::internal_error(err.to_string(), None))?;
-                CallToolResult::error(vec![ContentBlock::text(payload)])
-            }
+            Err(CallError::Failed(error)) => failure(&error)?,
         };
         Ok(result.into())
     }
@@ -226,15 +240,10 @@ impl Handler {
         scope
     }
 
-    fn workstream_scope(&self, mut scope: Scope) -> Scope {
-        let store = self.engine.store();
-        if let Ok(Some(project)) = store.workstream_root(&scope.thread_id) {
-            scope.capabilities.insert(Capability::Workstream);
-            if project == scope.thread_id {
-                scope.capabilities.insert(Capability::WorkstreamOwner);
-            }
-        }
-        scope
+    fn role_scope(&self, mut scope: Scope) -> Result<Scope, McpError> {
+        scope.role = Role::of(self.engine.store(), &scope.thread_id)
+            .map_err(|error| McpError::internal_error(error.to_string(), None))?;
+        Ok(scope)
     }
 
     fn preview_scope(&self, mut scope: Scope) -> Scope {

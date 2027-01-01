@@ -217,6 +217,7 @@ async fn fake_ci_failure_wakes_once_and_changes_while_offline_survive_restart() 
         provider_session_id: "fixture".into(),
         agent_id: "fake".into(),
         subagent: false,
+        role: crate::mcp::Role::Chat,
         capabilities: [Capability::PullRequests].into(),
     };
     let context = tools::Context::new(&engine, &scope);

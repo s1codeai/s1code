@@ -448,7 +448,7 @@ struct Conn {
 struct WorkstreamView {
     rendered: u64,
     seen: u64,
-    chats_told: Option<String>,
+    told: Option<crate::workstream::chats::Told>,
     compacted: bool,
     ended: Option<Instant>,
 }
@@ -460,9 +460,14 @@ impl WorkstreamView {
 
     fn compact(&mut self) {
         self.compacted = true;
-        self.chats_told = None;
+        self.told = None;
         self.seen = self.rendered;
     }
+}
+
+struct ProjectNews {
+    revision: Option<u64>,
+    text: String,
 }
 
 #[derive(Clone)]

@@ -1,10 +1,11 @@
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use rmcp::model::{JsonObject, Tool};
 use serde_json::Value;
 
 use super::exposure::META_TOOLS;
-use super::registry::{Capability, Scope};
+use super::registry::Scope;
+use super::role::{ROLE_ARGUMENTS, Role};
 use super::tools::ToolName;
 
 const TOOLS_JSON: &str = include_str!("../../../../docs/orchestration-tools.json");
@@ -14,56 +15,45 @@ static DEFINITIONS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         .expect("docs/orchestration-tools.json holds MCP tool definitions")
 });
 
-pub const LINKED_ENVIRONMENT_TOOLS: &[&str] = &[
-    "s1_environment_links",
-    "s1_environment_link",
-    "s1_environment_unlink",
-    "s1_thread_handoff",
-];
-
 pub fn definitions() -> &'static [Tool] {
     &DEFINITIONS
 }
 
-fn visible_to(name: &str, scope: &Scope) -> bool {
-    if ToolName::parse(name).is_some_and(ToolName::preview) {
-        return scope.has(Capability::Browser);
-    }
-    if ToolName::parse(name).is_some_and(ToolName::issue) {
-        return scope.has(Capability::Issues);
-    }
-    match name {
-        "project_post" | "project_memory" | "project_files" => scope.has(Capability::Workstream),
-        "project_brief" | "project_schedule" | "project_watch" => {
-            scope.has(Capability::WorkstreamOwner)
-        }
-        "s1_thread_handoff"
-        | "s1_environment_links"
-        | "s1_environment_link"
-        | "s1_environment_unlink" => scope.has(Capability::PeerLinks),
-        "s1_background_wait" => scope.has(Capability::BackgroundWait),
-        "link_pull_request"
-        | "link_pull_requests"
-        | "unlink_pull_request"
-        | "unlink_pull_requests"
-        | "list_thread_pull_requests"
-        | "pull_request_read"
-        | "pull_request_create"
-        | "pull_request_update"
-        | "pull_request_merge"
-        | "pull_request_respond"
-        | "pull_request_review"
-        | "ci_logs"
-        | "ci_rerun" => scope.has(Capability::PullRequests),
-        "watch_pull_request" | "unwatch_pull_request" => {
-            scope.has(Capability::PullRequests) && !scope.subagent
-        }
-        name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
-    }
+fn visible_to(tool: ToolName, scope: &Scope) -> bool {
+    let watches = matches!(
+        tool,
+        ToolName::WatchPullRequest | ToolName::UnwatchPullRequest
+    );
+    scope.role.may_use(tool)
+        && tool.needs().is_none_or(|needed| scope.has(needed))
+        && !(watches && scope.subagent)
 }
 
 pub fn resolve(name: &str, scope: &Scope) -> Option<ToolName> {
-    ToolName::parse(name).filter(|_| visible_to(name, scope))
+    ToolName::parse(name).filter(|tool| visible_to(*tool, scope))
+}
+
+fn hidden_arguments(name: &str, role: Role) -> impl Iterator<Item = &'static str> {
+    let tool = ToolName::parse(name);
+    ROLE_ARGUMENTS
+        .iter()
+        .filter(move |(owner, _, roles)| Some(*owner) == tool && !roles.contains(&role))
+        .map(|(_, argument, _)| *argument)
+}
+
+fn for_role(tool: &Tool, role: Role) -> Tool {
+    let mut tool = tool.clone();
+    for argument in hidden_arguments(&tool.name.clone(), role) {
+        let schema = Arc::make_mut(&mut tool.input_schema);
+        if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            properties.remove(argument);
+        }
+    }
+    tool
+}
+
+pub fn offered(name: &str, scope: &Scope) -> Option<Tool> {
+    definition(name).map(|tool| for_role(tool, scope.role))
 }
 
 pub fn definition(name: &str) -> Option<&'static Tool> {
@@ -75,8 +65,8 @@ const MAX_ARGUMENT_NAME_CHARS: usize = 64;
 
 const NULLABLE_ARGUMENTS: &[(&str, &str)] = &[
     ("s1_queue", "beforeRunId"),
-    ("s1_project_update", "defaultModelSelection"),
-    ("s1_project_update", "defaultThreadEnvMode"),
+    ("s1_workspace_update", "defaultModelSelection"),
+    ("s1_workspace_update", "defaultThreadEnvMode"),
 ];
 
 fn keeps_null(tool: &str, argument: &str) -> bool {
@@ -128,14 +118,16 @@ pub fn visible(scope: &Scope) -> Vec<Tool> {
         .iter()
         .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
         .filter(|tool| resolve(&tool.name, scope).is_some())
-        .cloned()
+        .map(|tool| for_role(tool, scope.role))
         .collect()
 }
 
-pub fn advertised_bytes() -> usize {
+pub fn advertised_bytes(role: Role) -> usize {
     definitions()
         .iter()
         .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
+        .filter(|tool| ToolName::parse(&tool.name).is_some_and(|tool| role.may_use(tool)))
+        .map(|tool| for_role(tool, role))
         .map(|tool| {
             let entry = serde_json::json!({
                 "name": tool.name,
@@ -152,6 +144,7 @@ mod tests {
     use s1_protocol::ids::ThreadId;
 
     use super::*;
+    use crate::mcp::Capability;
 
     fn scope(capabilities: &[Capability]) -> Scope {
         Scope {
@@ -159,6 +152,7 @@ mod tests {
             provider_session_id: "p".into(),
             agent_id: "claude".into(),
             subagent: false,
+            role: Role::Chat,
             capabilities: capabilities.iter().copied().collect(),
         }
     }
@@ -366,20 +360,27 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_chats_share_its_tools_but_only_the_project_leads() {
-        let chat = scope(&[Capability::Workstream]);
-        let project = scope(&[Capability::Workstream, Capability::WorkstreamOwner]);
-        for (tool, shared) in [
-            (ToolName::WorkstreamPost, true),
-            (ToolName::WorkstreamMemory, true),
-            (ToolName::WorkstreamFiles, true),
-            (ToolName::WorkstreamBrief, false),
-            (ToolName::WorkstreamSchedule, false),
-            (ToolName::WorkstreamWatch, false),
-        ] {
-            assert_eq!(resolve(tool.as_str(), &scope(&[])), None);
-            assert_eq!(resolve(tool.as_str(), &chat), shared.then_some(tool));
-            assert_eq!(resolve(tool.as_str(), &project), Some(tool));
+    fn a_role_sees_only_its_tools_and_arguments() {
+        let as_role = |role| Scope {
+            role,
+            ..scope(&[Capability::Browser])
+        };
+        for &role in Role::ALL {
+            let scope = as_role(role);
+            let listed = visible(&scope);
+            let has = |tool: ToolName| listed.iter().any(|entry| entry.name == tool.as_str());
+            assert!(listed.iter().all(|entry| {
+                ToolName::parse(&entry.name).is_some_and(|tool| role.may_use(tool))
+            }));
+            assert_eq!(has(ToolName::WorkstreamAsk), role != Role::Chat);
+            assert_eq!(has(ToolName::DelegateTask), role != Role::ProjectChat);
+            let open = offered("preview_open", &scope).unwrap();
+            let shows = open.input_schema["properties"].get("show").is_some();
+            assert_eq!(shows, role == Role::Chat);
+            assert_eq!(
+                definition("preview_open").unwrap().input_schema["properties"]["show"]["type"],
+                "boolean"
+            );
         }
     }
 

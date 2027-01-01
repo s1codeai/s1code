@@ -110,6 +110,25 @@ impl Store {
         )
     }
 
+    pub(crate) fn asked_in(
+        &self,
+        project: &ThreadId,
+        turn: &TurnId,
+    ) -> StoreResult<Option<Timestamp>> {
+        Ok(self
+            .conn
+            .locked()
+            .prepare_cached(
+                "SELECT t.started_at FROM turns t
+                 WHERE t.turn_id = ?2 AND EXISTS(
+                    SELECT 1 FROM workstream_posts p
+                    WHERE p.workstream_id = ?1 AND p.thread_id = ?1 AND p.kind = 'ask'
+                      AND p.created_at >= t.started_at)",
+            )?
+            .query_row([project.as_str(), turn.as_str()], |r| r.get(0))
+            .optional()?)
+    }
+
     pub(crate) fn add_post(
         &self,
         project: &ThreadId,
@@ -360,10 +379,8 @@ impl Store {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use s1_protocol::workstream::{Workstream, WorkstreamLook};
-
     use super::*;
-    use crate::store::fixtures::new_thread;
+    use crate::store::fixtures::{make_project, new_thread};
 
     pub(in crate::store) fn project(store: &Store) -> ThreadId {
         let repo = store.create_project("/tmp/repo", "repo", None, 0).unwrap();
@@ -371,8 +388,7 @@ pub(super) mod tests {
             .create_thread(new_thread(repo.project_id), 0)
             .unwrap()
             .thread_id;
-        let stream = Workstream::new(WorkstreamLook::default(), PermissionMode::Auto);
-        super::super::workstreams::write(&store.conn.locked(), &thread, &stream).unwrap();
+        make_project(store, &thread);
         thread
     }
 

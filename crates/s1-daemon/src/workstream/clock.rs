@@ -16,6 +16,24 @@ pub(crate) fn day_of(at: Timestamp) -> String {
     local(at, &TimeZone::system()).date().to_string()
 }
 
+pub(crate) fn stamp(at: Timestamp) -> String {
+    local(at, &TimeZone::system())
+        .strftime("%A %Y-%m-%d %H:%M")
+        .to_string()
+}
+
+pub(crate) fn ago(at: Timestamp, now: Timestamp) -> String {
+    let minutes = (now - at).max(0) / 60_000;
+    let (count, unit) = match minutes {
+        0 => return "just now".into(),
+        1..60 => (minutes, "minute"),
+        60..2_880 => (minutes / 60, "hour"),
+        _ => (minutes / 1_440, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
 pub(crate) fn hour_of(at: Timestamp) -> i8 {
     local(at, &TimeZone::system()).hour()
 }
@@ -89,6 +107,22 @@ mod tests {
             .unwrap()
             .timestamp()
             .as_millisecond()
+    }
+
+    #[test]
+    fn a_distance_is_told_in_its_largest_plain_unit() {
+        for (minutes, told) in [
+            (0, "just now"),
+            (1, "1 minute ago"),
+            (59, "59 minutes ago"),
+            (60, "1 hour ago"),
+            (14 * 60 + 50, "14 hours ago"),
+            (47 * 60, "47 hours ago"),
+            (48 * 60, "2 days ago"),
+        ] {
+            assert_eq!(ago(5, 5 + minutes * 60_000), told);
+        }
+        assert_eq!(ago(60_000, 0), "just now");
     }
 
     #[test]

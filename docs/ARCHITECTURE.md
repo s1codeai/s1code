@@ -190,17 +190,17 @@ Rules for every driver:
 - "Allow for this session" covers one tool category plus one command prefix, in memory only. Deletions never offer it.
 - Requests are stored, so they survive a disconnect and appear on every device.
 - A child thread cannot have more permission than its parent. An explicit request for more is refused.
-- A project may change its own notes, posts, watches and schedules without asking (`UNASKED_TOOLS`), because it touches only its own data and every change can be undone.
+- A project may change its own notes, posts, watches and schedules without asking (`UNASKED_TOOLS`), because every change can be undone.
 
 ## Projects
 
-A project is a long-lived thread that leads other threads. In code it is a `workstream` (`crates/s1-daemon/src/workstream/`). `project_id` and `s1_project_*` always mean a workspace folder.
+A project is a long-lived thread that leads other threads. In code it is a `workstream` (`crates/s1-daemon/src/workstream/`). `project_id` and `s1_workspace_*` always mean a workspace folder.
 
-- Threads it sends out are delegated children, except that stopping the project stops only its own turn, and its settings limit their permissions and how many run at once.
-- The project gets its own rules (`prompt.rs`) in place of the delegation rules, and no vendor subagents or schedulers.
-- The daemon supplies facts: the children's state before each message, results to a waiting successor (`after`), and failed checks back to the thread that opened the pull request, three times at most.
+- Threads it sends out are delegated children. Stopping the project stops only its own turn. Its settings limit their permissions and number.
+- Normal chats, a project and its chats are three roles (`mcp/role.rs`) with their own tools and rules. A project gets no vendor subagents or schedulers. Its chats send out no work, since it would not queue or count.
+- The daemon supplies facts: a note before each message, marked as s1code's, results to a waiting successor and failed checks to the thread that opened the pull request. The project hears of them after three failed repairs.
 - What it or its chats ask the user is an `ask` item in its chat that follows its source. Answers go to the source, without a turn.
-- Failures, questions and stalls wake it at once. Other results are grouped. Each wake reads the whole conversation again, so an unnecessary wake costs money.
+- Failures, questions and stalls wake it at once. Other results are grouped: each wake rereads the chat.
 - Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent reads the files and writes through `project_*` tools. A line the user wrote is never rewritten, and a line the user removed is not learned again.
 - Text from outside (GitHub) is data. The model that filters it has no tools and answers in a fixed format.
 

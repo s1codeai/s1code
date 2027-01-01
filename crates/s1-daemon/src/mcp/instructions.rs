@@ -1,5 +1,7 @@
 use s1_provider::{AgentKind, Instruction};
 
+use super::role::Role;
+
 pub const ORCHESTRATION: &str = r#"## s1code orchestration
 
 Ordinary coding tasks need no s1code tools.
@@ -28,6 +30,18 @@ Text you write before a tool call may reach the user only as a one-line summary.
 
 pub const REQUEST_SECRET: &str = r#"- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. Sudo: if `sudo -n <cmd>` needs a password, use `delivery: "file"` and run `sudo -S -p '' <cmd> < "$file"`; the password takes stdin, so give other input as a file argument."#;
 
+const LEAD_MACHINES: &str = "Anything else: check `s1_environment_links` first, then `delegate_task` with `target.environmentId`. Say which machine a result comes from.";
+
+const CHAT_MACHINES: &str =
+    "Work that needs another machine: say so in your last message, the main chat sends it there.";
+
+const PROJECT_ACCOUNTS: &str = "- A login, token, PIN or sudo password only the user has: `request_secret`, never in the chat.\n- A chat, file or pull request you know only by its name: look it up before you answer.";
+
+const LEAD_CHECKS: &str = "- s1code watches the chats' pull requests and sends failed checks back to the chat. You hear of them after three failed repairs.";
+
+const CHAT_CHECKS: &str =
+    "- s1code watches your pull request and sends failed checks back to this chat.";
+
 pub const VISUALS: &str = r#"### Visuals
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. An image to post, send or use elsewhere: a `.png` file path, never `html_render`."#;
@@ -48,10 +62,7 @@ pub(super) fn for_host(kind: AgentKind, label: &str) -> Vec<Instruction> {
     }];
     sections.extend(shared(label));
     if kind == AgentKind::Claude {
-        sections.push(Instruction {
-            key: "s1code_background_wait".into(),
-            text: CLAUDE_BACKGROUND_WAIT.into(),
-        });
+        sections.push(background_wait());
         sections.push(Instruction {
             key: "s1code_send_to_user".into(),
             text: CLAUDE_SEND_TO_USER.into(),
@@ -60,15 +71,51 @@ pub(super) fn for_host(kind: AgentKind, label: &str) -> Vec<Instruction> {
     sections
 }
 
-pub(super) fn for_lead(label: &str) -> Vec<Instruction> {
-    shared(label).to_vec()
+pub(super) fn for_role(role: Role, kind: AgentKind, label: &str) -> Vec<Instruction> {
+    let (other_machines, checks) = match role {
+        Role::Chat => return for_host(kind, label),
+        Role::ProjectLead => (LEAD_MACHINES, LEAD_CHECKS),
+        Role::ProjectChat => (CHAT_MACHINES, CHAT_CHECKS),
+    };
+    let mut sections = vec![Instruction {
+        key: "s1code_project_tools".into(),
+        text: format!(
+            "## Machines and accounts\n\n- Your shell and files are on this computer: {}. {other_machines}\n{PROJECT_ACCOUNTS}\n{checks}\n{TOOLS_LOAD_LATE}",
+            host(label)
+        ),
+    }];
+    if role == Role::ProjectChat {
+        sections.push(pull_request_linking());
+        if kind == AgentKind::Claude {
+            sections.push(background_wait());
+        }
+    }
+    sections
+}
+
+fn host(label: &str) -> String {
+    serde_json::Value::String(label.chars().take(128).collect())
+        .to_string()
+        .replace('<', r"\u003c")
+        .replace('>', r"\u003e")
+}
+
+fn pull_request_linking() -> Instruction {
+    Instruction {
+        key: "pull_request_linking".into(),
+        text: PULL_REQUEST_LINKING.into(),
+    }
+}
+
+fn background_wait() -> Instruction {
+    Instruction {
+        key: "s1code_background_wait".into(),
+        text: CLAUDE_BACKGROUND_WAIT.into(),
+    }
 }
 
 fn shared(label: &str) -> [Instruction; 3] {
-    let host = serde_json::Value::String(label.chars().take(128).collect())
-        .to_string()
-        .replace('<', r"\u003c")
-        .replace('>', r"\u003e");
+    let host = host(label);
     [
         Instruction {
             key: "s1code_orchestration_02".into(),
@@ -80,16 +127,14 @@ fn shared(label: &str) -> [Instruction; 3] {
             key: "s1code_visuals".into(),
             text: VISUALS.into(),
         },
-        Instruction {
-            key: "pull_request_linking".into(),
-            text: PULL_REQUEST_LINKING.into(),
-        },
+        pull_request_linking(),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::tools::ToolName;
 
     #[test]
     fn every_provider_knows_where_its_tools_run_and_when_to_move_a_chat() {
@@ -105,6 +150,27 @@ mod tests {
             assert!(text.contains("first verify `s1_environment_links`"));
             assert!(text.contains("target.environmentId"));
             assert!(text.contains("explicitly asked to move this chat"));
+        }
+    }
+
+    #[test]
+    fn a_project_gets_no_rule_about_a_tool_it_does_not_have() {
+        for role in [Role::ProjectLead, Role::ProjectChat] {
+            for &kind in AgentKind::ALL {
+                let sections = for_role(role, kind, "Studio");
+                let text: String = sections.iter().map(|part| part.text.as_str()).collect();
+                assert!(text.contains("this computer: \"Studio\""));
+                for tool in ToolName::ALL {
+                    let watched = matches!(
+                        tool,
+                        ToolName::WatchPullRequest | ToolName::UnwatchPullRequest
+                    );
+                    assert!(
+                        role.may_use(*tool) || watched || !text.contains(tool.as_str()),
+                        "{role} {tool}"
+                    );
+                }
+            }
         }
     }
 

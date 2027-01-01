@@ -79,6 +79,7 @@ const objects = {
   issues: () => t("s1tool.object.issues"),
   environmentSettings: () => t("s1tool.object.environmentSettings"),
   projectUpdate: () => t("s1tool.object.projectUpdate"),
+  projectQuestion: () => t("s1tool.object.projectQuestion"),
   projectMemory: () => t("s1tool.object.projectMemory"),
   projectFiles: () => t("s1tool.object.projectFiles"),
   projectBrief: () => t("s1tool.object.projectBrief"),
@@ -128,8 +129,8 @@ const tools: Record<string, Presentation> = {
   s1_worktree_status: { verb: "get", object: "worktreeStatus" },
   s1_worktree_list: { verb: "list", object: "worktrees" },
   s1_worktree_handoff: { verb: "handoff", object: "worktreeHandoff" },
-  s1_project_list: { verb: "list", object: "workspaces" },
-  s1_project_read: { verb: "read", object: "workspace" },
+  s1_workspace_list: { verb: "list", object: "workspaces" },
+  s1_workspace_read: { verb: "read", object: "workspace" },
   s1_attachment_prepare_upload: { verb: "prepare", object: "upload" },
   s1_attachment_discard: { verb: "discard", object: "attachment" },
   s1_thread_send_attachments: { verb: "send", object: "chatAttachments" },
@@ -147,10 +148,10 @@ const tools: Record<string, Presentation> = {
   preview_act: { verb: "use", object: "browser" },
   preview_snapshot: { verb: "read", object: "page" },
   preview_wait_for: { verb: "wait", object: "page" },
-  s1_project_clone: { verb: "create", object: "workspace" },
-  s1_project_create: { verb: "create", object: "workspace" },
-  s1_project_update: { verb: "update", object: "workspace" },
-  s1_project_delete: { verb: "delete", object: "workspace" },
+  s1_workspace_clone: { verb: "create", object: "workspace" },
+  s1_workspace_create: { verb: "create", object: "workspace" },
+  s1_workspace_update: { verb: "update", object: "workspace" },
+  s1_workspace_delete: { verb: "delete", object: "workspace" },
   s1_environment_read: { verb: "read", object: "environment" },
   s1_environment_preferences_update: { verb: "update", object: "environmentSettings" },
   link_pull_request: { verb: "link", object: "pullRequest" },
@@ -180,6 +181,7 @@ const tools: Record<string, Presentation> = {
   write_pull_request_guides: { verb: "create", object: "reviewGuide" },
   read_pull_request_guide: { verb: "read", object: "reviewGuide" },
   project_post: { verb: "post", object: "projectUpdate" },
+  project_ask: { verb: "post", object: "projectQuestion" },
   project_memory: { verb: "update", object: "projectMemory" },
   project_files: { verb: "update", object: "projectFiles" },
   project_brief: { verb: "update", object: "projectBrief" },
@@ -238,10 +240,8 @@ const PREFIXED = /^mcp_{1,2}(?:s1code(?:[-_]direct)?|s1)_{1,2}([a-z0-9_]+)$/;
 
 export function s1ToolName(tool: string, server: string | undefined): string | undefined {
   const prefixed = PREFIXED.exec(tool)?.[1];
-  if (prefixed) return prefixed;
-  if (server && SERVERS.has(server)) return tool;
-  if (/^s1_[a-z0-9_]+$/.test(tool)) return tool;
-  return undefined;
+  const name = prefixed ?? (server && SERVERS.has(server) || /^s1_[a-z0-9_]+$/.test(tool) ? tool : undefined);
+  return name?.replace(/^s1_project_/, "s1_workspace_");
 }
 
 function sentence(presentation: Presentation, live: boolean): string {

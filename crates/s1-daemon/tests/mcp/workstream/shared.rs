@@ -267,6 +267,93 @@ async fn limited_chats_cannot_copy_files_from_outside_their_workspace() {
 }
 
 #[tokio::test]
+async fn each_role_keeps_to_its_own_tools() {
+    let p = Project::new(PermissionMode::FullAccess).await;
+    let (_, chat) = p.send_out("review").await;
+    let child = token_for(&p.h, &p.thread(&chat));
+    let listed = async |token: &str| {
+        let listed = rpc(&p.h, token, "tools/list", json!({})).await;
+        listed["result"]["tools"].to_string()
+    };
+    for (token, tool) in [
+        (&p.token, "s1_thread_launch"),
+        (&p.token, "s1_thread_wait"),
+        (&p.token, "s1_worktree_handoff"),
+        (&p.token, "s1_workspace_delete"),
+        (&p.token, "send_to_user"),
+        (&child, "delegate_task"),
+        (&child, "task_status"),
+        (&child, "create_threads"),
+        (&child, "project_brief"),
+    ] {
+        let named = format!("\"name\":\"{tool}\"");
+        assert!(!listed(token).await.contains(&named), "{tool}");
+        let refused = call(&p.h, token, tool, json!({})).await;
+        assert_eq!(refused["code"], "capability_denied", "{tool}: {refused}");
+    }
+    let proxied = json!({ "name": "delegate_task", "arguments": { "task": "More" } });
+    let refused = call(&p.h, &child, "tool_call", proxied).await;
+    assert_eq!(refused["code"], "capability_denied", "{refused}");
+    let plain = sibling(&p.h);
+    let plain = token_for(&p.h, &plain);
+    let refused = call(&p.h, &plain, "project_ask", json!({ "title": "Now?" })).await;
+    assert_eq!(refused["code"], "capability_denied", "{refused}");
+}
+
+#[tokio::test]
+async fn a_project_finds_its_own_chats_first() {
+    let p = Project::new(PermissionMode::FullAccess).await;
+    let (_, chat) = p.send_out("review").await;
+    let other = sibling(&p.h);
+    let found = |result: &Value, key: &str| -> Vec<String> {
+        let found = result[key].as_array().unwrap().iter();
+        found
+            .map(|thread| thread["threadId"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let child = token_for(&p.h, &p.thread(&chat));
+    for token in [&p.token, &child] {
+        let mut own = found(
+            &call(&p.h, token, "s1_thread_list", json!({})).await,
+            "threads",
+        );
+        own.sort();
+        let mut expected = [p.id().to_string(), chat.to_string()];
+        expected.sort();
+        assert_eq!(own, expected);
+    }
+    let all = json!({ "allProjects": true });
+    let all = found(
+        &call(&p.h, &p.token, "s1_thread_list", all).await,
+        "threads",
+    );
+    for id in [&chat, &other.thread_id] {
+        assert!(all.contains(&id.to_string()), "{all:?}");
+    }
+    let title = p.thread(&chat).title;
+    let query = json!({ "query": title });
+    let hits = call(&p.h, &p.token, "s1_thread_search", query.clone()).await;
+    assert_eq!(found(&hits, "matches"), [chat.to_string()], "{hits}");
+    let plain = token_for(&p.h, &other);
+    let hits = call(&p.h, &plain, "s1_thread_search", query).await;
+    assert!(
+        !found(&hits, "matches").contains(&chat.to_string()),
+        "{hits}"
+    );
+}
+
+#[tokio::test]
+async fn a_project_cannot_put_itself_away() {
+    let p = Project::new(PermissionMode::FullAccess).await;
+    for action in ["archive", "mark_done"] {
+        let args = json!({ "action": action });
+        let refused = call(&p.h, &p.token, "s1_thread_organize", args).await;
+        assert!(refused.to_string().contains("threadId"), "{refused}");
+    }
+    assert!(!p.thread(p.id()).archived);
+}
+
+#[tokio::test]
 async fn instructions_belong_to_the_user_and_the_project() {
     let p = Project::new(PermissionMode::FullAccess).await;
     let mine = BriefWriteParams {
@@ -281,7 +368,7 @@ async fn instructions_belong_to_the_user_and_the_project() {
     let text = json!({ "text": "Never measure" });
     let child = token_for(&p.h, &p.thread(&chat));
     let refused = call(&p.h, &child, "project_brief", text.clone()).await;
-    assert!(refused.is_null(), "{refused}");
+    assert_eq!(refused["code"], "capability_denied", "{refused}");
     assert_eq!(p.contents().await.brief, "Always measure");
     call(&p.h, &p.token, "project_brief", text).await;
     assert_eq!(p.contents().await.brief, "Never measure");
@@ -324,7 +411,13 @@ async fn agents_start_with_the_memory_and_hear_about_later_changes_once() {
     );
     assert!(session.leads && session.instructions_change);
     assert_eq!(session.extra_roots, [folder]);
-    assert_eq!(session.turn().await, "Look after launch speed");
+    let first = session.turn().await;
+    assert!(
+        first.starts_with("[s1code, not the user]\nNow: "),
+        "{first}"
+    );
+    assert!(first.ends_with(".\n\nLook after launch speed"), "{first}");
+    assert!(!first.contains("last wrote"), "{first}");
     until_run_ended(&h, &id).await;
 
     remember(&h, "Ship from main").await.unwrap();
@@ -334,7 +427,8 @@ async fn agents_start_with_the_memory_and_hear_about_later_changes_once() {
     assert!(told.ends_with("Go on"));
     until_run_ended(&h, &id).await;
     send(&id, "And then?").await;
-    assert_eq!(session.turn().await, "And then?");
+    let told = session.turn().await;
+    assert!(!told.contains("Changed since"), "{told}");
 
     send(&plain.thread_id, "Hello").await;
     let ordinary = started.recv().await.unwrap();

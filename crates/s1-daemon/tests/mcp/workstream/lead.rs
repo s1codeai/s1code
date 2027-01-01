@@ -311,13 +311,20 @@ async fn the_lead_hears_how_its_chats_stand_when_that_changes() {
     p.lead.end(StopReason::EndTurn, None);
     say(&p.h, "How is it going?").await;
     let told = p.lead.turn().await;
-    assert!(told.starts_with("Note: the chats you sent out"), "{told}");
+    assert!(told.starts_with("[s1code, not the user]\nNow: "), "{told}");
+    assert!(told.contains(" The user last wrote just now.\n"), "{told}");
+    assert!(
+        told.contains("\nWaiting for the user: none\nChats:\n"),
+        "{told}"
+    );
     assert!(told.contains("“Measure startup” thr_"), "{told}");
     assert!(told.contains(": working\n"), "{told}");
     until_run_ended(&p.h, &p.h.thread.thread_id).await;
 
     say(&p.h, "Thanks").await;
-    assert_eq!(p.lead.turn().await, "Thanks");
+    let told = p.lead.turn().await;
+    assert!(told.ends_with(" just now.\n\nThanks"), "{told}");
+    assert!(!told.contains("Chats:"), "{told}");
     chat.end(StopReason::Failed, None);
     let woken = p.lead.turn().await;
     assert!(woken.contains("“Measure startup” thr_"), "{woken}");
@@ -341,6 +348,32 @@ async fn a_wake_with_nothing_new_leaves_no_reply() {
 
     say(&p.h, "Say NO_REPLY").await;
     p.lead.prompted().await;
+    p.lead.end(StopReason::EndTurn, Some("NO_REPLY"));
+    until_run_ended(&p.h, &p.h.thread.thread_id).await;
+    assert_eq!(p.replies().last().unwrap(), "NO_REPLY");
+}
+
+#[tokio::test]
+async fn a_question_in_the_chat_can_be_the_whole_answer() {
+    let mut p = Led::new().await;
+    p.lead.end(StopReason::EndTurn, Some("On it."));
+    say(&p.h, "Free some space").await;
+    p.lead.prompted().await;
+    let asks = json!({ "title": "Delete the old cache?" });
+    let asked = call(&p.h, &p.token, "project_ask", asks).await;
+    assert!(asked["id"].is_string(), "{asked}");
+    p.lead.end(StopReason::EndTurn, Some("NO_REPLY"));
+    until_run_ended(&p.h, &p.h.thread.thread_id).await;
+    assert_eq!(p.replies(), ["On it."]);
+
+    say(&p.h, "And the logs?").await;
+    let told = p.lead.prompted().await;
+    assert!(
+        told.contains(
+            "Waiting for the user:\n- “Delete the old cache?” asked by you just now\nChats: none\n"
+        ),
+        "{told}"
+    );
     p.lead.end(StopReason::EndTurn, Some("NO_REPLY"));
     until_run_ended(&p.h, &p.h.thread.thread_id).await;
     assert_eq!(p.replies().last().unwrap(), "NO_REPLY");
@@ -635,7 +668,8 @@ async fn a_long_chat_is_compacted_once_while_its_cache_is_warm() {
     assert_eq!(store.runs(&id).unwrap().len(), 2);
 
     say(&p.h, "Go on").await;
-    assert_eq!(p.lead.turn().await, "Go on");
+    let told = p.lead.turn().await;
+    assert!(told.ends_with(".\n\nGo on"), "{told}");
 }
 
 #[tokio::test]
@@ -654,5 +688,7 @@ async fn a_compacted_chat_reads_the_memory_again() {
     say(&p.h, "And then").await;
     let mut fresh = p.started.recv().await.unwrap();
     assert!(fresh.instructions.contains("- Ship from main ("));
-    assert_eq!(fresh.turn().await, "And then");
+    let told = fresh.turn().await;
+    assert!(told.ends_with(".\n\nAnd then"), "{told}");
+    assert!(!told.contains("Changed since"), "{told}");
 }

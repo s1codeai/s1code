@@ -24,6 +24,7 @@ pub mod user;
 mod workstream;
 pub mod worktrees;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rmcp::model::JsonObject;
@@ -47,9 +48,9 @@ s1_protocol::string_enum! {
         TaskCancel => "task_cancel",
         ThreadList => "s1_thread_list",
         ThreadRead => "s1_thread_read",
-        ProjectList => "s1_project_list",
-        ProjectRead => "s1_project_read",
-        ProjectClone => "s1_project_clone",
+        WorkspaceList => "s1_workspace_list",
+        WorkspaceRead => "s1_workspace_read",
+        WorkspaceClone => "s1_workspace_clone",
         ThreadSend => "s1_thread_send",
         ThreadWait => "s1_thread_wait",
         ThreadInterrupt => "s1_thread_interrupt",
@@ -70,7 +71,6 @@ s1_protocol::string_enum! {
         AttachmentDiscard => "s1_attachment_discard",
         ThreadSendAttachments => "s1_thread_send_attachments",
         BackgroundWait => "s1_background_wait",
-        WorkflowStop => "s1_workflow_stop",
         LinkPullRequest => "link_pull_request",
         LinkPullRequests => "link_pull_requests",
         UnlinkPullRequest => "unlink_pull_request",
@@ -94,9 +94,9 @@ s1_protocol::string_enum! {
         LinkIssue => "link_issue",
         UnlinkIssue => "unlink_issue",
         ListThreadIssues => "list_thread_issues",
-        ProjectCreate => "s1_project_create",
-        ProjectUpdate => "s1_project_update",
-        ProjectDelete => "s1_project_delete",
+        WorkspaceCreate => "s1_workspace_create",
+        WorkspaceUpdate => "s1_workspace_update",
+        WorkspaceDelete => "s1_workspace_delete",
         ThreadHandoff => "s1_thread_handoff",
         EnvironmentLinks => "s1_environment_links",
         EnvironmentLink => "s1_environment_link",
@@ -115,6 +115,7 @@ s1_protocol::string_enum! {
         PreviewWaitFor => "preview_wait_for",
         HtmlRender => "html_render",
         WorkstreamPost => "project_post",
+        WorkstreamAsk => "project_ask",
         WorkstreamMemory => "project_memory",
         WorkstreamFiles => "project_files",
         WorkstreamBrief => "project_brief",
@@ -134,6 +135,16 @@ impl ToolName {
                 | Self::PreviewNavigate
                 | Self::PreviewAct
                 | Self::PreviewWaitFor
+        )
+    }
+
+    pub fn linked_environment(self) -> bool {
+        matches!(
+            self,
+            Self::EnvironmentLinks
+                | Self::EnvironmentLink
+                | Self::EnvironmentUnlink
+                | Self::ThreadHandoff
         )
     }
 
@@ -173,6 +184,28 @@ impl ToolName {
     }
 }
 
+impl ToolName {
+    pub fn peer_name(self) -> &'static str {
+        match self {
+            Self::WorkspaceList => "s1_project_list",
+            Self::WorkspaceRead => "s1_project_read",
+            Self::WorkspaceCreate => "s1_project_create",
+            Self::WorkspaceUpdate => "s1_project_update",
+            Self::WorkspaceDelete => "s1_project_delete",
+            named => named.as_str(),
+        }
+    }
+
+    pub fn from_peer(name: &str) -> Option<Self> {
+        Self::parse(name).or_else(|| {
+            Self::ALL
+                .iter()
+                .copied()
+                .find(|tool| tool.peer_name() == name)
+        })
+    }
+}
+
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
@@ -197,6 +230,14 @@ impl Context<'_> {
                 "The calling thread was not found.",
             )
         })
+    }
+
+    pub(crate) fn project_chats(&self) -> ToolResult<BTreeSet<ThreadId>> {
+        let Some(project) = self.store().workstream_root(&self.scope.thread_id)? else {
+            return Ok(BTreeSet::new());
+        };
+        let chats = self.store().project_chats(&project)?;
+        Ok(chats.into_iter().chain([project]).collect())
     }
 
     pub fn live_caller(&self) -> ToolResult<ThreadSummary> {
@@ -440,15 +481,16 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::TaskCancel => encode(tasks::cancel(cx, decode(args)?)),
         ToolName::WorkstreamMemory => encode(workstream::memory(cx, &decode(args)?)),
         ToolName::WorkstreamPost => encode(workstream::post(cx, decode(args)?).await),
+        ToolName::WorkstreamAsk => encode(workstream::ask(cx, decode(args)?).await),
         ToolName::WorkstreamFiles => encode(workstream::files(cx, decode(args)?).await),
         ToolName::WorkstreamBrief => encode(workstream::brief(cx, &decode(args)?)),
         ToolName::WorkstreamSchedule => encode(workstream::schedules(cx, decode(args)?).await),
         ToolName::WorkstreamWatch => encode(workstream::watches(cx, decode(args)?).await),
         ToolName::ThreadList => encode(threads::list(cx, decode(args)?)),
         ToolName::ThreadRead => encode(threads::read(cx, decode(args)?)),
-        ToolName::ProjectList => encode(projects::list(cx, decode(args)?).await),
-        ToolName::ProjectRead => encode(projects::read(cx, decode(args)?).await),
-        ToolName::ProjectClone => encode(projects::clone(cx, decode(args)?).await),
+        ToolName::WorkspaceList => encode(projects::list(cx, decode(args)?).await),
+        ToolName::WorkspaceRead => encode(projects::read(cx, decode(args)?).await),
+        ToolName::WorkspaceClone => encode(projects::clone(cx, decode(args)?).await),
         ToolName::ThreadSend => encode(messaging::send(cx, decode(args)?).await),
         ToolName::ThreadWait => encode(messaging::wait(cx, decode(args)?).await),
         ToolName::ThreadInterrupt => encode(messaging::interrupt(cx, decode(args)?)),
@@ -471,7 +513,6 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
             encode(attachments::send_attachments(cx, decode(args)?).await)
         }
         ToolName::BackgroundWait => encode(background::background_wait(cx, decode(args)?)),
-        ToolName::WorkflowStop => encode(background::workflow_stop(cx, decode(args)?)),
         ToolName::LinkPullRequest => encode(pull_requests::link(cx, decode(args)?).await),
         ToolName::LinkPullRequests => encode(pull_requests::link_many(cx, decode(args)?)),
         ToolName::UnlinkPullRequest => encode(pull_requests::unlink(cx, decode(args)?).await),
@@ -495,9 +536,9 @@ async fn run_here(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
         ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
         ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
-        ToolName::ProjectCreate => encode(projects::create(cx, decode(args)?).await),
-        ToolName::ProjectUpdate => encode(projects::update(cx, decode(args)?).await),
-        ToolName::ProjectDelete => encode(projects::delete(cx, decode(args)?).await),
+        ToolName::WorkspaceCreate => encode(projects::create(cx, decode(args)?).await),
+        ToolName::WorkspaceUpdate => encode(projects::update(cx, decode(args)?).await),
+        ToolName::WorkspaceDelete => encode(projects::delete(cx, decode(args)?).await),
         ToolName::ThreadHandoff => crate::remote::peer::handoff::propose(cx, decode(args)?)
             .await
             .map_err(Into::into),
@@ -614,6 +655,16 @@ mod tests {
             ToolName::parse("s1_environment_links"),
             Some(ToolName::EnvironmentLinks)
         );
+    }
+
+    #[test]
+    fn linked_machines_keep_the_names_that_older_versions_know() {
+        for &tool in ToolName::ALL {
+            assert_eq!(ToolName::from_peer(tool.peer_name()), Some(tool));
+            assert_eq!(ToolName::from_peer(tool.as_str()), Some(tool));
+        }
+        assert_eq!(ToolName::WorkspaceList.peer_name(), "s1_project_list");
+        assert_eq!(ToolName::from_peer("s1_project_nope"), None);
     }
 
     #[test]

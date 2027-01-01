@@ -507,16 +507,30 @@ impl Runtime {
 
     fn reply_against_quiet(&self) -> Option<Quiet> {
         let stream = self.stream.as_ref()?;
-        self.may_stay_quiet?;
         let ItemBody::AgentMsg { text } = &stream.item.body else {
             return None;
         };
         let text = text.trim();
-        if text == QUIET_REPLY {
-            Some(Quiet::Kept)
-        } else {
-            QUIET_REPLY.starts_with(text).then_some(Quiet::Possible)
+        if !QUIET_REPLY.starts_with(text) || self.quiet_since().is_none() {
+            return None;
         }
+        Some(if text == QUIET_REPLY {
+            Quiet::Kept
+        } else {
+            Quiet::Possible
+        })
+    }
+
+    fn quiet_since(&self) -> Option<Timestamp> {
+        self.may_stay_quiet.or_else(|| {
+            let turn = self.turn.as_ref()?;
+            self.store()
+                .asked_in(&self.thread_id, turn)
+                .inspect_err(|error| {
+                    tracing::warn!(thread = %self.thread_id, %error, "open questions read failed");
+                })
+                .ok()?
+        })
     }
 
     pub(super) fn flush_delta(&mut self) {
@@ -560,8 +574,8 @@ impl Runtime {
     }
 
     pub(super) fn end_stream(&mut self) {
-        if let Some(since) = self.may_stay_quiet
-            && self.reply_against_quiet() == Some(Quiet::Kept)
+        if self.reply_against_quiet() == Some(Quiet::Kept)
+            && let Some(since) = self.quiet_since()
         {
             self.pending_delta.clear();
             self.stream = None;

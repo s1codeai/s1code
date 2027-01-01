@@ -21,8 +21,8 @@ fn allowed(tool: ToolName, access: Access) -> bool {
             | ThreadRead
             | ThreadWait
             | ThreadSearch
-            | ProjectList
-            | ProjectRead
+            | WorkspaceList
+            | WorkspaceRead
             | EnvironmentRead
     ) || (access.limit().is_some()
         && matches!(
@@ -39,7 +39,7 @@ fn allowed(tool: ToolName, access: Access) -> bool {
         || (access == Access::FullAccess
             && matches!(
                 tool,
-                EnvironmentPreferencesUpdate | ProjectCreate | ProjectUpdate | ProjectDelete
+                EnvironmentPreferencesUpdate | WorkspaceCreate | WorkspaceUpdate | WorkspaceDelete
             ))
 }
 
@@ -135,6 +135,7 @@ fn caller_context(
         provider_session_id: format!("peer:{session}"),
         agent_id: agent_id.clone(),
         subagent: false,
+        role: crate::mcp::Role::Chat,
         capabilities: Default::default(),
     };
     let caller = NewThread {
@@ -164,14 +165,14 @@ struct Invocation<'a> {
 impl Invocation<'_> {
     async fn call(&self, params: &Value) -> Result<Value, AuthError> {
         let name = params["name"].as_str().ok_or(AuthError::Request)?;
-        let Some(tool) = ToolName::parse(name).filter(|t| allowed(*t, self.access)) else {
+        let Some(tool) = ToolName::from_peer(name).filter(|t| allowed(*t, self.access)) else {
             return Ok(failed(
                 FailureCode::CapabilityDenied,
                 "This link does not permit that operation.",
             ));
         };
         let (permission_mode, interaction_mode) = limits(self.headers, self.access)?;
-        let definition = catalog::definition(name).ok_or(AuthError::Request)?;
+        let definition = catalog::definition(tool.as_str()).ok_or(AuthError::Request)?;
         let arguments = params["arguments"]
             .as_object()
             .cloned()
@@ -432,7 +433,7 @@ pub(crate) async fn forward(
         .call(
             cx.engine,
             id,
-            tool.as_str(),
+            tool.peer_name(),
             Value::Object(args),
             &limit,
             meta,

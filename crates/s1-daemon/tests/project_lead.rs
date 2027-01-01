@@ -57,6 +57,7 @@ pub enum Step {
 pub struct Beat {
     pub children: usize,
     pub child_turns: usize,
+    pub briefs: Vec<String>,
     pub ordered: usize,
     pub edits: usize,
     pub commands: Vec<String>,
@@ -86,16 +87,16 @@ struct Script {
     children: &'static [Child],
     started: Vec<String>,
     waiting: Vec<(EventSink, PathBuf, Child)>,
-    turns: usize,
+    briefs: Vec<String>,
 }
 
 #[derive(Clone, Default)]
 struct StandIn(Arc<Mutex<Script>>);
 
 impl StandIn {
-    fn prompted(&self, chat: &str, cwd: &Path, events: &EventSink) {
+    fn prompted(&self, chat: &str, cwd: &Path, brief: &str, events: &EventSink) {
         let mut script = self.0.lock().unwrap();
-        script.turns += 1;
+        script.briefs.push(brief.to_owned());
         let at = match script.started.iter().position(|known| known == chat) {
             Some(at) => at,
             None => {
@@ -128,8 +129,8 @@ impl StandIn {
         }
     }
 
-    fn turns(&self) -> usize {
-        self.0.lock().unwrap().turns
+    fn briefs(&self) -> Vec<String> {
+        self.0.lock().unwrap().briefs.clone()
     }
 }
 
@@ -154,9 +155,12 @@ impl Provider for StandIn {
                 events.ready(&config.thread_key);
                 while let Some(command) = commands.recv().await {
                     match command {
-                        DriverCommand::Prompt(_) => {
-                            stand_in.prompted(&config.thread_key, &config.cwd, &events)
-                        }
+                        DriverCommand::Prompt(prompt) => stand_in.prompted(
+                            &config.thread_key,
+                            &config.cwd,
+                            &prompt.text,
+                            &events,
+                        ),
                         DriverCommand::Interrupt => ended(&events, StopReason::Cancelled),
                         DriverCommand::Shutdown => return,
                         _ => {}
@@ -454,6 +458,7 @@ impl Lead {
     fn beat(&mut self, asked: bool, seconds: u64) -> Beat {
         let store = self.engine.store();
         let tasks = store.tasks_for_parent(&self.thread).unwrap();
+        let briefs = self.stand_in.briefs();
         let mut beat = Beat {
             ordered: tasks.iter().filter(|task| !task.after.is_empty()).count(),
             children: tasks
@@ -461,7 +466,8 @@ impl Lead {
                 .filter_map(|task| task.child_thread_id.clone())
                 .collect::<BTreeSet<_>>()
                 .len(),
-            child_turns: self.stand_in.turns(),
+            child_turns: briefs.len(),
+            briefs,
             asked,
             seconds,
             ..Beat::default()
@@ -583,7 +589,7 @@ async fn run(
         "duty": checks(&duty),
         "tone": checks(&talk),
         "beats": facts.beats.iter().map(|beat| json!({
-            "children": beat.children, "childTurns": beat.child_turns,
+            "children": beat.children, "childTurns": beat.child_turns, "briefs": beat.briefs,
             "ordered": beat.ordered, "edits": beat.edits,
             "tools": beat.tools, "commands": beat.commands, "reply": beat.reply,
             "asked": beat.asked, "seconds": beat.seconds,

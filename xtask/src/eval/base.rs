@@ -8,7 +8,8 @@ use fancy_regex::{Captures, Regex};
 use flate2::read::GzDecoder;
 use rmcp::model::Tool;
 use s1_daemon::mcp::exposure::META_TOOLS;
-use s1_daemon::mcp::{self, Capability, Scope, catalog, instructions};
+use s1_daemon::mcp::tools::ToolName;
+use s1_daemon::mcp::{self, Capability, Role, Scope, catalog, instructions};
 use s1_protocol::ids::ThreadId;
 use s1_provider::{AgentKind, RuntimeInfo};
 use serde::Deserialize;
@@ -145,6 +146,7 @@ pub fn s1_tools(harness: Harness, key: BaseKey) -> Vec<ApiTool> {
             Harness::Codex => "codex".into(),
         },
         subagent: key.subagent,
+        role: Role::Chat,
         capabilities,
     };
     catalog::visible(&scope).iter().map(api_tool).collect()
@@ -157,6 +159,7 @@ pub fn is_forge_tool(name: &str) -> bool {
         provider_session_id: "mcp-tool-use-eval".into(),
         agent_id: "claude".into(),
         subagent: false,
+        role: Role::Chat,
         capabilities,
     };
     catalog::resolve(name, &scope(full)).is_some()
@@ -296,9 +299,11 @@ impl BaseKey {
             native_subagent: case.setup.role == SetupRole::NativeSubagent,
             subagent: case.setup.role == SetupRole::DelegatedChild,
             forge: case.setup.forge(),
-            peer_links: catalog::LINKED_ENVIRONMENT_TOOLS
-                .iter()
-                .any(|name| case.setup.mocks.contains_key(*name)),
+            peer_links: case
+                .setup
+                .mocks
+                .keys()
+                .any(|name| ToolName::parse(name).is_some_and(ToolName::linked_environment)),
             arm,
         }
     }

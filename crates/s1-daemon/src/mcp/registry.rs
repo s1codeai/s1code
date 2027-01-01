@@ -8,6 +8,7 @@ use base64::Engine as _;
 use s1_protocol::ids::ThreadId;
 use sha2::{Digest, Sha256};
 
+use super::role::Role;
 use crate::sync::LockExt;
 
 const DEFAULT_LIVENESS: Duration = Duration::from_secs(24 * 60 * 60);
@@ -21,8 +22,6 @@ pub enum Capability {
     PullRequests,
     Issues,
     Browser,
-    Workstream,
-    WorkstreamOwner,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +30,7 @@ pub struct Scope {
     pub provider_session_id: String,
     pub agent_id: String,
     pub subagent: bool,
+    pub role: Role,
     pub capabilities: BTreeSet<Capability>,
 }
 
@@ -93,6 +93,7 @@ impl Registry {
             provider_session_id: uuid::Uuid::new_v4().to_string(),
             agent_id: agent_id.to_owned(),
             subagent,
+            role: Role::Chat,
             capabilities,
         };
         self.lock().insert(
