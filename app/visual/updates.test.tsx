@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`an app update shows in the sidebar card without providers in ${locale}`, async () => {
@@ -27,7 +28,7 @@ for (const locale of ["en", "zh-CN"]) {
     const interval = "id:setting-health-interval";
     const failure = locale === "en" ? "The update command exited with code 7." : "更新命令退出，退出码为 7。";
     const agent = "id:update-agent-local-fake";
-    await app.waitFor("id:nav-settings", { timeout: 20000 });
+    await appReady(app);
     await app.setColorScheme("light");
     await app.press("id:nav-search");
     await app.waitFor("id:search-dialog");
@@ -84,7 +85,7 @@ for (const locale of ["en", "zh-CN"]) {
     await shot("about");
 
     const reopened = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...options });
-    await reopened.waitFor("id:nav-settings");
+    await appReady(reopened);
     await reopened.press("id:nav-settings");
     await reopened.press("id:settings-nav-agents");
     await reopened.waitFor(`${interval} >> text:${fifteen}`);
@@ -111,6 +112,7 @@ for (const locale of ["en", "zh-CN"]) {
     const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820, storage: { locale, "app-updater-fixture": fixture } });
     const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-about");
     await app.waitFor("id:about-update-channel");

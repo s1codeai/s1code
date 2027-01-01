@@ -1,8 +1,9 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:nav-new", { timeout: 20000 });
+  await appReady(app);
   await app.press("id:nav-new");
   await app.waitFor("id:new-worktree-toggle");
   await app.press("id:new-worktree-toggle");
@@ -44,7 +45,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
 
 test("the Worktrees storage overview and workspace preview in zh-CN", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "zh-CN" } });
-  await app.waitUntil(() => app.enabled("id:nav-search"), { timeout: 20000 });
+  await appReady(app);
   await app.keyboard.press("mod+k");
   await app.type("id:search-command", "Worktree");
   await app.press("id:search-dialog >> text:Worktree");

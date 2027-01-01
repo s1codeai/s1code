@@ -1,11 +1,12 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 const shots = "app/shots/settings";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`Git accounts in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 1100, storage: { locale } });
-    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-git");
     await app.waitFor("id:settings-source-control-github");
@@ -19,7 +20,7 @@ for (const locale of ["en", "zh-CN"]) {
   test(`agent list, account page and a second account in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
     const id = "codex-work";
-    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-agents");
     await app.waitFor("id:provider-row-codex");
@@ -67,7 +68,7 @@ for (const locale of ["en", "zh-CN"]) {
   test(`ACP Registry and custom command in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
     await app.setColorScheme("light");
-    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-agents");
     await app.press("id:provider-add");
@@ -102,7 +103,7 @@ for (const locale of ["en", "zh-CN"]) {
 test("live settings pages", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: {} });
   await app.screenshot(`${shots}-00-launch.png`);
-  await app.waitFor("id:sidebar", { timeout: 20000 });
+  await appReady(app);
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page-general");
   await app.screenshot(`${shots}-01-general.png`);

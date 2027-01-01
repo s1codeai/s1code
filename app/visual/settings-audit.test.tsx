@@ -1,4 +1,5 @@
 import { open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 const stage = "after";
 const shots = `app/shots/audit-${stage}`;
@@ -23,7 +24,7 @@ const themes = ["light", "dark"] as const;
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 1400, storage: { locale } });
-    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await appReady(app);
     await app.screenshot(`${shots}-sidebar-${locale}.png`);
     await app.press("id:nav-settings");
     for (const [page, ready] of pages) {
@@ -66,6 +67,7 @@ for (const [name, width, height] of [["compact", 760, 800], ["narrow", 400, 820]
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width, height, storage: { locale: "en" } });
     await app.setViewport(width, height);
     const narrow = name === "narrow";
+    await appReady(app);
     await app.waitFor(narrow ? "id:open-drawer" : "id:sidebar", { timeout: 20000 });
     if (narrow) await app.press("id:open-drawer");
     await app.waitFor("id:nav-settings");

@@ -1,9 +1,10 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`Usage with one machine in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1100, height: 900, storage: { locale } });
-    await app.waitFor("id:nav-settings", { timeout: 20000 });
+    await appReady(app);
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-usage");
     await app.waitFor("id:usage-total", { timeout: 10000 });

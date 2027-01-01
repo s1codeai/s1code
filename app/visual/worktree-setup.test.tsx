@@ -1,8 +1,10 @@
 import { expect, open, test } from "nsh/test";
+import { appReady } from "../LiveTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`cancel worktree creation and continue locally in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1160, height: 840, storage: { locale } });
+    await appReady(app);
     await app.press("id:nav-new");
     await app.waitFor("id:new-worktree-toggle");
     await app.press("id:new-worktree-toggle");
