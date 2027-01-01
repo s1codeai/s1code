@@ -1639,12 +1639,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "motion-primitives",
-        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue|function (?:FoldCount|FoldEdge|FoldRow|FoldSlot|FoldSwap|FoldText|Ticker|calmUntil|createFoldList|foldList|foldSlide|revealState))\b",
+        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue|function (?:FoldCount|FoldEdge|FoldRow|FoldSlot|FoldSwap|FoldText|Ticker|calmUntil|createFoldList|foldList|foldSlide|revealState|settlingShift))\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `FoldCount`, `FoldEdge`, `FoldRow`, `FoldSlot`, `Ticker`, `FoldSwap`, `foldSlide`, `Presence`, `Morph`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
+        fix: "use `Reveal`, `FoldCount`, `FoldEdge`, `FoldRow`, `FoldSlot`, `Ticker`, `FoldSwap`, `foldSlide`, `Presence`, `Morph`, `glide`, `settlingShift`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
     },
     Home {
         name: "material-shader",
@@ -2429,6 +2429,11 @@ mod tests {
                 "motion-primitives",
                 "function Ticker(props) {}",
                 "<Ticker value={face()} swap={face().label}>{label}</Ticker>",
+            ),
+            (
+                "motion-primitives",
+                "function settlingShift() {}",
+                "const column = settlingShift();",
             ),
             (
                 "motion-primitives",

@@ -1,30 +1,38 @@
-import { createMotion, signal, untracked } from "nsh";
-import { watch } from "../../lib/reactive";
-import { slideOutWith } from "../../shared/panes";
-import { arriving, moving } from "../../ui/motion";
+import { computed, signal, untracked } from "nsh";
+import { chatColumn } from "../../ui/appearance";
+import { arriving, moving, settlingShift } from "../../ui/motion";
 
-const SLIDE_MS = 300;
-const CURVE: [number, number, number, number] = [0.22, 0.8, 0.2, 1];
+type Pose = { owner: unknown; open: boolean; leaving: boolean; run: number };
 
-export function panelSlide(props: { open: () => boolean; owner: () => unknown; slides: () => boolean; width: () => number }) {
-  const page = createMotion();
-  const panel = createMotion();
+const columnEdge = (room: number) => Math.max(0, (room - chatColumn()) / 2);
+
+export function panelSlide(props: { open: () => boolean; owner: () => unknown; slides: () => boolean; width: () => number; room: () => number }) {
+  const column = settlingShift();
+  const centre = settlingShift();
+  const panel = settlingShift();
   const runs = signal(0);
-  const slide = (from: number, to: number) => {
-    const width = props.width();
-    const play = (motion: typeof page, distance: number) =>
-      motion.play({ keyframes: { translateX: [from * distance, to * distance] }, duration: SLIDE_MS, easing: CURVE });
-    runs.update((count) => count + 1);
-    return Promise.all([play(page, width / 2), play(panel, width)]).finally(() => runs.update((count) => count - 1));
-  };
+  const finished = signal(0);
   const ready = () => moving() && props.slides();
-  arriving(props.open, props.owner, () => { if (untracked(props.open) && untracked(ready)) void slide(1, 0); });
-  watch(() => props.slides(), () => slideOutWith(() => {
-    if (!untracked(ready)) return undefined;
-    return slide(0, 1).then(() => {
-      page.reset();
-      panel.reset();
+  const pose = computed<Pose>((last) => {
+    const now = { owner: props.owner(), open: props.open(), run: finished() };
+    if (!last || last.owner !== now.owner || now.open || !untracked(ready)) return { ...now, leaving: false };
+    if (last.open) return { ...now, leaving: true };
+    return { ...now, run: last.run, leaving: last.leaving && last.run === now.run };
+  });
+  arriving(props.open, props.owner, () => {
+    if (!untracked(ready)) return;
+    const [room, width, way] = untracked(() => [props.room(), props.width() + 1, props.open() ? 1 : -1]);
+    runs.update((count) => count + 1);
+    void Promise.all([
+      column.from(way * (columnEdge(room) - columnEdge(room - width))),
+      centre.from(way * width / 2),
+      panel.from(way * width),
+    ]).finally(() => {
+      runs.update((count) => count - 1);
+      if (untracked(runs) === 0) finished.update((count) => count + 1);
     });
-  }));
-  return { page: () => page.style, panel: () => panel.style, sliding: () => runs() > 0 };
+  });
+  return { column: column.style, centre: centre.style, panel: panel.style, leaving: () => pose().leaving, sliding: () => runs() > 0 || pose().leaving };
 }
+
+export type PanelSlide = ReturnType<typeof panelSlide>;

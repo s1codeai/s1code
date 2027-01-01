@@ -8,7 +8,6 @@ import { corner } from "../../ui/control";
 import { motionEnabled } from "../../ui/motion";
 import { ScrollChain } from "../../ui/RenderFrame";
 import { focusRing } from "../../ui/styles";
-import { titleBarHeight } from "../../ui/TitleBar";
 import { HoverCardTip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { plainMarkdown } from "./preview";
@@ -100,6 +99,7 @@ export function NavRail(props: {
   visible: { first: number; last: number };
   overflowing: boolean;
   margin: number;
+  top: number;
   onJump: (anchor: Anchor) => void;
 }) {
   const chain = ScrollChain();
@@ -108,7 +108,7 @@ export function NavRail(props: {
   const shown = () => count() >= FEWEST && props.overflowing;
   const tucked = () => props.margin < ROOMY;
   const rail = computed(() => railMarks(count(), windowSize().height * TALLEST));
-  const toPageCentre = () => windowSize().height / 2 - titleBarHeight();
+  const toPageCentre = () => windowSize().height / 2 - props.top;
   const pointed = computed(() => {
     const id = hover();
     return id === null ? -1 : props.anchors.findIndex((anchor) => anchor.itemId === id);

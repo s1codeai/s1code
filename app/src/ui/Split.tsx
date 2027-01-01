@@ -14,6 +14,7 @@ export type SplitProps = {
   maximizeSecond?: boolean;
   overlaySecond?: "full" | "edge";
   sliding?: boolean;
+  leavingSecond?: number;
   onResize: (size: number) => void;
 };
 
@@ -55,7 +56,8 @@ export function Split(props: SplitProps) {
   const firstVisible = () => props.firstVisible ?? true;
   const secondVisible = () => props.secondVisible ?? true;
   const maximized = () => props.maximizeSecond === true;
-  const overlay = () => props.overlaySecond !== undefined;
+  const leaving = () => props.leavingSecond !== undefined;
+  const overlay = () => props.overlaySecond !== undefined || leaving();
   const handle = () => {
     if (overlay()) return "hidden";
     return props.sliding ? "w-px bg-transparent" : `w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2 ${handleFocus}`;
@@ -89,7 +91,9 @@ export function Split(props: SplitProps) {
         classList={{
           "absolute inset-y-0 right-0 z-20 w-[36%]": edge(),
           "absolute inset-0 z-20": props.overlaySecond === "full",
+          "absolute inset-y-0 z-20": leaving(),
         }}
+        style={leaving() ? { width: props.leavingSecond, right: -(props.leavingSecond ?? 0) } : undefined}
         size={maximized() || overlay() ? null : props.size}
         minSize={minSize()}
         maxSize={maxSize()}

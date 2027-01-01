@@ -271,7 +271,6 @@ function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) 
   const owner = targetThreadId ?? current;
   if (!owner) return;
   if (held(owner)) return ownPage()?.open(owner, pane);
-  slidingOut = false;
   if (owner !== current) {
     const saved = workbenchByThread().get(owner);
     const panes = insertPane(saved?.panes ?? [], pane, saved?.activeId ?? null);
@@ -610,31 +609,12 @@ export function forgetPane(id: string) {
   closedPanes.update((current) => current.filter((entry) => entry.threadId !== owner || entry.pane.id !== id));
 }
 
-type SlideOut = () => Promise<unknown> | undefined;
-let slideOut: SlideOut | undefined;
-let slidingOut = false;
-
-export function slideOutWith(slide: SlideOut) {
-  slideOut = slide;
-  return () => { if (slideOut === slide) slideOut = undefined; };
-}
-
-function shutWorkbench() {
-  slidingOut = false;
+export function hideWorkbench() {
   batch(() => {
     panelOpen.set(false);
     workbenchMaximized.set(false);
     saveThreadWorkbench();
   });
-}
-
-export function hideWorkbench() {
-  const owner = displayedOwner;
-  const slid = slidingOut || !panelOpen() ? undefined : slideOut?.();
-  if (!owner || !slid) return shutWorkbench();
-  slidingOut = true;
-  saveWorkbench(owner, { ...snapshot(), open: false, maximized: false });
-  void slid.then(() => { if (slidingOut && displayedOwner === owner) shutWorkbench(); });
 }
 
 function showWorkbench() {
@@ -674,7 +654,6 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {
-  slidingOut = false;
   toolPanel.set(null);
   workbenchFile.set(null);
   fileTargets.set(new Map());

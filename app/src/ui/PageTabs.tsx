@@ -9,7 +9,7 @@ import { floating, focusRing } from "./styles";
 import { Txt } from "./Txt";
 
 const faces = {
-  capsule: { row: `h-9 shrink-0 items-center p-[3px] shadow-md ${floating} ${corner.round}`, tab: `h-full px-3.5 ${corner.round}`, mark: `inset-y-[3px] bg-surface-3 ${corner.round}`, shift: -1, trim: 0 },
+  capsule: { row: `h-9 shrink-0 items-center gap-[3px] p-[3px] shadow-md ${floating} ${corner.round}`, tab: `h-full px-3.5 ${corner.round}`, mark: `inset-y-[3px] bg-surface-3 ${corner.round}`, shift: -1, trim: 0 },
   bar: { row: "h-full", tab: "h-full px-2.5", mark: "-bottom-px h-0.5 rounded-full bg-ink", shift: 10, trim: 20 },
 } as const;
 
@@ -27,10 +27,10 @@ function WordTabs<V extends string>(props: Pick<SegmentedProps<V>, "value" | "la
         const active = () => option().value === props.value;
         return <BaseButton role="tab" testID={option().testID} selected={active()} accessibilityLabel={option().label}
           class={`group relative min-w-0 items-center justify-center ${face.tab} ${focusRing}`}
-          classList={{ "hover:bg-surface-2": props.face === "capsule" && !active() }}
+          classList={{ "transition-colors ease-out": props.face === "capsule", "hover:bg-surface-2 duration-0": props.face === "capsule" && !active(), "duration-180": props.face === "capsule" && active() }}
           onLayout={(event) => bounds.measure(option().value, event.bounds)}
           onPress={() => props.onChange(option().value)}>
-          <Txt lines={1} weight="semibold" eased tone={active() ? "1" : "3"} hoverTone="1">{option().label}</Txt>
+          <Txt lines={1} weight="semibold" tone={active() ? "1" : "3"} hoverTone="1">{option().label}</Txt>
         </BaseButton>;
       }}
     </Each>

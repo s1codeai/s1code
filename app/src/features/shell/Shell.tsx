@@ -42,7 +42,7 @@ import { WorkstreamDialogHost } from "../workstream/WorkstreamDialogs";
 import { WorkstreamPill } from "../workstream/WorkstreamPill";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
-import { panelSlide } from "./panelSlide";
+import { panelSlide, type PanelSlide } from "./panelSlide";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
@@ -73,7 +73,7 @@ import {
   toggleWorkbenchPane,
   workbenchOpen,
 } from "../../shared/panes";
-import { besideWorkbench, setWorkbenchWidth, splitWidth, toolPanel, toolsCovering, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue, type WorkbenchRoom } from "../../shared/layout";
+import { besideWorkbench, setWorkbenchWidth, splitFits, splitWidth, toolPanel, toolsCovering, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue, type WorkbenchRoom } from "../../shared/layout";
 import { drawerOpen, openSettings, setDrawerOpen, settingsOpen, settingsPage } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
 import { toggleDetails, toolsClearance } from "../workbench/tools";
@@ -95,7 +95,7 @@ type Opening = { owner: string; browser: boolean };
 
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
-function Main() {
+function Main(props: { slide: PanelSlide }) {
   const hasThread = () => currentThreadId() !== null;
   const width = signal(0);
   const room = signal(0);
@@ -120,7 +120,7 @@ function Main() {
             </MainTitleBar>
             <If when={project()}>
               {(thread) => (
-                <View class="absolute inset-x-0 top-0 items-center justify-center px-12 pointer-events-box-none" style={{ height: pillBarHeight() }}>
+                <View class="absolute inset-x-0 top-0 items-center justify-center px-12 pointer-events-box-none" style={{ height: pillBarHeight(), ...props.slide.centre }}>
                   <WorkstreamPill thread={thread()} />
                 </View>
               )}
@@ -132,14 +132,14 @@ function Main() {
                 <If when={hasThread()} else={
                   <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} inset={clearance()} />}</If>
                 }>
-                  <Conversation display={displayOf(project())} inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} />
+                  <Conversation display={displayOf(project())} inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} shift={props.slide.column} />
                 </If>
                 <ToolsVeil active={hasThread()} width={width()} />
               </View>
               <View class="w-full shrink-0 pointer-events-box-none" style={{ paddingRight: clearance() }}>
               <View
                 class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
-                style={{ maxWidth: chatColumn() }}
+                style={{ maxWidth: chatColumn(), ...props.slide.column }}
               >
                 <If when={hasThread()} else={
                   <If when={selectedLaunch()}>{(launch) => <LaunchComposer launch={launch()} />}</If>
@@ -340,31 +340,36 @@ function Content(props: { covered: boolean }) {
     if (side().room === "project") return "project";
     return opening()?.browser ? "browser" : "tools";
   });
+  const widest = () => Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, besideWorkbench()));
+  const width = () => Math.min(workbenchWidthValue(room()), widest());
   const slide = panelSlide({
     open: () => side().open,
-    owner: () => side().owner,
+    owner: () => `${side().owner}\n${splitFits()}`,
     slides: () => !side().overlay && side().room === "project",
-    width: () => workbenchWidthValue(room()),
+    width,
+    room: splitWidth,
   });
+  const shown = () => side().open || slide.leaving();
   return (
     <View testID="split-area" class="relative h-full min-w-0 flex-1 flex-row" classList={{ hidden: props.covered }}
       onLayout={({ bounds }) => { if (!props.covered) splitWidth.set(bounds.size.width); }}>
       <Split
         size={workbenchWidthValue(room())}
         minSize={workbenchMinWidth}
-        maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, besideWorkbench()))}
+        maxSize={widest()}
         label={t("workbench.resize")}
         firstVisible={!side().maximized}
-        secondVisible={side().open}
+        secondVisible={shown()}
+        leavingSecond={slide.leaving() ? width() : undefined}
         overlaySecond={side().overlay}
         maximizeSecond={side().maximized}
         sliding={slide.sliding()}
-        first={<If when={!props.covered}><View class="h-full w-full flex-row" style={slide.page()}><Main /></View></If>}
+        first={<If when={!props.covered}><View class="h-full w-full flex-row"><Main slide={slide} /></View></If>}
         onResize={(width) => setWorkbenchWidth(width, room())}
         second={
-          <If when={side().open || pages().length > 0}>
-            <View class="relative h-full w-full flex-col" style={slide.panel()} classList={{ "border-l border-line-1": side().overlay === "edge", "-ml-px border-l border-line-1 bg-background": slide.sliding() }} testID="workbench-pane">
-              <If when={side().open && !props.covered}>
+          <If when={shown() || pages().length > 0}>
+            <View class="relative h-full w-full flex-col" style={slide.panel} classList={{ "border-l border-line-1": side().overlay === "edge", "-ml-px border-l border-line-1 bg-background": slide.sliding() }} testID="workbench-pane">
+              <If when={shown() && !props.covered}>
                 <If when={shownProject()} else={<Workbench />}>{(project) => <ProjectSide project={project()} />}</If>
               </If>
               <BrowserPages pages={pages()} covered={props.covered} />

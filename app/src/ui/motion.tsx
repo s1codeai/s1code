@@ -1,4 +1,5 @@
 import {
+  Animated,
   Canvas,
   cleanup,
   computed,
@@ -857,6 +858,20 @@ export function Morph(props: {
       </If>
     </View>
   );
+}
+
+const SETTLE_MS = 300;
+const settleCurve: [number, number, number, number] = [0.22, 0.8, 0.2, 1];
+
+export function settlingShift() {
+  let running = createAnimatedValue(0);
+  let next = createAnimatedValue(0);
+  const style = { transform: [{ translateX: Animated.add(running, next) }] };
+  const from = (distance: number) => {
+    [running, next] = [next, running];
+    return running.keyframes([distance, 0], { duration: SETTLE_MS, easing: settleCurve });
+  };
+  return { from, style };
 }
 
 export function animatedValue(value: () => number, identity?: () => unknown, spring: SpringName | (() => SpringName | false) = "smooth"): AnimatedValue {
