@@ -295,16 +295,31 @@ async fn edit(engine: &Arc<Engine>, project: &ThreadId, edit: TaskEdit) -> Resul
         }
         TaskEdit::Join { note } => join(engine, project, &note)?,
         TaskEdit::Accept { task_id } => {
-            let mut row = find(engine, project, &task_id)?;
+            let row = find(engine, project, &task_id)?;
             if row.stage != TaskStage::Ready {
                 return Err(refused(WorkstreamRefusal::TaskStage));
             }
-            row.stage = TaskStage::Done;
-            row.stuck = None;
-            save(row, vec![NewEvent::user(TaskEventKind::Accepted)])?;
+            run::accept(engine, project, row).await?;
         }
     }
     Ok(())
+}
+
+pub(crate) async fn order(engine: &Engine, project: &ThreadId, text: &str) -> Result<(), RpcError> {
+    let guard = reserve(engine, project).await;
+    room(engine, project, 1)?;
+    let store = engine.store();
+    let body = checked_body(text)?;
+    let id = ProjectTaskId::made_by(&ClientMsgId::new());
+    let at = now_ms();
+    let mut row = fresh(id, first_title(&body), store.next_task_place(project)?, at);
+    row.body = body;
+    row.written = false;
+    let events = vec![NewEvent::user(TaskEventKind::Started)];
+    store.save_tasks(project, &[(row.clone(), events)], at)?;
+    ask_to_fill(engine, project, &row, false)?;
+    drop(guard);
+    Ok(changed(engine, project)?)
 }
 
 pub(crate) fn start(

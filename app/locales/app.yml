@@ -15301,8 +15301,8 @@ feed.basis.lookAround:
   zh-CN: "第一次看一圈"
 
 feed.step.open:
-  en: "Start a chat for it"
-  zh-CN: "开一条去做"
+  en: "Make it a task"
+  zh-CN: "建成任务去做"
 
 feed.step.tell:
   en: "Send to “%{title}”"
@@ -15321,8 +15321,8 @@ feed.stepText.tell:
   zh-CN: "这个可能对你正在做的事有用。"
 
 feed.stepped.open:
-  en: "Started"
-  zh-CN: "已经开了"
+  en: "On the list"
+  zh-CN: "已放进任务"
 
 feed.stepped.follow:
   en: "Following"
@@ -16325,6 +16325,18 @@ task.dropBody:
   en: "“%{title}” leaves the list. Its chats and branches stay."
   zh-CN: "「%{title}」会从列表里去掉，它的对话和分支还在。"
 
+task.make:
+  en: "Make it a task"
+  zh-CN: "建成任务"
+
+task.merge:
+  en: "Merge"
+  zh-CN: "合并"
+
+task.mergeInto:
+  en: "Merge into %{branch}"
+  zh-CN: "合并到 %{branch}"
+
 task.accept:
   en: "Done"
   zh-CN: "可以了"
@@ -16528,6 +16540,14 @@ failure.workstream.taskBody:
 failure.workstream.taskChanged:
   en: "This task changed in the meantime. Copy your text, then open it again."
   zh-CN: "这件任务刚刚变了，先复制你写的，再重新打开改"
+
+failure.workstream.folderBranch:
+  en: "No branch is checked out in the project folder. Switch to one, then merge"
+  zh-CN: "项目目录现在不在任何分支上，先切到一个分支再合并"
+
+failure.workstream.folderChanges:
+  en: "The project folder has changes that are not committed. Commit them, then merge"
+  zh-CN: "项目目录里有没提交的修改，先提交再合并"
 
 failure.workstream.taskMissing:
   en: "This task is no longer on the list"

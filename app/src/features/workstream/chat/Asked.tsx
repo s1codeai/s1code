@@ -18,6 +18,8 @@ import { createResultReference } from "../../composer/ResultChip";
 import { BubbleActions, createOwnMessage, createQueued, OwnAttachments, OwnWords, type OwnMessageProps } from "../../thread/Bubble";
 import { DeliveryLine } from "../../thread/DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
+import { projectOfThread } from "../openItem";
+import { TaskMenuItem } from "../TaskMenuItem";
 import { Beside, besideRoom, touch } from "./Beside";
 import { replyTo } from "./Said";
 import { dateAndTime } from "./TimeMark";
@@ -92,6 +94,7 @@ export function Asked(props: OwnMessageProps) {
                 <MenuHeader label={dateAndTime(value()?.createdAt ?? 0)} />
                 <If when={reply(selected)}>{(run) => <MenuItem icon="reply" label={t("workstream.lead.reply")} testID={id("message-reply")} onSelect={() => run()()} />}</If>
                 <MenuItem icon="copy" label={t("thread.copy")} testID={id("message-copy")} onSelect={() => copyText(selected() || words(), "message")} />
+                <TaskMenuItem project={projectOfThread(scope.threadId(), scope.envId() ?? "")} text={() => selected() || words()} testID={id("message-task")} />
               </ContextMenu>
             )}
           </SelectionArea>

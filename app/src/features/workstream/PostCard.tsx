@@ -33,6 +33,7 @@ import { chatTitle, Face, OutsideFace } from "./parts";
 import { PostAround, PostFile, PostLink, PostPull } from "./PostParts";
 import { talkAbout } from "./talk";
 import { showProjectChat, showProjectPage } from "./viewer";
+import { TaskMenuItem } from "./TaskMenuItem";
 
 const BODY_HEIGHT = 66;
 const BODY_SLACK = 10;
@@ -165,6 +166,7 @@ function PostMenu(props: { project: ThreadView; post: PostView }) {
       <If when={chat}>{(thread) => <MenuItem icon="chat" label={t("feed.openChat")} testID="feed-menu-open" onSelect={() => showProjectChat(props.project, thread())} />}</If>
       <If when={sourced}><MenuItem icon="bell" label={t("feed.openSource")} testID="feed-menu-source" onSelect={() => showSource(props.project, props.post)} /></If>
       <MenuItem icon="copy" label={t("feed.copyText")} testID="feed-menu-copy" onSelect={() => copyText(postText(props.post), null)} />
+      <TaskMenuItem project={props.project} text={() => postText(props.post)} testID="feed-menu-task" />
       <MenuSeparator />
       <MenuItem icon="trash" destructive label={t("feed.remove")} asks testID="feed-menu-remove" onSelect={() => void removeAsked(props.project, props.post)} />
     </>

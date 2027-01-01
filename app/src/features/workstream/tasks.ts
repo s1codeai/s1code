@@ -14,10 +14,12 @@ export const groupLabels: Record<TaskGroup, () => string> = {
   done: () => t("workstream.group.done"),
 };
 
-export const inGroup = (tasks: TaskRowView[], group: TaskGroup) => {
+const newest: Partial<Record<TaskGroup, (task: TaskRowView) => number>> = { idea: (task) => task.createdAt, done: (task) => task.updatedAt };
+export function inGroup(tasks: TaskRowView[], group: TaskGroup) {
   const found = tasks.filter((task) => task.group === group);
-  return group === "done" ? found.sort((a, b) => b.updatedAt - a.updatedAt) : found;
-};
+  const at = newest[group];
+  return at ? found.sort((a, b) => at(b) - at(a)) : found;
+}
 
 export const mayStart = (task: TaskRowView) => task.stage === "idea" && !task.question;
 

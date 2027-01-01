@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{Value, json};
 
-const SLOW: Duration = Duration::from_secs(12);
+const SLOW: Duration = Duration::from_secs(3);
 
 fn conditions(page: &str) -> usize {
     page.lines()
@@ -126,7 +126,7 @@ impl Turn<'_> {
                     "edits": [{ "text": "Found in `src/app`.\n\n- [ ] One picture before and one after\n- [ ] A new test that failed before" }]
                 })
             };
-            self.pause_for(Duration::from_secs(2)).await?;
+            self.pause().await?;
             self.mcp_call("project_tasks", args).await?;
         }
         self.message("NO_REPLY").await

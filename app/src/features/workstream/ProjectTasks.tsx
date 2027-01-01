@@ -80,8 +80,8 @@ function TaskRow(props: { project: ThreadView; task: TaskRowView }) {
   );
 }
 
-function Section(props: { project: ThreadView; id: TaskSection; label: string; count: number; trailing?: JSX.Element; onOpen?: () => void; children: JSX.Element }) {
-  const open = () => taskFold(props.project, props.id);
+function Section(props: { project: ThreadView; id: TaskSection; label: string; count: number; alone?: boolean; trailing?: JSX.Element; onOpen?: () => void; children: JSX.Element }) {
+  const open = () => taskFold(props.project, props.id, props.alone);
   return (
     <View class="w-full pb-2" testID={`tasks-${props.id}`}>
       <SectionHeader label={props.label} open={open()} count={props.count} testID={`tasks-${props.id}-toggle`} trailing={props.trailing}
@@ -124,7 +124,7 @@ function Group(props: { project: ThreadView; group: TaskGroup; tasks: TaskRowVie
   );
 }
 
-function OtherChats(props: { project: ThreadView; taken: ReadonlySet<string>; stopped: (threadId: string) => ReturnType<typeof stoppedIn> }) {
+function OtherChats(props: { project: ThreadView; alone: boolean; taken: ReadonlySet<string>; stopped: (threadId: string) => ReturnType<typeof stoppedIn> }) {
   const rows = computed(() => {
     const members = membersOf(props.project).filter(({ thread }) => !props.taken.has(thread.threadId));
     return [...chatRows(members, "open"), ...chatRows(members, "done")];
@@ -132,7 +132,7 @@ function OtherChats(props: { project: ThreadView; taken: ReadonlySet<string>; st
   const limit = () => TASK_ROWS + taskLimit(props.project, "chats");
   return (
     <If when={rows().length > 0}>
-      <Section project={props.project} id="chats" label={t("task.otherChats")} count={rows().length}>
+      <Section project={props.project} id="chats" label={props.alone ? t("workstream.tab.chats") : t("task.otherChats")} count={rows().length} alone={props.alone}>
         <Each of={rows().slice(0, limit())} key={(row) => threadKey(row.member.thread)}>
           {(row) => <ChatRow project={props.project} member={row().member} group={row().group} stopped={props.stopped(row().member.thread.threadId)} />}
         </Each>
@@ -162,7 +162,7 @@ export function ProjectTasks(props: { project: ThreadView }) {
         }>
           <NavRows.Provider value={true}>
             <Each of={taskGroups}>{(group) => <Group project={props.project} group={group()} tasks={inGroup(tasks(), group())} />}</Each>
-            <OtherChats project={props.project} taken={taken()} stopped={(threadId) => stoppedIn(book(), threadId)} />
+            <OtherChats project={props.project} alone={tasks().length === 0} taken={taken()} stopped={(threadId) => stoppedIn(book(), threadId)} />
             <View class="min-h-0 flex-1" />
             <View ref={(view) => { end = view; }} class="w-full"><Group project={props.project} group="done" tasks={done()} total={Math.max(book().tasksDone, done().length)} onOpen={showEnd} /></View>
           </NavRows.Provider>

@@ -16,6 +16,13 @@ impl Led {
         self.h.thread.thread_id.clone()
     }
 
+    fn folder(&self, chat: &ThreadId) -> std::path::PathBuf {
+        let store = self.h.engine.store();
+        let chat = store.thread(chat).unwrap();
+        let root = store.project(&chat.project_id).unwrap().workspace_root;
+        chat.worktree_path.unwrap_or(root).into()
+    }
+
     async fn list(&self) -> ProjectTasks {
         let thread_id = self.project();
         ask::<WorkstreamTasksGet>(&self.h.engine, &ThreadRef { thread_id })
@@ -525,4 +532,128 @@ async fn only_the_user_settles_a_condition_that_is_theirs() {
     p.change_task(TaskEdit::Accept { task_id }).await.unwrap();
     let accepted = p.task("New icon").await;
     assert_eq!(states(&accepted)[1], (true, CheckState::Met));
+}
+
+fn git(at: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(at)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?} {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn commit(at: &std::path::Path, file: &str, text: &str) {
+    std::fs::write(at.join(file), text).unwrap();
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "-qm", file]);
+}
+
+fn passes() -> Value {
+    json!({ "outcome": "done", "checks": all([true, true]) })
+}
+
+async fn to_ready(p: &mut Led, worker: &Session, chat: &ThreadId) -> ProjectTask {
+    finish(p, worker, chat, done()).await;
+    let reviewer = p.next_chat().await;
+    pass(p, &reviewer).await
+}
+
+async fn pass(p: &Led, reviewer: &Session) -> ProjectTask {
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    finish(p, reviewer, &checker, passes()).await;
+    p.until_task("Search drops a letter", |task| {
+        task.stage == TaskStage::Ready
+    })
+    .await
+}
+
+#[tokio::test]
+async fn finished_work_without_a_pull_request_is_merged_into_the_folder() {
+    let mut p = Led::new().await;
+    let root = p.folder(&p.project());
+    git(&root, &["init", "-qb", "main"]);
+    git(&root, &["config", "user.name", "Test"]);
+    git(&root, &["config", "user.email", "test@example.com"]);
+    commit(&root, "search.txt", "one");
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let tree = p.folder(&chat);
+    assert_ne!(tree, root);
+    commit(&tree, "search.txt", "two");
+    let ready = to_ready(&mut p, &worker, &chat).await;
+    let accept = || TaskEdit::Accept {
+        task_id: ready.task_id.clone(),
+    };
+
+    std::fs::write(root.join("search.txt"), "half done").unwrap();
+    let refused = p.change_task(accept()).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(
+        p.task("Search drops a letter").await.stage,
+        TaskStage::Ready
+    );
+
+    commit(&root, "search.txt", "mine");
+    p.change_task(accept()).await.unwrap();
+    let told = worker.prompted().await;
+    assert!(
+        told.contains("conflicts with `main`") && told.contains("- search.txt"),
+        "{told}"
+    );
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+    let back = p.task("Search drops a letter").await;
+    assert_eq!(back.stage, TaskStage::Work);
+
+    git(&tree, &["merge", "-q", "-X", "ours", "main"]);
+    std::fs::write(tree.join("left.txt"), "x").unwrap();
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.started().await;
+    reviewer.prompted().await;
+    pass(&p, &reviewer).await;
+    p.change_task(accept()).await.unwrap();
+    let told = worker.prompted().await;
+    assert!(
+        told.contains("not committed") && told.contains("- left.txt"),
+        "{told}"
+    );
+
+    std::fs::remove_file(tree.join("left.txt")).unwrap();
+    finish(&p, &worker, &chat, done()).await;
+    reviewer.prompted().await;
+    pass(&p, &reviewer).await;
+    p.change_task(accept()).await.unwrap();
+    let merged = p.task("Search drops a letter").await;
+    assert_eq!(merged.stage, TaskStage::Done);
+    assert_eq!(kinds(&merged).last(), Some(&TaskEventKind::Merged));
+    assert_eq!(
+        std::fs::read_to_string(root.join("search.txt")).unwrap(),
+        "two"
+    );
+}
+
+#[tokio::test]
+async fn a_change_made_during_the_check_is_checked_too() {
+    let mut p = Led::new().await;
+    let root = p.folder(&p.project());
+    git(&root, &["init", "-qb", "main"]);
+    commit(&root, "search.txt", "one");
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let tree = p.folder(&chat);
+    commit(&tree, "search.txt", "two");
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.next_chat().await;
+    commit(&tree, "search.txt", "three");
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    finish(&p, &reviewer, &checker, passes()).await;
+    let told = reviewer.prompted().await;
+    assert!(told.contains("Check every condition again"), "{told}");
+    pass(&p, &reviewer).await;
 }

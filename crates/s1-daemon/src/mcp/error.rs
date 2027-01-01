@@ -129,6 +129,10 @@ fn refusal_text(refusal: WorkstreamRefusal) -> &'static str {
         WorkstreamRefusal::FileMissing => "No such Project file. Use `list` to see the names.",
         WorkstreamRefusal::FileName => "Use a relative file name, at most six folders deep.",
         WorkstreamRefusal::FileTooLarge => "A Project file may have at most 100 MB.",
+        WorkstreamRefusal::FolderBranch => "No branch is checked out in the Project's folder.",
+        WorkstreamRefusal::FolderChanges => {
+            "The Project's folder holds changes that are not committed."
+        }
         WorkstreamRefusal::MemoryText => {
             "Save one sentence of at most 400 characters. Put more in `detail` with a `topic`."
         }

@@ -384,6 +384,7 @@ impl Store {
         task: &ProjectTaskId,
         thread: &ThreadId,
         review: bool,
+        head: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<()> {
         let conn = self.conn.locked();
@@ -392,9 +393,9 @@ impl Store {
             [task.as_str()],
         )?;
         conn.execute(
-            "INSERT INTO workstream_task_runs(task_id, thread_id, review, report, created_at)
-             VALUES(?1, ?2, ?3, '{}', ?4)",
-            params![task.as_str(), thread.as_str(), review, at],
+            "INSERT INTO workstream_task_runs(task_id, thread_id, review, head, report, created_at)
+             VALUES(?1, ?2, ?3, ?4, '{}', ?5)",
+            params![task.as_str(), thread.as_str(), review, head, at],
         )?;
         Ok(())
     }

@@ -293,7 +293,7 @@ export function Composer(props: { floating?: boolean }) {
     const envId = scope.envId();
     return threadId && envId ? { envId, threadId } : null;
   };
-  const talk = createTaskTalk(() => (scope === mainScope && scope.thread()?.workstream ? scope.thread() : undefined), "task-talk");
+  const talk = createTaskTalk(() => (scope === mainScope && scope.thread()?.workstream ? scope.thread() : undefined));
   const draft = () => draftOf(talk()?.draftKey ?? draftTarget());
   const attachments = () => {
     const thread = scope.thread();

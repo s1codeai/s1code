@@ -9,6 +9,7 @@ use s1_protocol::rpc::Op;
 use s1_protocol::workstream::feed::{
     Basis, FeedParams, PostEdit, PostEditParams, PostStep, Vote, WorkstreamFeed, WorkstreamPost,
 };
+use s1_protocol::workstream::task::TaskStage;
 use s1_protocol::workstream::watch::{
     WatchBlock, WatchEdit, WatchEditParams, WatchKind, WatchOrigin, WorkstreamWatch,
     WorkstreamWatches,
@@ -305,6 +306,31 @@ async fn only_news_that_touches_the_project_is_posted_and_at_most_three_a_day() 
 
     o.look(o.now + DAY).await;
     assert_eq!(o.outside_posts().len(), 3, "nothing is told twice");
+
+    let feed = o
+        .edit_post(
+            first,
+            PostEdit::Step {
+                text: "Do it".into(),
+            },
+        )
+        .await;
+    assert!(
+        feed.posts
+            .iter()
+            .any(|post| post.post_id == first.post_id && post.stepped)
+    );
+    let list = o.engine.project_tasks(&o.project).unwrap();
+    let [task] = &list.tasks[..] else {
+        panic!("one task, got {list:?}");
+    };
+    assert_eq!((task.stage, task.filling), (TaskStage::Queue, true));
+    assert!(task.title.starts_with(titles[0]), "{}", task.title);
+    assert!(
+        task.body.contains("acme/peer/pull/1") && task.body.ends_with("Do it"),
+        "{}",
+        task.body
+    );
 }
 
 #[tokio::test]

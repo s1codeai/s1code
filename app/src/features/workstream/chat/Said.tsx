@@ -16,6 +16,8 @@ import { toggleExpanded } from "../../thread/expanded";
 import { selectionTitle } from "../../thread/quote";
 import { turnKey } from "../../thread/rows";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
+import { projectOfThread } from "../openItem";
+import { TaskMenuItem } from "../TaskMenuItem";
 import { Beside, besideRoom, touch } from "./Beside";
 import type { Steps } from "./rows";
 import { chatLink, withSources } from "./sources";
@@ -74,6 +76,7 @@ export function Said(props: { itemId: string; from: string[]; steps?: Steps; bou
               <MenuHeader label={dateAndTime(value()?.createdAt ?? 0)} />
               <If when={reply(selected)}>{(run) => <MenuItem icon="reply" label={t("workstream.lead.reply")} testID={id("menu-reply")} onSelect={() => run()()} />}</If>
               <MenuItem icon="copy" label={t("thread.copy")} testID={id("menu-copy")} onSelect={() => copyText(selected() || text(), "message")} />
+              <TaskMenuItem project={projectOfThread(scope.threadId(), scope.envId() ?? "")} text={() => selected() || text()} testID={id("menu-task")} />
               <If when={props.steps}>{(steps) => <MenuItem icon="history" label={stepsLabel(steps())} testID={id("menu-steps")} onSelect={() => toggle(steps())} />}</If>
             </ContextMenu>
           )}

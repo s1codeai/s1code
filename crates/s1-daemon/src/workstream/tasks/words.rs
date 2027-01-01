@@ -4,6 +4,8 @@ use s1_protocol::workstream::task::conditions;
 
 use crate::store::{TaskRow, TaskRun};
 
+const FILES: usize = 20;
+
 pub(super) fn page(row: &TaskRow) -> String {
     let mut text = format!("# {}", row.title);
     if !row.said.is_empty() {
@@ -94,6 +96,29 @@ pub(super) fn go_on(row: &TaskRow) -> String {
         "Your work on this stopped before it was handed in. Look at what is already there, finish what is missing and hand in, at the end with `outcome`. The page:\n\n{}",
         page(row)
     )
+}
+
+pub(super) fn conflicts(branch: &str, files: &[String]) -> String {
+    format!(
+        "The user merged this, and it conflicts with `{branch}` in:\n{}\n\nMerge `{branch}` into your branch so that both changes keep working, commit, check every condition again and hand in, at the end with `outcome`.",
+        listed(files)
+    )
+}
+
+pub(super) fn uncommitted(files: &[String]) -> String {
+    format!(
+        "The user wants to merge this, and your worktree holds changes that are not committed:\n{}\n\nCommit what belongs to the task, remove what does not, and hand in again, at the end with `outcome`.",
+        listed(files)
+    )
+}
+
+fn listed(files: &[String]) -> String {
+    let lines: Vec<String> = files
+        .iter()
+        .take(FILES)
+        .map(|file| format!("- {file}"))
+        .collect();
+    lines.join("\n")
 }
 
 pub(super) const NUDGE_WORK: &str = "Your turn ended without a complete hand-in. When every condition is checked, call `project_report` with `outcome` and one entry for every condition. When something is missing, go on with it, or hand in `stuck` with `needs`.";

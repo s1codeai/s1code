@@ -58,7 +58,7 @@ const foldedAtFirst: Record<TaskSection, boolean> = { you: false, working: false
 const folds = signal<Readonly<Record<string, boolean>>>({});
 const limits = signal<Readonly<Record<string, number>>>({});
 const sectionKey = (project: ThreadRef, section: TaskSection) => `${threadKey(project)}\n${section}`;
-export const taskFold = (project: ThreadRef, section: TaskSection): boolean => folds()[sectionKey(project, section)] ?? !foldedAtFirst[section];
+export const taskFold = (project: ThreadRef, section: TaskSection, alone = false): boolean => folds()[sectionKey(project, section)] ?? (alone || !foldedAtFirst[section]);
 export const foldTasks = (project: ThreadRef, section: TaskSection, open: boolean) => folds.update((all) => ({ ...all, [sectionKey(project, section)]: open }));
 export const taskLimit = (project: ThreadRef, section: TaskSection): number => limits()[sectionKey(project, section)] ?? 0;
 export const moreTasks = (project: ThreadRef, section: TaskSection, more: number) =>

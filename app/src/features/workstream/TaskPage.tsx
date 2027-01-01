@@ -191,6 +191,10 @@ function Words(props: { project: ThreadView; page: TaskPageView }) {
 
 function Pulls(props: { project: ThreadView; task: TaskRowView }) {
   const chat = () => (props.task.chat ? threadOf(props.task.chat, props.project.envId) : undefined);
+  const acceptLabel = (thread: ThreadView) => {
+    if (!thread.worktreePath || thread.worktreeRemoved) return t("task.accept");
+    return props.project.branch ? t("task.mergeInto", { branch: props.project.branch }) : t("task.merge");
+  };
   const accept = () => void reportAsync(moveTask(props.project, props.task.taskId, "accept"));
   return (
     <If when={chat()}>
@@ -198,7 +202,7 @@ function Pulls(props: { project: ThreadView; task: TaskRowView }) {
         <>
           <Each of={thread().pullRequests} key={(pr) => pr.url}>{(pr) => <PostPull project={props.project} chat={thread()} pr={pr()} />}</Each>
           <If when={props.task.stage === "ready" && !thread().pullRequests.some((pr) => pr.state === "open")}>
-            <View class="flex-row"><Button variant="solid" label={t("task.accept")} disabled={!isOnline(props.project.envId)} testID="task-accept" onPress={accept} /></View>
+            <View class="flex-row"><Button variant="solid" label={acceptLabel(thread())} disabled={!isOnline(props.project.envId)} testID="task-accept" onPress={accept} /></View>
           </If>
         </>
       )}
@@ -285,7 +289,7 @@ function Title(props: { project: ThreadView; task: TaskRowView }) {
   };
   return (
     <If when={editing()} else={
-      <Pressable shape="line" label={t("task.rename")} testID="task-title" onPress={() => editing.set(true)}>
+      <Pressable shape="line" label={props.task.title} description={t("task.rename")} testID="task-title" onPress={() => editing.set(true)}>
         <Txt size="title" weight="semibold" lines={1}>{props.task.title}</Txt>
       </Pressable>
     }>

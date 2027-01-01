@@ -40,6 +40,8 @@ string_enum! {
         FileMissing => "file_missing",
         FileName => "file_name",
         FileTooLarge => "file_too_large",
+        FolderBranch => "folder_branch",
+        FolderChanges => "folder_changes",
         MemoryText => "memory_text",
         MemoryTooLong => "memory_too_long",
         MemoryTopic => "memory_topic",

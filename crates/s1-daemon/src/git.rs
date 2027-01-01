@@ -11,6 +11,7 @@ pub(crate) mod handoff;
 pub(crate) mod head_watch;
 mod history;
 mod init;
+pub(crate) mod local_merge;
 pub(crate) mod porcelain;
 mod pr_template;
 pub mod process;

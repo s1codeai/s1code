@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use s1_protocol::RpcError;
 use s1_protocol::event::StopReason;
 use s1_protocol::host::HostPressureLevel;
 use s1_protocol::ids::{ClientMsgId, ProjectTaskId, ThreadId, WAKE_CLIENT_PREFIX};
@@ -15,9 +14,11 @@ use s1_protocol::workstream::task::{
     CheckState, TaskEventKind, TaskStage, TaskStuck, TaskTrouble, conditions,
 };
 use s1_protocol::workstream::weight::Weight;
+use s1_protocol::{ErrorCode, RpcError};
 
 use super::{page, plan, words};
 use crate::engine::Engine;
+use crate::git::local_merge::LocalMerge;
 use crate::git::repo;
 use crate::mcp::delegation::stop_task;
 use crate::mcp::tools::tasks::{Role, Sending, send_out};
@@ -215,9 +216,6 @@ async fn settle(
         return Ok(());
     };
     run.closed = true;
-    if run.review {
-        run.head = head_of(engine, chat).await;
-    }
     store.write_task_run(project, &run)?;
     if outcome == Outcome::Stuck {
         let needs = run.report.needs.clone();
@@ -244,6 +242,10 @@ async fn settle(
         row.stage = TaskStage::Work;
         let event = NewEvent::agent(TaskEventKind::SentBack, Some(thread)).with(reasons);
         return store.save_tasks(project, &[(row, vec![event])], at);
+    }
+    let now = head_of(engine, chat).await;
+    if !row.reads && run.head.is_some() && now.is_some() && run.head != now {
+        return store.save_tasks(project, &[(row, Vec::new())], at);
     }
     passed(engine, project, row, thread)
 }
@@ -517,6 +519,63 @@ fn delivered(engine: &Engine, project: &ThreadId, row: &TaskRow) -> StoreResult<
     Ok(true)
 }
 
+pub(super) async fn accept(
+    engine: &Arc<Engine>,
+    project: &ThreadId,
+    mut row: TaskRow,
+) -> Result<(), RpcError> {
+    let store = engine.store();
+    let at = now_ms();
+    let mut kind = TaskEventKind::Accepted;
+    if let Some(chat) = chat_of(engine, &row.id, false)? {
+        let chat = store.thread(&chat)?;
+        if chat.worktree_path.is_some() && !chat.worktree_removed && !row.reads {
+            let git = engine.git_at(&engine.thread_workspace(&chat.thread_id)?);
+            let left = git.uncommitted(true).await?;
+            if !left.is_empty() {
+                let text = words::uncommitted(&left);
+                return send_back(engine, project, row, &chat.thread_id, text, &left).await;
+            }
+            let commit = head_of(engine, &chat)
+                .await
+                .ok_or(ErrorCode::NotARepository)?;
+            match engine
+                .merge_into_checkout(project, &commit, &row.title)
+                .await?
+            {
+                LocalMerge::Merged => kind = TaskEventKind::Merged,
+                LocalMerge::Conflicts { branch, files } => {
+                    let text = words::conflicts(&branch, &files);
+                    return send_back(engine, project, row, &chat.thread_id, text, &files).await;
+                }
+            }
+        }
+    }
+    row.stage = TaskStage::Done;
+    row.stuck = None;
+    Ok(store.save_tasks(project, &[(row, vec![NewEvent::user(kind)])], at)?)
+}
+
+async fn send_back(
+    engine: &Arc<Engine>,
+    project: &ThreadId,
+    mut row: TaskRow,
+    chat: &ThreadId,
+    text: String,
+    files: &[String],
+) -> Result<(), RpcError> {
+    let store = engine.store();
+    let at = now_ms();
+    row.stage = TaskStage::Work;
+    row.rounds = 0;
+    store.open_task_run(&row.id, chat, false, None, at)?;
+    let key = format!("{}:{at}", row.id);
+    let event = NewEvent::agent(TaskEventKind::SentBack, Some(chat)).with(files.join("\n"));
+    store.save_tasks(project, &[(row, vec![event])], at)?;
+    engine.accept_message(message(chat, &key, text)).await?;
+    Ok(())
+}
+
 async fn one_folder(engine: &Engine, lead: &ThreadSummary) -> bool {
     let scratch = engine
         .store()
@@ -542,7 +601,7 @@ async fn work(
     let error = |error: crate::store::StoreError| error.to_string();
     let at = now_ms();
     let started = |thread: &ThreadId| -> StoreResult<()> {
-        store.open_task_run(&row.id, thread, false, at)?;
+        store.open_task_run(&row.id, thread, false, None, at)?;
         let event = NewEvent::agent(TaskEventKind::Working, Some(thread));
         store.save_tasks(project, &[(row.clone(), vec![event])], at)
     };
@@ -614,8 +673,13 @@ async fn review(
     let store = engine.store();
     let error = |error: crate::store::StoreError| error.to_string();
     let at = now_ms();
+    let Some(worker) = runs.iter().rev().find(|run| !run.review) else {
+        return Err("the chat that did the work is gone".into());
+    };
+    let worker = store.thread(&worker.thread_id).map_err(error)?;
+    let head = head_of(engine, &worker).await;
     let started = |thread: &ThreadId| -> StoreResult<()> {
-        store.open_task_run(&row.id, thread, true, at)?;
+        store.open_task_run(&row.id, thread, true, head.as_deref(), at)?;
         let event = NewEvent::agent(TaskEventKind::Reviewing, Some(thread));
         store.save_tasks(project, &[(row.clone(), vec![event])], at)
     };
@@ -628,10 +692,6 @@ async fn review(
             .map(|_| ())
             .map_err(|error| error.to_string());
     }
-    let Some(worker) = runs.iter().rev().find(|run| !run.review) else {
-        return Err("the chat that did the work is gone".into());
-    };
-    let worker = store.thread(&worker.thread_id).map_err(error)?;
     let pulls: Vec<String> = worker
         .pull_requests
         .iter()

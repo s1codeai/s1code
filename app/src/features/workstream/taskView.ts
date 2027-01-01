@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { requestDraftFocus, setDraft } from "../../shared/drafts";
+import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { projectSideOverlay, setProjectSide, uncoverProject } from "../../shared/projectPanel";
 import { threadKey } from "../../store/session";
 import type { ThreadRef, ThreadView } from "../../store/types";
@@ -36,8 +36,10 @@ export const openTask = (project: ThreadView, taskId: string) => show(project, {
 
 export function startTask(project: ThreadView, text = "") {
   show(project, { kind: "new" });
-  if (text) setDraft(newTaskDraft(project), text);
-  requestDraftFocus(newTaskDraft(project));
+  const key = newTaskDraft(project);
+  const kept = draftOf(key);
+  if (text && kept !== text) setDraft(key, kept ? `${kept}\n${text}` : text);
+  requestDraftFocus(key);
 }
 
 export function leaveTask(project: ThreadRef, back = true) {

@@ -10,14 +10,14 @@ import { isTaskOpen, leaveTask, newTaskDraft, openTask, quoteTask, startTask, ta
 
 type Talk = { reply: ReplyTarget; placeholder: string; draftKey?: string; action?: SendAction; send: (text: string, mode: FollowUp | undefined, say: (text: string) => void) => void };
 
-export function createTaskTalk(project: () => ThreadView | undefined, testID: string) {
+export function createTaskTalk(project: () => ThreadView | undefined) {
   const book = workstreamBook(() => (taskView(project()) ? project() : undefined));
   const task = computed((): TaskRowView | undefined => {
     const view = taskView(project());
     return view?.kind === "task" ? book().tasks.find((row) => row.taskId === view.taskId) : undefined;
   });
   const fresh = (owner: ThreadView): Talk => ({
-    reply: { testID, icon: "plus", label: t("task.new"), removeLabel: t("common.close"), onRemove: () => leaveTask(owner) },
+    reply: { testID: "task-talk", icon: "plus", label: t("task.new"), removeLabel: t("common.close"), onRemove: () => leaveTask(owner) },
     placeholder: t("task.newPlaceholder"),
     draftKey: newTaskDraft(owner),
     action: { icon: "arrow-up", label: t("task.save"), alternate: { label: t("task.saveAndStart"), detail: (key) => t("task.startKey", { key }) } },
@@ -35,7 +35,7 @@ export function createTaskTalk(project: () => ThreadView | undefined, testID: st
     const quote = taskQuote(owner);
     return {
       reply: {
-        testID, icon: quote ? "reply" : "check-circle", label: quote ?? row.title,
+        testID: "task-talk", icon: quote ? "reply" : "check-circle", label: quote ?? row.title,
         removeLabel: quote ? t("task.unquote") : t("common.close"),
         onRemove: () => (quote ? quoteTask(owner, null) : leaveTask(owner)),
       },
