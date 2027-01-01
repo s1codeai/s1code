@@ -1,6 +1,6 @@
 import { watch } from "../../lib/reactive";
 import { setOwnPage, type OwnPage, type WorkbenchPane } from "../../shared/panes";
-import { adoptRetiredSides, showAsk, showProjectTab, setProjectSide, uncoverProject } from "../../shared/projectPanel";
+import { showAsk, showProjectTab, setProjectSide, uncoverProject } from "../../shared/projectPanel";
 import { currentEnvId, currentThread, currentThreadId, openThread } from "../../store/selection";
 import { parentOf, threadByKey, threadKey } from "../../store/session";
 import type { ThreadRef, ThreadView } from "../../store/types";
@@ -66,7 +66,6 @@ const page: OwnPage = {
 };
 
 export function trackProjectPage() {
-  adoptRetiredSides();
   watch(() => page, setOwnPage);
   watch(() => `${currentEnvId() ?? ""}/${currentThreadId() ?? ""}`, uncoverProject);
   watch(() => {
