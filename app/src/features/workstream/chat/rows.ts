@@ -21,6 +21,7 @@ export type LeadRow = (
   | { kind: "ended"; key: string; gap: Gap; stoppedAfterMs?: number; steps?: Steps }
   | { kind: "sent"; key: string; gap: Gap; chats: SentChat[] }
   | { kind: "ask"; key: string; gap: Gap; itemId: string }
+  | { kind: "files"; key: string; gap: Gap; itemIds: string[] }
 ) & { inset?: true };
 
 const MINUTE_MS = 60_000;
@@ -57,6 +58,8 @@ const sideOf: Record<LeadRow["kind"], Side> = {
   handoff: "project",
   link: "project",
   render: "project",
+  file: "project",
+  files: "project",
   ask: "project",
   sent: "project",
   status: "project",
@@ -256,9 +259,15 @@ function addTurn(page: Page, turnId: string, items: ItemLayout[], turn: TurnView
         addAsk(page, item);
         continue;
       }
+      const above = page.rows.at(-1);
+      if (item.savedFile && above?.kind === "files") {
+        above.itemIds.push(item.itemId);
+        continue;
+      }
       page.mark(item);
       if (isProviderFailure(item)) page.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
       else if (speaks(item)) page.add({ kind: "said", key: `said:${item.itemId}`, itemId: item.itemId, from, steps: item === carrier ? steps : undefined });
+      else if (item.savedFile) page.add({ kind: "files", key: `files:${item.itemId}`, itemIds: [item.itemId] });
       else processRows(page, [item], isToggled, "grouped");
       if (item === carrier) addSteps();
     }

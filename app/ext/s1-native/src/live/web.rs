@@ -100,6 +100,7 @@ impl DevSession {
                 coalesce_events: true,
                 lead_outline: true,
                 project_asks: true,
+                project_cards: true,
             },
             Pending::Thread(thread),
         );

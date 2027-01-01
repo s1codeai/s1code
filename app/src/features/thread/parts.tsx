@@ -1,18 +1,26 @@
-import type { JSX } from "nsh";
+import { computed, type JSX } from "nsh";
 import { AgentText } from "./AgentText";
 import { Bubble, QueuedBubble } from "./Bubble";
 import { heldRow, type RowPlace, type ShellRow } from "./display";
 import { HandoffCard } from "./Handoff";
+import { ChatHostContext } from "./host";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { LinkCard } from "./LinkCard";
 import { MessageSlot } from "./MessageStatus";
 import { MoveDivider } from "./MoveDivider";
 import { PlanCard } from "./PlanCard";
 import { itemKey, type PartRow } from "./rows";
-import { scopedTestId } from "./scope";
+import { scopedTestId, ThreadScopeContext } from "./scope";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep } from "./Steps";
 import { SubagentGroup, SubagentRow } from "./Subagents";
 import { WorktreeSetup } from "./WorktreeSetup";
+
+function ShownFile(props: { itemId: string }) {
+  const scope = ThreadScopeContext();
+  const host = ChatHostContext();
+  const own = computed(() => host.ownsFiles(scope.thread()));
+  return <If when={own()} else={<HtmlRenderBlock itemId={props.itemId} />}>{host.files([props.itemId])}</If>;
+}
 
 export function drawPart(kind: PartRow["kind"], row: () => ShellRow, { scope, fresh, bound }: RowPlace): JSX.Element {
   const as = heldRow<PartRow>(kind, row);
@@ -42,7 +50,9 @@ export function drawPart(kind: PartRow["kind"], row: () => ShellRow, { scope, fr
     case "link":
       return <LinkCard itemId={as<"link">().itemId} />;
     case "render":
-      return <HtmlRenderBlock itemId={as<"render">().itemId} />;
+      return <ShownFile itemId={as<"render">().itemId} />;
+    case "file":
+      return <ShownFile itemId={as<"file">().itemId} />;
     case "compacting":
       return <ThinkingStep compacting />;
     case "rule":

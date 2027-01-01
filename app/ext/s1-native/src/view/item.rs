@@ -84,6 +84,12 @@ pub struct SecretRequestView {
     pub status: SecretStatus,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SavedFileView {
+    pub file_id: Option<String>,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct HtmlRenderView {
     pub attachment_id: String,
@@ -399,6 +405,7 @@ pub struct ItemView {
     pub handoff_request: Option<crate::peers::handoff::MoveProposal>,
     pub link_request: Option<crate::peers::LinkRequestView>,
     pub html_render: Option<HtmlRenderView>,
+    pub saved_file: Option<SavedFileView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -437,6 +444,7 @@ pub struct ItemLayout {
     pub omits_steps: bool,
     pub blocks: Option<bool>,
     pub answers_ask: Option<String>,
+    pub saved_file: Option<SavedFileView>,
 }
 
 pub fn layout(thread_id: &str, i: &Item) -> ItemLayout {
@@ -474,6 +482,7 @@ pub fn layout(thread_id: &str, i: &Item) -> ItemLayout {
         phase: view.phase,
         substantial: view.substantial,
         omits_steps: view.omits_steps,
+        saved_file: view.saved_file,
     }
 }
 
@@ -585,7 +594,7 @@ pub fn item(env_id: &str, i: &Item) -> ItemView {
                 height: *height,
             });
         }
-        ItemBody::Ask { .. } => {}
+        ItemBody::Ask { .. } | ItemBody::ProjectFile { .. } => {}
     }
     view
 }
@@ -674,7 +683,6 @@ fn shared_fields(i: &Item) -> ItemView {
         | ItemBody::Thought { .. }
         | ItemBody::ProposedPlan { .. }
         | ItemBody::Plan { .. }
-        | ItemBody::HtmlRender { .. }
         | ItemBody::Question { .. }
         | ItemBody::HandoffRequest { .. }
         | ItemBody::LinkRequest { .. }
@@ -746,8 +754,23 @@ fn shared_fields(i: &Item) -> ItemView {
             view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
         }
         ItemBody::Ask { ask } => view.child_thread_id = Some(ask.thread_id.to_string()),
+        ItemBody::HtmlRender { title, .. } => view.saved_file = page_file(title),
+        ItemBody::ProjectFile { file_id, path } => {
+            view.saved_file = Some(SavedFileView {
+                file_id: Some(file_id.clone()),
+                path: path.clone(),
+            });
+        }
     }
     view
+}
+
+fn page_file(title: &str) -> Option<SavedFileView> {
+    let path = s1_protocol::workstream::folder::file_name(&format!("{title}.html"))?;
+    Some(SavedFileView {
+        file_id: None,
+        path,
+    })
 }
 
 pub(crate) fn selection_contexts(

@@ -47,6 +47,7 @@ pub(crate) struct ChangeRow {
 }
 
 pub(crate) struct FileNote {
+    pub id: String,
     pub path: String,
     pub pinned: bool,
     pub source: Option<WorkstreamSource>,
@@ -60,6 +61,39 @@ fn read_change(r: &Row<'_>) -> rusqlite::Result<ChangeRow> {
         before: r.get(3)?,
         after: r.get(4)?,
     })
+}
+
+fn move_attached(
+    tx: &rusqlite::Transaction<'_>,
+    id: &ThreadId,
+    from: &str,
+    to: &str,
+) -> StoreResult<()> {
+    let posts: Vec<(String, Vec<String>)> = row::list(
+        tx,
+        "SELECT post_id, files FROM workstream_posts WHERE workstream_id = ?1 AND files <> '[]'",
+        [id.as_str()],
+        |r| Ok((r.get(0)?, r.json(1)?)),
+    )?;
+    for (post, mut files) in posts {
+        let mut moved = false;
+        for file in &mut files {
+            let Some(rest) = file.strip_prefix(from) else {
+                continue;
+            };
+            if rest.is_empty() || rest.starts_with('/') {
+                *file = format!("{to}{rest}");
+                moved = true;
+            }
+        }
+        if moved {
+            tx.execute(
+                "UPDATE workstream_posts SET files = ?2 WHERE post_id = ?1",
+                params![post, serde_json::to_string(&files)?],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 const CHANGE: &str = "SELECT kind, path, text, before, after FROM workstream_changes";
@@ -184,7 +218,7 @@ impl Store {
     pub(crate) fn file_notes(&self, id: &ThreadId) -> StoreResult<Vec<FileNote>> {
         row::list(
             &self.conn.locked(),
-            "SELECT path, pinned, author, source_thread_id, t.title
+            "SELECT path, pinned, author, source_thread_id, t.title, file_id
              FROM workstream_files LEFT JOIN threads t ON t.thread_id = source_thread_id
              WHERE workstream_id = ?1",
             [id.as_str()],
@@ -192,6 +226,7 @@ impl Store {
                 let author = r.parsed_opt(2, Actor::parse)?;
                 let (thread_id, title) = (r.id_opt(3)?, r.get(4)?);
                 Ok(FileNote {
+                    id: r.get(5)?,
                     path: r.get(0)?,
                     pinned: r.get(1)?,
                     source: author.map(|author| WorkstreamSource {
@@ -209,26 +244,37 @@ impl Store {
         id: &ThreadId,
         path: &str,
         writer: Writer<'_>,
-    ) -> StoreResult<()> {
-        self.conn.locked().execute(
-            "INSERT INTO workstream_files(workstream_id, path, author, source_thread_id)
-             VALUES(?1, ?2, ?3, ?4)
+    ) -> StoreResult<String> {
+        Ok(self.conn.locked().query_row(
+            "INSERT INTO workstream_files(workstream_id, path, author, source_thread_id, file_id)
+             VALUES(?1, ?2, ?3, ?4, lower(hex(randomblob(8))))
              ON CONFLICT(workstream_id, path) DO UPDATE SET author=excluded.author,
-                source_thread_id=excluded.source_thread_id",
+                source_thread_id=excluded.source_thread_id RETURNING file_id",
             params![
                 id.as_str(),
                 path,
                 writer.author.as_str(),
                 writer.thread.map(ThreadId::as_str)
             ],
-        )?;
-        Ok(())
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn file_id(&self, id: &ThreadId, path: &str) -> StoreResult<String> {
+        Ok(self.conn.locked().query_row(
+            "INSERT INTO workstream_files(workstream_id, path, file_id)
+             VALUES(?1, ?2, lower(hex(randomblob(8))))
+             ON CONFLICT(workstream_id, path) DO UPDATE SET path=path RETURNING file_id",
+            params![id.as_str(), path],
+            |r| r.get(0),
+        )?)
     }
 
     pub(crate) fn pin_file(&self, id: &ThreadId, path: &str, pinned: bool) -> StoreResult<()> {
         let conn = self.conn.locked();
         conn.execute(
-            "INSERT INTO workstream_files(workstream_id, path, pinned) VALUES(?1, ?2, ?3)
+            "INSERT INTO workstream_files(workstream_id, path, pinned, file_id)
+             VALUES(?1, ?2, ?3, lower(hex(randomblob(8))))
              ON CONFLICT(workstream_id, path) DO UPDATE SET pinned=excluded.pinned",
             params![id.as_str(), path, pinned],
         )?;
@@ -251,6 +297,7 @@ impl Store {
                  WHERE workstream_id = ?1 AND (path = ?2 OR substr(path, 1, length(?4)) = ?4)",
                 params![id.as_str(), from, to, below],
             )?;
+            move_attached(&tx, id, from, to)?;
         } else {
             tx.execute(
                 "DELETE FROM workstream_files

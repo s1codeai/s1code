@@ -74,6 +74,6 @@ Each agent session gets its own bearer token for `/mcp`, bound to the thread and
 
 - `send_to_user` stores the text as an item of the turn, so it survives a reconnect. The agent's own tool row is hidden unless it failed.
 - `request_secret` shows a card with a title and fields. The values stay in the daemon's memory or in a one-time file with mode `0600`. They never enter a prompt, a log or the database. A steer, a stop or the end of the turn closes the card.
-- `html_render` stores the page as an attachment and shows it in a sandbox without network. `path` and local images need full access.
+- `html_render` stores the page as an attachment and shows it in a sandbox without network. `path` and local images need full access. Projects do not have it: `project_files` saves a page to the library and shows it as a card (`ItemBody::ProjectFile`).
 - `preview_*` drives a Chromium on the thread's machine with its own profile. The user's browser panel and its sign-ins are separate. Page text is untrusted data.
 - A pull request opened with `gh pr create` in the shell is linked to the thread automatically (`crates/s1-daemon/src/forge/created.rs`).

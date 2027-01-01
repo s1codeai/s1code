@@ -18,6 +18,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "htmlRender":
     case "sentMessage":
     case "ask":
+    case "projectFile":
       return false;
     case "execCommand":
       return previous.exitCode !== next.exitCode;
@@ -44,7 +45,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
   }
 }
 
-type IndexedKind = Extract<ItemKind, "question" | "secretRequest" | "ask" | "plan" | "editDiff">;
+type IndexedKind = Extract<ItemKind, "question" | "secretRequest" | "ask" | "plan" | "editDiff" | "projectFile" | "htmlRender">;
 
 export function itemIndex(lookup: (id: string) => ItemLayout | undefined) {
   const lists = {
@@ -53,10 +54,12 @@ export function itemIndex(lookup: (id: string) => ItemLayout | undefined) {
     ask: signal<string[]>([]),
     editDiff: signal<string[]>([]),
     plan: signal<string[]>([]),
+    projectFile: signal<string[]>([]),
+    htmlRender: signal<string[]>([]),
   };
   const indexed = (kind?: ItemKind): kind is IndexedKind => kind !== undefined && Object.hasOwn(lists, kind);
   const group = (ids: string[]) => {
-    const groups: Record<IndexedKind, string[]> = { question: [], secretRequest: [], ask: [], editDiff: [], plan: [] };
+    const groups: Record<IndexedKind, string[]> = { question: [], secretRequest: [], ask: [], editDiff: [], plan: [], projectFile: [], htmlRender: [] };
     for (const id of ids) {
       const kind = lookup(id)?.kind;
       if (indexed(kind)) groups[kind].push(id);

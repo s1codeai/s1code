@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use s1_protocol::ids::{PostId, RoutineId, ThreadId, WatchId};
+use s1_protocol::item::ItemBody;
 use s1_protocol::model::Actor;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
@@ -15,10 +16,12 @@ use s1_protocol::workstream::watch::{
 use serde::{Deserialize, Serialize};
 
 use super::Context;
+use crate::html_render;
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
 use crate::store::Writer;
 use crate::workstream::feed::{self, Draft, Revision};
-use crate::workstream::folder::{Book, Contents, Folder};
+use crate::workstream::folder::{Book, Contents, Folder, LibraryFile};
+use crate::workstream::page::standalone;
 use crate::workstream::routines;
 
 const POSTS_LISTED: u32 = 20;
@@ -181,6 +184,7 @@ pub fn memory(cx: &Context<'_>, args: &MemoryArgs) -> ToolResult<MemoryView> {
 enum FilesAction {
     List,
     Save,
+    Show,
     Move,
     Remove,
 }
@@ -189,6 +193,7 @@ enum FilesAction {
 pub struct FilesArgs {
     action: FilesAction,
     path: Option<String>,
+    html: Option<String>,
     to: Option<String>,
 }
 
@@ -206,7 +211,14 @@ pub struct FilesView {
     #[serde(skip_serializing_if = "Option::is_none")]
     saved: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     files: Option<Vec<FileLine>>,
+}
+
+enum Source {
+    File(PathBuf),
+    Page(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -218,10 +230,10 @@ enum Existing {
 async fn save_file(
     cx: &Context<'_>,
     project: &ThreadId,
-    source: PathBuf,
+    source: Source,
     name: String,
     existing: Existing,
-) -> ToolResult<String> {
+) -> ToolResult<LibraryFile> {
     let (engine, project) = (cx.engine.clone(), project.clone());
     let thread = cx.scope.thread_id.clone();
     let saved = crate::engine::blocking(move || {
@@ -233,14 +245,47 @@ async fn save_file(
                 thread: Some(&thread),
             },
         };
-        let name = match existing {
-            Existing::Replace => name,
-            Existing::Keep => book.folder().name_beside(&name, &source)?,
+        let name = match (existing, &source) {
+            (Existing::Keep, Source::File(source)) => book.folder().name_beside(&name, source)?,
+            (Existing::Keep, Source::Page(_)) | (Existing::Replace, _) => name,
         };
-        book.save_file(&name, &Contents::Copy(&source))
+        book.save_file(
+            &name,
+            &match &source {
+                Source::File(path) => Contents::Copy(path),
+                Source::Page(text) => Contents::Text(text),
+            },
+        )
     })
     .await??;
     Ok(saved)
+}
+
+fn page(cx: &Context<'_>, name: &str, html: &str) -> ToolResult<String> {
+    let images = cx.caller()?.permission_mode == PermissionMode::FullAccess;
+    let invalid = |error: html_render::RenderError| ToolError::new(error.code(), error.message());
+    let html = html_render::prepare(html, images).map_err(invalid)?;
+    let title = name.strip_suffix(".html").unwrap_or(name);
+    standalone(title.rsplit('/').next().unwrap_or(title), &html)
+        .map_err(|error| ToolError::invalid(error.to_string()))
+}
+
+async fn show(cx: &Context<'_>, file: LibraryFile) -> FilesView {
+    let card = ItemBody::ProjectFile {
+        file_id: file.id,
+        path: file.path.clone(),
+    };
+    let shown = cx.engine.runtime(&cx.scope.thread_id).show(card).await;
+    FilesView {
+        folder: None,
+        saved: Some(file.path),
+        message: Some(if shown.is_ok() {
+            "The user sees it as a card in this chat. Say only what it does not."
+        } else {
+            "It is in the library. No card was shown, this chat has no running turn."
+        }),
+        files: None,
+    }
 }
 
 pub async fn files(cx: &Context<'_>, args: FilesArgs) -> ToolResult<FilesView> {
@@ -248,6 +293,7 @@ pub async fn files(cx: &Context<'_>, args: FilesArgs) -> ToolResult<FilesView> {
     let done = |saved: Option<String>| FilesView {
         folder: None,
         saved,
+        message: None,
         files: None,
     };
     match args.action {
@@ -259,6 +305,7 @@ pub async fn files(cx: &Context<'_>, args: FilesArgs) -> ToolResult<FilesView> {
             Ok(FilesView {
                 folder: Some(folder.files().to_string_lossy().into_owned()),
                 saved: None,
+                message: None,
                 files: Some(
                     files
                         .into_iter()
@@ -272,11 +319,32 @@ pub async fn files(cx: &Context<'_>, args: FilesArgs) -> ToolResult<FilesView> {
             })
         }
         FilesAction::Save => {
-            let source = readable(cx, &required(args.path, "path")?)?;
-            let name = args.to.unwrap_or_else(|| name_of(&source));
-            Ok(done(Some(
-                save_file(cx, &project, source, name, Existing::Replace).await?,
-            )))
+            let (source, name) = match (args.path, args.html) {
+                (Some(path), None) => {
+                    let source = readable(cx, &path)?;
+                    let name = args.to.unwrap_or_else(|| name_of(&source));
+                    (Source::File(source), name)
+                }
+                (None, Some(html)) => {
+                    let mut name = required(args.to, "to")?;
+                    if !name.ends_with(".html") {
+                        name.push_str(".html");
+                    }
+                    (Source::Page(page(cx, &name, &html)?), name)
+                }
+                (Some(_), Some(_)) | (None, None) => {
+                    return Err(ToolError::invalid("Pass exactly one of `path` or `html`."));
+                }
+            };
+            let saved = save_file(cx, &project, source, name, Existing::Replace).await?;
+            Ok(show(cx, saved).await)
+        }
+        FilesAction::Show => {
+            let path = required(args.path, "path")?;
+            let folder = Folder::of(&cx.engine.home(), &project);
+            let name = folder.inside(std::path::Path::new(&path)).unwrap_or(path);
+            let kept = book(cx, &project).kept_file(&name)?;
+            Ok(show(cx, kept).await)
         }
         FilesAction::Move => {
             let to = required(args.to.as_deref(), "to")?;
@@ -376,7 +444,9 @@ async fn attached(
             None => {
                 let source = readable(cx, &file)?;
                 let name = name_of(&source);
-                save_file(cx, project, source, name, Existing::Keep).await?
+                save_file(cx, project, Source::File(source), name, Existing::Keep)
+                    .await?
+                    .path
             }
         });
     }
@@ -663,41 +733,4 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
     Ok(WatchView {
         watches: shown.watches.into_iter().map(watched).collect(),
     })
-}
-
-pub(super) async fn keep_page(cx: &Context<'_>, thread: &ThreadId, title: &str, page: &str) {
-    let project = match cx.store().workstream_root(thread) {
-        Ok(Some(project)) => project,
-        Ok(None) => return,
-        Err(error) => {
-            tracing::warn!(%thread, %error, "project lookup failed");
-            return;
-        }
-    };
-    let engine = cx.engine.clone();
-    let name = format!("{}.html", title.replace(['/', '\\'], "-"));
-    let page = match crate::workstream::page::standalone(title, page) {
-        Ok(page) => page,
-        Err(error) => {
-            tracing::warn!(%error, "building a standalone page failed");
-            page.to_owned()
-        }
-    };
-    let thread = thread.clone();
-    let saved = crate::engine::blocking(move || {
-        let book = Book {
-            engine: &engine,
-            project: &project,
-            writer: Writer {
-                author: Actor::Agent,
-                thread: Some(&thread),
-            },
-        };
-        book.save_file(&name, &Contents::Text(&page))
-    })
-    .await
-    .and_then(|saved| saved);
-    if let Err(error) = saved {
-        tracing::warn!(?error, "saving a rendered page to the project failed");
-    }
 }

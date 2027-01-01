@@ -1,110 +1,32 @@
-import { Image, signal, View, type JSX } from "nsh";
+import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { joinDots, joinList, tn } from "../../i18n/format";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { assetResource, fileKey, fileKind, filePath, type FileSubject } from "../../store/assets";
-import type { PostFileView, PostLinkView, PostView, PullRequestView, SurroundingsView, ThreadView } from "../../store/types";
+import type { PostFileView, PostLinkView, PostView, PullRequestView, SurroundingsView, ThreadView, WorkstreamFileView } from "../../store/types";
 import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
-import { corner } from "../../ui/control";
 import { ControlRow } from "../../ui/ControlRow";
 import { ContextMenu } from "../../ui/Menu";
-import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
-import { AssetFrame } from "../../ui/RenderFrame";
 import { Pressable } from "../../ui/Pressable";
-import { SkeletonBar } from "../../ui/Skeleton";
-import { steadyImage } from "../../ui/steadyImage";
+import { itemFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { VideoPlayer } from "../../ui/VideoPlayer";
 import { LinkMenu, pullThing } from "../forge/LinkItems";
 import { openLink } from "../thread/open";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
-import { baseName } from "../thread/paths";
 import { WebLinkItems } from "../thread/WebLinks";
-import { FileMenu } from "../workbench/FileItems";
 import { pullRequestStatus } from "../workbench/pullRequestStatus";
 import { pullStep, type PullAction } from "../workbench/pullStep";
 import { linkNumber } from "./feed";
-import { nearView } from "../../lib/near";
-import { projectFile, showProjectFile, showProjectPull } from "./viewer";
+import { ItemCard } from "./ItemCard";
+import { showProjectFile, showProjectPull } from "./viewer";
 
-const frame = `w-full overflow-hidden border border-line-1 hover:border-line-2 ${corner.card}`;
+const frame = `w-full overflow-hidden ${itemFrame}`;
 
-export function PagePreview(props: { subject: FileSubject; height: number; scale: number }) {
-  const width = signal(0);
-  const { near, ref, onLayout } = nearView();
-  const page = assetResource(() => near() ? props.subject : null);
+export function PostFile(props: { project: ThreadView; post: PostView; file: PostFileView; entry?: WorkstreamFileView }) {
   return (
-    <View ref={ref} class="pointer-events-none w-full overflow-hidden bg-surface-1" style={{ height: props.height }} onLayout={({ bounds }) => { width.set(bounds.size.width); onLayout(); }}>
-      <If when={width() > 0 ? page.value() : undefined} else={<If when={page.value() === undefined}><SkeletonBar class="m-3 h-3 w-24" /></If>}>
-        {(asset) => (
-          <View class="absolute left-0 top-0" style={{ width: width() / props.scale, height: props.height / props.scale, transform: [{ scale: props.scale }], transformOrigin: "0 0" }}>
-            <AssetFrame url={asset().url} name={baseName(filePath(props.subject))} html onError={() => undefined} />
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
-function FileCard(props: { project: ThreadView; file: PostFileView; onOpen: () => void }) {
-  return (
-    <Pressable shape="card" label={props.file.path} disabled={props.file.missing} testID={`feed-file-${props.file.path}`} onPress={props.onOpen}>
-      <View class={`h-11 flex-row items-center gap-2.5 px-3 ${frame}`}>
-        <FileIcon path={props.file.path} size={16} />
-        <Txt grow lines={1}>{baseName(props.file.path)}</Txt>
-        <If when={props.file.missing}><Txt size="small" tone="3">{t("feed.fileGone")}</Txt></If>
-      </View>
-    </Pressable>
-  );
-}
-
-function Picture(props: { subject: FileSubject; label: string }) {
-  const image = assetResource(() => props.subject);
-  const steady = steadyImage(() => fileKey(props.subject), () => image.value()?.url);
-  return (
-    <View class="h-56 w-full bg-surface-1">
-      <If when={image.value()}>{(asset) => <Image src={asset().url} placeholder={steady.placeholder()} onLoad={steady.done} accessibilityLabel={props.label} class="h-full w-full object-contain" />}</If>
-    </View>
-  );
-}
-
-function Clip(props: { subject: FileSubject; label: string }) {
-  const video = assetResource(() => props.subject);
-  return (
-    <View class={`h-56 bg-surface-1 ${frame}`}>
-      <If when={video.value()}>{(asset) => <VideoPlayer src={asset().url} place={fileKey(props.subject)} paused muted label={props.label} />}</If>
-    </View>
-  );
-}
-
-export function PostFile(props: { project: ThreadView; post: PostView; file: PostFileView }) {
-  const subject = () => projectFile(props.project, props.file.file);
-  const kind = () => fileKind(subject());
-  const open = () => showProjectFile(props.project, props.file.file, props.post.threadId);
-  const label = () => baseName(props.file.path);
-  const face = () => (
-    <If when={!props.file.missing && (kind() === "html" || kind() === "image" || kind() === "video")} else={
-      <FileCard project={props.project} file={props.file} onOpen={open} />
-    }>
-      <If when={kind() === "video"} else={
-        <Pressable shape="card" label={label()} testID={`feed-file-${props.file.path}`} onPress={open}>
-          <View class={frame}>
-            <If when={kind() === "html"} else={<Picture subject={subject()} label={label()} />}>
-              <PagePreview subject={subject()} height={224} scale={0.72} />
-            </If>
-          </View>
-        </Pressable>
-      }>
-        <Clip subject={subject()} label={label()} />
-      </If>
-    </If>
-  );
-  return (
-    <If when={!props.file.missing} else={face()}>
-      <FileMenu subject={subject()} open={open} trigger={<View>{face()}</View>} />
-    </If>
+    <ItemCard project={props.project} path={props.file.path} file={props.file.file} entry={props.entry} missing={props.file.missing} size="post" testID={`feed-file-${props.file.path}`}
+      onOpen={() => showProjectFile(props.project, props.file.file, props.post.threadId)} />
   );
 }
 

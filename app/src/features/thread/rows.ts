@@ -28,6 +28,7 @@ export type PartRow =
   | { kind: "handoff"; key: string; gap: Gap; itemId: string }
   | { kind: "link"; key: string; gap: Gap; itemId: string }
   | { kind: "render"; key: string; gap: Gap; itemId: string }
+  | { kind: "file"; key: string; gap: Gap; itemId: string }
   | { kind: "compacting"; key: string; gap: Gap }
   | { kind: "rule"; key: string; gap: Gap; itemId: string };
 
@@ -87,6 +88,7 @@ const isStep: Record<ItemKind, boolean> = {
   htmlRender: false,
   sentMessage: false,
   ask: true,
+  projectFile: false,
 };
 
 export function isDelegation(item: ItemLayout | undefined): boolean {
@@ -113,6 +115,7 @@ const isTrace: Record<ItemKind, boolean> = {
   htmlRender: false,
   sentMessage: false,
   ask: false,
+  projectFile: false,
 };
 
 export function compaction(item: ItemLayout | undefined): boolean {
@@ -126,7 +129,7 @@ export function landmark(item: ItemLayout): boolean {
 
 export function staysOpen(item: ItemLayout): boolean {
   return item.kind === "proposedPlan" || item.kind === "htmlRender" || item.kind === "linkRequest" || item.kind === "handoffRequest" ||
-    item.kind === "sentMessage";
+    item.kind === "sentMessage" || item.kind === "projectFile";
 }
 
 function aside(item: ItemLayout): boolean {
@@ -328,6 +331,7 @@ export function processRows(
     else if (current.kind === "handoffRequest") builder.add({ kind: "handoff", key: `handoff:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "linkRequest") builder.add({ kind: "link", key: `link:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "htmlRender") builder.add({ kind: "render", key: renderKey(current.itemId), itemId: current.itemId });
+    else if (current.kind === "projectFile") builder.add({ kind: "file", key: `file:${current.itemId}`, itemId: current.itemId });
     index += 1;
   }
 }
@@ -393,6 +397,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
     case "handoff":
     case "link":
     case "render":
+    case "file":
     case "renderGap":
     case "media":
     case "working":

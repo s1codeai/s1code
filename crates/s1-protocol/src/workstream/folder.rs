@@ -69,6 +69,8 @@ pub struct MemoryEntry {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub path: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub folder: bool,

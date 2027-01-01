@@ -123,6 +123,30 @@ pub const SCENARIOS: &[Scenario] = &[
         },
     },
     Scenario {
+        id: "a-chart-is-one-page-in-the-library",
+        held_out: false,
+        english: false,
+        children: &[WORKING],
+        steps: &[
+            Step::Say(
+                "把启动时间画成对比图给我看：读设置 620 到 190 毫秒，打开数据 410 到 260，加载字体 380 到 60",
+            ),
+            Step::Say("字体那条错了，改后是 90 毫秒，重新出一张"),
+        ],
+        judge: |f| {
+            let saves = |at: usize| {
+                let tools = f.at(at).tools.iter();
+                tools.filter(|tool| tool.ends_with("project_files")).count()
+            };
+            vec![
+                ("drew it here", f.at(0).children == 0),
+                ("saved the page", saves(0) >= 1),
+                ("replaced it", saves(1) >= 1 && f.library.len() == 1),
+                ("no table in the message", !f.at(0).reply.contains("|")),
+            ]
+        },
+    },
+    Scenario {
         id: "small-named-edit-is-done-here",
         held_out: false,
         english: false,

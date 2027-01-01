@@ -18,7 +18,7 @@ use super::*;
 const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 
 impl Project {
-    async fn feed(&self) -> WorkstreamFeed {
+    pub(super) async fn feed(&self) -> WorkstreamFeed {
         let params = FeedParams {
             thread_id: self.id().clone(),
             limit: FEED_PAGE,

@@ -5,6 +5,7 @@ import { heldRow, type Display } from "../../thread/display";
 import { drawPart, unfoldStep } from "../../thread/parts";
 import { queuedRows, turnKey } from "../../thread/rows";
 import { Ask } from "./AskCard";
+import { ChatFiles } from "./ChatFiles";
 import { Asked, Waiting } from "./Asked";
 import { DoingLine } from "./DoingLine";
 import { Ended, StepsOnDemand } from "./OpenSteps";
@@ -46,6 +47,8 @@ export const leadDisplay: Display<LeadRow> = {
         return <Ended stoppedAfterMs={as<"ended">().stoppedAfterMs} steps={as<"ended">().steps} />;
       case "ask":
         return <Ask itemId={as<"ask">().itemId} arrived={() => place.arrived(as<"ask">().key)} />;
+      case "files":
+        return <ChatFiles itemIds={as<"files">().itemIds} />;
       case "sent":
         return <SentChats chats={as<"sent">().chats} />;
       default:

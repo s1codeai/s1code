@@ -1,5 +1,6 @@
 import { computed, platform } from "nsh";
 import { Client } from "s1-native";
+import { rememberRecent } from "../lib/collections";
 import { watch } from "../lib/reactive";
 import { snapshotResource } from "../lib/snapshot";
 import { pending } from "../lib/timers";
@@ -10,15 +11,17 @@ import { openedWebAsset, webAsset } from "./webAssets";
 import { isUploading, watchUploads } from "./uploads";
 
 export type AttachmentSubject = { kind: "attachment"; envId: string; threadId: string | null; attachment: AttachmentView };
-export type WorkspaceSubject = { kind: "workspace"; envId: string; threadId: string | null; path: string; line?: number };
+export type WorkspaceSubject = { kind: "workspace"; envId: string; threadId: string | null; path: string; line?: number; revision?: number };
 export type FileSubject = AttachmentSubject | WorkspaceSubject;
 
 export function attachmentKind(file: AttachmentView): PreviewKind {
   return Client.previewKind(file.name, file.mimeType);
 }
 
+export const pathKind = (path: string): PreviewKind => Client.previewKind(path, null);
+
 export function fileKind(subject: FileSubject): PreviewKind {
-  return subject.kind === "attachment" ? attachmentKind(subject.attachment) : Client.previewKind(subject.path, null);
+  return subject.kind === "attachment" ? attachmentKind(subject.attachment) : pathKind(subject.path);
 }
 
 export const filePath = (subject: FileSubject) => subject.kind === "attachment" ? subject.attachment.name : subject.path;
@@ -32,8 +35,12 @@ export function fileKey(subject: FileSubject) {
 
 function fileVersion(subject: FileSubject) {
   if (subject.kind === "attachment" || !subject.threadId) return fileKey(subject);
-  return JSON.stringify([fileKey(subject), threadOf(subject.threadId, subject.envId)?.gitStatus?.headSha]);
+  return JSON.stringify([fileKey(subject), threadOf(subject.threadId, subject.envId)?.gitStatus?.headSha, subject.revision]);
 }
+
+const minted = new Map<string, number>();
+const revisionOf = (subject: FileSubject) => subject.kind === "workspace" ? subject.revision : undefined;
+const outdated = (subject: FileSubject) => revisionOf(subject) !== undefined && minted.get(fileKey(subject)) !== revisionOf(subject);
 
 function input(subject: FileSubject): AssetInput {
   const { envId, threadId } = subject;
@@ -54,6 +61,7 @@ async function mint(subject: FileSubject, download: boolean, renew: boolean) {
 
 function saved(subject: FileSubject) {
   if (isOnline(subject.envId) && !previewAllowed(subject.envId)) return null;
+  if (outdated(subject)) return null;
   const recent = Client.recentAsset(input(subject), "view");
   if (!recent || !throughWorker(subject.envId)) return recent;
   const value = openedWebAsset(subject.envId, recent.value);
@@ -86,9 +94,13 @@ export function assetResource(source: () => FileSubject | null) {
     return current && saved(current);
   }, async () => {
     const current = subject();
-    const renewing = renew;
+    if (!current) return null;
+    const renewing = renew || outdated(current);
     renew = false;
-    return current && mint(current, false, renewing);
+    const asset = await mint(current, false, renewing);
+    const revision = revisionOf(current);
+    if (asset && revision !== undefined) rememberRecent(minted, fileKey(current), revision, 500);
+    return asset;
   }, { scope: () => file() ?? "", online });
   const value = computed(() => result.error() ? null : result());
   const timer = pending();

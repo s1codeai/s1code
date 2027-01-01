@@ -1,9 +1,8 @@
-import { computed, signal, untracked, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatStamp, joinDots, storageSize, tn } from "../../i18n/format";
+import { joinDots, storageSize, tn } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
 import { task } from "../../lib/reactive";
-import { confirmAndRun } from "../../shared/confirm";
 import { rejectionText } from "../../shared/drafts";
 import { failureText } from "../../shared/failures";
 import { report, reportAsync, reveal } from "../../shared/feedback";
@@ -11,9 +10,7 @@ import { chooseFilter, projectFilter, type ShelfFilter } from "../../shared/proj
 import { isOnline, LOCAL } from "../../store/session";
 import { composerDrafts, type Chosen } from "../../store/threads";
 import type { MemoryEntryView, ThreadView, WorkstreamFileView, WorkstreamUploadView } from "../../store/types";
-import { addFiles, dismissFileUpload, makeFolder, moveFile, pinFile, removeFile, workstreamBook } from "../../store/workstreams";
-import { corner } from "../../ui/control";
-import { ControlRow } from "../../ui/ControlRow";
+import { addFiles, dismissFileUpload, makeFolder, workstreamBook } from "../../store/workstreams";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -22,124 +19,30 @@ import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { FailureMark, failureSlot, pressedSlot, type FailureSlot } from "../../ui/failure";
+import { FailureMark, failureSlot, pressedSlot } from "../../ui/failure";
 import { Spinner } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { Pressable } from "../../ui/Pressable";
-import { rowHold, RowHold } from "../../ui/RowHold";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { itemFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { prefs } from "../settings/prefs";
-import { sidebarNow } from "../sidebar/view";
-import { downloadFile } from "../thread/openFile";
 import { baseName } from "../thread/paths";
 import { plainMarkdown } from "../thread/preview";
 import { crumbs, freeName, parentOf, shelfOf, shelvesOf, type Shelf, type ShelfPart } from "./files";
-import { fileItem } from "./items";
 import { latestLine } from "./memory";
 import { NearContext, nearScroll } from "../../lib/near";
 import { Empty, Filtered, PaneBar, PaneScroll, Search, Waiting } from "./parts";
-import { PagePreview } from "./PostParts";
-import { talkAbout } from "./talk";
-import { projectFile, showProjectFile, showProjectPage } from "./viewer";
+import { ItemCard } from "./ItemCard";
+import { FileMenuItems, FileMore, NameEditor, stamp } from "./FileActions";
+import { showProjectFile, showProjectPage } from "./viewer";
 
 const SLASH = "/";
-const stamp = (at: number) => formatStamp(at, prefs().timeFormat, sidebarNow());
-
-type Shelved = { project: ThreadView; file: WorkstreamFileView; renaming: boolean; onRename: (path: string | null) => void; onOpen: () => void };
-
-function removeAsked(project: ThreadView, file: WorkstreamFileView) {
-  return confirmAndRun({
-    title: file.folder ? t("files.project.removeFolder") : t("files.project.removeFile"),
-    target: { icon: "folder", name: baseName(file.path) },
-    body: file.folder ? t("files.project.removeFolderBody") : t("files.project.removeFileBody"),
-    action: t("files.project.remove"),
-    destructive: true,
-    atOnce: true,
-  }, () => removeFile(project, file.path));
-}
-
-function FileMenuItems(props: Shelved) {
-  const subject = () => projectFile(props.project, props.file.file);
-  const online = () => isOnline(props.project.envId);
-  const { single, local } = untracked(() => ({ single: !props.file.folder, local: props.project.envId === LOCAL }));
-  return (
-    <>
-      <MenuItem icon={props.file.pinned ? "unpin" : "pin"} label={props.file.pinned ? t("thread.unpin") : t("thread.pin")} disabled={!online()} testID="project-file-pin"
-        onSelect={() => void reportAsync(pinFile(props.project, props.file.path, !props.file.pinned))} />
-      <MenuItem icon="rename" label={t("more.rename")} disabled={!online()} testID="project-file-rename" onSelect={() => props.onRename(props.file.path)} />
-      <If when={local}>
-        <MenuItem icon="folder-open" label={desktopText("files.revealInFinder")} testID="project-file-reveal" onSelect={() => reveal(props.file.file)} />
-      </If>
-      <MenuSeparator />
-      <If when={single}>
-        <MenuItem icon="mention" label={t("files.addToChat")} testID="project-file-talk" onSelect={() => talkAbout(props.project, fileItem(props.file))} />
-        <MenuItem icon="download" label={t("files.download")} testID="project-file-download" onSelect={() => void downloadFile(subject())} />
-      </If>
-      <MenuSeparator />
-      <MenuItem icon="trash" destructive label={t("files.project.remove")} asks disabled={!online()} testID="project-file-remove" onSelect={() => void removeAsked(props.project, props.file)} />
-    </>
-  );
-}
-
-function FileMore(props: Shelved & { failure: FailureSlot }) {
-  return (
-    <Menu label={t("files.more")} align="end" failure={props.failure}
-      trigger={<MenuIconTrigger icon="more" variant="row" testID={`project-file-more-${props.file.path}`} />}>
-      <FileMenuItems {...props} />
-    </Menu>
-  );
-}
-
-function NameEditor(props: Shelved) {
-  return (
-    <InlineInput testID="project-file-name" value={baseName(props.file.path)} label={t("more.rename")} onDone={(value) => {
-      props.onRename(null);
-      const name = value?.trim();
-      if (!name || name === baseName(props.file.path)) return;
-      const folder = parentOf(props.file.path);
-      void reportAsync(moveFile(props.project, props.file.path, folder ? `${folder}/${name}` : name));
-    }} />
-  );
-}
-
-function PageCard(props: Shelved) {
-  const failure = failureSlot();
-  const hold = rowHold();
-  const covered = () => !isNarrow();
-  return (
-    <View class="group min-w-0 w-1/2 px-1.5 pb-3" testID={`project-page-${props.file.path}`}>
-      <ContextMenu failure={failure} trigger={
-        <Pressable shape="card" label={baseName(props.file.path)} testID={`project-page-open-${props.file.path}`} onPress={props.onOpen}>
-          <View class={`w-full overflow-hidden border border-line-1 hover:border-line-2 ${corner.card}`}>
-            <PagePreview subject={projectFile(props.project, props.file.file)} height={138} scale={0.4} />
-          </View>
-        </Pressable>
-      }>
-        <FileMenuItems {...props} />
-      </ContextMenu>
-      <View class="relative h-7 flex-row items-center gap-1 px-0.5 pt-1">
-        <If when={!props.renaming} else={<NameEditor {...props} />}>
-          <If when={props.file.pinned}><Icon name="pin" size={14} tone="3" /></If>
-          <Txt lines={1} grow>{baseName(props.file.path).replace(/\.html?$/i, "")}</Txt>
-          <FailureMark slot={failure} />
-          <View class="shrink-0" classList={{ "group-hover:opacity-0 group-focus-within:opacity-0": covered(), "opacity-0": covered() && hold.pinned() }}>
-            <Txt size="small" tone="4" lines={1} tabular>{stamp(props.file.modifiedAt)}</Txt>
-          </View>
-          <RowHold hold={hold}>
-            <ControlRow height={24} place={covered() ? "overlay" : "flow"} class={covered() && !hold.pinned() ? "opacity-0 focus-within:opacity-100 group-hover:opacity-100" : ""}>
-              <FileMore {...props} failure={failure} />
-            </ControlRow>
-          </RowHold>
-        </If>
-      </View>
-    </View>
-  );
-}
+type Shelved = { project: ThreadView; file: WorkstreamFileView; onOpen: () => void };
 
 function FileRow(props: Shelved & { found: boolean; count: number }) {
   const failure = failureSlot();
-  const renaming = computed(() => props.renaming);
+  const renaming = signal(false);
+  const acted = () => ({ project: props.project, file: props.file, onRename: (on: boolean) => renaming.set(on) });
   const author = () => props.file.byUser ? t("files.project.byYou") : props.file.threadTitle ?? "";
   const detail = () => {
     const place = props.found && parentOf(props.file.path);
@@ -149,17 +52,17 @@ function FileRow(props: Shelved & { found: boolean; count: number }) {
   return (
     <ContextMenu failure={failure} trigger={
       <ListItem testID={`project-file-${props.file.path}`} label={baseName(props.file.path)} tone="1"
-        editor={renaming() ? <NameEditor {...props} /> : undefined}
+        editor={renaming() ? <NameEditor {...acted()} /> : undefined}
         leading={props.file.folder ? <Icon name="folder" size={16} tone="3" /> : <FileIcon path={props.file.path} size={16} />}
         description={<Txt size="small" tone="3" lines={1}>{detail()}</Txt>}
         accessory={<FailureMark slot={failure} />}
         trailing={props.file.pinned ? <Icon name="pin" size={14} tone="3" /> : undefined}
         trailingLabel={<Txt size="small" tone="4" lines={1} tabular>{stamp(props.file.modifiedAt)}</Txt>}
         actionsOverlay
-        actions={<FileMore {...props} failure={failure} />}
+        actions={<FileMore {...acted()} failure={failure} />}
         onPress={props.onOpen} />
     }>
-      <FileMenuItems {...props} />
+      <FileMenuItems {...acted()} />
     </ContextMenu>
   );
 }
@@ -206,8 +109,8 @@ const emptyHints: Record<ShelfFilter, () => string> = {
 function KnownCard(props: { icon: IconName; title: string; note?: string; text: string; testID: string; onPress: () => void }) {
   return (
     <View class="min-w-0 w-1/2 px-1.5">
-      <Pressable shape="card" label={props.title} testID={props.testID} onPress={props.onPress}>
-        <View class={`h-25 w-full gap-1 overflow-hidden border border-line-1 px-3 py-2.5 hover:border-line-2 ${corner.card}`}>
+      <Pressable shape="item" label={props.title} testID={props.testID} onPress={props.onPress}>
+        <View class={`h-25 w-full gap-1 overflow-hidden px-3 py-2.5 ${itemFrame}`}>
           <View class="flex-row items-center gap-1.5">
             <Icon name={props.icon} tone="2" />
             <Txt weight="medium" lines={1} grow>{props.title}</Txt>
@@ -235,6 +138,14 @@ function Label(props: { text: string }) {
   return <View class="h-8 justify-end px-2 pb-1.5"><Txt size="small" tone="3">{props.text}</Txt></View>;
 }
 
+function ShelfCard(props: Shelved) {
+  return (
+    <View class="min-w-0 w-1/2 px-1.5 pb-3">
+      <ItemCard project={props.project} path={props.file.path} file={props.file.file} entry={props.file} size="shelf" testID={`project-page-open-${props.file.path}`} onOpen={props.onOpen} />
+    </View>
+  );
+}
+
 type Shelving = { files: WorkstreamFileView[]; shelved: (file: WorkstreamFileView) => Shelved };
 
 function ShelfItems(props: Shelving & { shelf: Shelf; found: boolean }) {
@@ -242,7 +153,7 @@ function ShelfItems(props: Shelving & { shelf: Shelf; found: boolean }) {
   return (
     <>
       <If when={props.shelf.pages.length > 0}>
-        <View class="w-full flex-row flex-wrap pt-0.5"><Each of={props.shelf.pages} key={(file) => file.path}>{(file) => <PageCard {...props.shelved(file())} />}</Each></View>
+        <View class="w-full flex-row flex-wrap pt-0.5"><Each of={props.shelf.pages} key={(file) => file.path}>{(file) => <ShelfCard {...props.shelved(file())} />}</Each></View>
       </If>
       <Each of={props.shelf.rows} key={(file) => file.path}>{(file) => <FileRow {...props.shelved(file())} found={props.found} count={count(file().path)} />}</Each>
     </>
@@ -269,7 +180,6 @@ function createShelf(project: () => ThreadView) {
   const book = workstreamBook(project);
   const folder = signal("");
   const query = signal<string | null>(null);
-  const renaming = signal<string | null>(null);
   const added = signal<string | null>(null);
   const refused = signal<string | null>(null);
   const here = () => (folder() && book().files.some((file) => file.folder && file.path === folder()) ? folder() : "");
@@ -299,7 +209,7 @@ function createShelf(project: () => ThreadView) {
       if (name) void reportAsync(makeFolder(project(), here() ? `${here()}/${name}` : name));
     },
     shelved: (file: WorkstreamFileView): Shelved => ({
-      project: project(), file, renaming: renaming() === file.path, onRename: (path) => renaming.set(path),
+      project: project(), file,
       onOpen: () => (file.folder ? enter(file.path) : showProjectFile(project(), file.file, file.threadId)),
     }),
   };

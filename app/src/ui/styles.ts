@@ -37,6 +37,7 @@ export const stopDot = "size-[3px] rounded-full bg-fg-4";
 export const dockFrame = `w-full ${corner.dock} ${floating} shadow-sm`;
 export const askRoom = "w-full max-w-[560px] p-px";
 export const projectFrame = `${corner.bubble} border border-line-2 bg-raised`;
+export const itemFrame = `${projectFrame} hover:border-fg-4`;
 export const messageRoom = "min-w-0 max-w-[560px] shrink";
 export const projectBubble = {
   agent: `relative max-w-full px-[13px] py-[7px] ${projectFrame}`,

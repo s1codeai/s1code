@@ -1178,6 +1178,7 @@ pub enum ItemKind {
     HtmlRender,
     SentMessage,
     Ask,
+    ProjectFile,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -1203,6 +1204,7 @@ impl From<&item::ItemBody> for ItemKind {
             HtmlRender { .. } => Self::HtmlRender,
             SentMessage { .. } => Self::SentMessage,
             Ask { .. } => Self::Ask,
+            ProjectFile { .. } => Self::ProjectFile,
         }
     }
 }

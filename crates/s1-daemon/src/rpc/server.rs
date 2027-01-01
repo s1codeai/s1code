@@ -437,6 +437,7 @@ pub(crate) fn history_for(
     store: &Store,
     params: s1_protocol::ops::TimelineParams<s1_protocol::ops::ThreadHistoryParams>,
 ) -> Result<HistoryPage, RpcError> {
+    let reads = timeline::Reads::from(&params);
     let p = params.read;
     store
         .read_timeline(|reader| {
@@ -450,7 +451,7 @@ pub(crate) fn history_for(
                     params.compact_commands,
                 )?
             };
-            let items = timeline::readable(items, params.project_asks);
+            let items = reads.only(items);
             let turns = reader.turns_for(&p.thread_id, &items)?;
             Ok(HistoryPage {
                 items,
@@ -1667,6 +1668,7 @@ mod admission_tests {
                 coalesce_events: compact_commands,
                 lead_outline: false,
                 project_asks: false,
+                project_cards: false,
             };
             let (reply, follow) = open_thread(&engine, params).unwrap();
             let mut state = s1_client_core::ThreadState::new(id.clone());
@@ -1727,8 +1729,7 @@ mod admission_tests {
                     .map(|item| item["item_id"].as_str().unwrap().to_owned())
                     .collect()
             };
-            let params =
-                json!({"thread_id":id,"compact_commands":true,"project_asks":reads,"limit":50});
+            let params = json!({"thread_id":id,"compact_commands":true,"project_asks":reads,"project_cards":reads,"limit":50});
             let with = |more: serde_json::Value| {
                 let mut params = params.clone();
                 params

@@ -265,6 +265,10 @@ pub enum ItemBody {
     Ask {
         ask: Box<crate::workstream::ask::ProjectAsk>,
     },
+    ProjectFile {
+        file_id: String,
+        path: String,
+    },
 }
 
 string_enum! {
@@ -380,6 +384,7 @@ impl ItemBody {
             Self::HtmlRender { .. } => "html_render",
             Self::SentMessage { .. } => "sent_message",
             Self::Ask { .. } => "ask",
+            Self::ProjectFile { .. } => "project_file",
         }
     }
 
