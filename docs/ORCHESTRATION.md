@@ -40,7 +40,7 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 A Project names a `weight`, `workstream/weight.rs` picks agent, model and effort. Order: a named `target`, the Project's row, its model for chats, the machine's row, the default.
 
 - Missing effort levels: the nearest one, or only the model.
-- On `s1_thread_send` it raises the chat for the next turn, never lowers it and keeps a named model.
+- On `s1_thread_send`, or after a task was sent back twice, a chat goes up, not down. A named model stays.
 - At 90 % of a limit, new work starts on the fallback. Agents that report no limits stay.
 - Linked machines ignore it.
 

@@ -25,7 +25,7 @@ use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams};
 use s1_protocol::workstream::folder::BriefWriteParams;
-use s1_protocol::workstream::task::{ProjectTask, TasksParams, conditions};
+use s1_protocol::workstream::task::{ProjectTask, TaskGroup, TasksParams, conditions};
 use s1_protocol::workstream::{
     WorkstreamChange, WorkstreamCreateParams, WorkstreamLook, WorkstreamUpdateParams,
 };
@@ -460,20 +460,27 @@ impl Lead {
         self.engine = Self::start(&self.home, store, &self.stand_in).await;
     }
 
-    async fn until_chats_end(&self) {
-        let store = self.engine.store().clone();
+    async fn tasks(&self) -> Vec<ProjectTask> {
+        let params = TasksParams {
+            thread_id: self.thread.clone(),
+            known: Vec::new(),
+        };
+        ask::<WorkstreamTasksGet>(&self.engine, &params).await.tasks
+    }
+
+    async fn until_tasks_rest(&self) {
         let mut changes = self.engine.notices().subscribe();
         let ended = async {
-            while store
-                .tasks_for_parent(&self.thread)
-                .unwrap()
+            while self
+                .tasks()
+                .await
                 .iter()
-                .any(|task| !task.status.is_terminal())
+                .any(|task| matches!(task.group(), TaskGroup::Working | TaskGroup::Queued))
             {
                 let _ = tokio::time::timeout(Duration::from_secs(2), changes.changed()).await;
             }
         };
-        tokio::time::timeout(STEP_LIMIT * 2, ended).await.unwrap();
+        tokio::time::timeout(STEP_LIMIT * 3, ended).await.unwrap();
     }
 
     async fn settle(&self) -> bool {
@@ -545,17 +552,9 @@ impl Lead {
             }
         }
         let asked = self.settle().await;
-        let thread_id = self.thread.clone();
-        let list = ask::<WorkstreamTasksGet>(
-            &self.engine,
-            &TasksParams {
-                thread_id,
-                known: Vec::new(),
-            },
-        )
-        .await;
+        let tasks = self.tasks().await;
         let mut beat = self.beat(asked, started.elapsed().as_secs());
-        beat.tasks = list.tasks;
+        beat.tasks = tasks;
         beat
     }
 
@@ -791,7 +790,11 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     let beat = lead.play(&asked).await;
     show("asked", &beat);
     assert!(beat.children >= 1);
-    lead.until_chats_end().await;
+    lead.until_tasks_rest().await;
+    println!(
+        "\n== tasks\n{}",
+        serde_json::to_string_pretty(&lead.tasks().await).unwrap()
+    );
     let beat = lead.play(&Step::Results).await;
     show("results", &beat);
     lead.reopen().await;

@@ -16089,6 +16089,14 @@ s1tool.object.projectWatches:
   en: "project watches"
   zh-CN: "项目关注"
 
+s1tool.object.projectTasks:
+  en: "project tasks"
+  zh-CN: "项目任务"
+
+s1tool.object.projectReport:
+  en: "task result"
+  zh-CN: "任务结果"
+
 s1tool.object.projectModels:
   en: "project models"
   zh-CN: "项目用的模型"
