@@ -413,6 +413,20 @@ impl TimelineReader<'_> {
     }
 }
 
+pub(super) fn messages_in(
+    conn: &Connection,
+    thread: &ThreadId,
+    turn: &TurnId,
+) -> StoreResult<Vec<ItemBody>> {
+    let items: Vec<Item> = row::json_list(
+        conn,
+        "SELECT payload_json FROM thread_items
+         WHERE thread_id = ?1 AND turn_id = ?2 AND kind = 'user_msg' ORDER BY first_seq",
+        params![thread.as_str(), turn.as_str()],
+    )?;
+    Ok(items.into_iter().map(|item| item.body).collect())
+}
+
 impl Store {
     pub(crate) fn append_git_progress(
         &self,
@@ -887,13 +901,7 @@ impl Store {
         thread: &ThreadId,
         turn: &TurnId,
     ) -> StoreResult<Vec<ItemBody>> {
-        let items: Vec<Item> = row::json_list(
-            &self.conn.locked(),
-            "SELECT payload_json FROM thread_items
-             WHERE thread_id = ?1 AND turn_id = ?2 AND kind = 'user_msg' ORDER BY first_seq",
-            params![thread.as_str(), turn.as_str()],
-        )?;
-        Ok(items.into_iter().map(|item| item.body).collect())
+        messages_in(&self.conn.locked(), thread, turn)
     }
 
     pub(crate) fn question_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {

@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use s1_protocol::ids::{ClientMsgId, ProjectTaskId, ThreadId, WAKE_CLIENT_PREFIX};
-use s1_protocol::item::ItemBody;
 use s1_protocol::model::{Timestamp, now_ms};
 use s1_protocol::workstream::task::TaskStage;
 
@@ -10,10 +9,12 @@ use crate::engine::Engine;
 use crate::mcp::wake::{
     LEAD_RESULT_CHARS, LEAD_RESULTS_CHARS, clipped, deliver_later, more_to_come,
 };
-use crate::store::{QueuedMessage, Store, StoreResult, TaskRow};
+use crate::store::{DoneWake, QueuedMessage, Store, StoreResult, TaskRow};
 
 const DONE_WAKE: &str = "done:";
 const SEPARATOR: &str = "\n\n---\n\n";
+const GAPS: usize = SEPARATOR.len() + 2;
+const LEAST_BODY_CHARS: usize = 120;
 
 fn named(id: &ClientMsgId) -> Option<Vec<ProjectTaskId>> {
     let ids = id
@@ -26,51 +27,77 @@ fn named(id: &ClientMsgId) -> Option<Vec<ProjectTaskId>> {
 }
 
 fn unread(store: &Store, project: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
-    Ok(store.queued(project)?.into_iter().find(|entry| {
-        entry
-            .client_msg_id
-            .as_ref()
-            .is_some_and(|id| named(id).is_some())
-    }))
+    Ok(store
+        .queued(project)?
+        .into_iter()
+        .rfind(|entry| entry.client_msg_id.as_ref().is_some_and(tells_of_done_work)))
 }
 
-pub(crate) fn started_by_done_work(store: &Store, project: &ThreadId) -> StoreResult<bool> {
-    let Some(turn) = store.open_turn(project)? else {
-        return Ok(false);
-    };
-    let heard = store.messages_of_turn(project, &turn.id)?;
-    let done = |body: &ItemBody| matches!(body, ItemBody::UserMsg { client_msg_id: Some(id), .. } if named(id).is_some());
-    Ok(!heard.iter().any(ItemBody::is_user_authored) && heard.first().is_some_and(done))
+pub(crate) fn tells_of_done_work(id: &ClientMsgId) -> bool {
+    named(id).is_some()
 }
 
 pub(crate) fn lead_has_news(store: &Store, project: &ThreadId) -> StoreResult<bool> {
     Ok(!store.untold_tasks(project, &[])?.is_empty() || unread(store, project)?.is_some())
 }
 
-fn handed_in(store: &Store, row: &TaskRow, room: usize) -> StoreResult<String> {
-    let runs = store.task_runs(&row.id)?;
-    let worker = match runs.iter().rev().find(|run| !run.review) {
-        Some(run) if store.has_thread(&run.thread_id)? => Some(store.thread(&run.thread_id)?),
-        Some(_) | None => None,
-    };
-    let checked = runs.last().is_some_and(|run| run.review);
-    let head = words::done(row, worker.as_ref(), checked);
-    let room = room.saturating_sub(head.chars().count() + SEPARATOR.len());
-    let checks = page::checks(&row.body, &runs, row.stage == TaskStage::Done);
-    let body = words::handed_in(row, &checks);
-    Ok(format!(
-        "{head}\n\n{}",
-        clipped(&body, room, "`read` shows them")
-    ))
+struct HandedIn {
+    id: ProjectTaskId,
+    head: String,
+    body: String,
 }
 
-fn report(store: &Store, rows: &[TaskRow]) -> StoreResult<String> {
-    let each = LEAD_RESULT_CHARS.min(LEAD_RESULTS_CHARS / rows.len().max(1));
-    let parts = rows
+impl HandedIn {
+    fn of(store: &Store, row: &TaskRow) -> StoreResult<Self> {
+        let runs = store.task_runs(&row.id)?;
+        let worker = match runs.iter().rev().find(|run| !run.review) {
+            Some(run) if store.has_thread(&run.thread_id)? => Some(store.thread(&run.thread_id)?),
+            Some(_) | None => None,
+        };
+        let checked = runs.last().is_some_and(|run| run.review);
+        let checks = page::checks(&row.body, &runs, row.stage == TaskStage::Done);
+        Ok(Self {
+            id: row.id.clone(),
+            head: words::done(row, worker.as_ref(), checked),
+            body: words::handed_in(row, &checks),
+        })
+    }
+
+    fn fixed_chars(&self) -> usize {
+        self.head.chars().count() + GAPS
+    }
+}
+
+fn batches(store: &Store, rows: &[TaskRow]) -> StoreResult<Vec<Vec<HandedIn>>> {
+    let mut batches: Vec<Vec<HandedIn>> = Vec::new();
+    let mut left = 0;
+    for row in rows {
+        let result = HandedIn::of(store, row)?;
+        let least = result.fixed_chars() + LEAST_BODY_CHARS;
+        match batches.last_mut().filter(|_| least <= left) {
+            Some(batch) => batch.push(result),
+            None => {
+                left = LEAD_RESULTS_CHARS;
+                batches.push(vec![result]);
+            }
+        }
+        left = left.saturating_sub(least);
+    }
+    Ok(batches)
+}
+
+fn report(batch: &[HandedIn]) -> String {
+    let fixed: usize = batch.iter().map(HandedIn::fixed_chars).sum();
+    let share = LEAD_RESULTS_CHARS.saturating_sub(fixed) / batch.len().max(1);
+    let parts: Vec<String> = batch
         .iter()
-        .map(|row| handed_in(store, row, each))
-        .collect::<StoreResult<Vec<_>>>()?;
-    Ok(parts.join(SEPARATOR))
+        .map(|result| {
+            let room = share.min(LEAD_RESULT_CHARS.saturating_sub(result.fixed_chars()));
+            let body = clipped(&result.body, room, "`read` shows them");
+            format!("{}\n\n{body}", result.head)
+        })
+        .collect();
+    parts.join(SEPARATOR)
 }
 
 fn wait(rows: &[TaskRow], more_to_come: bool, gather: Duration, now: Timestamp) -> Duration {
@@ -105,16 +132,22 @@ pub(super) async fn passed(engine: &Engine, project: &ThreadId) -> StoreResult<(
         .as_ref()
         .and_then(|entry| named(entry.client_msg_id.as_ref()?))
         .unwrap_or_default();
-    let rows = store.untold_tasks(project, &unheard)?;
-    let text = report(store, &rows)?;
-    let ids: Vec<ProjectTaskId> = rows.into_iter().map(|row| row.id).collect();
-    let names: Vec<&str> = ids.iter().map(ProjectTaskId::as_str).collect();
+    let mut rows = store.untold_tasks(project, &unheard)?;
+    rows.sort_by_key(|row| !unheard.contains(&row.id));
     let at = now_ms();
-    let key = ClientMsgId::from_raw(format!(
-        "{WAKE_CLIENT_PREFIX}{DONE_WAKE}{at}:{}",
-        names.join(",")
-    ));
-    store.tell_passed(project, &ids, waiting.as_ref(), &key, &text, at)?;
+    let wakes = batches(store, &rows)?
+        .iter()
+        .map(|batch| {
+            let names: Vec<&str> = batch.iter().map(|result| result.id.as_str()).collect();
+            let names = names.join(",");
+            DoneWake {
+                tasks: batch.iter().map(|result| result.id.clone()).collect(),
+                key: ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}{DONE_WAKE}{at}:{names}")),
+                text: report(batch),
+            }
+        })
+        .collect();
+    store.tell_passed(project, waiting.as_ref(), wakes, at)?;
     engine.wake(project);
     engine.notices().status_changed();
     Ok(())
@@ -137,7 +170,9 @@ mod tests {
                     row
                 })
                 .collect();
-            let text = report(&store, &rows).unwrap();
+            let batches = batches(&store, &rows).unwrap();
+            assert_eq!(batches.len(), 1);
+            let text = report(&batches[0]);
             let length = text.chars().count();
             assert!(length <= most && length > most * 4 / 5, "{count}: {length}");
             assert!(rows.iter().all(|row| text.contains(row.id.as_str())));

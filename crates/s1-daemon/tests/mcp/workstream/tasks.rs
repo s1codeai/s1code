@@ -886,6 +886,153 @@ async fn the_lead_goes_on_alone_three_times() {
     assert!(added["tasks"].is_array(), "{added}");
 }
 
+fn later(title: &str) -> Value {
+    let mut idea = measure(title);
+    idea["idea"] = json!(true);
+    idea
+}
+
+async fn hands_in_to_the_lead(p: &mut Led, title: &str) {
+    let session = p.next_chat().await;
+    let chat = p.task(title).await.chat.unwrap();
+    finish(p, &session, &chat, measured()).await;
+    let told = p.lead.prompted().await;
+    assert!(told.contains(&format!("“{title}” is done")), "{told}");
+}
+
+fn stopped(refused: &Value) {
+    assert!(
+        refused.to_string().contains("went on three times"),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn an_idea_the_lead_starts_by_itself_counts_as_going_on() {
+    let mut p = Led::new().await;
+    let ideas = ["A", "B", "C", "D"];
+    let mut tasks = vec![measure("First")];
+    tasks.extend(ideas.map(later));
+    p.add(json!(tasks)).await;
+    p.settles().await;
+    hands_in_to_the_lead(&mut p, "First").await;
+    let first = p.task("First").await.task_id;
+    for title in &ideas[..3] {
+        let start = json!({ "action": "start", "ids": [p.task(title).await.task_id] });
+        let started = p.tasks(start).await;
+        assert!(started["tasks"].is_array(), "{started}");
+        p.settles().await;
+        hands_in_to_the_lead(&mut p, title).await;
+    }
+    let last = p.task("D").await;
+    let start = json!({ "action": "start", "ids": [last.task_id] });
+    stopped(&p.tasks(start).await);
+    assert_eq!(p.task("D").await.stage, TaskStage::Idea);
+
+    let mut more = measure("Again");
+    more["said"] = json!(["median of 20"]);
+    let split = json!({ "action": "add", "from": first, "tasks": [more] });
+    let refused = p.tasks(split).await;
+    assert!(
+        refused.to_string().contains("has not started or is stuck"),
+        "{refused}"
+    );
+    assert_eq!(p.task("First").await.stage, TaskStage::Done);
+}
+
+#[tokio::test]
+async fn splitting_stuck_work_counts_as_going_on_and_splitting_an_idea_does_not() {
+    let mut p = Led::new().await;
+    p.add(json!([measure("First"), measure("Second"), later("Idea")]))
+        .await;
+    p.settles().await;
+    let [first, second] = p.two_chats("First").await;
+    let chat = p.task("Second").await.chat.unwrap();
+    let needs = json!({ "outcome": "stuck", "needs": "a phone" });
+    finish(&p, &second, &chat, needs).await;
+    let told = p.lead.prompted().await;
+    assert!(told.contains("“Second” is stuck"), "{told}");
+    p.settles().await;
+    let chat = p.task("First").await.chat.unwrap();
+    finish(&p, &first, &chat, measured()).await;
+    p.lead.prompted().await;
+    let split = async |title: &str, into: &str| {
+        let mut part = measure(into);
+        part["said"] = json!(["median of 20"]);
+        let from = p.task(title).await.task_id;
+        p.tasks(json!({ "action": "add", "from": from, "tasks": [part] }))
+            .await
+    };
+    for step in ["Idea 1", "Idea 2", "Idea 3", "Idea 4"] {
+        let from = if step == "Idea 1" {
+            "Idea".to_owned()
+        } else {
+            let at: u32 = step[5..].parse().unwrap();
+            format!("Idea {}", at - 1)
+        };
+        let parts = split(&from, step).await;
+        assert_eq!(parts["tasks"][0]["state"], "idea", "{parts}");
+    }
+    for title in ["One", "Two"] {
+        p.add(json!([measure(title)])).await;
+    }
+    let parts = split("Second", "Part").await;
+    assert!(parts["tasks"].is_array(), "{parts}");
+    stopped(
+        &p.tasks(json!({ "action": "add", "tasks": [measure("Three")] }))
+            .await,
+    );
+}
+
+#[tokio::test]
+async fn work_added_while_the_user_waits_to_be_heard_is_not_counted() {
+    let mut p = Led::new().await;
+    p.add(json!([measure("Step 0")])).await;
+    p.settles().await;
+    hands_in_to_the_lead(&mut p, "Step 0").await;
+    let waits = MessageSendParams {
+        follow_up: Some(s1_protocol::settings::FollowUp::Queue),
+        ..message(&p.project(), "Go on")
+    };
+    ask::<MessageSend>(&p.h.engine, &waits).await.unwrap();
+    p.add(json!([measure("Step 1")])).await;
+    p.lead.end(StopReason::EndTurn, None);
+    assert!(p.lead.prompted().await.ends_with("Go on"));
+    p.settles().await;
+    hands_in_to_the_lead(&mut p, "Step 1").await;
+    for title in ["Step 2", "Step 3", "Step 4"] {
+        p.add(json!([measure(title)])).await;
+    }
+    let more = json!({ "action": "add", "tasks": [measure("Step 5")] });
+    stopped(&p.tasks(more).await);
+}
+
+#[tokio::test]
+async fn going_on_still_counts_when_another_model_takes_the_turn_over() {
+    let mut p = Led::new().await;
+    let fallback = s1_protocol::model_selection::ModelSelection {
+        agent_id: "fake".into(),
+        model_id: "large".into(),
+        ..Default::default()
+    };
+    let change = WorkstreamUpdateParams {
+        thread_id: p.project(),
+        change: WorkstreamChange::FallbackModel(Some(fallback)),
+    };
+    ask::<WorkstreamUpdate>(&p.h.engine, &change).await.unwrap();
+    p.add(json!([measure("Step 0")])).await;
+    p.settles().await;
+    hands_in_to_the_lead(&mut p, "Step 0").await;
+    for title in ["Step 1", "Step 2", "Step 3"] {
+        p.add(json!([measure(title)])).await;
+    }
+    p.lead.fails("usage limit reached");
+    let told = p.lead.prompted().await;
+    assert!(told.contains("The model that was working"), "{told}");
+    let more = json!({ "action": "add", "tasks": [measure("Step 4")] });
+    stopped(&p.tasks(more).await);
+}
+
 #[tokio::test]
 async fn a_lead_with_results_to_read_is_not_compacted() {
     let mut p = Led::new().await;

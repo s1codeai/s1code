@@ -172,6 +172,18 @@ impl Checkpoints {
         }
     }
 
+    pub(crate) async fn same_files(
+        &self,
+        cwd: &Path,
+        thread: &ThreadId,
+        before: u32,
+        after: u32,
+    ) -> bool {
+        let before = git::resolve_ref(cwd, &checkpoint_ref(thread, before)).await;
+        let after = git::resolve_ref(cwd, &checkpoint_ref(thread, after)).await;
+        matches!((before, after), (Ok(Some(before)), Ok(Some(after))) if before.tree == after.tree)
+    }
+
     pub async fn restore(
         &self,
         store: &Store,

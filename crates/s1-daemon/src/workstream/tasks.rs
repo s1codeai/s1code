@@ -2,6 +2,8 @@ pub(crate) mod page;
 mod plan;
 mod run;
 mod tell;
+#[cfg(test)]
+mod tests;
 mod words;
 
 use std::collections::{BTreeMap, HashMap};
@@ -22,8 +24,8 @@ use super::folder::{publish, refused};
 use crate::engine::Engine;
 use crate::store::{NewEvent, Note, QueueMutation, Store, StoreResult, TaskRow, TaskRun};
 
-pub(crate) use run::{accept, advance, page_changed, pick_up, reopens, turn_ended};
-pub(crate) use tell::{lead_has_news, started_by_done_work};
+pub(crate) use run::{accept, advance, page_changed, pick_up, reopen, turn_ended};
+pub(crate) use tell::{lead_has_news, tells_of_done_work};
 
 const NOTE_WAKE: &str = "note:";
 
@@ -52,6 +54,24 @@ fn newest<'a>(runs: &[&'a TaskRun], review: bool) -> Option<&'a TaskRun> {
 pub(crate) fn list(store: &Store, project: &ThreadId) -> StoreResult<ProjectTasks> {
     let revision = store.workstream_revision(project)?;
     let kept = store.task_rows(project)?;
+    Ok(ProjectTasks {
+        revision,
+        tasks: shown(store, project, kept.rows)?,
+        done: kept.done,
+        order: Vec::new(),
+    })
+}
+
+pub(crate) fn one(
+    store: &Store,
+    project: &ThreadId,
+    id: &ProjectTaskId,
+) -> StoreResult<Option<ProjectTask>> {
+    let row = store.task_row(project, id)?;
+    Ok(shown(store, project, row.into_iter().collect())?.pop())
+}
+
+fn shown(store: &Store, project: &ThreadId, rows: Vec<TaskRow>) -> StoreResult<Vec<ProjectTask>> {
     let runs = store.project_task_runs(project)?;
     let mut runs_of: HashMap<&ProjectTaskId, Vec<&TaskRun>> = HashMap::new();
     for run in &runs {
@@ -66,8 +86,8 @@ pub(crate) fn list(store: &Store, project: &ThreadId) -> StoreResult<ProjectTask
         .into_iter()
         .map(|asked| asked.post.thread_id)
         .collect();
-    let mut tasks = Vec::with_capacity(kept.rows.len());
-    for row in kept.rows {
+    let mut tasks = Vec::with_capacity(rows.len());
+    for row in rows {
         let runs = runs_of.remove(&row.id).unwrap_or_default();
         let chat = newest(&runs, false).map(|run| run.thread_id.clone());
         let reviewer = newest(&runs, true).map(|run| run.thread_id.clone());
@@ -112,12 +132,7 @@ pub(crate) fn list(store: &Store, project: &ThreadId) -> StoreResult<ProjectTask
             task_id: row.id,
         });
     }
-    Ok(ProjectTasks {
-        revision,
-        tasks,
-        done: kept.done,
-        order: Vec::new(),
-    })
+    Ok(tasks)
 }
 
 impl Engine {
@@ -280,7 +295,10 @@ async fn edit(engine: &Arc<Engine>, project: &ThreadId, edit: TaskEdit) -> Resul
             save(row, vec![NewEvent::user(TaskEventKind::Edited)])?;
             run::page_changed(engine, project, &task_id).await?;
         }
-        TaskEdit::Start { task_ids } => start(engine, project, &task_ids, NewEvent::user)?,
+        TaskEdit::Start { task_ids } => {
+            let started = started(engine, project, &task_ids, NewEvent::user)?;
+            store.save_tasks(project, &started, at)?;
+        }
         TaskEdit::Shelve { task_id } => {
             let mut row = find(engine, project, &task_id)?;
             run::stop(engine, &task_id)?;
@@ -323,12 +341,12 @@ pub(crate) async fn order(engine: &Engine, project: &ThreadId, text: &str) -> Re
     Ok(changed(engine, project)?)
 }
 
-pub(crate) fn start(
+pub(crate) fn started(
     engine: &Engine,
     project: &ThreadId,
     ids: &[ProjectTaskId],
     event: impl Fn(TaskEventKind) -> NewEvent,
-) -> Result<(), RpcError> {
+) -> Result<Vec<Change>, RpcError> {
     let mut changes = Vec::new();
     for id in ids {
         let mut row = find(engine, project, id)?;
@@ -348,7 +366,7 @@ pub(crate) fn start(
         row.passed = None;
         changes.push((row, vec![event(TaskEventKind::Started)]));
     }
-    Ok(engine.store().save_tasks(project, &changes, now_ms())?)
+    Ok(changes)
 }
 
 pub(crate) fn first(

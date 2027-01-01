@@ -34,9 +34,9 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 ## Waking a Project
 
 - A task wakes the lead when it first passes and when it gets stuck or its pull request is closed unmerged. Sending back, checking again and merging do not.
-- What the lead must still hear is saved with the stage (`passed`), so a restart loses nothing. Results within eight seconds share one message and one turn of their own.
-- A task that only read needs no second model when its checkpoints show no change. Without Git, its edits count.
-- Unasked, the lead goes on three times (`went_on`), then `project_tasks` refuses.
+- What the lead must hear is saved with the stage (`passed`), so a restart loses nothing. Results within eight seconds share a turn, the rest follows.
+- A task that only read needs no second model when its checkpoints hold the same files or, outside Git, nothing it used can write.
+- Unasked, the lead starts work three times (`went_on`), then `project_tasks` refuses.
 
 ## Opening a Project
 

@@ -19,7 +19,6 @@ const LEAD_CONDITIONS: usize = 5;
 const FOUND: usize = 5;
 const PROOF_CHARS: usize = 2_000;
 const SUMMARY_CHARS: usize = 2_000;
-const WITHOUT_THE_USER: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,16 +101,36 @@ pub struct TasksView {
 const STARTED: &str =
     "s1code starts what may start. End your turn after your answer, do not wait for it.";
 
-fn goes_on_alone(cx: &Context<'_>, project: &ThreadId) -> ToolResult<bool> {
-    if !tasks::started_by_done_work(cx.store(), project)? {
-        return Ok(false);
-    }
-    if cx.store().went_on(project)? >= WITHOUT_THE_USER {
-        return Err(ToolError::refused(
+fn allowed(may_start: bool) -> ToolResult<()> {
+    may_start.then_some(()).ok_or_else(|| {
+        ToolError::refused(
             "Nothing was changed. You went on three times without a word from the user. Tell them where things stand against the goal and which step you would take next, then end your turn and wait for their answer.",
-        ));
+        )
+    })
+}
+
+fn save(
+    cx: &Context<'_>,
+    project: &ThreadId,
+    gone: &[ProjectTaskId],
+    changed: &[tasks::Change],
+    starts: bool,
+) -> ToolResult<()> {
+    let store = cx.store();
+    if starts {
+        return allowed(store.start_work(project, gone, changed, now_ms())?);
     }
-    Ok(true)
+    Ok(store.replace_tasks(project, gone, changed, now_ms())?)
+}
+
+fn to_split(cx: &Context<'_>, project: &ThreadId, id: &ProjectTaskId) -> ToolResult<TaskRow> {
+    let note = tasks::find(cx.engine, project, id)?;
+    let waits = matches!(note.stage, TaskStage::Idea | TaskStage::Queue) || note.stuck.is_some();
+    waits.then_some(note).ok_or_else(|| {
+        ToolError::invalid(
+            "Nothing was added. `from` takes work that has not started or is stuck. Add new tasks without `from`, or `write` a new condition on that page.",
+        )
+    })
 }
 
 fn line(task: &ProjectTask) -> Line {
@@ -189,7 +208,7 @@ fn add(
     }
     tasks::room(cx.engine, project, new.len())?;
     let note = match &from {
-        Some(id) => Some(tasks::find(cx.engine, project, id)?),
+        Some(id) => Some(to_split(cx, project, id)?),
         None => None,
     };
     let words = match &note {
@@ -211,8 +230,6 @@ fn add(
             )));
         }
     }
-    let works = new.iter().any(|task| !task.idea && task.question.is_none());
-    let alone = note.is_none() && works && goes_on_alone(cx, project)?;
     let ids: Vec<ProjectTaskId> = new.iter().map(|_| ProjectTaskId::new()).collect();
     let keys: HashMap<&str, &ProjectTaskId> = new
         .iter()
@@ -224,19 +241,23 @@ fn add(
         Some(note) => note.place,
         None => cx.store().next_task_place(project)?,
     };
-    let starts = note
-        .as_ref()
-        .is_some_and(|note| note.stage != TaskStage::Idea);
+    let stage = |task: &NewTask| match (&note, task.idea) {
+        (Some(note), _) if note.stage != TaskStage::Idea => TaskStage::Queue,
+        (Some(_), _) | (None, true) => TaskStage::Idea,
+        (None, false) => TaskStage::Queue,
+    };
+    let starts = new
+        .iter()
+        .any(|task| stage(task) == TaskStage::Queue && task.question.is_none());
+    if starts {
+        allowed(cx.store().may_start_work(project)?)?;
+    }
     let mut fresh = Vec::new();
     for (count, (task, id)) in new.iter().zip(&ids).enumerate() {
         let step = i64::try_from(count).unwrap_or_default();
         let place = if note.is_some() { place } else { place + step };
         let mut row = tasks::fresh(id.clone(), tasks::checked_title(&task.title)?, place, at);
-        row.stage = match (&note, task.idea) {
-            (Some(_), _) if starts => TaskStage::Queue,
-            (Some(_), _) | (None, true) => TaskStage::Idea,
-            (None, false) => TaskStage::Queue,
-        };
+        row.stage = stage(task);
         row.body = tasks::checked_body(&task.body)?;
         row.said.clone_from(&task.said);
         row.area.clone_from(&task.area);
@@ -262,10 +283,7 @@ fn add(
         saved.push((row, vec![event]));
     }
     let gone: Vec<ProjectTaskId> = from.into_iter().collect();
-    cx.store().replace_tasks(project, &gone, &saved, at)?;
-    if alone {
-        cx.store().goes_on(project)?;
-    }
+    save(cx, project, &gone, &saved, starts)?;
     Ok(ids)
 }
 
@@ -324,7 +342,11 @@ async fn write(
     let body = page::amend(&row.body, &row.mine, &args.edits)
         .map_err(|why| ToolError::invalid(format!("Nothing was written. {why}")))?;
     row.body = tasks::checked_body(&body)?;
-    let alone = tasks::reopens(cx.engine, &row)? && goes_on_alone(cx, project)?;
+    let changed = row.body != before;
+    let reopens = changed && tasks::reopen(cx.engine, &mut row)?;
+    if reopens {
+        allowed(cx.store().may_start_work(project)?)?;
+    }
     if let Some(asked) = &args.question {
         row.question = Some(ask(cx, project, row.stage, asked)?);
     } else if conditions(&row.body).is_empty() {
@@ -333,18 +355,14 @@ async fn write(
         ));
     }
     row.written = true;
-    let changed = row.body != before;
     let events = if changed {
         vec![NewEvent::agent(TaskEventKind::Edited, Some(project))]
     } else {
         Vec::new()
     };
-    cx.store().save_tasks(project, &[(row, events)], now_ms())?;
+    save(cx, project, &[], &[(row, events)], reopens)?;
     if changed {
         tasks::page_changed(cx.engine, project, id).await?;
-    }
-    if alone {
-        cx.store().goes_on(project)?;
     }
     Ok(())
 }
@@ -356,11 +374,9 @@ fn named(id: Option<&ProjectTaskId>) -> ToolResult<&ProjectTaskId> {
 pub async fn tasks(cx: &Context<'_>, args: TasksArgs) -> ToolResult<TasksView> {
     let project = workstream::owned(cx)?;
     if args.action == Action::Read {
-        let list = tasks::list(cx.store(), &project)?;
         return match &args.id {
             Some(id) => {
-                let task = list.tasks.into_iter().find(|task| task.task_id == *id);
-                let task = task.ok_or_else(|| {
+                let task = tasks::one(cx.store(), &project, id)?.ok_or_else(|| {
                     ToolError::invalid("No task of the list has that id. `read` shows them.")
                 })?;
                 Ok(TasksView {
@@ -369,7 +385,11 @@ pub async fn tasks(cx: &Context<'_>, args: TasksArgs) -> ToolResult<TasksView> {
                 })
             }
             None => Ok(TasksView {
-                tasks: list.tasks.iter().map(line).collect(),
+                tasks: tasks::list(cx.store(), &project)?
+                    .tasks
+                    .iter()
+                    .map(line)
+                    .collect(),
                 ..TasksView::default()
             }),
         };
@@ -387,9 +407,10 @@ pub async fn tasks(cx: &Context<'_>, args: TasksArgs) -> ToolResult<TasksView> {
             if ids.is_empty() {
                 return Err(ToolError::invalid("`ids` is required for `start`."));
             }
-            tasks::start(cx.engine, &project, &ids, |kind| {
+            let started = tasks::started(cx.engine, &project, &ids, |kind| {
                 NewEvent::agent(kind, Some(&project))
             })?;
+            save(cx, &project, &[], &started, true)?;
             ids
         }
         Action::Merge => {

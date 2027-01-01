@@ -6,10 +6,13 @@ use s1_protocol::workstream::task::{
 use s1_protocol::workstream::weight::Weight;
 use serde::{Deserialize, Serialize};
 
+use super::events::messages_in;
+use super::queue::queued_in;
 use super::workstreams::advance;
 use super::*;
 
 const EVENTS_SHOWN: u32 = 40;
+const WITHOUT_THE_USER: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Note {
@@ -249,6 +252,73 @@ fn save_all(
     Ok(())
 }
 
+fn write_run(conn: &Connection, project: &ThreadId, run: &TaskRun) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE workstream_task_runs SET nudged = ?2, closed = ?3, head = ?4, report = ?5
+         WHERE run_id = ?1",
+        params![
+            run.run_id,
+            run.nudged,
+            run.closed,
+            run.head,
+            serde_json::to_string(&run.report)?,
+        ],
+    )?;
+    advance(conn, project)?;
+    Ok(())
+}
+
+fn goes_on_alone(conn: &Connection, project: &ThreadId) -> StoreResult<bool> {
+    let mut turns = conn.prepare_cached(
+        "SELECT turn_id, trigger, ended_at IS NULL FROM turns
+         WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY rowid DESC",
+    )?;
+    let mut turns = turns.query([project.as_str()])?;
+    let mut newest = true;
+    while let Some(turn) = turns.next()? {
+        let open: bool = turn.get(2)?;
+        if std::mem::take(&mut newest) && !open {
+            return Ok(false);
+        }
+        let heard = messages_in(conn, project, &turn.id(0)?)?;
+        if heard.iter().any(ItemBody::is_user_authored) {
+            return Ok(false);
+        }
+        let first = heard.first().and_then(|body| match body {
+            ItemBody::UserMsg { client_msg_id, .. } => client_msg_id.as_ref(),
+            _ => None,
+        });
+        let continues = match first {
+            Some(id) if crate::workstream::tasks::tells_of_done_work(id) => {
+                let waiting = queued_in(conn, project)?;
+                return Ok(!waiting.iter().any(QueuedMessage::is_user_authored));
+            }
+            Some(id) => crate::workstream::fallback::takes_over(id),
+            None => turn.parsed(1, TurnTrigger::parse)? == TurnTrigger::Restart,
+        };
+        if !continues {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+fn remove(tx: &Connection, project: &ThreadId, gone: &[ProjectTaskId]) -> StoreResult<()> {
+    for id in gone {
+        tx.execute(
+            "DELETE FROM workstream_tasks WHERE workstream_id = ?1 AND task_id = ?2",
+            params![project.as_str(), id.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) struct DoneWake {
+    pub tasks: Vec<ProjectTaskId>,
+    pub key: ClientMsgId,
+    pub text: String,
+}
+
 pub(crate) struct TaskList {
     pub rows: Vec<TaskRow>,
     pub done: u32,
@@ -316,29 +386,69 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn save_task_and_tell(
+    pub(crate) fn settle_task(
         &self,
         project: &ThreadId,
+        run: Option<&TaskRun>,
         change: (TaskRow, Vec<NewEvent>),
-        key: &ClientMsgId,
-        text: &str,
+        told: Option<(&ClientMsgId, &str)>,
         at: Timestamp,
     ) -> StoreResult<()> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
+        if let Some(run) = run {
+            write_run(&tx, project, run)?;
+        }
         save_all(&tx, project, &[change], at)?;
-        Self::enqueue_in(&tx, project, key, NewMessage::text(text), at)?;
+        if let Some((key, text)) = told {
+            Self::enqueue_in(&tx, project, key, NewMessage::text(text), at)?;
+        }
         tx.commit()?;
         Ok(())
+    }
+
+    pub(crate) fn may_start_work(&self, project: &ThreadId) -> StoreResult<bool> {
+        let conn = self.conn.locked();
+        if !goes_on_alone(&conn, project)? {
+            return Ok(true);
+        }
+        let went_on: u32 = conn.query_row(
+            "SELECT went_on FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(went_on < WITHOUT_THE_USER)
+    }
+
+    pub(crate) fn start_work(
+        &self,
+        project: &ThreadId,
+        gone: &[ProjectTaskId],
+        changed: &[(TaskRow, Vec<NewEvent>)],
+        at: Timestamp,
+    ) -> StoreResult<bool> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        if goes_on_alone(&tx, project)?
+            && tx.execute(
+                "UPDATE workstreams SET went_on = went_on + 1
+                 WHERE thread_id = ?1 AND went_on < ?2",
+                params![project.as_str(), WITHOUT_THE_USER],
+            )? == 0
+        {
+            return Ok(false);
+        }
+        remove(&tx, project, gone)?;
+        save_all(&tx, project, changed, at)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub(crate) fn tell_passed(
         &self,
         project: &ThreadId,
-        tasks: &[ProjectTaskId],
         unread: Option<&QueuedMessage>,
-        key: &ClientMsgId,
-        text: &str,
+        wakes: Vec<DoneWake>,
         at: Timestamp,
     ) -> StoreResult<()> {
         let mut conn = self.conn.locked();
@@ -349,20 +459,22 @@ impl Store {
                 [&entry.queue_id],
             )?;
         }
-        let message = NewMessage {
-            own_turn: true,
-            ..NewMessage::text(text)
-        };
-        Self::enqueue_in(&tx, project, key, message, at)?;
-        tx.execute(
-            "UPDATE workstream_tasks SET passed = ?2
-             WHERE workstream_id = ?1 AND task_id IN (SELECT value FROM json_each(?3))",
-            params![
-                project.as_str(),
-                Passed::Told.as_str(),
-                serde_json::to_string(tasks)?
-            ],
-        )?;
+        for wake in wakes {
+            let message = NewMessage {
+                own_turn: true,
+                ..NewMessage::text(wake.text)
+            };
+            Self::enqueue_in(&tx, project, &wake.key, message, at)?;
+            tx.execute(
+                "UPDATE workstream_tasks SET passed = ?2
+                 WHERE workstream_id = ?1 AND task_id IN (SELECT value FROM json_each(?3))",
+                params![
+                    project.as_str(),
+                    Passed::Told.as_str(),
+                    serde_json::to_string(&wake.tasks)?
+                ],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -398,12 +510,7 @@ impl Store {
     ) -> StoreResult<()> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        for id in gone {
-            tx.execute(
-                "DELETE FROM workstream_tasks WHERE workstream_id = ?1 AND task_id = ?2",
-                params![project.as_str(), id.as_str()],
-            )?;
-        }
+        remove(&tx, project, gone)?;
         save_all(&tx, project, fresh, at)?;
         tx.commit()?;
         Ok(())
@@ -489,20 +596,7 @@ impl Store {
     }
 
     pub(crate) fn write_task_run(&self, project: &ThreadId, run: &TaskRun) -> StoreResult<()> {
-        let conn = self.conn.locked();
-        conn.execute(
-            "UPDATE workstream_task_runs SET nudged = ?2, closed = ?3, head = ?4, report = ?5
-             WHERE run_id = ?1",
-            params![
-                run.run_id,
-                run.nudged,
-                run.closed,
-                run.head,
-                serde_json::to_string(&run.report)?,
-            ],
-        )?;
-        advance(&conn, project)?;
-        Ok(())
+        write_run(&self.conn.locked(), project, run)
     }
 
     pub(crate) fn task_asked_by(
