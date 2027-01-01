@@ -712,6 +712,13 @@ impl Store {
                 "UPDATE workstreams SET went_on = 0 WHERE thread_id = ?1",
                 [thread.as_str()],
             )?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM thread_queue
+                     WHERE thread_id = ?1 AND client_msg_id = ?2 AND {UNSTARTED}"
+                ),
+                params![thread.as_str(), ClientMsgId::opening().as_str()],
+            )?;
         }
         let position = next_position(tx, thread, message.placement)?;
         tx.execute(

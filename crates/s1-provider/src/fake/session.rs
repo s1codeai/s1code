@@ -29,6 +29,7 @@ pub(super) fn spawn(config: SessionConfig, pace: Duration, profile: Profile) -> 
 
 enum Script {
     Wake,
+    Opening,
     Compact,
     Parser,
     RevisedPlan,
@@ -46,6 +47,7 @@ struct Ended {
 async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
     let outcome = match script {
         Script::Wake => turn.wake().await,
+        Script::Opening => turn.open_project().await,
         Script::Compact => turn.compact().await,
         Script::Parser => turn.repair_parser().await,
         Script::RevisedPlan => turn.revised_plan().await,
@@ -155,7 +157,8 @@ impl Session {
                     wake,
                     ..
                 }) => {
-                    self.turns += 1;
+                    let opens = text.contains("This is your opening turn.");
+                    self.turns += u32::from(!opens);
                     let selected = self.model.as_deref().and_then(scenarios::select);
                     if !selected.is_some_and(|(scenario, _)| scenario.refuses_cloud())
                         && let Some(agent) = self.cloud.take()
@@ -169,7 +172,9 @@ impl Session {
                         self.context =
                             (self.context + TURN_TOKENS).min(FAKE_CONTEXT_WINDOW - 4_000);
                     }
-                    let script = if wake {
+                    let script = if opens {
+                        Script::Opening
+                    } else if wake {
                         Script::Wake
                     } else if compacting {
                         Script::Compact

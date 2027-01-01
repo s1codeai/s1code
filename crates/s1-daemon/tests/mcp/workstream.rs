@@ -20,6 +20,8 @@ mod asks;
 mod feed;
 #[path = "workstream/lead.rs"]
 mod lead;
+#[path = "workstream/opening.rs"]
+mod opening;
 #[path = "workstream/shared.rs"]
 mod shared;
 #[path = "workstream/tasks.rs"]
@@ -176,6 +178,7 @@ fn creation(h: &Harness, mode: PermissionMode, command: &str) -> WorkstreamCreat
         },
         fallback_model: None,
         goal: None,
+        opening: None,
     }
 }
 

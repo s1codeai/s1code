@@ -18,6 +18,7 @@ pub(super) enum Flow {
     Project,
     Tasks,
     Cards,
+    Opening,
 }
 
 const REPORT: &str = "<!doctype html><html><head><style>body{margin:0;font:14px var(--font-sans);color:var(--foreground)}table{border-collapse:collapse;width:100%}td,th{padding:8px 12px 8px 0;border-bottom:1px solid var(--border);text-align:left}</style></head><body><table><tr><th>Step</th><th>Before</th><th>After</th></tr><tr><td>Read the settings</td><td>180 ms</td><td>40 ms</td></tr><tr><td>Open the store</td><td>320 ms</td><td>210 ms</td></tr></table></body></html>";
@@ -471,6 +472,7 @@ impl<'session> Turn<'session> {
             Flow::Project => self.run_project().await,
             Flow::Tasks => self.list().await,
             Flow::Cards => self.save_cards().await,
+            Flow::Opening => self.take_goal().await,
         }
     }
 
@@ -526,6 +528,33 @@ impl<'session> Turn<'session> {
         .await?;
         self.send_out_chats().await?;
         self.message("Four chats are working on it. The release note starts once the startup numbers and the build output are in.")
+            .await
+    }
+
+    pub(super) async fn open_project(&mut self) -> Result<(), Stop> {
+        if !self.plays("opening") {
+            return self.message("NO_REPLY").await;
+        }
+        self.mcp_call(
+            "project_ask",
+            json!({
+                "title": "What should this project look after?",
+                "options": [
+                    {"label": "A faster start", "detail": "Measures the start first, changes nothing"},
+                    {"label": "Fewer open bugs", "detail": "Sorts the twelve open reports"}
+                ]
+            }),
+        )
+        .await?;
+        self.message("`src/main.ts:5` waits for every chat before the window opens.")
+            .await
+    }
+
+    async fn take_goal(&mut self) -> Result<(), Stop> {
+        let said = self.prompt.trim_end().lines().last().unwrap_or_default();
+        self.mcp_call("project_goal", json!({ "goal": said }))
+            .await?;
+        self.message("The first step is on the list as an idea.")
             .await
     }
 

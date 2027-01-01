@@ -141,6 +141,7 @@ async fn a_project_stays_with_its_memory_and_library() {
         look: Default::default(),
         fallback_model: None,
         goal: None,
+        opening: None,
     };
     create.look.icon = Some("bolt".into());
     let project = host

@@ -395,6 +395,7 @@ impl Engine {
         if let Some(entry) = &entry {
             self.route_follow_up(&thread, entry, target.as_ref());
             crate::workstream::feed::note_said(self, &thread, entry);
+            crate::workstream::opening::user_wrote(self, &thread, entry);
         }
         if thread.awaiting_slot {
             crate::workstream::start_now(self, &params.thread_id).await?;

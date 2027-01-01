@@ -22,6 +22,13 @@ pub const MAX_ICON_LEN: usize = 48;
 pub const GOAL_CHARS: usize = 300;
 
 string_enum! {
+    pub enum InterfaceLanguage {
+        English => "en",
+        Chinese => "zh-CN",
+    }
+}
+
+string_enum! {
     pub enum WorkstreamColor {
         Red => "red",
         Orange => "orange",
@@ -241,6 +248,8 @@ pub struct WorkstreamCreateParams {
     pub fallback_model: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<InterfaceLanguage>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

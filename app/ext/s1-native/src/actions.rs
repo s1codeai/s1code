@@ -21,7 +21,7 @@ use s1_protocol::ops::{
 use s1_protocol::ops::{MessageDispatch, MessageDispatchParams, ThreadLaunch, ThreadLaunchParams};
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::ThreadForkParams;
-use s1_protocol::workstream::WorkstreamCreateParams;
+use s1_protocol::workstream::{InterfaceLanguage, WorkstreamCreateParams};
 use s1_protocol::{ErrorCode, ItemId, Op, RpcError};
 
 use crate::bridge::ActionResult;
@@ -415,6 +415,10 @@ pub async fn create_workstream(
     if !capabilities(env_id).workstreams {
         return Err(FailureCode::DaemonUpdateRequired.into());
     }
+    let opening = start
+        .opening
+        .map(|language| InterfaceLanguage::parse(&language).ok_or(FailureCode::InvalidParams))
+        .transpose()?;
     let command_id = options
         .command_id
         .clone()
@@ -425,6 +429,7 @@ pub async fn create_workstream(
         look: start.look.into(),
         fallback_model: start.fallback_model.map(Into::into),
         goal: start.goal.and_then(optional),
+        opening,
     };
     let session = rpc::session(env_id)?;
     let thread = session

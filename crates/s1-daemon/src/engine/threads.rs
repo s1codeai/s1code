@@ -499,7 +499,7 @@ impl Engine {
             }
             let start = ThreadStart {
                 launch: Some(receipt),
-                workstream: None,
+                ..ThreadStart::default()
             };
             self.create_in_place(plan, start).await?
         };
@@ -533,6 +533,7 @@ impl Engine {
                 &params.look,
                 &params.fallback_model,
                 &params.goal,
+                &params.opening,
             ),
         )?;
         let receipt = crate::store::Launch {
@@ -552,9 +553,18 @@ impl Engine {
         let mut workstream = Workstream::new(params.look, plan.new.permission_mode);
         workstream.fallback_model = params.fallback_model;
         workstream.goal = goal;
+        let opening = params.opening.map(|language| {
+            crate::workstream::opening::text(
+                &plan.new.title,
+                workstream.goal.as_deref(),
+                (!plan.project.is_scratch()).then_some(plan.project.workspace_root.as_str()),
+                language,
+            )
+        });
         let start = ThreadStart {
             launch: Some(receipt),
             workstream: Some(&workstream),
+            opening: opening.as_deref(),
         };
         let thread = self.create_in_place(plan, start).await?;
         let project = &thread.thread_id;
@@ -562,6 +572,9 @@ impl Engine {
             .prepare()
             .map_err(RpcError::internal)?;
         crate::workstream::outside::seed(self, project)?;
+        if opening.is_some() {
+            self.wake(project);
+        }
         Ok(self.store().thread(project)?)
     }
 

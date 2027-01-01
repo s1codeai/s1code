@@ -327,6 +327,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Orchestration(Flow::Tasks)],
     ),
     scenario(
+        "opening",
+        "Open a new project with a question and take the answer as its goal",
+        &[Orchestration(Flow::Opening)],
+    ),
+    scenario(
         "cards",
         "Save a page, replace it and add two pictures and a note",
         &[Orchestration(Flow::Cards)],

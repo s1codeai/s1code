@@ -1,4 +1,4 @@
-import { computed, signal, type Accessor } from "nsh";
+import { computed, locale, signal, type Accessor } from "nsh";
 import { Client } from "s1-native";
 import { watch } from "../lib/reactive";
 import { newThreadPermission } from "./selection";
@@ -35,11 +35,13 @@ export function workstreamBook(thread: () => ThreadRef | undefined): Accessor<Wo
   return () => book();
 }
 
-export async function createWorkstream(home: WorkstreamHome, commandId: string | undefined, title: string, model: ModelSelectionView, start: WorkstreamStart): Promise<ActionResult> {
+export async function createWorkstream(home: WorkstreamHome, commandId: string | undefined, title: string, model: ModelSelectionView, start: Omit<WorkstreamStart, "opening">): Promise<ActionResult> {
   const { envId } = home;
+  const language = locale().startsWith("zh") ? "zh-CN" : "en";
+  const opening = supportsProjectOpening(envId) ? language : undefined;
   const folder = home.projectId === NO_WORKSPACE ? await ensureScratchProject(envId) : { ok: true, id: home.projectId };
   if (!folder.ok || !folder.id) return folder;
-  return Client.createWorkstream(envId, folder.id, model.agentId, start, {
+  return Client.createWorkstream(envId, folder.id, model.agentId, { ...start, opening }, {
     commandId, title,
     permissionMode: newThreadPermission(envId, folder.id),
     interactionMode: "default",

@@ -110,6 +110,7 @@ impl From<PlacementError> for RpcError {
 pub(crate) struct ThreadStart<'a> {
     pub launch: Option<crate::store::Launch<'a>>,
     pub workstream: Option<&'a s1_protocol::workstream::Workstream>,
+    pub opening: Option<&'a str>,
 }
 
 pub(crate) enum PreparedWorkspace {
@@ -165,6 +166,7 @@ impl PreparedWorkspace {
                 },
                 launch: start.launch,
                 workstream: start.workstream,
+                opening: start.opening,
                 ..Default::default()
             },
         )

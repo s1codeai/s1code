@@ -141,6 +141,7 @@ pub struct WorkstreamStart {
     pub look: WorkstreamLookView,
     pub fallback_model: Option<ModelSelectionView>,
     pub goal: Option<String>,
+    pub opening: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
