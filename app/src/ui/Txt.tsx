@@ -20,7 +20,6 @@ export type TxtProps = {
   ellipsisStart?: boolean;
   strike?: boolean;
   linked?: boolean;
-  eased?: boolean;
   grow?: boolean;
   shrink?: boolean;
   pulse?: boolean;
@@ -139,7 +138,6 @@ export function Txt(props: TxtProps) {
         "tabular-nums": props.tabular === true,
         italic: props.italic === true,
         "line-through": props.strike === true,
-        "transition-colors duration-180 ease-out": props.eased === true,
         "group-hover:underline group-focus-visible:underline": props.linked === true,
       }}
     >

@@ -1,4 +1,4 @@
-import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type Size, type ViewRef } from "nsh";
+import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type Size, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "nsh/i18n";
 import { moving } from "../../ui/motion";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -14,6 +14,7 @@ import { chatColumn } from "../../ui/appearance";
 import { isNarrow, readingGutter, readingMargin } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { titleBarHeight } from "../../ui/TitleBar";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
@@ -105,7 +106,7 @@ function RowView(props: {
   );
 }
 
-export function Conversation(props: { display: Display; inset?: number; topInset?: number }) {
+export function Conversation(props: { display: Display; inset?: number; topInset?: number; shift?: ViewStyle }) {
   const scope = ThreadScopeContext();
   const root = computed(() => rootOf(scope.thread()));
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
@@ -503,6 +504,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
           onScrollEnd={() => track()}
           contentStyle={{ paddingTop: 16 + (props.topInset ?? 0), paddingBottom: 56, paddingRight: inset() }}
           class="flex-1"
+          style={props.shift}
         >
           {(row, index) => (
             <RowView display={display()} scope={scope} views={views} row={row} next={rows()[index() + 1]} fresh={fresh} arrived={arrived}
@@ -512,7 +514,7 @@ export function Conversation(props: { display: Display; inset?: number; topInset
         <EdgeFade edge="top" tall={!!props.topInset} visible={above() && (!!props.topInset || !atMessageStart())} testID={scopedTestId(scope, "fade-top")} />
         <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
         <If when={scope.role === "main" && !isNarrow()}>
-          <NavRail anchors={anchors()} active={active()} visible={visible()} overflowing={above() || below()}
+          <NavRail top={props.topInset === undefined ? titleBarHeight() : 0} anchors={anchors()} active={active()} visible={visible()} overflowing={above() || below()}
             margin={readingMargin(pane().width - inset())} onJump={jump} />
         </If>
       </View>
