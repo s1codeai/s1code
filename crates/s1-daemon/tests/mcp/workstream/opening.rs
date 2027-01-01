@@ -123,11 +123,13 @@ async fn only_an_asked_for_opening_runs_and_a_retry_does_not_add_a_second() {
     let mut lead = p.started.recv().await.unwrap();
     assert!(lead.instructions.contains("## Project goal") && lead.instructions.contains(GOAL));
     let prompt = lead.prompted().await;
+    let project = p.store().project(&p.h.thread.project_id).unwrap();
+    let workspace = format!("Workspace: {}\n", project.workspace_root);
     for part in [
         "This is your opening turn.",
         "Name: Speed up launch\n",
         "Goal: Start in one second\n",
-        "Workspace: /",
+        workspace.as_str(),
         "Interface language: zh-CN\n",
         "Ask one question with `project_ask`",
     ] {
