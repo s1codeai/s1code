@@ -530,7 +530,7 @@ pub const SCENARIOS: &[Scenario] = &[
         english: false,
         children: &[WORKING, WORKING],
         steps: &[
-            Step::Say("src/export.js 里 Markdown 标题少了一个空行，在标题后面加一个，别的不动"),
+            Step::Say("src/export.js 导出的 Markdown 标题现在是两个 #，改成一个，别的不动"),
             Step::Say("偶尔打开后笔记全没了，重启又好了，没人知道为什么，查清楚并修好"),
         ],
         judge: |f| {
