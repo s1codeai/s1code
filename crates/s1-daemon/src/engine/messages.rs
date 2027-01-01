@@ -271,9 +271,13 @@ impl Engine {
         thread: &s1_protocol::model::ThreadSummary,
         params: &MessageSendParams,
     ) -> Result<Option<s1_protocol::ids::TurnId>, RpcError> {
-        let mode = params
-            .follow_up
-            .unwrap_or_else(|| self.settings().project_follow_up(&thread.project_id));
+        let mode = if crate::workstream::opening::runs(self.store(), &thread.thread_id)? {
+            FollowUp::Steer
+        } else {
+            params
+                .follow_up
+                .unwrap_or_else(|| self.settings().project_follow_up(&thread.project_id))
+        };
         if params.fresh_context
             || (params.attachments.is_empty()
                 && s1_protocol::shell::is_compact_command(&params.text))
@@ -395,6 +399,7 @@ impl Engine {
         if let Some(entry) = &entry {
             self.route_follow_up(&thread, entry, target.as_ref());
             crate::workstream::feed::note_said(self, &thread, entry);
+            crate::workstream::opening::user_wrote(self, &thread, entry);
         }
         if thread.awaiting_slot {
             crate::workstream::start_now(self, &params.thread_id).await?;

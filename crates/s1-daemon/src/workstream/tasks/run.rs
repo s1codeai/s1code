@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use s1_protocol::checkpoint::{Checkpoint, CheckpointStatus};
 use s1_protocol::event::StopReason;
 use s1_protocol::host::HostPressureLevel;
 use s1_protocol::ids::{ClientMsgId, ProjectTaskId, ThreadId, WAKE_CLIENT_PREFIX};
-use s1_protocol::item::DelegationStatus;
+use s1_protocol::item::{ActionCode, DelegationStatus, ItemBody};
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::ops::MessageSendParams;
 use s1_protocol::pull_request::{PullRequestState, ThreadPullRequestLink};
@@ -17,19 +19,19 @@ use s1_protocol::workstream::task::{
 use s1_protocol::workstream::weight::Weight;
 use s1_protocol::{ErrorCode, RpcError};
 
-use super::{page, plan, words};
+use super::{page, plan, tell, words};
 use crate::engine::Engine;
 use crate::git::local_merge::LocalMerge;
 use crate::git::repo;
 use crate::mcp::delegation::stop_task;
 use crate::mcp::tools::tasks::{Role, Sending, send_out};
 use crate::store::{
-    NewEvent, NewMessage, Outcome, QueuedTransition, StoreResult, TaskRow, TaskRun,
+    NewEvent, NewMessage, Outcome, Passed, QueuedTransition, StoreResult, TaskRow, TaskRun,
 };
 use crate::sync::LockExt;
 use crate::workstream::folder::refused;
 use crate::workstream::weight::{Raise, Table};
-use crate::workstream::{digest, feed, folder, tell_lead};
+use crate::workstream::{digest, feed, folder};
 
 const ROUNDS: u32 = 2;
 
@@ -92,6 +94,28 @@ fn message(thread: &ThreadId, key: &str, text: String) -> MessageSendParams {
     }
 }
 
+fn unmet(row: &TaskRow, runs: &[TaskRun]) -> bool {
+    page::checks(&row.body, runs, false)
+        .iter()
+        .any(|check| !check.yours && matches!(check.state, CheckState::Open | CheckState::Unmet))
+}
+
+fn back_to_work(row: &mut TaskRow) {
+    row.stage = TaskStage::Work;
+    row.stuck = None;
+    row.rounds = 0;
+    row.passed = None;
+}
+
+pub(crate) fn reopen(engine: &Engine, row: &mut TaskRow) -> StoreResult<bool> {
+    let reopens = matches!(row.stage, TaskStage::Ready | TaskStage::Done)
+        && unmet(row, &engine.store().task_runs(&row.id)?);
+    if reopens {
+        back_to_work(row);
+    }
+    Ok(reopens)
+}
+
 pub(crate) async fn page_changed(
     engine: &Arc<Engine>,
     project: &ThreadId,
@@ -102,9 +126,6 @@ pub(crate) async fn page_changed(
         return Ok(());
     };
     let runs = store.task_runs(id)?;
-    let unmet = page::checks(&row.body, &runs, false)
-        .iter()
-        .any(|check| !check.yours && matches!(check.state, CheckState::Open | CheckState::Unmet));
     match row.stage {
         TaskStage::Work => {
             if let Some(run) = open_run(&runs) {
@@ -115,11 +136,9 @@ pub(crate) async fn page_changed(
                     .await?;
             }
         }
-        TaskStage::Review | TaskStage::Ready | TaskStage::Done if unmet => {
+        TaskStage::Review | TaskStage::Ready | TaskStage::Done if unmet(&row, &runs) => {
             stop(engine, id)?;
-            row.stage = TaskStage::Work;
-            row.stuck = None;
-            row.rounds = 0;
+            back_to_work(&mut row);
             store.save_tasks(project, &[(row, Vec::new())], now_ms())?;
         }
         TaskStage::Idea
@@ -188,10 +207,9 @@ async fn settle(
     let thread = &chat.thread_id;
     if stop == StopReason::Cancelled {
         run.closed = true;
-        store.write_task_run(project, &run)?;
         row.stage = TaskStage::Idea;
         let event = NewEvent::user(TaskEventKind::Shelved);
-        return store.save_tasks(project, &[(row, vec![event])], at);
+        return store.settle_task(project, Some(&run), (row, vec![event]), None, at);
     }
     let Some(outcome) = run.report.outcome else {
         if stop != StopReason::Failed && asks {
@@ -200,13 +218,13 @@ async fn settle(
         if stop == StopReason::Failed {
             let said = crate::mcp::wake::last_words(engine, thread)?;
             run.closed = true;
-            store.write_task_run(project, &run)?;
-            return stuck(engine, project, row, TaskTrouble::Failed, said, thread);
+            let failed = TaskTrouble::Failed;
+            return stuck(engine, project, Some(&run), row, failed, said, thread);
         }
         if run.nudged {
             run.closed = true;
-            store.write_task_run(project, &run)?;
-            return stuck(engine, project, row, TaskTrouble::Silent, None, thread);
+            let silent = TaskTrouble::Silent;
+            return stuck(engine, project, Some(&run), row, silent, None, thread);
         }
         run.nudged = true;
         store.write_task_run(project, &run)?;
@@ -221,23 +239,28 @@ async fn settle(
         return Ok(());
     };
     run.closed = true;
-    store.write_task_run(project, &run)?;
+    let run = &run;
     if outcome == Outcome::Stuck {
         let needs = run.report.needs.clone();
-        return stuck(engine, project, row, TaskTrouble::Needs, needs, thread);
+        let trouble = TaskTrouble::Needs;
+        return stuck(engine, project, Some(run), row, trouble, needs, thread);
     }
     if !run.review {
         row.summary.clone_from(&run.report.summary);
+        if row.reads && left_unchanged(engine, thread).await? {
+            return passed(engine, project, run, row, None);
+        }
         row.stage = TaskStage::Review;
-        return store.save_tasks(project, &[(row, Vec::new())], at);
+        return store.settle_task(project, Some(run), (row, Vec::new()), None, at);
     }
     if run.report.checks.iter().any(|checked| !checked.met) {
         row.rounds += 1;
-        let reasons = words::reasons(&run);
+        let reasons = words::reasons(run);
         if row.rounds > ROUNDS {
             return stuck(
                 engine,
                 project,
+                Some(run),
                 row,
                 TaskTrouble::SentBack,
                 Some(reasons),
@@ -246,20 +269,99 @@ async fn settle(
         }
         row.stage = TaskStage::Work;
         let event = NewEvent::agent(TaskEventKind::SentBack, Some(thread)).with(reasons);
-        return store.save_tasks(project, &[(row, vec![event])], at);
+        return store.settle_task(project, Some(run), (row, vec![event]), None, at);
     }
     let now = head_of(engine, chat).await;
     if !row.reads && run.head.is_some() && now.is_some() && run.head != now {
-        return store.save_tasks(project, &[(row, Vec::new())], at);
+        return store.settle_task(project, Some(run), (row, Vec::new()), None, at);
     }
-    passed(engine, project, row, thread)
+    passed(engine, project, run, row, Some(thread))
+}
+
+fn cannot_write(body: &ItemBody) -> bool {
+    match body {
+        ItemBody::EditDiff { .. } | ItemBody::ExecCommand { .. } | ItemBody::Delegation { .. } => {
+            false
+        }
+        ItemBody::Generic { action, server, .. } => {
+            let ours = [crate::mcp::SERVER_NAME, crate::mcp::DIRECT_SERVER_NAME];
+            body.is_compaction()
+                || server.as_deref().is_some_and(|name| ours.contains(&name))
+                || match action {
+                    ActionCode::Read
+                    | ActionCode::Search
+                    | ActionCode::List
+                    | ActionCode::Fetch => true,
+                    ActionCode::Edit
+                    | ActionCode::Create
+                    | ActionCode::Delete
+                    | ActionCode::Move
+                    | ActionCode::Execute
+                    | ActionCode::Delegate
+                    | ActionCode::Call => false,
+                }
+        }
+        ItemBody::UserMsg { .. }
+        | ItemBody::AgentMsg { .. }
+        | ItemBody::Thought { .. }
+        | ItemBody::Plan { .. }
+        | ItemBody::ProposedPlan { .. }
+        | ItemBody::Question { .. }
+        | ItemBody::ReadSearch { .. }
+        | ItemBody::ContextReset { .. }
+        | ItemBody::System { .. }
+        | ItemBody::HandoffRequest { .. }
+        | ItemBody::LinkRequest { .. }
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. }
+        | ItemBody::SentMessage { .. }
+        | ItemBody::Ask { .. }
+        | ItemBody::ProjectFile { .. } => true,
+    }
+}
+
+async fn left_unchanged(engine: &Engine, chat: &ThreadId) -> StoreResult<bool> {
+    let store = engine.store();
+    let checkpoints = engine.checkpoints();
+    checkpoints.settle(chat).await;
+    let Ok(cwd) = engine.thread_workspace(chat) else {
+        return Ok(false);
+    };
+    let kept: BTreeMap<u32, Checkpoint> = store
+        .checkpoints(chat)?
+        .into_iter()
+        .map(|checkpoint| (checkpoint.ordinal, checkpoint))
+        .collect();
+    let mut outside_git = false;
+    for (at, _) in store.live_turns(chat)?.iter().enumerate() {
+        let before = u32::try_from(at).unwrap_or(u32::MAX);
+        let (Some(before), Some(after)) = (kept.get(&before), kept.get(&(before + 1))) else {
+            return Ok(false);
+        };
+        let (from, to) = (before.ordinal, after.ordinal);
+        match (before.status, after.status) {
+            (CheckpointStatus::Ready, CheckpointStatus::Ready)
+                if checkpoints.same_files(&cwd, chat, from, to).await => {}
+            (CheckpointStatus::Missing, CheckpointStatus::Missing) => outside_git = true,
+            (
+                CheckpointStatus::Ready | CheckpointStatus::Missing | CheckpointStatus::Error,
+                CheckpointStatus::Ready | CheckpointStatus::Missing | CheckpointStatus::Error,
+            ) => return Ok(false),
+        }
+    }
+    Ok(!outside_git
+        || store
+            .timeline(chat)?
+            .iter()
+            .all(|item| cannot_write(&item.body)))
 }
 
 fn passed(
     engine: &Engine,
     project: &ThreadId,
+    run: &TaskRun,
     mut row: TaskRow,
-    reviewer: &ThreadId,
+    reviewer: Option<&ThreadId>,
 ) -> StoreResult<()> {
     let store = engine.store();
     let worker = chat_of(engine, &row.id, false)?;
@@ -267,17 +369,22 @@ fn passed(
         .iter()
         .any(|condition| condition.yours);
     row.rounds = 0;
-    let mut events = vec![NewEvent::agent(TaskEventKind::Passed, Some(reviewer))];
+    row.passed = row.passed.or(Some(Passed::Untold));
+    let mut events: Vec<NewEvent> = reviewer
+        .map(|reviewer| NewEvent::agent(TaskEventKind::Passed, Some(reviewer)))
+        .into_iter()
+        .collect();
     row.stage = if row.reads && !yours {
         events.push(NewEvent::agent(TaskEventKind::Finished, None));
         TaskStage::Done
     } else {
         TaskStage::Ready
     };
+    store.settle_task(project, Some(run), (row.clone(), events), None, now_ms())?;
     if let Some(worker) = &worker {
         tell(engine, project, worker, &row);
     }
-    store.save_tasks(project, &[(row, events)], now_ms())
+    Ok(())
 }
 
 fn tell(engine: &Engine, project: &ThreadId, worker: &ThreadId, row: &TaskRow) {
@@ -312,6 +419,7 @@ fn tell(engine: &Engine, project: &ThreadId, worker: &ThreadId, row: &TaskRow) {
 fn stuck(
     engine: &Engine,
     project: &ThreadId,
+    run: Option<&TaskRun>,
     mut row: TaskRow,
     trouble: TaskTrouble,
     text: Option<String>,
@@ -320,17 +428,32 @@ fn stuck(
     let at = now_ms();
     let mut event = NewEvent::agent(TaskEventKind::Stuck, Some(thread));
     event.text.clone_from(&text);
-    let why = text.clone().unwrap_or_else(|| trouble.to_string());
+    let why = match (&text, trouble) {
+        (Some(text), _) => text.clone(),
+        (None, TaskTrouble::Closed) => "Its pull request was closed without a merge.".into(),
+        (
+            None,
+            TaskTrouble::Needs
+            | TaskTrouble::Silent
+            | TaskTrouble::Failed
+            | TaskTrouble::SentBack
+            | TaskTrouble::NotStarted,
+        ) => trouble.to_string(),
+    };
     let told = format!(
         "Task {} “{}” is stuck ({trouble}):\n{why}\n\nChange its page, split it or drop it with `project_tasks`, then `start` it again. Leave it when only the user can help and tell them in one line.",
         row.id, row.title
     );
-    let key = format!("{WAKE_CLIENT_PREFIX}stuck:{}:{at}", row.id);
+    let key = ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}stuck:{}:{at}", row.id));
     row.stuck = Some(TaskStuck { trouble, text });
+    row.passed = None;
+    let change = (row, vec![event]);
     engine
         .store()
-        .save_tasks(project, &[(row, vec![event])], at)?;
-    tell_lead(engine, project, &key, &told, at)
+        .settle_task(project, run, change, Some((&key, &told)), at)?;
+    engine.wake(project);
+    engine.notices().status_changed();
+    Ok(())
 }
 
 async fn head_of(engine: &Engine, chat: &ThreadSummary) -> Option<String> {
@@ -453,7 +576,7 @@ pub(crate) async fn advance(engine: &Arc<Engine>, project: &ThreadId) -> StoreRe
     if moved {
         folder::publish(engine, project)?;
     }
-    Ok(())
+    tell::passed(engine, project).await
 }
 
 fn give_up_on(
@@ -469,6 +592,7 @@ fn give_up_on(
     stuck(
         engine,
         project,
+        None,
         row.clone(),
         TaskTrouble::NotStarted,
         Some(why),
@@ -514,11 +638,10 @@ fn delivered(engine: &Engine, project: &ThreadId, row: &TaskRow) -> StoreResult<
         }
         Fate::Closed if row.stuck.is_some() => return Ok(false),
         Fate::Closed => {
-            row.stuck = Some(TaskStuck {
-                trouble: TaskTrouble::Closed,
-                text: None,
-            });
-            NewEvent::agent(TaskEventKind::Stuck, Some(&chat.thread_id))
+            let chat = &chat.thread_id;
+            let closed = TaskTrouble::Closed;
+            stuck(engine, project, None, row, closed, None, chat)?;
+            return Ok(true);
         }
     };
     store.save_tasks(project, &[(row, vec![event])], now_ms())?;

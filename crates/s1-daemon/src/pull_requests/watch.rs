@@ -881,6 +881,72 @@ mod tests {
         assert_eq!(see("someone", "success").0, None);
     }
 
+    #[tokio::test]
+    async fn a_closed_pull_request_tells_the_lead_and_a_merge_does_not() {
+        use s1_protocol::ids::ProjectTaskId;
+        use s1_protocol::workstream::task::{TaskStage, TaskTrouble};
+        use serde_json::json;
+
+        let (engine, seed, _dir) = watch_fixture();
+        let store = engine.store();
+        let made = store.thread(&seed).unwrap();
+        let lead = store
+            .create_thread(crate::store::fixtures::new_thread(made.project_id), 1)
+            .unwrap();
+        crate::store::fixtures::make_project(store, &lead.thread_id);
+        for (number, state) in [(1, "merged"), (2, "closed")] {
+            let chat = crate::store::NewThread::child_of(
+                &lead,
+                s1_protocol::model::Actor::Agent,
+                s1_protocol::model::CreationSource::Mcp,
+            );
+            let chat = store.create_thread(chat, 2).unwrap().thread_id;
+            let identity = Repository::new("github.com", "s1-test/demo")
+                .unwrap()
+                .identity(std::num::NonZeroU32::new(number).unwrap());
+            engine.repair_failed_checks(&chat, identity).unwrap();
+            store
+                .update_pull_requests(&chat, |thread| {
+                    thread.pull_requests[0].snapshot = serde_json::from_value(json!({
+                        "state": state, "title": "PR", "head_branch": "topic",
+                        "base_branch": "main", "is_draft": false, "synced_at": "now"
+                    }))
+                    .unwrap();
+                })
+                .unwrap();
+            let id = ProjectTaskId::from_raw(format!("ptk_{number}"));
+            let mut row = crate::workstream::tasks::fresh(id.clone(), state.into(), 1, 1);
+            row.stage = TaskStage::Ready;
+            row.passed = Some(crate::store::Passed::Told);
+            store
+                .save_tasks(&lead.thread_id, &[(row, Vec::new())], 1)
+                .unwrap();
+            store.open_task_run(&id, &chat, false, None, 1).unwrap();
+        }
+        for _ in 0..2 {
+            crate::workstream::tasks::advance(&engine, &lead.thread_id)
+                .await
+                .unwrap();
+        }
+        let row = |id: &str| {
+            let id = ProjectTaskId::from_raw(id);
+            store.task_row(&lead.thread_id, &id).unwrap().unwrap()
+        };
+        assert_eq!(row("ptk_1").stage, TaskStage::Done);
+        assert_eq!(row("ptk_2").stuck.unwrap().trouble, TaskTrouble::Closed);
+        let told: Vec<_> = store
+            .queued(&lead.thread_id)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.text)
+            .collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("“closed” is stuck (closed):\nIts pull request was closed"),
+            "{told:?}"
+        );
+    }
+
     #[test]
     fn a_projects_chat_hears_of_a_failed_check_before_the_project_does() {
         use serde_json::json;

@@ -7,6 +7,7 @@ use s1_protocol::model_selection::ModelSelection;
 use crate::engine::Engine;
 use crate::store::{Fallback, NewMessage, Placement, QueuedTransition, StoreResult};
 
+const FALLBACK_WAKE: &str = "fallback:";
 const RETRY_AFTER_MS: i64 = 60 * 60 * 1_000;
 const LIMIT_WORDS: &[&str] = &[
     "usage limit",
@@ -19,6 +20,12 @@ const LIMIT_WORDS: &[&str] = &[
     "out of credits",
     "insufficient credit",
 ];
+
+pub(crate) fn takes_over(id: &ClientMsgId) -> bool {
+    id.as_str()
+        .strip_prefix(WAKE_CLIENT_PREFIX)
+        .is_some_and(|key| key.starts_with(FALLBACK_WAKE))
+}
 
 fn names_a_limit(text: &str) -> bool {
     let text = text.to_lowercase();
@@ -126,7 +133,7 @@ pub(crate) fn take_over(
     )?;
     engine.send_message(
         thread,
-        &ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}fallback:{until}")),
+        &ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}{FALLBACK_WAKE}{until}")),
         NewMessage {
             transition: Some(transition),
             own_turn: true,

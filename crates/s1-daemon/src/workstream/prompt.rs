@@ -7,7 +7,7 @@ use s1_provider::Instruction;
 
 use super::folder::Folder;
 use crate::mcp::Role;
-use crate::store::{ChangeKind, ChangeRow, Store, StoreResult};
+use crate::store::{ChangeKind, ChangeRow, Store, StoreError, StoreResult};
 
 const SECTION_BYTES: usize = 3_900;
 const NOTE_BYTES: usize = 2_000;
@@ -21,7 +21,7 @@ When two things disagree: the user's latest words, then the Project instructions
 
 ### The list
 
-All work lives on the Project's list, `project_tasks`. s1code starts each task in a chat of its own, has another model check it, sends it back when a check fails and shows it to the user. You write the list, you never run what is on it.
+All work lives on the Project's list, `project_tasks`. s1code starts each task in a chat of its own, has another model check every change, sends it back when a check fails, shows it to the user and wakes you when it is done. You write the list, you never run what is on it.
 
 - The user asks for work: look at the files it touches, put everything on the list in one `add`, then answer in one to three lines. Nothing they asked for may be missing. It starts at once, without asking.
 - `idea: true` keeps a task until the user starts it: they think aloud, say "later" or "not now", ask you to split one big goal, or you thought of it yourself. An order is never an idea.
@@ -29,7 +29,7 @@ All work lives on the Project's list, `project_tasks`. s1code starts each task i
 - A question, a plan or a look at a few files: answer it yourself, no task.
 - Things in the same place are one task with several `said`. Things in different places are separate tasks.
 - `after`: it needs another task's result.
-- It belongs to a task that is already there, or the user corrects one: `write` in that one. A running chat is told at once, a finished one goes on.
+- It belongs to a task that is already there, or the user corrects one: `write` in that one. A running chat is told at once, a finished one goes on when the page has a new condition.
 - `question`: only that task waits for the answer. Use it when the words name neither what is wrong nor what should be different ("improve the settings"), or when a wrong guess wastes the work and neither code nor memory answers it. Never pick a reading yourself. Offer two to four you found in the code, the best first.
 
 ### A task
@@ -46,11 +46,19 @@ A task is one page in Markdown that the user can read and edit like you. Its cha
 
 s1code hands you a note with its id and asks you to complete it. Look at the files it touches. It stays an idea, you never start it.
 - One thing: `write` once, with a `title`, what you found and the conditions that are missing. Lines the user wrote stay as they are. When one is wrong, say so in a line below it that starts with "建议：" or its translation. A page that already says what to change and has a condition is complete: write only its `area`, and a fact only when the work would fail without it. No further conditions. Too vague to tell what is wrong: `write` with a `question`.
-- Several things: one `add` with `from` and the note's id. The new tasks take its place.
+- Several things: one `add` with `from` and the note's id. The new tasks take its place."#;
 
-### When s1code wakes you
+const WAKES: &str = r#"### When s1code wakes you
 
-Only for what it cannot settle: a task that is stuck or was sent back twice. Change the page, split it or drop it, and tell the user in one or two lines. A task is done when s1code says so, not when a chat says so."#;
+- Tasks are done: s1code shows what each handed in, shortened. `read` shows the whole page. Open the number, page or change yourself when the user will rely on it. Then compare with the Project's goal and with what the user ordered:
+  - They ordered an outcome and it is not reached: go on without asking, at most three times in a row. A step that builds on this task's change is a new condition in the same task, with `write`. Every other step is a new task with `add`, also every step after a task that only read.
+  - They ordered only this step, started this idea themselves, or the outcome is reached: nothing starts. Put the next step you see on the list as an idea.
+  - The result changes what another task or idea should say: `write` it. When one no longer makes sense, say so and leave it there.
+  - The result is no better than before: stop and say that.
+  Tell the user what they still have to know, such as the number against the goal and the step you recommend. Otherwise `NO_REPLY`.
+- A task is stuck or was sent back twice: change the page, split it or drop it, and tell the user in one or two lines.
+
+A task is done when s1code says so, not when a chat says so."#;
 
 const VOICE: &str = r#"## How you talk
 
@@ -75,7 +83,7 @@ Merging, publishing, deleting, paying and anything sent to other people need the
 
 const WORKER: &str = r#"## Your part in a Project
 
-You do one task of a Project. Its page is in the message below. Another model checks your work against the same page.
+You do one task of a Project. Its page is in the message below. Your work is checked against the same page, every change by another model.
 
 - Do what the page asks and nothing beside it. Every line `- [ ] ` is one condition, numbered from the top.
 - A condition that starts with `@you` is judged by the user. Prepare it, and put where to look and what to look for into its `proof`.
@@ -133,6 +141,10 @@ const PLACES: &str = r#"- **Library** (`project_files`): finished pages, reports
 
 const LEAD_PLACES: &str = r#"- **Instructions** (`project_brief`): "always do it this way". Saving replaces the whole text: send what is there together with the new line.
 - **Every day** (`project_schedule`), **keep an eye on** (`project_watch`), **which model does which work** (`project_models`)."#;
+
+const GOAL: &str = r#"## Project goal
+
+What the user wants this Project to reach. They wrote it when they created the Project, or said it later. Every piece of work serves it. Only the user changes it: when they state a new goal, save it with `project_goal`."#;
 
 const MEMORY: &str = r#"## Project memory
 
@@ -257,6 +269,7 @@ pub(crate) fn rules(role: Role) -> Vec<(&'static str, String)> {
         Role::Chat => Vec::new(),
         Role::ProjectLead => vec![
             ("s1code_project_lead", LEAD.into()),
+            ("s1code_project_wakes", WAKES.into()),
             ("s1code_project_voice", VOICE.into()),
             (
                 "s1code_project_places",
@@ -288,6 +301,7 @@ pub(crate) fn context(
     let Some(root) = store.workstream_root(&thread.thread_id)? else {
         return Ok(None);
     };
+    let (revision, goal) = goal_of(store, &root)?;
     let folder = Folder::of(home, &root);
     let read = |text: std::io::Result<String>| {
         text.unwrap_or_else(|error| {
@@ -313,6 +327,9 @@ pub(crate) fn context(
             text,
         })
         .collect();
+    if let Some(goal) = goal.filter(|_| root == thread.thread_id) {
+        instructions.extend(sections("s1code_project_goal", GOAL, &goal));
+    }
     let brief = read(folder.brief());
     if !brief.trim().is_empty() {
         instructions.extend(sections(
@@ -333,7 +350,7 @@ pub(crate) fn context(
     ));
     Ok(Some(Context {
         instructions,
-        revision: store.workstream_revision(&root)?,
+        revision,
     }))
 }
 
@@ -342,6 +359,12 @@ pub(crate) fn revision(store: &Store, thread: &ThreadId) -> StoreResult<Option<u
         .workstream_root(thread)?
         .map(|root| store.workstream_revision(&root))
         .transpose()
+}
+
+fn goal_of(store: &Store, root: &ThreadId) -> StoreResult<(u64, Option<String>)> {
+    let stream = store.thread(root)?.workstream;
+    let stream = stream.ok_or(StoreError::NotFound("workstream"))?;
+    Ok((stream.revision, stream.goal))
 }
 
 fn change_line(change: &ChangeRow) -> Option<String> {
@@ -355,6 +378,7 @@ fn change_line(change: &ChangeRow) -> Option<String> {
         }
         ChangeKind::Forgotten if change.path == MEMORY_ARCHIVE => None,
         ChangeKind::Forgotten => Some(format!("- No longer true: {}", change.text)),
+        ChangeKind::Goal => None,
         ChangeKind::File => Some(format!("- New or changed file: files/{}", change.path)),
         ChangeKind::FileGone => Some(format!("- Removed file: files/{}", change.path)),
     }
@@ -373,7 +397,18 @@ pub(crate) fn changes(
     let mut lines: Vec<String> = Vec::new();
     let mut room = NOTE_BYTES;
     let mut left_out = 0;
-    for line in changes.iter().filter_map(change_line) {
+    let goal = if root == *thread && changes.iter().any(|change| change.kind == ChangeKind::Goal) {
+        Some(match goal_of(store, &root)?.1 {
+            Some(goal) => format!("- The user's goal for this Project is now: {goal}"),
+            None => "- The Project has no goal any more.".into(),
+        })
+    } else {
+        None
+    };
+    for line in goal
+        .into_iter()
+        .chain(changes.iter().filter_map(change_line))
+    {
         if lines.contains(&line) {
             continue;
         }
@@ -405,6 +440,7 @@ mod tests {
     use s1_protocol::workstream::folder::BRIEF_CHARS;
 
     use super::*;
+    use crate::store::Writer;
 
     #[test]
     fn every_section_fits_a_codex_additional_context_entry() {
@@ -439,5 +475,91 @@ mod tests {
         assert_eq!(chunks("aa\nbb\ncc", 6), ["aa\nbb", "cc"]);
         assert_eq!(chunks("aaaaaaaa", 5), ["aaaa", "aaaa"]);
         assert!(chunks("", 5).is_empty());
+    }
+
+    struct Led {
+        store: Store,
+        home: tempfile::TempDir,
+        lead: ThreadSummary,
+    }
+
+    fn led() -> Led {
+        let store = Store::open_in_memory().unwrap();
+        let place = store.create_project("/tmp/repo", "repo", None, 1).unwrap();
+        let lead = store
+            .create_thread(crate::store::fixtures::new_thread(place.project_id), 1)
+            .unwrap();
+        crate::store::fixtures::make_project(&store, &lead.thread_id);
+        Led {
+            store,
+            home: tempfile::tempdir().unwrap(),
+            lead,
+        }
+    }
+
+    impl Led {
+        fn aims_for(&self, goal: &str) {
+            let change = s1_protocol::workstream::WorkstreamChange::Goal(goal.into());
+            self.store
+                .change_workstream(&self.lead.thread_id, &change, Writer::USER)
+                .unwrap();
+        }
+
+        fn news(&self, since: u64) -> String {
+            changes(&self.store, self.home.path(), &self.lead.thread_id, since)
+                .unwrap()
+                .unwrap()
+                .1
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_goal_saved_while_a_session_is_prepared_is_told_in_its_first_turn() {
+        let led = led();
+        led.aims_for("Start in one second");
+        let folder = Folder::of(led.home.path(), &led.lead.thread_id);
+        folder.prepare().unwrap();
+        let brief = folder.root().join("AGENTS.md");
+        let _ = std::fs::remove_file(&brief);
+        let made = std::process::Command::new("mkfifo").arg(&brief).status();
+        assert!(made.unwrap().success());
+        let given = std::thread::scope(|scope| {
+            let reads = scope.spawn(|| {
+                let read = context(&led.store, led.home.path(), &led.lead);
+                read.unwrap().unwrap()
+            });
+            let brief = std::fs::File::options().write(true).open(&brief).unwrap();
+            led.aims_for("Start at once");
+            drop(brief);
+            reads.join().unwrap()
+        });
+        let goal = given
+            .instructions
+            .iter()
+            .find(|part| part.key == "s1code_project_goal")
+            .unwrap();
+        assert!(goal.text.contains("Start in one second"), "{}", goal.text);
+        assert!(led.news(given.revision).contains("is now: Start at once"));
+    }
+
+    #[test]
+    fn a_goal_is_told_after_any_number_of_other_changes() {
+        let led = led();
+        led.aims_for("Start in one second");
+        for at in 0..250 {
+            let change = crate::store::NewChange {
+                kind: ChangeKind::File,
+                path: &format!("{at}.md"),
+                text: "",
+                before: None,
+                after: None,
+            };
+            led.store
+                .record_change(&led.lead.thread_id, &change, Writer::USER, at)
+                .unwrap();
+        }
+        let told = led.news(0);
+        assert!(told.contains("is now: Start in one second"), "{told}");
     }
 }

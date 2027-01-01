@@ -1,4 +1,4 @@
-import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type Size, type ViewRef, type ViewStyle } from "nsh";
+import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type JSX, type Size, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "nsh/i18n";
 import { moving } from "../../ui/motion";
 import { scrollbarTheme } from "../../ui/scrollbar";
@@ -106,7 +106,7 @@ function RowView(props: {
   );
 }
 
-export function Conversation(props: { display: Display; inset?: number; topInset?: number; shift?: ViewStyle }) {
+export function Conversation(props: { display: Display; inset?: number; topInset?: number; shift?: ViewStyle; head?: JSX.Element }) {
   const scope = ThreadScopeContext();
   const root = computed(() => rootOf(scope.thread()));
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
@@ -441,18 +441,21 @@ export function Conversation(props: { display: Display; inset?: number; topInset
           maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
           estimatedItemSize={rowSize()}
           header={
-            <If when={scope.history()?.available() ? scope.history() : null}>
-              {(history) => (
-                <View class="w-full items-center pb-2">
-                  <IconButton testID={scopedTestId(scope, "thread-history-load")}
-                    icon={history().failed() ? "refresh" : "history"}
-                    busy={history().load.busy()}
-                    label={historyLabel(history())}
-                    disabled={history().load.busy()}
-                    onPress={() => { scrollingBack = false; pin(false); void history().load(false); }} />
-                </View>
-              )}
-            </If>
+            <View class="w-full">
+              {props.head}
+              <If when={scope.history()?.available() ? scope.history() : null}>
+                {(history) => (
+                  <View class="w-full items-center pb-2">
+                    <IconButton testID={scopedTestId(scope, "thread-history-load")}
+                      icon={history().failed() ? "refresh" : "history"}
+                      busy={history().load.busy()}
+                      label={historyLabel(history())}
+                      disabled={history().load.busy()}
+                      onPress={() => { scrollingBack = false; pin(false); void history().load(false); }} />
+                  </View>
+                )}
+              </If>
+            </View>
           }
           loadMoreAtStartThreshold={prefetchScreens}
           onLoadMoreAtStart={prefetch}

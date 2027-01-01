@@ -31,6 +31,7 @@ pub struct ModelHandoff {
 }
 
 pub const COMPACTION_TOOL: &str = "context_compaction";
+pub const GOAL_TOOL: &str = "project_goal_saved";
 
 pub fn is_web_search_tool(tool: &str) -> bool {
     ["websearch", "web_search", "web search"]

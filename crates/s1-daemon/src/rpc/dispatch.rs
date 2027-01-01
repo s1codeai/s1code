@@ -55,7 +55,7 @@ use s1_protocol::ops::{
     ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue, ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
-use s1_protocol::{ErrorCode, RpcError};
+use s1_protocol::{ClientMsgId, ErrorCode, RpcError};
 use serde_json::Value;
 
 use crate::engine::Engine;
@@ -302,7 +302,7 @@ routes! {
         ThreadCreate => |e, p| e.create_thread(p),
         ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         WorkstreamCreate => |e, p| e.create_workstream(p),
-        WorkstreamUpdate => |e, p| ready(e.update_workstream(&p)),
+        WorkstreamUpdate => |e, p| ready(e.update_workstream(&p, crate::store::Writer::USER)),
         WorkstreamChat => |e, p| e.open_workstream_chat(p),
         WorkstreamContentsGet => |e, p| ready(e.workstream_contents(&p.thread_id)),
         WorkstreamBriefWrite => |e, p| ready(e.write_workstream_brief(&p)),
@@ -322,13 +322,19 @@ routes! {
         SideLaunch => |e,p| e.launch_side(p),
         SideDiscard => |e, p| async move { done(e.discard_unused_side(&p.thread_id).await) },
         ThreadLaunch => |e, p| e.launch_thread(p),
-        MessageDispatch => |e, p| e.dispatch_message(p),
+        MessageDispatch => |e, p| async move {
+            named_by_a_client(&p.message.client_msg_id)?;
+            e.dispatch_message(p).await
+        },
         QueueUpdate => |e, p| async move { done(e.update_queued(p).await) },
         ThreadProvision => |e, p| e.provision_thread(p),
         ThreadFork => |e, p| async move { e.fork_thread(&p).await },
         ThreadDelete => |e, p| async move { e.delete_thread(&p.thread_id).await },
         ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
-        MessageSend => |e, p| e.accept_message(p),
+        MessageSend => |e, p| async move {
+            named_by_a_client(&p.client_msg_id)?;
+            e.accept_message(p).await
+        },
         AttachmentUpload => |e, p| e.upload_attachment(p),
         AttachmentPrepare => |e, p| e.prepare_attachment(p),
         AttachmentStore => |e, p| e.store_attachment(p),
@@ -374,6 +380,13 @@ routes! {
         WorktreeClearCaches => |e, p| e.clear_worktree_caches(p),
         WorktreeCleanup => |e, _| e.run_manual_worktree_cleanup(),
     }
+}
+
+fn named_by_a_client(id: &ClientMsgId) -> Result<(), RpcError> {
+    if id.is_wake() {
+        return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "client_msg_id"));
+    }
+    Ok(())
 }
 
 pub(crate) fn slow_read(op: &str) -> bool {

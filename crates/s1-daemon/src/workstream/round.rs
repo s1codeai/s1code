@@ -45,6 +45,9 @@ fn mind_chats(engine: &Engine, project: &ThreadId, now: Timestamp) -> StoreResul
             && chat.status.is_busy()
             && chat.pending_request.is_none()
             && now - last >= QUIET;
+        if quiet && super::tasks::lead_has_news(store, project)? {
+            continue;
+        }
         if !store.mark_quiet(&task.task_id, quiet.then_some(now))? {
             continue;
         }
@@ -87,6 +90,7 @@ fn may_rest(engine: &Engine, project: &ThreadSummary) -> StoreResult<bool> {
             .capabilities(&project.agent_id)
             .is_some_and(|caps| caps.compact)
         && store.queue_len(&project.thread_id)? == 0
+        && !super::tasks::lead_has_news(store, &project.thread_id)?
         && store.open_turn(&project.thread_id)?.is_none())
 }
 

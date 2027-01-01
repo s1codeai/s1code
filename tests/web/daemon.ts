@@ -58,35 +58,47 @@ export async function startPeer(extra: Record<string, string> = {}, supervised =
 
 export type Reply<T = Record<string, unknown>> = { ok: boolean; result?: T; error?: { code: string } };
 
-export async function call<T = Record<string, unknown>>(origin: string, op: string, params: object = {}): Promise<Reply<T>> {
+type Push = { event?: { type?: string } };
+
+async function connect(origin: string, pushed: (push: Push) => void = () => {}) {
   const ticket = await fetch(`${origin}/s1-dev/ticket`, { headers: { "X-S1-Dev": "1" } });
   expect(ticket.status).toBe(200);
   const url = `${origin.replace("http:", "ws:")}/s1-dev/socket?ticket=${await ticket.text()}`;
   const socket = new WebSocket(url, { headers: { Origin: origin } } as unknown as string[]);
-  const replies = new Map<string, Reply<T>>();
-  const waiting = new Map<string, (reply: Reply<T>) => void>();
+  const waiting = new Map<string, (reply: Reply<unknown>) => void>();
   socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as Reply<T> & { id?: string };
-    if (!message.id) return;
-    replies.set(message.id, message);
-    waiting.get(message.id)?.(message);
+    const message = JSON.parse(String(event.data)) as Reply<unknown> & Push & { id?: string };
+    if (message.id) waiting.get(message.id)?.(message);
+    else pushed(message);
   });
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
   });
-  const request = (id: string, name: string, body: object) =>
+  const request = <T>(op: string, params: object) =>
     new Promise<Reply<T>>((resolve) => {
-      waiting.set(id, resolve);
-      socket.send(JSON.stringify({ id, op: name, params: body }));
-      const early = replies.get(id);
-      if (early) resolve(early);
+      waiting.set(op, resolve as (reply: Reply<unknown>) => void);
+      socket.send(JSON.stringify({ id: op, op, params }));
     });
-  const hello = await request("hello", "hello", { version: { major: 1, minor: 0 }, client_name: "web-spec", client_version: "0" });
+  const hello = await request("hello", { version: { major: 1, minor: 0 }, client_name: "web-spec", client_version: "0" });
   expect(hello.ok).toBe(true);
-  const reply = await request("call", op, params);
-  socket.close();
+  return { request, close: () => socket.close() };
+}
+
+export async function call<T = Record<string, unknown>>(origin: string, op: string, params: object = {}): Promise<Reply<T>> {
+  const daemon = await connect(origin);
+  const reply = await daemon.request<T>(op, params);
+  daemon.close();
   return reply;
+}
+
+export async function firstTurnEnded(origin: string, thread_id: string) {
+  let ended = () => {};
+  const event = new Promise<void>((resolve) => { ended = resolve; });
+  const daemon = await connect(origin, ({ event }) => { if (event?.type === "turn_ended") ended(); });
+  const open = await daemon.request<{ turns: { ended_at?: number | null }[] }>("thread.subscribe", { thread_id });
+  if (!open.result?.turns.some((turn) => turn.ended_at)) await event;
+  daemon.close();
 }
 
 export { observePeer } from "../connect/session.mjs";

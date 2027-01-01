@@ -132,6 +132,7 @@ impl Outside {
             look: WorkstreamLook::default(),
             fallback_model: None,
             goal: None,
+            opening: None,
         };
         let project = ask::<WorkstreamCreate>(&engine, &create).await.unwrap();
         let outside = Self {

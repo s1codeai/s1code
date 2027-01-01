@@ -1612,6 +1612,7 @@ mod tests {
         let id = row.thread_id.clone();
         row.workstream = Some(Box::new(Workstream {
             look: WorkstreamLook::default(),
+            goal: None,
             child_model: None,
             child_permission: PermissionMode::AutoAcceptEdits,
             child_limit: 3,
@@ -1660,6 +1661,47 @@ mod tests {
             },
         );
         assert!(shown(&env).paused);
+    }
+
+    #[test]
+    fn a_goal_shows_at_once_goes_back_when_refused_and_follows_a_reconnect() {
+        use s1_protocol::workstream::{Workstream, WorkstreamLook};
+        let mut row = thread("t", None, 1);
+        let id = row.thread_id.clone();
+        row.workstream = Some(Box::new(Workstream {
+            goal: Some("Start in one second".into()),
+            revision: 1,
+            ..Workstream::new(WorkstreamLook::default(), PermissionMode::Auto)
+        }));
+        let mut env = EnvState::default();
+        env.threads.insert(id.clone(), row.clone());
+        let edit = |text: &str| WorkstreamUpdateParams {
+            thread_id: id.clone(),
+            change: WorkstreamChange::Goal(text.into()),
+        };
+        let shown = |env: &EnvState| {
+            let row = env.preview(env.thread(&id).unwrap()).into_owned();
+            row.workstream.unwrap().goal
+        };
+        let token = env
+            .begin_workstream_edit(&edit(" Start at\nonce "), 2)
+            .unwrap();
+        assert_eq!(shown(&env).as_deref(), Some("Start at once"));
+        env.finish_edit(&id, token, None);
+        assert_eq!(shown(&env).as_deref(), Some("Start in one second"));
+
+        let token = env.begin_workstream_edit(&edit(""), 3).unwrap();
+        assert_eq!(shown(&env), None);
+        env.finish_edit(&id, token, None);
+        let stream = row.workstream.as_mut().unwrap();
+        stream.goal = Some("Saved elsewhere while away".into());
+        stream.revision = 5;
+        let back = EnvSnapshot {
+            threads: vec![row.clone()],
+            ..env.lasting()
+        };
+        env.replace_snapshot(back, None, true);
+        assert_eq!(shown(&env).as_deref(), Some("Saved elsewhere while away"));
     }
 
     #[test]

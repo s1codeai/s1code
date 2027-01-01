@@ -12,7 +12,10 @@ use tokio::sync::mpsc;
 
 use super::*;
 
-struct Capture(mpsc::UnboundedSender<Session>);
+struct Capture {
+    sessions: mpsc::UnboundedSender<Session>,
+    steer: bool,
+}
 
 pub(super) struct Session {
     pub(super) instructions: String,
@@ -25,7 +28,10 @@ pub(super) struct Session {
 
 impl Provider for Capture {
     fn capabilities(&self) -> Capabilities {
-        Capabilities::native()
+        Capabilities {
+            steer: self.steer,
+            ..Capabilities::native()
+        }
     }
 
     fn start(&self, config: SessionConfig) -> Start {
@@ -44,7 +50,7 @@ impl Provider for Capture {
             commands: command_rx,
             events: event_tx,
         };
-        self.0.send(session).ok().unwrap();
+        self.sessions.send(session).ok().unwrap();
         Box::pin(async move { Ok(DriverHandle { commands, events }) })
     }
 
@@ -152,7 +158,7 @@ impl Session {
         self.end_with(stop, reply, Usage::default());
     }
 
-    fn end_with(&self, stop: StopReason, reply: Option<&str>, usage: Usage) {
+    pub(super) fn end_with(&self, stop: StopReason, reply: Option<&str>, usage: Usage) {
         for part in reply.into_iter().flat_map(|text| text.split_inclusive('_')) {
             let delta = DriverEvent::Text {
                 key: "reply".into(),
@@ -170,6 +176,12 @@ impl Session {
             .unwrap();
     }
 
+    pub(super) fn fails(&self, detail: &str) {
+        let (stop, failure) = (StopReason::Failed, Some(detail.to_owned()));
+        let ended = DriverEvent::turn_ended(stop, failure, Usage::default());
+        self.events.send(ended).unwrap();
+    }
+
     pub(super) async fn turn(&mut self) -> String {
         let text = self.prompted().await;
         self.end(StopReason::EndTurn, None);
@@ -177,18 +189,22 @@ impl Session {
     }
 }
 
-fn capturing() -> (Arc<Launcher>, mpsc::UnboundedReceiver<Session>) {
+fn capturing(steer: bool) -> (Arc<Launcher>, mpsc::UnboundedReceiver<Session>) {
     let (sessions, started) = mpsc::unbounded_channel();
     let launcher = Launcher::new(
         AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
         Env::new(),
     )
-    .with_provider(AgentKind::Fake, Arc::new(Capture(sessions)));
+    .with_provider(AgentKind::Fake, Arc::new(Capture { sessions, steer }));
     (Arc::new(launcher), started)
 }
 
 pub(super) async fn captured() -> (Harness, mpsc::UnboundedReceiver<Session>) {
-    let (launcher, started) = capturing();
+    captured_with(true).await
+}
+
+pub(super) async fn captured_with(steer: bool) -> (Harness, mpsc::UnboundedReceiver<Session>) {
+    let (launcher, started) = capturing(steer);
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store.clone(), launcher, "test");
     let dir = tempfile::tempdir().unwrap();
@@ -252,9 +268,10 @@ impl Led {
 
     pub(super) async fn restart(&mut self) {
         self.h.engine.shutdown().await;
-        let (launcher, started) = capturing();
+        let (launcher, started) = capturing(true);
         let engine = Engine::new(self.h.engine.store().clone(), launcher, "test");
         engine.refresh_agents().await;
+        engine.gather_results_for(Duration::ZERO);
         engine.recover().unwrap();
         self.h.endpoint = engine.start_mcp().await.unwrap();
         self.h.engine = engine;

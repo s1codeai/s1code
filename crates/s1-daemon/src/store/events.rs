@@ -4,7 +4,7 @@ use super::*;
 use crate::workbench::files::{self, ImageBytes};
 
 use s1_protocol::git_action::{GitActionProgressEvent, GitActionProgressKind};
-use s1_protocol::item::COMPACTION_TOOL;
+use s1_protocol::item::{COMPACTION_TOOL, GOAL_TOOL};
 use s1_protocol::ops::HistoryWindow;
 
 const REPLAY_BYTES: usize = 512 * 1024;
@@ -134,7 +134,8 @@ fn lead_items(
         "SELECT turn_id, first_seq,
              CASE WHEN turn_id = ?3
                  OR kind NOT IN ('thought', 'plan', 'read_search', 'edit_diff', 'exec_command', 'generic')
-                 OR (kind = 'generic' AND payload_json LIKE '%\"tool\":\"%s1_thread_send\"%')
+                 OR (kind = 'generic' AND (payload_json LIKE '%\"tool\":\"%s1_thread_send\"%'
+                     OR payload_json LIKE '%\"tool\":\"' || ?5 || '\"%'))
              THEN payload_json END,
              kind NOT IN ('thought', 'plan') AND payload_json NOT LIKE '%\"tool\":\"' || ?4 || '\"%'
          FROM thread_items WHERE thread_id = ?1 AND first_seq < ?2 ORDER BY first_seq DESC",
@@ -144,6 +145,7 @@ fn lead_items(
         before.map_or(i64::MAX, |anchor| anchor.seq),
         open.as_ref().map(TurnId::as_str),
         COMPACTION_TOOL,
+        GOAL_TOOL,
     ])?;
     let mut told: HashSet<TurnId> = before
         .and_then(|anchor| anchor.turn.clone())
@@ -409,6 +411,20 @@ impl TimelineReader<'_> {
             )
             .optional()?)
     }
+}
+
+pub(super) fn messages_in(
+    conn: &Connection,
+    thread: &ThreadId,
+    turn: &TurnId,
+) -> StoreResult<Vec<ItemBody>> {
+    let items: Vec<Item> = row::json_list(
+        conn,
+        "SELECT payload_json FROM thread_items
+         WHERE thread_id = ?1 AND turn_id = ?2 AND kind = 'user_msg' ORDER BY first_seq",
+        params![thread.as_str(), turn.as_str()],
+    )?;
+    Ok(items.into_iter().map(|item| item.body).collect())
 }
 
 impl Store {
@@ -880,6 +896,14 @@ impl Store {
         Ok(None)
     }
 
+    pub(crate) fn messages_of_turn(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+    ) -> StoreResult<Vec<ItemBody>> {
+        messages_in(&self.conn.locked(), thread, turn)
+    }
+
     pub(crate) fn question_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
         row::json_list(
             &self.conn.locked(),
@@ -1089,6 +1113,7 @@ mod tests {
                     "plan" => ItemBody::Plan { entries: vec![] },
                     "compaction" => ItemBody::compaction(),
                     "call" => ItemBody::generic(ActionCode::Call, "lookup", None, None),
+                    "goal" => ItemBody::generic(ActionCode::Call, GOAL_TOOL, None, None),
                     "send" => ItemBody::generic(
                         ActionCode::Call,
                         "mcp__s1code__s1_thread_send",
@@ -1111,7 +1136,7 @@ mod tests {
         play(&[
             "ask", "one", "run", "thought", "two", "send", "three", "call",
         ]);
-        play(&["ask", "call", "one"]);
+        play(&["ask", "goal", "call", "one"]);
         let (_, items, _) = store
             .read_timeline(|reader| reader.lead_snapshot(&thread))
             .unwrap();
@@ -1121,6 +1146,7 @@ mod tests {
                 let name = match &item.body {
                     ItemBody::UserMsg { .. } => "ask",
                     ItemBody::AgentMsg { text } => text.as_str(),
+                    ItemBody::Generic { tool, .. } if tool == GOAL_TOOL => "goal",
                     _ => "send",
                 };
                 (name, item.omits_steps)
@@ -1137,7 +1163,8 @@ mod tests {
                 ("two", false),
                 ("send", false),
                 ("three", true),
-                ("ask", true),
+                ("ask", false),
+                ("goal", true),
                 ("one", false),
             ]
         );

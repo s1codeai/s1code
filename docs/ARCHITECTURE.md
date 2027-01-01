@@ -190,20 +190,20 @@ Rules for every driver:
 - "Allow for this session" covers one tool category plus one command prefix, in memory only. Deletions never offer it.
 - Requests are stored, so they survive a disconnect and appear on every device.
 - A child thread cannot have more permission than its parent. An explicit request for more is refused.
-- A project may change its own notes, posts, watches and schedules without asking (`UNASKED_TOOLS`), because every change can be undone.
+- A project may change its own goal, notes, posts, watches and schedules without asking (`UNASKED_TOOLS`): all can be undone.
 
 ## Projects
 
 A project is a long-lived thread that leads other threads. In code it is a `workstream` (`crates/s1-daemon/src/workstream/`). `project_id` and `s1_workspace_*` always mean a workspace folder.
 
-- Its work is a list of tasks (`workstream/tasks/`), each a page of Markdown. `advance` starts what the database lacks, so a restart is safe. Another model checks each task, the user merges it.
+- Its work is a list of tasks (`workstream/tasks/`), each a page of Markdown. `advance` starts what the database lacks, so a restart is safe. Another model checks each change, the user merges.
 - Only the user's order starts work.
-- Stopping the project stops only its own turn. Its settings limit the permissions and number of its chats.
+- Stopping the project stops only its own turn. Its settings limit its chats.
 - Normal chats, a project and its chats are three roles (`mcp/role.rs`) with their own tools and rules. None uses vendor subagents.
 - The daemon adds facts to each message and sends failed checks and comments to the chat that opened the pull request.
 - What it or its chats ask the user is an `ask` item in its chat that follows its source. Answers go to the source, without a turn.
-- Only what the daemon cannot settle wakes it, since each wake rereads the chat.
-- Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent reads them and writes through `project_*` tools. A file has its own id, so cards survive a new name. A line the user wrote is never rewritten, a removed one is gone.
+- Each wake rereads the chat, so [few things wake it](./ORCHESTRATION.md#waking-a-project).
+- The goal is for the lead alone. Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent writes them through `project_*` tools. A file has its own id, so cards survive a new name. A line the user wrote is never rewritten, a removed one is gone.
 - Text from outside (GitHub) is data. The model that filters it has no tools and answers in a fixed format.
 
 ## Data

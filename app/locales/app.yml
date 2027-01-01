@@ -14769,6 +14769,22 @@ workstream.goalPlaceholder:
   en: "What it should reach (optional)"
   zh-CN: "想做到什么（选填）"
 
+workstream.goalHint:
+  en: "Only the main chat sees it"
+  zh-CN: "只有主对话看得到"
+
+workstream.goalSent:
+  en: "This machine runs an older s1code: the goal is sent as your first message"
+  zh-CN: "这台机器上的 s1code 是旧版，目标会作为第一条消息发出"
+
+workstream.goalSaved:
+  en: "Goal changed to: %{goal}"
+  zh-CN: "目标改成了：%{goal}"
+
+workstream.goalCleared:
+  en: "Goal cleared"
+  zh-CN: "目标清空了"
+
 workstream.modelField:
   en: "Model"
   zh-CN: "模型"
@@ -15900,6 +15916,10 @@ failure.workstream.briefTooLong:
   en: "Instructions can be up to 16,000 characters"
   zh-CN: "说明最多 16,000 个字"
 
+failure.workstream.goalTooLong:
+  en: "A goal can be up to 300 characters"
+  zh-CN: "目标最多 300 个字"
+
 failure.workstream.fileExists:
   en: "Something with this name is already there"
   zh-CN: "这里已经有同名的了"
@@ -16080,6 +16100,10 @@ s1tool.object.projectFiles:
 s1tool.object.projectBrief:
   en: "the project brief"
   zh-CN: "项目简介"
+
+s1tool.object.projectGoal:
+  en: "the project goal"
+  zh-CN: "项目目标"
 
 s1tool.object.projectSchedule:
   en: "project routines"
@@ -16428,6 +16452,10 @@ task.check.open:
 task.check.claimed:
   en: "done, not checked yet"
   zh-CN: "做到了，还没复查"
+
+task.check.alone:
+  en: "Done, not checked by anyone else"
+  zh-CN: "做到了，没有另外复查"
 
 task.check.met:
   en: "checked"

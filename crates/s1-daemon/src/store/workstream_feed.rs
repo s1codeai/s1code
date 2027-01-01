@@ -219,6 +219,15 @@ impl Store {
         Ok(card)
     }
 
+    pub(crate) fn open_questions_of(&self, project: &ThreadId) -> StoreResult<Vec<PostId>> {
+        row::ids(
+            &self.conn.locked(),
+            "SELECT post_id FROM workstream_posts
+             WHERE workstream_id = ?1 AND thread_id = ?1 AND kind = 'ask' AND NOT answered",
+            [project.as_str()],
+        )
+    }
+
     pub(crate) fn post(&self, project: &ThreadId, post: &PostId) -> StoreResult<StoredPost> {
         let conn = self.conn.locked();
         let found = row::list(

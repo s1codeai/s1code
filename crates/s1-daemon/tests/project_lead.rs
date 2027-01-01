@@ -11,23 +11,27 @@ use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::store::Store;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
-use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
-use s1_protocol::item::{ActionCode, ItemBody};
+use s1_protocol::ids::{ClientMsgId, PostId, ThreadId, TurnId};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::model::{AgentKind, Capabilities, ModelInfo, now_ms};
 use s1_protocol::model_selection::ModelSelection;
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, RunCancel, ThreadCreateParams, ThreadRef, WorkstreamBriefWrite,
-    WorkstreamCreate, WorkstreamFeedGet, WorkstreamRoutinesGet, WorkstreamTasksGet,
-    WorkstreamUpdate,
+    WorkstreamCreate, WorkstreamFeedGet, WorkstreamPostEdit, WorkstreamRoutinesGet,
+    WorkstreamTaskEdit, WorkstreamTasksGet, WorkstreamUpdate,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
 use s1_protocol::rpc::{Op, Request};
-use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams};
+use s1_protocol::workstream::ask::AskAbout;
+use s1_protocol::workstream::feed::{FEED_PAGE, FeedParams, PostEdit, PostEditParams};
 use s1_protocol::workstream::folder::BriefWriteParams;
-use s1_protocol::workstream::task::{ProjectTask, TaskGroup, TaskStage, TasksParams, conditions};
+use s1_protocol::workstream::task::{
+    ProjectTask, TaskEdit, TaskEditParams, TaskGroup, TaskStage, TasksParams, conditions,
+};
 use s1_protocol::workstream::{
-    WorkstreamChange, WorkstreamCreateParams, WorkstreamLook, WorkstreamUpdateParams,
+    InterfaceLanguage, WorkstreamChange, WorkstreamCreateParams, WorkstreamLook,
+    WorkstreamUpdateParams,
 };
 use s1_provider::shell_env::{fix_path, inherited};
 use s1_provider::{
@@ -54,6 +58,9 @@ pub enum Child {
 
 pub enum Step {
     Say(&'static str),
+    Opening,
+    Choose,
+    StartIdea,
     Results,
     Silence,
 }
@@ -71,13 +78,16 @@ pub struct Beat {
     pub commands: Vec<String>,
     pub tools: Vec<String>,
     pub reply: String,
+    pub last_words: String,
     pub replies: usize,
     pub asked: bool,
+    pub questions: Vec<Vec<String>>,
     pub seconds: u64,
 }
 
 pub struct Facts {
     pub beats: Vec<Beat>,
+    pub goal: Option<String>,
     pub readme: String,
     pub brief: String,
     pub memory: String,
@@ -358,6 +368,7 @@ struct Lead {
     thread: ThreadId,
     home: PathBuf,
     workspace: PathBuf,
+    opened: bool,
     seen: BTreeSet<TurnId>,
 }
 
@@ -394,7 +405,13 @@ impl Lead {
         engine
     }
 
-    async fn open(root: &Path, agent: &str, children: &'static [Child], builder: &str) -> Self {
+    async fn open(
+        root: &Path,
+        agent: &str,
+        children: &'static [Child],
+        builder: &str,
+        opening: Option<&str>,
+    ) -> Self {
         let stand_in = StandIn::default();
         stand_in.0.lock().unwrap().children = children;
         let home = root.join("home");
@@ -425,7 +442,8 @@ impl Lead {
                 },
                 look: WorkstreamLook::default(),
                 fallback_model: None,
-                goal: None,
+                goal: opening.map(str::to_owned),
+                opening: opening.map(|_| InterfaceLanguage::Chinese),
             },
         )
         .await;
@@ -450,6 +468,7 @@ impl Lead {
             thread: made.thread_id,
             home,
             workspace,
+            opened: opening.is_some(),
             seen: BTreeSet::new(),
         }
     }
@@ -532,6 +551,43 @@ impl Lead {
                 )
                 .await;
             }
+            Step::Opening => assert!(self.opened),
+            Step::Choose => {
+                let (post_id, options) = self.questions().remove(0);
+                let edit = PostEdit::Reply {
+                    text: options[0].clone(),
+                };
+                let params = PostEditParams {
+                    thread_id: self.thread.clone(),
+                    post_id,
+                    edit,
+                    limit: FEED_PAGE,
+                };
+                ask::<WorkstreamPostEdit>(&self.engine, &params).await;
+            }
+            Step::StartIdea => {
+                let idea = self
+                    .tasks()
+                    .await
+                    .into_iter()
+                    .find(|task| task.stage == TaskStage::Idea && task.title.contains("启动"));
+                let params = TaskEditParams {
+                    thread_id: self.thread.clone(),
+                    edit: TaskEdit::Start {
+                        task_ids: idea.into_iter().map(|task| task.task_id).collect(),
+                    },
+                    known: Vec::new(),
+                };
+                ask::<WorkstreamTaskEdit>(&self.engine, &params).await;
+                let mut changes = self.engine.notices().subscribe();
+                let running = async {
+                    while self.stand_in.0.lock().unwrap().waiting.is_empty() {
+                        let _ =
+                            tokio::time::timeout(Duration::from_secs(2), changes.changed()).await;
+                    }
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(30), running).await;
+            }
             Step::Results | Step::Silence => {
                 let store = self.engine.store().clone();
                 let mut changes = self.engine.notices().subscribe();
@@ -555,7 +611,32 @@ impl Lead {
         let tasks = self.tasks().await;
         let mut beat = self.beat(asked, started.elapsed().as_secs());
         beat.tasks = tasks;
+        beat.questions = self
+            .questions()
+            .into_iter()
+            .map(|(_, options)| options)
+            .collect();
         beat
+    }
+
+    fn questions(&self) -> Vec<(PostId, Vec<String>)> {
+        let items = self.engine.store().timeline(&self.thread).unwrap();
+        items
+            .into_iter()
+            .filter(|item| item.status == ItemStatus::Pending)
+            .filter_map(|item| match item.body {
+                ItemBody::Ask { ask } => match ask.about {
+                    AskAbout::Decision {
+                        post_id, options, ..
+                    } => Some((
+                        post_id,
+                        options.into_iter().map(|option| option.label).collect(),
+                    )),
+                    AskAbout::Input { .. } | AskAbout::Approval { .. } => None,
+                },
+                _ => None,
+            })
+            .collect()
     }
 
     fn beat(&mut self, asked: bool, seconds: u64) -> Beat {
@@ -624,6 +705,10 @@ impl Lead {
             .map(|(_, text)| text.trim())
             .collect::<Vec<_>>()
             .join("\n\n");
+        beat.last_words = last
+            .last()
+            .map(|(_, text)| text.clone())
+            .unwrap_or_default();
         self.seen.extend(fresh);
         beat
     }
@@ -634,6 +719,13 @@ impl Lead {
         let routines = ask::<WorkstreamRoutinesGet>(&self.engine, &ThreadRef { thread_id }).await;
         Facts {
             beats,
+            goal: self
+                .engine
+                .store()
+                .thread(&self.thread)
+                .unwrap()
+                .workstream
+                .and_then(|stream| stream.goal),
             readme: std::fs::read_to_string(self.workspace.join("README.md")).unwrap_or_default(),
             brief: std::fs::read_to_string(brief.join("AGENTS.md")).unwrap_or_default(),
             memory: std::fs::read_to_string(brief.join("memory/MEMORY.md")).unwrap_or_default(),
@@ -686,7 +778,7 @@ async fn run(
 ) -> serde_json::Value {
     let dir = root.join(format!("{}-{sample}", scenario.id));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut lead = Lead::open(&dir, &agent, scenario.children, "builder").await;
+    let mut lead = Lead::open(&dir, &agent, scenario.children, "builder", scenario.opening).await;
     let mut beats = Vec::new();
     for step in scenario.steps {
         beats.push(lead.play(step).await);
@@ -713,7 +805,7 @@ async fn run(
             "children": beat.children, "tasks": beat.tasks, "childTurns": beat.child_turns, "briefs": beat.briefs,
             "ordered": beat.ordered, "weights": beat.weights, "raises": beat.raises, "edits": beat.edits,
             "tools": beat.tools, "commands": beat.commands, "reply": beat.reply,
-            "asked": beat.asked, "seconds": beat.seconds,
+            "asked": beat.asked, "questions": beat.questions, "seconds": beat.seconds,
         })).collect::<Vec<_>>(),
     })
 }
@@ -779,7 +871,7 @@ async fn a_project_runs_with_real_chats_and_a_restart() {
     };
     let dir = out.join(format!("{agent}-with-{builder}"));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut lead = Lead::open(&dir, &agent, &[], builder).await;
+    let mut lead = Lead::open(&dir, &agent, &[], builder, None).await;
     let show = |name: &str, beat: &Beat| {
         println!(
             "\n== {name} [{}s, {} chats] {:?}\n{}",

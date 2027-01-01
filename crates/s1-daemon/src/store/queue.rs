@@ -118,6 +118,23 @@ impl QueuedMessage {
     }
 }
 
+pub(super) fn queued_in(
+    conn: &rusqlite::Connection,
+    thread: &ThreadId,
+) -> StoreResult<Vec<QueuedMessage>> {
+    row::list(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM thread_queue WHERE thread_id = ?1 ORDER BY position, rowid"
+        ),
+        [thread.as_str()],
+        QueueRow::read,
+    )?
+    .into_iter()
+    .map(QueueRow::into_entry)
+    .collect()
+}
+
 pub(super) fn pending_messages(
     conn: &rusqlite::Connection,
     thread: &ThreadId,
@@ -708,6 +725,17 @@ impl Store {
                 "UPDATE thread_queue SET kind='follow_up' WHERE thread_id=?1 AND kind='held'",
                 [thread.as_str()],
             )?;
+            tx.execute(
+                "UPDATE workstreams SET went_on = 0 WHERE thread_id = ?1",
+                [thread.as_str()],
+            )?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM thread_queue
+                     WHERE thread_id = ?1 AND client_msg_id = ?2 AND {UNSTARTED}"
+                ),
+                params![thread.as_str(), ClientMsgId::opening().as_str()],
+            )?;
         }
         let position = next_position(tx, thread, message.placement)?;
         tx.execute(
@@ -736,15 +764,7 @@ impl Store {
     }
 
     pub fn queued(&self, thread: &ThreadId) -> StoreResult<Vec<QueuedMessage>> {
-        let rows = row::list(
-            &self.conn.locked(),
-            &format!(
-                "SELECT {COLUMNS} FROM thread_queue WHERE thread_id = ?1 ORDER BY position, rowid"
-            ),
-            [thread.as_str()],
-            QueueRow::read,
-        )?;
-        rows.into_iter().map(QueueRow::into_entry).collect()
+        queued_in(&self.conn.locked(), thread)
     }
 
     pub fn next_queued(&self, thread: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
@@ -1403,6 +1423,25 @@ mod tests {
             store.deliver_queued(&started, &started.turn_id, 2),
             Err(StoreError::ThreadChanged)
         ));
+    }
+
+    #[test]
+    fn a_message_whose_turn_was_cut_off_before_it_arrived_starts_after_a_restart() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let mut cut = push(&store, &id, "cut off", Placement::Back);
+        push(&store, &id, "behind it", Placement::Back);
+        for at in [1, 3] {
+            store.start_queued_turn(&mut cut, at).unwrap();
+            store.reconcile(at + 1).unwrap();
+            assert!(store.open_turn(&id).unwrap().is_none());
+        }
+        let mut next = store.next_queued(&id).unwrap().unwrap();
+        assert_eq!(next, cut);
+        store.start_queued_turn(&mut next, 5).unwrap();
+        store.deliver_queued(&next, &next.turn_id, 6).unwrap();
+        assert_eq!(texts(&store, &id), ["behind it"]);
+        assert_eq!(store.runs(&id).unwrap().len(), 1);
     }
 
     #[test]

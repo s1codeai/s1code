@@ -122,6 +122,10 @@ export function compaction(item: ItemLayout | undefined): boolean {
   return item?.kind === "generic" && item.tool === "context_compaction";
 }
 
+export function goalSaved(item: ItemLayout | undefined): boolean {
+  return item?.kind === "generic" && item.tool === "project_goal_saved";
+}
+
 export function landmark(item: ItemLayout): boolean {
   return (item.kind === "userMsg" && !item.wake) || item.kind === "contextReset" ||
     (item.kind === "system" && item.systemCode === "restartContinuation");

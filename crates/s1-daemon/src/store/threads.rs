@@ -56,6 +56,7 @@ pub(crate) struct ThreadInitialization<'a> {
     pub launch: Option<Launch<'a>>,
     pub side: Option<(&'a ThreadId, Option<TurnId>)>,
     pub workstream: Option<&'a s1_protocol::workstream::Workstream>,
+    pub opening: Option<&'a str>,
 }
 
 fn configuration_in(conn: &Connection, id: &ThreadId) -> StoreResult<u64> {
@@ -244,6 +245,7 @@ impl Store {
             launch,
             side,
             workstream,
+            opening,
         } = initialization;
         let initial = launch.and_then(|l| l.initial).or(initial);
         let pull_requests = link.cloned().into_iter().collect();
@@ -301,6 +303,14 @@ impl Store {
                 thread.last_seq = seq;
                 thread.latest_user_message_at = Some(at);
             }
+        }
+        if let Some(text) = opening {
+            let message = NewMessage {
+                own_turn: true,
+                ..NewMessage::text(text)
+            };
+            let key = s1_protocol::ids::ClientMsgId::opening();
+            Self::enqueue_in(&tx, &thread.thread_id, &key, message, at)?;
         }
         tx.commit()?;
         Ok(thread)

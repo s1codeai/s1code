@@ -62,7 +62,9 @@ test("a project shows the pages it saved before the daemon answers", async ({ pa
   const text = "Opening the app now takes 250 ms";
   await createProject(page, baseURL!, "Kept pages", "Open in under a second");
   await expect(inFeed(page, text)).toBeVisible();
-  await expect.poll(() => savedInBrowser(page, text)).toBe(true);
+  for (const saved of [`"kind":"update","title":"${text}`, '"path":"Startup time.html","mime_type"']) {
+    await expect.poll(() => savedInBrowser(page, saved), { timeout: 15000 }).toBe(true);
+  }
   daemon.hold("workstream.feed", "workstream.contents");
   await page.reload();
   await page.getByTestId("sidebar").getByRole("button", { name: "Kept pages", exact: true }).click();
@@ -460,7 +462,7 @@ test("what a project watches, its instructions and memory are kept", async ({ pa
   await page.getByTestId("workstream-menu-settings").click();
   await page.getByTestId("project-settings-brief").click();
   const brief = page.getByTestId("project-brief").locator("textarea");
-  await expect(brief).toHaveValue(/Keep the numbers honest/);
+  await expect(brief).toHaveValue("");
   await brief.fill("Measure ten times before and after.");
   await page.getByTestId("project-settings-memory").click();
   await page.getByTestId("project-remember").locator("textarea").fill("We ship on Tuesdays");

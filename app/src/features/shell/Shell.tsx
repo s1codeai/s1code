@@ -34,6 +34,7 @@ import { BrowserPages } from "../workbench/browser/BrowserPanel";
 import { ToolsVeil } from "../workbench/DetailsCard";
 import { Workbench } from "../workbench/Workbench";
 import { displayOf } from "../workstream/chat/display";
+import { GoalLine } from "../workstream/chat/Goal";
 import { NewWorkstreamHost } from "../workstream/NewWorkstream";
 import { shownProject, trackProjectPage } from "../workstream/page";
 import { ProjectSide } from "../workstream/ProjectPane";
@@ -134,7 +135,8 @@ function Main(props: { slide: PanelSlide }) {
                 <If when={hasThread()} else={
                   <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} inset={clearance()} />}</If>
                 }>
-                  <Conversation display={displayOf(project())} inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} shift={props.slide.column} />
+                  <Conversation display={displayOf(project())} inset={clearance()} topInset={project() ? titleBarHeight() + PILL_DROP : undefined} shift={props.slide.column}
+                    head={<If when={project()?.workstream?.goal}>{(goal) => <GoalLine goal={goal()} />}</If>} />
                 </If>
                 <ToolsVeil active={hasThread()} width={width()} />
                 <If when={project()}>{(thread) => <TaskPageHost project={thread()} />}</If>

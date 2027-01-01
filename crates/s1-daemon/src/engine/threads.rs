@@ -8,13 +8,11 @@ use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::model::{Actor, CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
 use s1_protocol::ops::{
-    MessageSendParams, ThreadCreateParams, ThreadProvisionParams, ThreadUpdateParams,
-    WorkspaceStrategy,
+    ThreadCreateParams, ThreadProvisionParams, ThreadUpdateParams, WorkspaceStrategy,
 };
 use s1_protocol::task::InteractionMode;
 use s1_protocol::workbench::ThreadForkParams;
-use s1_protocol::workstream::folder::BriefWriteParams;
-use s1_protocol::workstream::{Workstream, WorkstreamCreateParams};
+use s1_protocol::workstream::{Workstream, WorkstreamCreateParams, goal};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::Engine;
@@ -22,6 +20,7 @@ use crate::runtime::Command;
 use crate::store::NewThread;
 use crate::sync::LockExt;
 use crate::workstream::asks;
+use crate::workstream::folder::refused;
 use crate::worktree::ThreadStart;
 
 pub(crate) struct Caller {
@@ -500,7 +499,7 @@ impl Engine {
             }
             let start = ThreadStart {
                 launch: Some(receipt),
-                workstream: None,
+                ..ThreadStart::default()
             };
             self.create_in_place(plan, start).await?
         };
@@ -527,15 +526,16 @@ impl Engine {
     ) -> Result<ThreadSummary, RpcError> {
         let command = &params.command_id;
         let _guard = self.reserve_request(&format!("launch/{command}")).await;
-        let (digest, session) = self.command_digest(
-            command,
-            &(
-                &params.create,
-                &params.look,
-                &params.fallback_model,
-                &params.goal,
-            ),
-        )?;
+        let asked = (
+            &params.create,
+            &params.look,
+            &params.fallback_model,
+            &params.goal,
+        );
+        let (digest, session) = match &params.opening {
+            None => self.command_digest(command, &asked)?,
+            Some(language) => self.command_digest(command, &(asked, language))?,
+        };
         let receipt = crate::store::Launch {
             command,
             digest,
@@ -549,11 +549,22 @@ impl Engine {
         if !params.look.is_valid() || !matches!(plan.strategy, WorkspaceStrategy::Root { .. }) {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "workstream"));
         }
+        let goal = goal(params.goal.as_deref().unwrap_or_default()).map_err(refused)?;
         let mut workstream = Workstream::new(params.look, plan.new.permission_mode);
         workstream.fallback_model = params.fallback_model;
+        workstream.goal = goal;
+        let opening = params.opening.map(|language| {
+            crate::workstream::opening::text(
+                &plan.new.title,
+                workstream.goal.as_deref(),
+                (!plan.project.is_scratch()).then_some(plan.project.workspace_root.as_str()),
+                language,
+            )
+        });
         let start = ThreadStart {
             launch: Some(receipt),
             workstream: Some(&workstream),
+            opening: opening.as_deref(),
         };
         let thread = self.create_in_place(plan, start).await?;
         let project = &thread.thread_id;
@@ -561,27 +572,8 @@ impl Engine {
             .prepare()
             .map_err(RpcError::internal)?;
         crate::workstream::outside::seed(self, project)?;
-        if let Some(goal) = params
-            .goal
-            .as_deref()
-            .map(str::trim)
-            .filter(|g| !g.is_empty())
-        {
-            self.write_workstream_brief(&BriefWriteParams {
-                thread_id: project.clone(),
-                text: format!("{goal}\n"),
-            })?;
-            self.accept_message(MessageSendParams {
-                follow_up: None,
-                thread_id: project.clone(),
-                client_msg_id: ClientMsgId::initial(project),
-                text: goal.to_owned(),
-                title_seed: None,
-                fresh_context: false,
-                context: None,
-                attachments: Vec::new(),
-            })
-            .await?;
+        if opening.is_some() {
+            self.wake(project);
         }
         Ok(self.store().thread(project)?)
     }
@@ -681,5 +673,72 @@ impl Engine {
         let seed = thread.title.clone();
         self.settle_thread_in(&project, thread, Some(prepared), &seed)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_provider::{AgentRegistry, Env};
+
+    use super::*;
+    use crate::agent::launcher::Launcher;
+    use crate::store::{BranchName, Launch, Store, ThreadInitialization, fixtures};
+
+    #[tokio::test]
+    async fn a_project_asked_for_before_openings_existed_is_found_again() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let launcher = Launcher::new(AgentRegistry::empty(), Env::new());
+        let engine = Engine::new(store.clone(), Arc::new(launcher), "test");
+        let place = store.create_project("/tmp/repo", "repo", None, 1).unwrap();
+        let params = WorkstreamCreateParams {
+            command_id: ClientMsgId::from_raw("one"),
+            create: ThreadCreateParams {
+                workspace_strategy: None,
+                project_id: place.project_id.clone(),
+                agent_id: "fake".into(),
+                title: Some("Speed up launch".into()),
+                permission_mode: None,
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                interaction_mode: None,
+            },
+            look: Default::default(),
+            fallback_model: None,
+            goal: Some("Start in one second".into()),
+            opening: None,
+        };
+        let older = (
+            &params.create,
+            &params.look,
+            &params.fallback_model,
+            &params.goal,
+        );
+        let (digest, session) = engine.command_digest(&params.command_id, &older).unwrap();
+        let made = store
+            .create_thread_at(
+                fixtures::new_thread(place.project_id),
+                1,
+                None,
+                None,
+                BranchName::Final,
+                ThreadInitialization {
+                    launch: Some(Launch {
+                        command: &params.command_id,
+                        session: session.as_deref(),
+                        digest,
+                        initial: None,
+                    }),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let again = engine.create_workstream(params.clone()).await.unwrap();
+        assert_eq!(again.thread_id, made.thread_id);
+        let opens = WorkstreamCreateParams {
+            opening: Some(s1_protocol::workstream::InterfaceLanguage::English),
+            ..params
+        };
+        assert!(engine.create_workstream(opens).await.is_err());
     }
 }

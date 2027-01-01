@@ -14,11 +14,9 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 
 - Every byte is sent with every session. Cut text before you add any. CI blocks growth unless a maintainer adds the `agent-context-increase` label. `cargo xtask mcp-tool-use --context` prints the current size.
 - Every tool names its roles: normal chat, Project, chat of a Project. A call from another role gets `capability_denied`.
-- Mention a tool only where it is mounted. Instructions for a missing tool steer the model wrong.
-- Expose a field only when a feature stands behind it.
+- Mention a tool only where it is mounted.
 - An optional parameter has no `null` branch in its schema. `s1_queue.beforeRunId` is the exception, where `null` means "to the end".
-- An unknown value is an error, never a silent default.
-- Before a paid eval run, use `--dry-run`. See [the eval README](../evals/mcp-tool-use/README.md).
+- Evals cost money, use `--dry-run`: [README](../evals/mcp-tool-use/README.md).
 
 ## Delegated tasks
 
@@ -26,14 +24,25 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 
 - `async` returns at once, and the child's end wakes the parent. `wait` blocks for up to 45 seconds and then turns into `async`.
 - A task whose own children still run is not complete (`workState`).
-- Each finished child wakes the parent. Children that finished in the meantime share one message with up to 16 KB of results. The rest is read with `task_status`. A result that was already read is not delivered again.
+- Each finished child wakes the parent. Those that finished in the meantime share one message of up to 16 KB, `task_status` has the rest. A result that was read is not delivered again.
 - A follow-up to a finished child, from the user or another agent, counts as a new task and wakes the parent too.
-- Stopping the parent stops its children. A failing stop does not keep the others running.
-- A thread with running children cannot be archived.
+- Stopping the parent stops its children.
 - `clientRequestId` makes every launch safe to retry.
-- There is no limit on depth or number, except in [Projects](./ARCHITECTURE.md#projects).
 - A child gets the tools and rules of its parent, except the pull request watch tools. Chats of a Project have their own.
-- Marking a thread done takes effect at the end of its turn, and a failed turn or a new watch cancels it. Background work blocks it only when the agent said it waits for that work.
+- Marking a thread done takes effect at the end of its turn. A failed turn or a new watch cancels it.
+
+## Waking a Project
+
+- A task wakes the lead when it first passes and when it gets stuck or its pull request is closed unmerged. Sending back, checking again and merging do not.
+- What the lead must hear is saved with the stage (`passed`), so a restart loses nothing. Results within eight seconds share a turn, the rest follows.
+- A task that only read needs no second model when its checkpoints hold the same files or, outside Git, nothing it used can write.
+- Unasked, the lead starts work three times (`went_on`), then `project_tasks` refuses.
+
+## Opening a Project
+
+- The dialog asks for an opening, tools and older clients do not. It is queued with the create as a wake (`workstream/opening.rs`), so a retry adds none and it is never the user's words.
+- A user message removes an opening that has not started and closes the question of one that has.
+- The goal is a field of the Project. Only the lead gets it, and hears a change in its next turn.
 
 ## Work by weight
 
@@ -46,7 +55,7 @@ A Project names a `weight`, `workstream/weight.rs` picks agent, model and effort
 
 ## How each agent gets the tools
 
-Each agent session gets its own bearer token for `/mcp`, bound to the thread and its capabilities. The daemon stores a hash.
+Each agent session gets its own bearer token for `/mcp`, bound to the thread and its capabilities.
 
 | Agent | Tools | Instructions |
 | :--- | :--- | :--- |
@@ -63,17 +72,16 @@ Each agent session gets its own bearer token for `/mcp`, bound to the thread and
 
 - `environmentId` sends a tool call to a linked machine. The other side applies the narrower of the caller's and the link's permissions.
 - Between machines a renamed tool keeps its old name (`ToolName::peer_name`), because the other side may be older.
-- The shell only sees this machine. To look at files elsewhere, delegate to an agent there. A listed project does not prove that a folder is readable.
-- Only the user can link machines, choose permissions or approve a handoff. The agent proposes and gets a card.
-- A machine that is briefly unreachable keeps its link. Ask for a new one only when it is missing, expired or revoked.
-- Without a `projectId` the target is the one checkout of the same repository. With none or several, ask.
+- The shell only sees this machine. Delegate to look elsewhere.
+- Only the user links machines, chooses permissions or approves a handoff.
+- Ask for a new link only when it is missing, expired or revoked.
+- Without a `projectId` the target is the one checkout of the same repository.
 - A remote child belongs under the chat that started it. The parent follows it across restarts by machine, thread and run.
 - `cloud` is a place of its own and cannot be combined with another machine.
 
 ## Tools that talk to the user
 
-- `send_to_user` stores the text as an item, so it survives a reconnect. Its tool row is hidden unless it failed.
-- `request_secret` shows a card with a title and fields. The values stay in the daemon's memory or in a one-time file with mode `0600`. They never enter a prompt, a log or the database. A steer or the end of the turn closes the card.
+- `send_to_user` stores the text as an item, so it survives a reconnect.
+- `request_secret` shows a card with a title and fields. The values stay in the daemon's memory or in a one-time file with mode `0600`. They never enter a prompt, a log or the database.
 - `html_render` stores the page as an attachment and shows it sandboxed, without network. `path` and local images need full access. A project has `project_files` instead: it keeps a page and shows a card.
-- `preview_*` drives a Chromium on the thread's machine with its own profile. The user's browser panel is separate. Page text is untrusted data.
-- A pull request opened with `gh pr create` is linked automatically (`crates/s1-daemon/src/forge/created.rs`).
+- `preview_*` drives a Chromium on the thread's machine with its own profile. Page text is untrusted data.

@@ -19,6 +19,14 @@ use weight::{WorkModelChange, WorkModels, WorkPick};
 pub const DEFAULT_CHILD_LIMIT: u32 = 3;
 pub const MAX_CHILD_LIMIT: u32 = 12;
 pub const MAX_ICON_LEN: usize = 48;
+pub const GOAL_CHARS: usize = 300;
+
+string_enum! {
+    pub enum InterfaceLanguage {
+        English => "en",
+        Chinese => "zh-CN",
+    }
+}
 
 string_enum! {
     pub enum WorkstreamColor {
@@ -42,6 +50,7 @@ string_enum! {
         FileTooLarge => "file_too_large",
         FolderBranch => "folder_branch",
         FolderChanges => "folder_changes",
+        GoalTooLong => "goal_too_long",
         MemoryText => "memory_text",
         MemoryTooLong => "memory_too_long",
         MemoryTopic => "memory_topic",
@@ -104,10 +113,20 @@ impl WorkstreamLook {
     }
 }
 
+pub fn goal(text: &str) -> Result<Option<String>, WorkstreamRefusal> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() > GOAL_CHARS {
+        return Err(WorkstreamRefusal::GoalTooLong);
+    }
+    Ok((!text.is_empty()).then_some(text))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workstream {
     #[serde(flatten)]
     pub look: WorkstreamLook,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_model: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,6 +162,7 @@ impl WorkstreamChange {
         match self {
             Self::Look(look) => look.is_valid(),
             Self::ChildLimit(limit) => (1..=MAX_CHILD_LIMIT).contains(limit),
+            Self::Goal(text) => goal(text).is_ok(),
             Self::ChildModel(_)
             | Self::FallbackModel(_)
             | Self::WorkModel(_)
@@ -157,6 +177,7 @@ impl WorkstreamChange {
             Self::ChildModel(model) | Self::FallbackModel(model) => model.as_ref(),
             Self::WorkModel(change) => change.model.as_ref(),
             Self::Look(_)
+            | Self::Goal(_)
             | Self::ChildPermission(_)
             | Self::ChildLimit(_)
             | Self::Paused(_)
@@ -169,6 +190,7 @@ impl Workstream {
     pub fn new(look: WorkstreamLook, child_permission: PermissionMode) -> Self {
         Self {
             look,
+            goal: None,
             child_model: None,
             fallback_model: None,
             work_models: WorkModels::default(),
@@ -186,6 +208,11 @@ impl Workstream {
     pub fn apply(&mut self, change: &WorkstreamChange) {
         match change {
             WorkstreamChange::Look(look) => self.look = look.clone(),
+            WorkstreamChange::Goal(text) => {
+                if let Ok(goal) = goal(text) {
+                    self.goal = goal;
+                }
+            }
             WorkstreamChange::ChildModel(model) => self.child_model.clone_from(model),
             WorkstreamChange::FallbackModel(model) => self.fallback_model.clone_from(model),
             WorkstreamChange::WorkModel(change) => self.work_models.apply(change.clone()),
@@ -201,6 +228,7 @@ impl Workstream {
 #[serde(tag = "field", content = "value", rename_all = "snake_case")]
 pub enum WorkstreamChange {
     Look(WorkstreamLook),
+    Goal(String),
     ChildModel(Option<ModelSelection>),
     FallbackModel(Option<ModelSelection>),
     WorkModel(WorkModelChange),
@@ -220,6 +248,8 @@ pub struct WorkstreamCreateParams {
     pub fallback_model: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<InterfaceLanguage>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,6 +287,13 @@ mod tests {
             (
                 WorkstreamChange::Look(look.clone()),
                 Workstream { look, ..stream() },
+            ),
+            (
+                WorkstreamChange::Goal(" Start in\none second ".into()),
+                Workstream {
+                    goal: Some("Start in one second".into()),
+                    ..stream()
+                },
             ),
             (
                 WorkstreamChange::ChildModel(Some(model.clone())),
@@ -329,6 +366,29 @@ mod tests {
             serde_json::from_value(serde_json::json!({"field":"child_model","value":null}))
                 .unwrap();
         assert_eq!(clear, WorkstreamChange::ChildModel(None));
+    }
+
+    #[test]
+    fn a_goal_is_one_line_of_limited_length_and_can_be_cleared() {
+        let most = "快".repeat(GOAL_CHARS);
+        assert_eq!(goal(&format!(" {most}\n")), Ok(Some(most.clone())));
+        assert_eq!(
+            goal(&format!("{most}快")),
+            Err(WorkstreamRefusal::GoalTooLong)
+        );
+        let mut changed = stream();
+        changed.apply(&WorkstreamChange::Goal("Fast".into()));
+        changed.apply(&WorkstreamChange::Goal(format!("{most}快")));
+        assert_eq!(changed.goal.as_deref(), Some("Fast"));
+        changed.apply(&WorkstreamChange::Goal(" \n ".into()));
+        assert_eq!(changed.goal, None);
+        let older = serde_json::json!({
+            "child_permission": "auto", "child_limit": 3, "auto_memory": true
+        });
+        assert_eq!(
+            serde_json::from_value::<Workstream>(older).unwrap(),
+            stream()
+        );
     }
 
     #[test]

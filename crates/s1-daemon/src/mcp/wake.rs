@@ -14,9 +14,10 @@ use crate::engine::Engine;
 use crate::store::{DelegatedTask, QueuedMessage, RunRow, Store, StoreResult, TaskUpdate};
 
 pub use s1_protocol::ids::WAKE_CLIENT_PREFIX;
+const CUT_CHARS: usize = 40;
 const INLINE_RESULT_BYTES: usize = 16_000;
-const LEAD_RESULT_CHARS: usize = 3_000;
-const LEAD_RESULTS_CHARS: usize = 12_000;
+pub(crate) const LEAD_RESULT_CHARS: usize = 3_000;
+pub(crate) const LEAD_RESULTS_CHARS: usize = 12_000;
 pub(crate) const GATHER_MS: u64 = 8_000;
 
 pub fn spawn(engine: Arc<Engine>) {
@@ -358,11 +359,12 @@ pub fn wake_text(tasks: &[DelegatedTask]) -> String {
     parts.join("\n\n")
 }
 
-fn clipped(text: &str, chars: usize) -> String {
+pub(crate) fn clipped(text: &str, chars: usize, how: &str) -> String {
     let length = text.chars().count();
     if length <= chars {
         return text.to_owned();
     }
+    let chars = chars.saturating_sub(how.len() + CUT_CHARS);
     let at = |count: usize| {
         text.char_indices()
             .nth(count)
@@ -370,7 +372,7 @@ fn clipped(text: &str, chars: usize) -> String {
     };
     let head = chars / 3;
     format!(
-        "{}\n[… {} characters left out, s1_thread_read shows them …]\n{}",
+        "{}\n[… {} characters left out, {how} …]\n{}",
         &text[..at(head)],
         length - chars,
         &text[at(length - (chars - head))..]
@@ -382,7 +384,10 @@ pub(crate) fn lead_text(tasks: &[DelegatedTask]) -> String {
     let parts: Vec<_> = tasks
         .iter()
         .map(|task| {
-            let result = task.summary.as_deref().map(|text| clipped(text, each));
+            let result = task
+                .summary
+                .as_deref()
+                .map(|text| clipped(text, each, "s1_thread_read shows them"));
             labelled(task, result.as_deref())
         })
         .collect();
@@ -395,7 +400,7 @@ enum Pace {
     Hold,
 }
 
-fn more_to_come(engine: &Engine, tasks: &[DelegatedTask]) -> StoreResult<bool> {
+pub(crate) fn more_to_come(engine: &Engine, tasks: &[DelegatedTask]) -> StoreResult<bool> {
     for task in tasks {
         if task.status.is_terminal() || task.is_queued() {
             continue;
@@ -443,7 +448,7 @@ fn pace(
     }
 }
 
-fn deliver_later(engine: &Engine, parent: &ThreadId, wait: Duration) {
+pub(crate) fn deliver_later(engine: &Engine, parent: &ThreadId, wait: Duration) {
     let mcp = engine.mcp().clone();
     let parent = parent.clone();
     tokio::spawn(async move {

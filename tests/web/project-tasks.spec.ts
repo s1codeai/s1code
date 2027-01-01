@@ -52,6 +52,15 @@ test("an order runs by itself, is checked and waits for the user, and only then 
   await expect(rows(page, "done").first()).toBeInViewport();
 });
 
+test("a task that only read says that nobody else checked it", async ({ page, baseURL }) => {
+  await listed(page, baseURL!);
+  await rows(page, "idea").filter({ hasText: "A new app icon" }).click();
+  await sheet(page).getByTestId("task-start").click();
+  await expect(sheet(page).getByTestId("task-summary")).toBeVisible({ timeout: 40000 });
+  await expect(sheet(page).getByTestId("task-check").first().getByTestId("task-check-alone")).toHaveText("Done, not checked by anyone else");
+  await expect(sheet(page).getByTestId("task-check").nth(1)).toContainText("For you to judge");
+});
+
 test("a question is answered on the page of its task, by a press or in words", async ({ page, baseURL }) => {
   await listed(page, baseURL!);
   const save = list(page).getByTestId(/^project-task-ptk_/).filter({ hasText: "Save a chat to a file" });

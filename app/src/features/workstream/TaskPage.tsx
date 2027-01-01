@@ -49,6 +49,11 @@ const checkLooks: Record<CheckState, { icon: IconName; tone: Tone; label: () => 
 
 function Check(props: { check: TaskCheckView; ready: boolean }) {
   const mine = () => props.check.yours && props.check.state !== "met";
+  const alone = () => props.ready && !props.check.yours && props.check.state === "claimed";
+  const label = () => {
+    if (mine()) return t("task.check.yours");
+    return alone() ? t("task.check.alone") : look().label();
+  };
   const look = () => checkLooks[props.check.state];
   const note = () => {
     const { proof } = props.check;
@@ -60,13 +65,14 @@ function Check(props: { check: TaskCheckView; ready: boolean }) {
     return props.ready ? "warning" : "4";
   };
   return (
-    <View class="w-full flex-row items-start gap-2.5" testID="task-check" accessibilityLabel={`${props.check.text}, ${mine() ? t("task.check.yours") : look().label()}`}>
+    <View class="w-full flex-row items-start gap-2.5" testID="task-check" accessibilityLabel={`${props.check.text}, ${label()}`}>
       <View class="h-5.5 w-4 shrink-0 items-center justify-center">
         <Icon name={mine() ? "person" : look().icon} size={16} tone={tone()} />
       </View>
       <View class="min-w-0 flex-1 gap-0.5">
         <Txt size="step">{props.check.text}</Txt>
         <If when={note()}>{(text) => <Txt size="small" tone={mine() && props.ready ? "warning" : "3"}>{text()}</Txt>}</If>
+        <If when={alone()}><Txt size="small" tone="4" testID="task-check-alone">{t("task.check.alone")}</Txt></If>
       </View>
     </View>
   );

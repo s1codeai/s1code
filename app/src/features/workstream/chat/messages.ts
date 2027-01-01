@@ -1,5 +1,5 @@
 import type { ItemKind, ItemLayout, TurnView } from "../../../store/types";
-import { compaction } from "../../thread/rows";
+import { compaction, goalSaved } from "../../thread/rows";
 
 const isWork: Record<ItemKind, boolean> = {
   userMsg: false,
@@ -28,7 +28,7 @@ export type Place = "message" | "process" | "undecided";
 
 export const asks = (item: ItemLayout) => item.kind === "userMsg" && !item.wake && !item.movedFrom;
 
-export const works = (item: ItemLayout) => isWork[item.kind] && !compaction(item);
+export const works = (item: ItemLayout) => isWork[item.kind] && !compaction(item) && !goalSaved(item);
 
 const requests = (item: ItemLayout) => item.kind === "question" || item.kind === "secretRequest" || (item.kind === "ask" && !item.childThreadId);
 

@@ -87,11 +87,16 @@ impl ProjectTaskId {
 }
 
 pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
+const OPENING_CLIENT_ID: &str = "s1-wake:opening";
 const ANSWER_CLIENT_PREFIX: &str = "s1-answer:";
 
 impl ClientMsgId {
     pub fn is_wake(&self) -> bool {
         self.as_str().starts_with(WAKE_CLIENT_PREFIX)
+    }
+
+    pub fn opening() -> Self {
+        Self::from_raw(OPENING_CLIENT_ID)
     }
 
     pub fn answer_to(post: &PostId) -> Self {

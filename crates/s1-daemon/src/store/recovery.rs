@@ -9,6 +9,7 @@ pub(crate) struct OpenTurn {
 
 impl Store {
     pub fn reconcile(&self, at: Timestamp) -> StoreResult<RecoveryReport> {
+        self.withdraw_turns_without_their_message()?;
         self.release_background_on_restart(at)?;
         let mut report = RecoveryReport::default();
         let threads: Vec<ThreadId> = {
@@ -85,6 +86,15 @@ impl Store {
             self.refresh_asks(&project, &chats, at)?;
         }
         Ok(report)
+    }
+
+    fn withdraw_turns_without_their_message(&self) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "DELETE FROM turns WHERE turn_id IN (
+                SELECT COALESCE(json_extract(payload_json, '$.turn_id'), queue_id) FROM thread_queue)",
+            [],
+        )?;
+        Ok(())
     }
 
     fn fail_turn(&self, thread: &ThreadId, turn_id: TurnId, at: Timestamp) -> StoreResult<()> {
