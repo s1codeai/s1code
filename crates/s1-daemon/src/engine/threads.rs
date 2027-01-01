@@ -526,16 +526,16 @@ impl Engine {
     ) -> Result<ThreadSummary, RpcError> {
         let command = &params.command_id;
         let _guard = self.reserve_request(&format!("launch/{command}")).await;
-        let (digest, session) = self.command_digest(
-            command,
-            &(
-                &params.create,
-                &params.look,
-                &params.fallback_model,
-                &params.goal,
-                &params.opening,
-            ),
-        )?;
+        let asked = (
+            &params.create,
+            &params.look,
+            &params.fallback_model,
+            &params.goal,
+        );
+        let (digest, session) = match &params.opening {
+            None => self.command_digest(command, &asked)?,
+            Some(language) => self.command_digest(command, &(asked, language))?,
+        };
         let receipt = crate::store::Launch {
             command,
             digest,
@@ -673,5 +673,72 @@ impl Engine {
         let seed = thread.title.clone();
         self.settle_thread_in(&project, thread, Some(prepared), &seed)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_provider::{AgentRegistry, Env};
+
+    use super::*;
+    use crate::agent::launcher::Launcher;
+    use crate::store::{BranchName, Launch, Store, ThreadInitialization, fixtures};
+
+    #[tokio::test]
+    async fn a_project_asked_for_before_openings_existed_is_found_again() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let launcher = Launcher::new(AgentRegistry::empty(), Env::new());
+        let engine = Engine::new(store.clone(), Arc::new(launcher), "test");
+        let place = store.create_project("/tmp/repo", "repo", None, 1).unwrap();
+        let params = WorkstreamCreateParams {
+            command_id: ClientMsgId::from_raw("one"),
+            create: ThreadCreateParams {
+                workspace_strategy: None,
+                project_id: place.project_id.clone(),
+                agent_id: "fake".into(),
+                title: Some("Speed up launch".into()),
+                permission_mode: None,
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                interaction_mode: None,
+            },
+            look: Default::default(),
+            fallback_model: None,
+            goal: Some("Start in one second".into()),
+            opening: None,
+        };
+        let older = (
+            &params.create,
+            &params.look,
+            &params.fallback_model,
+            &params.goal,
+        );
+        let (digest, session) = engine.command_digest(&params.command_id, &older).unwrap();
+        let made = store
+            .create_thread_at(
+                fixtures::new_thread(place.project_id),
+                1,
+                None,
+                None,
+                BranchName::Final,
+                ThreadInitialization {
+                    launch: Some(Launch {
+                        command: &params.command_id,
+                        session: session.as_deref(),
+                        digest,
+                        initial: None,
+                    }),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let again = engine.create_workstream(params.clone()).await.unwrap();
+        assert_eq!(again.thread_id, made.thread_id);
+        let opens = WorkstreamCreateParams {
+            opening: Some(s1_protocol::workstream::InterfaceLanguage::English),
+            ..params
+        };
+        assert!(engine.create_workstream(opens).await.is_err());
     }
 }

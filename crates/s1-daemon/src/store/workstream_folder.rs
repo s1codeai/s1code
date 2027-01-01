@@ -125,8 +125,10 @@ pub(super) fn record(
     tx.execute(
         "DELETE FROM workstream_changes WHERE workstream_id = ?1 AND revision <= (
             SELECT revision FROM workstream_changes WHERE workstream_id = ?1
-            ORDER BY revision DESC LIMIT 1 OFFSET ?2)",
-        params![id.as_str(), CHANGES_KEPT],
+            ORDER BY revision DESC LIMIT 1 OFFSET ?2)
+         AND revision IS NOT (
+            SELECT MAX(revision) FROM workstream_changes WHERE workstream_id = ?1 AND kind = ?3)",
+        params![id.as_str(), CHANGES_KEPT, ChangeKind::Goal.as_str()],
     )?;
     Ok(revision)
 }

@@ -7,7 +7,7 @@ use s1_provider::Instruction;
 
 use super::folder::Folder;
 use crate::mcp::Role;
-use crate::store::{ChangeKind, ChangeRow, Store, StoreResult};
+use crate::store::{ChangeKind, ChangeRow, Store, StoreError, StoreResult};
 
 const SECTION_BYTES: usize = 3_900;
 const NOTE_BYTES: usize = 2_000;
@@ -301,6 +301,7 @@ pub(crate) fn context(
     let Some(root) = store.workstream_root(&thread.thread_id)? else {
         return Ok(None);
     };
+    let (revision, goal) = goal_of(store, &root)?;
     let folder = Folder::of(home, &root);
     let read = |text: std::io::Result<String>| {
         text.unwrap_or_else(|error| {
@@ -326,7 +327,7 @@ pub(crate) fn context(
             text,
         })
         .collect();
-    if let Some(goal) = lead_goal(store, &root, &thread.thread_id)? {
+    if let Some(goal) = goal.filter(|_| root == thread.thread_id) {
         instructions.extend(sections("s1code_project_goal", GOAL, &goal));
     }
     let brief = read(folder.brief());
@@ -349,7 +350,7 @@ pub(crate) fn context(
     ));
     Ok(Some(Context {
         instructions,
-        revision: store.workstream_revision(&root)?,
+        revision,
     }))
 }
 
@@ -360,14 +361,10 @@ pub(crate) fn revision(store: &Store, thread: &ThreadId) -> StoreResult<Option<u
         .transpose()
 }
 
-fn lead_goal(store: &Store, root: &ThreadId, reader: &ThreadId) -> StoreResult<Option<String>> {
-    if root != reader {
-        return Ok(None);
-    }
-    Ok(store
-        .thread(root)?
-        .workstream
-        .and_then(|stream| stream.goal))
+fn goal_of(store: &Store, root: &ThreadId) -> StoreResult<(u64, Option<String>)> {
+    let stream = store.thread(root)?.workstream;
+    let stream = stream.ok_or(StoreError::NotFound("workstream"))?;
+    Ok((stream.revision, stream.goal))
 }
 
 fn change_line(change: &ChangeRow) -> Option<String> {
@@ -401,7 +398,7 @@ pub(crate) fn changes(
     let mut room = NOTE_BYTES;
     let mut left_out = 0;
     let goal = if root == *thread && changes.iter().any(|change| change.kind == ChangeKind::Goal) {
-        Some(match lead_goal(store, &root, thread)? {
+        Some(match goal_of(store, &root)?.1 {
             Some(goal) => format!("- The user's goal for this Project is now: {goal}"),
             None => "- The Project has no goal any more.".into(),
         })
@@ -443,6 +440,7 @@ mod tests {
     use s1_protocol::workstream::folder::BRIEF_CHARS;
 
     use super::*;
+    use crate::store::Writer;
 
     #[test]
     fn every_section_fits_a_codex_additional_context_entry() {
@@ -477,5 +475,91 @@ mod tests {
         assert_eq!(chunks("aa\nbb\ncc", 6), ["aa\nbb", "cc"]);
         assert_eq!(chunks("aaaaaaaa", 5), ["aaaa", "aaaa"]);
         assert!(chunks("", 5).is_empty());
+    }
+
+    struct Led {
+        store: Store,
+        home: tempfile::TempDir,
+        lead: ThreadSummary,
+    }
+
+    fn led() -> Led {
+        let store = Store::open_in_memory().unwrap();
+        let place = store.create_project("/tmp/repo", "repo", None, 1).unwrap();
+        let lead = store
+            .create_thread(crate::store::fixtures::new_thread(place.project_id), 1)
+            .unwrap();
+        crate::store::fixtures::make_project(&store, &lead.thread_id);
+        Led {
+            store,
+            home: tempfile::tempdir().unwrap(),
+            lead,
+        }
+    }
+
+    impl Led {
+        fn aims_for(&self, goal: &str) {
+            let change = s1_protocol::workstream::WorkstreamChange::Goal(goal.into());
+            self.store
+                .change_workstream(&self.lead.thread_id, &change, Writer::USER)
+                .unwrap();
+        }
+
+        fn news(&self, since: u64) -> String {
+            changes(&self.store, self.home.path(), &self.lead.thread_id, since)
+                .unwrap()
+                .unwrap()
+                .1
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_goal_saved_while_a_session_is_prepared_is_told_in_its_first_turn() {
+        let led = led();
+        led.aims_for("Start in one second");
+        let folder = Folder::of(led.home.path(), &led.lead.thread_id);
+        folder.prepare().unwrap();
+        let brief = folder.root().join("AGENTS.md");
+        let _ = std::fs::remove_file(&brief);
+        let made = std::process::Command::new("mkfifo").arg(&brief).status();
+        assert!(made.unwrap().success());
+        let given = std::thread::scope(|scope| {
+            let reads = scope.spawn(|| {
+                let read = context(&led.store, led.home.path(), &led.lead);
+                read.unwrap().unwrap()
+            });
+            let brief = std::fs::File::options().write(true).open(&brief).unwrap();
+            led.aims_for("Start at once");
+            drop(brief);
+            reads.join().unwrap()
+        });
+        let goal = given
+            .instructions
+            .iter()
+            .find(|part| part.key == "s1code_project_goal")
+            .unwrap();
+        assert!(goal.text.contains("Start in one second"), "{}", goal.text);
+        assert!(led.news(given.revision).contains("is now: Start at once"));
+    }
+
+    #[test]
+    fn a_goal_is_told_after_any_number_of_other_changes() {
+        let led = led();
+        led.aims_for("Start in one second");
+        for at in 0..250 {
+            let change = crate::store::NewChange {
+                kind: ChangeKind::File,
+                path: &format!("{at}.md"),
+                text: "",
+                before: None,
+                after: None,
+            };
+            led.store
+                .record_change(&led.lead.thread_id, &change, Writer::USER, at)
+                .unwrap();
+        }
+        let told = led.news(0);
+        assert!(told.contains("is now: Start in one second"), "{told}");
     }
 }

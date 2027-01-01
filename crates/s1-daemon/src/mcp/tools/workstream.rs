@@ -538,9 +538,9 @@ pub async fn ask(cx: &Context<'_>, args: AskArgs) -> ToolResult<PostView> {
             "Offer at least two `options`, or none for a free answer.",
         ));
     }
-    if project == cx.scope.thread_id && opening::has_waiting_words(cx.store(), &project)? {
+    if project == cx.scope.thread_id && opening::user_came_first(cx.store(), &project)? {
         return Err(ToolError::refused(
-            "The user has written to you and is next. Ask nothing and end your turn.",
+            "The user has written to you and comes first. Ask nothing. Follow their words if you have them, otherwise end your turn.",
         ));
     }
     let draft = Draft {

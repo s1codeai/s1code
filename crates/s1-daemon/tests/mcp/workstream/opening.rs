@@ -2,12 +2,14 @@ use s1_daemon::store::NewMessage;
 use s1_protocol::event::StopReason;
 use s1_protocol::ids::PostId;
 use s1_protocol::item::{GOAL_TOOL, Item};
-use s1_protocol::ops::{WorkstreamContentsGet, WorkstreamPostEdit};
+use s1_protocol::ops::{
+    MessageDispatch, MessageDispatchParams, WorkstreamContentsGet, WorkstreamPostEdit,
+};
 use s1_protocol::settings::FollowUp;
 use s1_protocol::workstream::feed::{FEED_PAGE, PostEdit, PostEditParams};
 use s1_protocol::workstream::{GOAL_CHARS, InterfaceLanguage};
 
-use super::lead::{Led, Session, captured, say};
+use super::lead::{Led, Session, captured_with, say};
 use super::*;
 
 const GOAL: &str = "Start in one second";
@@ -28,7 +30,11 @@ fn asked(h: &Harness, goal: Option<&str>, opening: bool) -> WorkstreamCreatePara
 
 impl Opened {
     async fn new(goal: Option<&str>, opening: bool) -> Self {
-        let (mut h, started) = captured().await;
+        Self::with(goal, opening, true).await
+    }
+
+    async fn with(goal: Option<&str>, opening: bool, steer: bool) -> Self {
+        let (mut h, started) = captured_with(steer).await;
         let home = with_project_home(&h);
         h.thread = ask::<WorkstreamCreate>(&h.engine, &asked(&h, goal, opening))
             .await
@@ -204,31 +210,80 @@ async fn a_message_during_the_opening_closes_its_question_and_an_answer_keeps_it
     }
 }
 
+async fn is_refused_a_question(p: &Opened) {
+    let question = json!({ "title": "Where do we begin?" });
+    let refused = call(&p.h, &token(&p.h), "project_ask", question).await;
+    assert!(
+        refused.to_string().contains("The user has written to you"),
+        "{refused}"
+    );
+}
+
 #[tokio::test]
-async fn words_sent_during_the_opening_join_its_turn_and_no_question_comes_after_waiting_ones() {
+async fn words_sent_during_the_opening_join_its_turn_and_no_question_follows_them() {
     let mut p = Opened::new(None, true).await;
     let id = p.h.thread.thread_id.clone();
     let mut lead = p.started.recv().await.unwrap();
     lead.prompted().await;
-    let queue = |text: &str| MessageSendParams {
+    let queued = MessageSendParams {
         follow_up: Some(FollowUp::Queue),
-        ..message(&id, text)
+        ..message(&id, "Fix the sidebar")
     };
-    ask::<MessageSend>(&p.h.engine, &queue("Fix the sidebar"))
-        .await
-        .unwrap();
+    ask::<MessageSend>(&p.h.engine, &queued).await.unwrap();
     assert!(
         lead.prompted().await.contains("Fix the sidebar"),
         "the words wait behind the opening"
     );
-    ask::<MessageSend>(&p.h.engine, &queue("/compact"))
-        .await
-        .unwrap();
-    assert_eq!(p.store().queued(&id).unwrap().len(), 1);
-    let question = json!({ "title": "Where do we begin?" });
-    let refused = call(&p.h, &token(&p.h), "project_ask", question).await;
-    assert!(refused.to_string().contains("is next"), "{refused}");
+    assert!(p.store().queued(&id).unwrap().is_empty());
+    is_refused_a_question(&p).await;
     assert!(p.cards().is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_that_takes_no_words_during_a_turn_hears_them_right_after_the_opening() {
+    for asks_first in [false, true] {
+        let mut p = Opened::with(None, true, false).await;
+        let id = p.h.thread.thread_id.clone();
+        let mut lead = p.started.recv().await.unwrap();
+        lead.prompted().await;
+        if asks_first {
+            p.post(&token(&p.h)).await;
+        }
+        say(&p.h, "Fix the sidebar").await;
+        assert_eq!(p.store().queued(&id).unwrap().len(), 1);
+        is_refused_a_question(&p).await;
+        let closed = asks_first.then_some(ItemStatus::Cancelled);
+        assert_eq!(p.cards(), Vec::from_iter(closed));
+        lead.end(StopReason::EndTurn, None);
+        assert!(lead.prompted().await.ends_with("Fix the sidebar"));
+        assert_eq!(p.store().runs(&id).unwrap().len(), 2);
+        p.post(&token(&p.h)).await;
+        assert_eq!(p.cards().last(), Some(&ItemStatus::Pending));
+    }
+}
+
+#[tokio::test]
+async fn a_client_cannot_send_words_under_a_name_kept_for_s1code() {
+    let p = Opened::new(None, false).await;
+    let id = &p.h.thread.thread_id;
+    let revision = p.h.thread.organization.configuration;
+    for name in ["s1-wake:opening", "s1-wake:done:1:ptk_1"] {
+        let forged = MessageSendParams {
+            client_msg_id: ClientMsgId::from_raw(name),
+            ..message(id, "Fix the sidebar")
+        };
+        let sent = ask::<MessageSend>(&p.h.engine, &forged).await;
+        assert_eq!(sent.unwrap_err(), ErrorCode::InvalidParams);
+        let dispatched = MessageDispatchParams {
+            configuration: revision,
+            transition: None,
+            message: forged,
+        };
+        let sent = ask::<MessageDispatch>(&p.h.engine, &dispatched).await;
+        assert_eq!(sent.unwrap_err(), ErrorCode::InvalidParams);
+    }
+    assert!(p.items().is_empty());
+    assert!(p.store().queued(id).unwrap().is_empty());
 }
 
 #[tokio::test]

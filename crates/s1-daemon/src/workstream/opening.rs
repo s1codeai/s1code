@@ -38,19 +38,31 @@ pub(crate) fn text(
     )
 }
 
-pub(crate) fn runs(store: &Store, thread: &ThreadId) -> StoreResult<bool> {
+fn heard(store: &Store, thread: &ThreadId) -> StoreResult<Option<Vec<ItemBody>>> {
     let Some(turn) = store.open_turn(thread)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let heard = store.messages_of_turn(thread, &turn.id)?;
-    Ok(heard.first().is_some_and(|body| {
+    let opens = heard.first().is_some_and(|body| {
         matches!(body, ItemBody::UserMsg { client_msg_id: Some(id), .. } if *id == ClientMsgId::opening())
-    }))
+    });
+    Ok(opens.then_some(heard))
 }
 
-pub(crate) fn has_waiting_words(store: &Store, project: &ThreadId) -> StoreResult<bool> {
-    Ok(runs(store, project)?
-        && store
+pub(crate) fn runs(store: &Store, thread: &ThreadId) -> StoreResult<bool> {
+    Ok(heard(store, thread)?.is_some())
+}
+
+pub(crate) fn user_came_first(store: &Store, project: &ThreadId) -> StoreResult<bool> {
+    let Some(heard) = heard(store, project)? else {
+        return Ok(false);
+    };
+    let own_words = |body: &ItemBody| {
+        body.is_user_authored()
+            && !matches!(body, ItemBody::UserMsg { client_msg_id: Some(id), .. } if id.answers().is_some())
+    };
+    Ok(heard.iter().any(own_words)
+        || store
             .queued(project)?
             .iter()
             .any(QueuedMessage::is_user_authored))
