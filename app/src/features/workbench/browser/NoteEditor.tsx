@@ -13,7 +13,8 @@ import {
 } from "../../../ui/RichEditor";
 import { Switch } from "../../../ui/Switch";
 import { Txt } from "../../../ui/Txt";
-import { attachmentExtension, removeInline, selectionRange } from "../../composer/editor";
+import { attachmentExtension, removeInline } from "../../composer/editor";
+import { selectionRange } from "../../composer/markdownEditing";
 import { attachmentNode, editorDraft, inlineDocument } from "../../composer/richDraft";
 import { markName, nextTint, tagName, type Notes } from "./picking";
 import { changeDraft, type BrowserMark, type BrowserNote } from "./state";

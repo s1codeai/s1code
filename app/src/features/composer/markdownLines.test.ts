@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { breakLine, continues, nest, type LineChange } from "./markdownLines";
+import { breakLine, continues, nest, styleLines, type LineChange } from "./markdownLines";
 
 function applied(lines: string[], change: LineChange | null, line = 0, column = 0): string[] {
   if (!change) return lines;
@@ -60,4 +60,17 @@ test("Tab nests items under the one above and Shift+Tab brings them back", () =>
   expect(nested(["- a", "  1. b"], 1, 1, true)).toEqual(["- a", "- b"]);
   expect(nested(["1. a", "2. b"], 0, 0, false)).toEqual(["1. a", "2. b"]);
   expect(nested(["1. a", "2. b"], 0, 1, true)).toEqual(["1. a", "2. b"]);
+});
+
+test("lines take a format, swap it for another and give it back", () => {
+  const styled = (lines: string[], style: Parameters<typeof styleLines>[3]) => {
+    const next = [...lines];
+    for (const { line, from, to, text } of styleLines(lines, 0, lines.length - 1, style).edits) next[line] = (next[line] ?? "").slice(0, from) + text + (next[line] ?? "").slice(to);
+    return next;
+  };
+  expect(styled(["one", "- two"], "check")).toEqual(["- [ ] one", "- [ ] two"]);
+  expect(styled(["- [ ] one"], "heading")).toEqual(["## one"]);
+  expect(styled(["## one", "## two"], "heading")).toEqual(["one", "two"]);
+  expect(styled(["> one"], "text")).toEqual(["one"]);
+  expect(styled(["```", "a", "```"], "bullet")[1]).toBe("a");
 });

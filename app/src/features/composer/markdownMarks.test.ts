@@ -82,3 +82,9 @@ test("the caret reveals the Markdown unit it edits without exposing nearby delim
   expect(styles(18)).toEqual(["syntax", "link", "syntax", "concealed", "strong", "concealed"]);
   expect(styles(line.length + 1)).toEqual(["concealed", "link", "concealed", "concealed", "strong", "concealed"]);
 });
+
+test("a page draws the box of a condition until the caret is at it", () => {
+  const styles = (from: number) => markdownSpans(["- [ ] opens fast"], [1], { from, to: from }, true).map((span) => span.widget ?? span.style);
+  expect(styles(12)).toEqual(["box"]);
+  expect(styles(3)).not.toContain("box");
+});

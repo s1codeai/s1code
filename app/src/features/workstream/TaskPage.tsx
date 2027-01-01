@@ -24,13 +24,13 @@ import { Pressable } from "../../ui/Pressable";
 import { ResultContext, type ResultHost } from "../../ui/Result";
 import { SkeletonRows } from "../../ui/Skeleton";
 import { floating, type Tone } from "../../ui/styles";
-import { TextField } from "../../ui/TextField";
 import { pillBarHeight } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
 import { openLink } from "../thread/open";
 import { QuotableText } from "../thread/QuotableText";
 import { PlanList } from "../thread/Steps";
+import { createPageEditor, PageEditor, StyleMenu } from "./PageEditor";
 import { PaneInset, PaneScroll } from "./parts";
 import { PostPull } from "./PostParts";
 import { eventText, mayStart, partsOf, taskWhy, troubleText } from "./tasks";
@@ -258,24 +258,24 @@ function Reading(props: { project: ThreadView; task: TaskRowView; page: TaskPage
 
 function Writing(props: { project: ThreadView; task: TaskRowView; page: TaskPageView; onDone: () => void }) {
   const before = untracked(() => props.page.body);
-  const text = signal(before);
   const save = () => {
-    const next = text();
+    const next = editor.text();
     if (next.trim() === before.trim()) return props.onDone();
+    if (!isOnline(props.project.envId)) return;
     void reportAsync(writeTask(props.project, props.task.taskId, before, next).then((result) => {
       if (result.ok) props.onDone();
       return result;
     }));
   };
+  const editor = createPageEditor(before, save);
   return (
-    <View class="w-full gap-3">
-      <View class="h-80 w-full flex-row">
-        <TextField multiline tall width="full" value={text()} label={t("task.edit")} placeholder={t("task.editPlaceholder")} autoFocus testID="task-text" onEdit={(value) => text.set(value)} />
-      </View>
-      <Txt size="small" tone="3">{t("task.editHint")}</Txt>
+    <View class="w-full gap-4" testID="task-writing">
+      <PageEditor editor={editor} placeholder={t("task.editPlaceholder")} />
       <ControlRow height={28} spacing="buttons">
         <Button variant="solid" label={t("task.saveText")} disabled={!isOnline(props.project.envId)} testID="task-save" onPress={save} />
         <Button label={t("common.cancel")} testID="task-cancel" onPress={props.onDone} />
+        <View class="flex-1" />
+        <StyleMenu editor={editor} />
       </ControlRow>
     </View>
   );

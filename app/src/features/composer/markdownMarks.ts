@@ -1,6 +1,6 @@
 import { markdownBlocks, markdownClasses, markdownWidgets, type MarkdownBlock, type MarkdownStyle, type RichDecoration, type RichNodeJSON, type RichRange } from "../../ui/RichEditor";
 
-export type MarkdownSpan = { from: number; to: number; style: MarkdownStyle; widget?: "bullet"; block?: MarkdownBlock };
+export type MarkdownSpan = { from: number; to: number; style: MarkdownStyle; widget?: keyof typeof markdownWidgets; block?: MarkdownBlock };
 
 export const OBJECT = String.fromCodePoint(0xfffc);
 
@@ -74,7 +74,7 @@ const headings = ["heading1", "heading2", "heading3"] as const;
 const LIST = /^(\s*)([-*+]|\d{1,9}[.)]|(?<=\s)(?:[a-z]|[ivx]{2,5})\.)(\s+)(\[[ xX]\]\s+)?/;
 const CJK_LIST = /^(\s*)(\d{1,9}、)(\s*)/;
 
-export function markdownSpans(lines: string[], offsets: number[], selection?: RichRange): MarkdownSpan[] {
+export function markdownSpans(lines: string[], offsets: number[], selection?: RichRange, boxes = false): MarkdownSpan[] {
   const out: MarkdownSpan[] = [];
   let fence: string | null = null;
   lines.forEach((line, index) => {
@@ -122,6 +122,12 @@ export function markdownSpans(lines: string[], offsets: number[], selection?: Ri
       const from = base + indent;
       const to = from + marker;
       if (indent && !lead.includes("\t")) out.push({ from: base, to: from, style: "listIndent" });
+      const task = list[4]?.trimEnd().length ?? 0;
+      if (boxes && task && marker === 1 && syntax(selection, from, to + gap.length + task) === "concealed") {
+        out.push({ from, to: to + gap.length + task, style: "concealed", widget: list[4]?.startsWith("[ ]") ? "box" : "boxDone" });
+        inlineSpans(line.slice(list[0].length), base + list[0].length, out, selection);
+        return;
+      }
       if (marker === 1 && syntax(selection, from, to + gap.length) === "concealed") {
         out.push({ from, to, style: "concealed", widget: "bullet" });
       } else out.push({ from, to, style: "marker" });
@@ -191,7 +197,7 @@ function decorations(spans: MarkdownSpan[], blocks: ReadonlyMap<number, number>)
   return result;
 }
 
-export function createMarkdownDecorations() {
+export function createMarkdownDecorations(boxes = false) {
   let source: DocumentLines | undefined;
   let selection: RichRange | undefined;
   let previous: MarkdownSpan[] = [];
@@ -200,7 +206,7 @@ export function createMarkdownDecorations() {
     if (!source || (!changed && selection?.from === range.from && selection.to === range.to)) return;
     selection = range;
     const { lines, offsets, blocks } = source;
-    const next = markdownSpans(lines, offsets, range);
+    const next = markdownSpans(lines, offsets, range, boxes);
     if (!next.length) {
       source = undefined;
       if (!previous.length) return;

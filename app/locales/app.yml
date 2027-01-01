@@ -16381,9 +16381,29 @@ task.editPlaceholder:
   en: "What should be different afterwards"
   zh-CN: "做完以后哪里不一样"
 
-task.editHint:
-  en: "A line that starts with “- [ ]” is one condition for being done."
-  zh-CN: "「- [ ]」开头的一行就是一个完成条件。"
+task.style:
+  en: "Format"
+  zh-CN: "格式"
+
+task.style.check:
+  en: "Condition for done"
+  zh-CN: "完成条件"
+
+task.style.heading:
+  en: "Heading"
+  zh-CN: "标题"
+
+task.style.bullet:
+  en: "List"
+  zh-CN: "列表"
+
+task.style.quote:
+  en: "Quote"
+  zh-CN: "引用"
+
+task.style.text:
+  en: "Plain text"
+  zh-CN: "正文"
 
 task.rename:
   en: "Rename this task"

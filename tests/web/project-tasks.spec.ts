@@ -101,6 +101,26 @@ test("what is said on a task goes to the one chat and names the task", async ({ 
   await expect(sheet(page).getByTestId("task-words")).toContainText("You said later.");
 });
 
+test("a page is written with its format showing and saved as the same words", async ({ page, baseURL }) => {
+  await listed(page, baseURL!);
+  await rows(page, "idea").filter({ hasText: "A new app icon" }).click();
+  await sheet(page).getByTestId("task-edit").click();
+  const text = sheet(page).getByTestId("task-text");
+  await expect(text.locator("textarea")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("reads well at 16 px");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Where it shows");
+  await sheet(page).getByTestId("task-style").click();
+  await page.getByTestId("task-style-heading").click();
+  await expect(text.locator("textarea")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(sheet(page).getByTestId("task-writing")).toHaveCount(0);
+  await expect(sheet(page).getByTestId("task-check").filter({ hasText: "reads well at 16 px" })).toHaveCount(1);
+  await expect(sheet(page).getByTestId("task-words").getByText("Where it shows", { exact: true })).toBeVisible();
+});
+
 test("a message and the command menu start a task too", async ({ page, baseURL }) => {
   await listed(page, baseURL!);
   await page.getByTestId(/^bubble-itm_/).filter({ hasText: order }).first().click({ button: "right" });
