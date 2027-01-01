@@ -48,6 +48,8 @@ export async function createProject(page: Page, origin: string, name: string, go
   const threadId = await remember(page, origin);
   await tab(page, "feed");
   if (goal) {
+    const opened = async () => (await call<{ turns: { ended_at?: number | null }[] }>(origin, "thread.subscribe", { thread_id: threadId })).result?.turns.some((turn) => turn.ended_at);
+    await expect.poll(opened).toBe(true);
     await page.getByTestId("composer-input").locator("textarea").fill(goal);
     await page.getByTestId("send").click();
     await expect(page.getByTestId(/^bubble-text-/).filter({ hasText: goal, visible: true })).toBeVisible();

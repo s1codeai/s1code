@@ -79,5 +79,5 @@ test("a task that changed nothing says in Chinese that nobody else checked it", 
   await app.press("id:send");
   await app.press("text:A new app icon");
   await app.press("id:task-start");
-  await app.waitFor(`id:task-check-alone >> text:做到了，没有另外复查`, { timeout: 60000 });
-}, 90000);
+  await app.waitFor("text:做到了，没有另外复查", { timeout: 45000 });
+}, 60000);

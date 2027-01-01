@@ -1,10 +1,11 @@
-use s1_protocol::ids::ClientMsgId;
+use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::item::ItemBody;
 use s1_protocol::model::{Actor, ThreadSummary};
 use s1_protocol::workstream::InterfaceLanguage;
 
 use super::feed;
 use crate::engine::Engine;
-use crate::store::{QueuedMessage, StoreResult};
+use crate::store::{QueuedMessage, Store, StoreResult};
 
 const STEPS: &str = r#"Open the Project so the user knows where to begin.
 
@@ -35,6 +36,24 @@ pub(crate) fn text(
     format!(
         "[s1code: the user has just created this Project and has not written anything yet. This is your opening turn.]\n\nName: {name}\nGoal: {goal}\nWorkspace: {workspace}\nInterface language: {language}\n\n{STEPS}"
     )
+}
+
+pub(crate) fn runs(store: &Store, thread: &ThreadId) -> StoreResult<bool> {
+    let Some(turn) = store.open_turn(thread)? else {
+        return Ok(false);
+    };
+    let heard = store.messages_of_turn(thread, &turn.id)?;
+    Ok(heard.first().is_some_and(|body| {
+        matches!(body, ItemBody::UserMsg { client_msg_id: Some(id), .. } if *id == ClientMsgId::opening())
+    }))
+}
+
+pub(crate) fn has_waiting_words(store: &Store, project: &ThreadId) -> StoreResult<bool> {
+    Ok(runs(store, project)?
+        && store
+            .queued(project)?
+            .iter()
+            .any(QueuedMessage::is_user_authored))
 }
 
 pub(crate) fn user_wrote(engine: &Engine, thread: &ThreadSummary, message: &QueuedMessage) {

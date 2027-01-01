@@ -22,6 +22,7 @@ use crate::mcp::error::{FailureCode, ToolError, ToolResult};
 use crate::store::Writer;
 use crate::workstream::feed::{self, Draft, Revision};
 use crate::workstream::folder::{Book, Contents, Folder, LibraryFile};
+use crate::workstream::opening;
 use crate::workstream::page::standalone;
 use crate::workstream::routines;
 
@@ -535,6 +536,11 @@ pub async fn ask(cx: &Context<'_>, args: AskArgs) -> ToolResult<PostView> {
     if args.options.len() == 1 {
         return Err(ToolError::invalid(
             "Offer at least two `options`, or none for a free answer.",
+        ));
+    }
+    if project == cx.scope.thread_id && opening::has_waiting_words(cx.store(), &project)? {
+        return Err(ToolError::refused(
+            "The user has written to you and is next. Ask nothing and end your turn.",
         ));
     }
     let draft = Draft {

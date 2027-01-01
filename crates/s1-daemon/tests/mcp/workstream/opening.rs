@@ -3,6 +3,7 @@ use s1_protocol::event::StopReason;
 use s1_protocol::ids::PostId;
 use s1_protocol::item::{GOAL_TOOL, Item};
 use s1_protocol::ops::{WorkstreamContentsGet, WorkstreamPostEdit};
+use s1_protocol::settings::FollowUp;
 use s1_protocol::workstream::feed::{FEED_PAGE, PostEdit, PostEditParams};
 use s1_protocol::workstream::{GOAL_CHARS, InterfaceLanguage};
 
@@ -201,6 +202,33 @@ async fn a_message_during_the_opening_closes_its_question_and_an_answer_keeps_it
             assert_eq!(p.cards(), [ItemStatus::Cancelled]);
         }
     }
+}
+
+#[tokio::test]
+async fn words_sent_during_the_opening_join_its_turn_and_no_question_comes_after_waiting_ones() {
+    let mut p = Opened::new(None, true).await;
+    let id = p.h.thread.thread_id.clone();
+    let mut lead = p.started.recv().await.unwrap();
+    lead.prompted().await;
+    let queue = |text: &str| MessageSendParams {
+        follow_up: Some(FollowUp::Queue),
+        ..message(&id, text)
+    };
+    ask::<MessageSend>(&p.h.engine, &queue("Fix the sidebar"))
+        .await
+        .unwrap();
+    assert!(
+        lead.prompted().await.contains("Fix the sidebar"),
+        "the words wait behind the opening"
+    );
+    ask::<MessageSend>(&p.h.engine, &queue("/compact"))
+        .await
+        .unwrap();
+    assert_eq!(p.store().queued(&id).unwrap().len(), 1);
+    let question = json!({ "title": "Where do we begin?" });
+    let refused = call(&p.h, &token(&p.h), "project_ask", question).await;
+    assert!(refused.to_string().contains("is next"), "{refused}");
+    assert!(p.cards().is_empty());
 }
 
 #[tokio::test]
