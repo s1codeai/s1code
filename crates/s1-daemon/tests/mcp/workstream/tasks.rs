@@ -1,4 +1,4 @@
-use s1_protocol::event::StopReason;
+use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::ids::ProjectTaskId;
 use s1_protocol::ops::{WorkstreamTaskEdit, WorkstreamTasksGet};
 use s1_protocol::workstream::task::{
@@ -85,6 +85,21 @@ impl Led {
     async fn hand_in(&self, chat: &ThreadId, args: Value) -> Value {
         let chat = self.h.engine.store().thread(chat).unwrap();
         call(&self.h, &token_for(&self.h, &chat), "project_report", args).await
+    }
+
+    fn turns(&self) -> usize {
+        self.h.engine.store().runs(&self.project()).unwrap().len()
+    }
+
+    async fn two_chats(&mut self, first: &str) -> [Session; 2] {
+        let mut one = self.started().await;
+        let text = one.prompted().await;
+        let two = self.next_chat().await;
+        if text.contains(&format!("# {first}\n")) {
+            [one, two]
+        } else {
+            [two, one]
+        }
     }
 
     async fn settles(&self) {
@@ -199,15 +214,17 @@ async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
             Said, Working, Reviewing, SentBack, Working, Reviewing, Passed
         ]
     );
-    let store = p.h.engine.store();
-    assert_eq!(store.queue_len(&p.project()).unwrap(), 0);
+    let told = p.lead.prompted().await;
     assert!(
-        store
-            .runs(&p.project())
-            .unwrap()
-            .iter()
-            .all(|run| !run.is_active())
+        told.contains("“Search drops a letter” is done. Another model checked it. Its change waits for the user to merge it.]"),
+        "{told}"
     );
+    assert!(
+        told.contains("No letter is lost.\n- [x] `npm test` passes\n  ran it"),
+        "{told}"
+    );
+    p.settles().await;
+    assert_eq!(p.turns(), 2);
 
     let accepted = TaskEdit::Accept {
         task_id: passed.task_id.clone(),
@@ -217,6 +234,9 @@ async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
         (list.done, list.tasks.last().unwrap().stage),
         (1, TaskStage::Done)
     );
+    say(&p.h, "Thanks").await;
+    assert!(p.lead.prompted().await.ends_with("Thanks"));
+    assert_eq!(p.turns(), 3);
 }
 
 #[tokio::test]
@@ -270,14 +290,18 @@ async fn an_order_starts_an_idea_waits_and_tasks_in_one_place_take_turns() {
     let handed = json!({ "outcome": "done", "summary": "Three icons are drawn." });
     finish(&p, &icon, &started.chat.unwrap(), handed).await;
     let _ = &mut icon;
-
-    say(&p.h, "How does it stand?").await;
     let told = p.lead.prompted().await;
+    assert!(told.contains("“New icon” is done"), "{told}");
     assert!(told.contains("The list:\n- ptk_"), "{told}");
     assert!(
         told.contains("“Nicer settings”: queued, waits for the user's answer"),
         "{told}"
     );
+    p.settles().await;
+
+    say(&p.h, "How does it stand?").await;
+    let told = p.lead.prompted().await;
+    assert!(!told.contains("The list:"), "{told}");
     p.settles().await;
     let answer = TaskEdit::Answer {
         task_id: id("Nicer settings"),
@@ -516,7 +540,7 @@ async fn work_goes_on_after_a_restart() {
 }
 
 #[tokio::test]
-async fn only_the_user_settles_a_condition_that_is_theirs() {
+async fn a_task_that_only_read_passes_without_a_second_model() {
     let mut p = Led::new().await;
     let look = json!([{
         "title": "New icon", "said": ["launch speed"], "reads": true,
@@ -527,12 +551,6 @@ async fn only_the_user_settles_a_condition_that_is_theirs() {
     let worker = p.next_chat().await;
     let chat = p.task("New icon").await.chat.unwrap();
     finish(&p, &worker, &chat, done()).await;
-    let reviewer = p.next_chat().await;
-    let second = p.task("New icon").await.reviewer.unwrap();
-    let good = json!({
-        "outcome": "done", "checks": [{ "n": 1, "met": true, "proof": "three are there" }]
-    });
-    finish(&p, &reviewer, &second, good).await;
     let ready = p
         .until_task("New icon", |task| task.stage == TaskStage::Ready)
         .await;
@@ -540,12 +558,21 @@ async fn only_the_user_settles_a_condition_that_is_theirs() {
         |task: &ProjectTask| -> Vec<_> { task.checks.iter().map(|c| (c.yours, c.state)).collect() };
     assert_eq!(
         states(&ready),
-        [(false, CheckState::Met), (true, CheckState::Open)]
+        [(false, CheckState::Claimed), (true, CheckState::Open)]
+    );
+    use TaskEventKind::{Accepted, Said, Working};
+    assert_eq!(kinds(&ready), [Said, Working]);
+    assert_eq!(ready.reviewer, None);
+    let told = p.lead.prompted().await;
+    assert!(
+        told.contains("is done. Nobody else checked it. The user still has to judge"),
+        "{told}"
     );
     let task_id = ready.task_id;
     p.change_task(TaskEdit::Accept { task_id }).await.unwrap();
     let accepted = p.task("New icon").await;
     assert_eq!(states(&accepted)[1], (true, CheckState::Met));
+    assert_eq!(kinds(&accepted), [Said, Working, Accepted]);
 }
 
 fn git(at: &std::path::Path, args: &[&str]) -> String {
@@ -695,4 +722,193 @@ async fn work_that_is_sent_back_twice_goes_on_with_more_effort() {
     let told = worker.prompted().await;
     assert!(told.contains("Not met yet"), "{told}");
     assert_ne!(effort(&p), first);
+}
+
+fn measure(title: &str) -> Value {
+    json!({
+        "title": title, "said": ["launch speed"], "reads": true, "body": "- [ ] median of 20"
+    })
+}
+
+fn measured() -> Value {
+    json!({
+        "outcome": "done", "summary": "2.4 s",
+        "checks": [{ "n": 1, "met": true, "proof": "20 runs" }]
+    })
+}
+
+async fn repository(p: &Led) -> std::path::PathBuf {
+    let root = p.folder(&p.project());
+    git(&root, &["init", "-qb", "main"]);
+    commit(&root, "search.txt", "one");
+    root
+}
+
+#[tokio::test]
+async fn reading_that_changed_a_file_is_checked_like_any_change() {
+    let mut p = Led::new().await;
+    let root = repository(&p).await;
+    std::fs::write(root.join("mine.txt"), "the user's own").unwrap();
+    p.add(json!([measure("Only reads"), measure("Writes")]))
+        .await;
+    p.settles().await;
+    let mut chats = p.two_chats("Only reads").await;
+    let chat = p.task("Only reads").await.chat.unwrap();
+    finish(&p, &chats[0], &chat, measured()).await;
+    let done = p
+        .until_task("Only reads", |task| task.stage == TaskStage::Done)
+        .await;
+    use TaskEventKind::{Finished, Said, Working};
+    assert_eq!(kinds(&done), [Said, Working, Finished]);
+    assert_eq!(done.checks[0].state, CheckState::Claimed);
+
+    std::fs::write(root.join("search.txt"), "two").unwrap();
+    let chat = p.task("Writes").await.chat.unwrap();
+    finish(&p, &chats[1], &chat, measured()).await;
+    let reviewer = p.next_chat().await;
+    assert!(reviewer.instructions.contains("You check one task"));
+    assert_eq!(p.task("Writes").await.stage, TaskStage::Review);
+    let _ = &mut chats;
+}
+
+#[tokio::test]
+async fn tasks_that_finish_close_together_wake_the_lead_once() {
+    let mut p = Led::new().await;
+    p.h.engine.gather_results_for(Duration::from_secs(3600));
+    p.add(json!([measure("Cold"), measure("Warm")])).await;
+    p.settles().await;
+    let chats = p.two_chats("Cold").await;
+    for (session, title) in chats.iter().zip(["Cold", "Warm"]) {
+        assert_eq!(p.turns(), 1);
+        let chat = p.task(title).await.chat.unwrap();
+        finish(&p, session, &chat, measured()).await;
+        p.until_task(title, |task| task.stage == TaskStage::Done)
+            .await;
+    }
+    let told = p.lead.prompted().await;
+    assert!(
+        told.contains("“Cold” is done") && told.contains("“Warm” is done"),
+        "{told}"
+    );
+    p.settles().await;
+    assert_eq!(p.turns(), 2);
+}
+
+#[tokio::test]
+async fn what_the_lead_has_not_read_yet_joins_the_next_result() {
+    let mut p = Led::new().await;
+    p.add(json!([measure("Cold"), measure("Warm")])).await;
+    let chats = p.two_chats("Cold").await;
+    for (session, title) in chats.iter().zip(["Cold", "Warm"]) {
+        let chat = p.task(title).await.chat.unwrap();
+        finish(&p, session, &chat, measured()).await;
+        let (project, wanted) = (p.project(), format!("“{title}” is done"));
+        p.until(|store| {
+            let queued = store.queued(&project).unwrap();
+            queued.len() == 1 && queued[0].text.contains(&wanted)
+        })
+        .await;
+    }
+    p.lead.end(StopReason::EndTurn, None);
+    let told = p.lead.prompted().await;
+    assert!(
+        told.contains("“Cold” is done") && told.contains("“Warm” is done"),
+        "{told}"
+    );
+}
+
+#[tokio::test]
+async fn a_result_the_lead_never_heard_of_reaches_it_after_a_restart() {
+    let mut p = Led::new().await;
+    p.h.engine.gather_results_for(Duration::from_secs(3600));
+    p.add(json!([measure("Cold"), measure("Warm")])).await;
+    p.settles().await;
+    let [cold, _warm] = p.two_chats("Cold").await;
+    let chat = p.task("Cold").await.chat.unwrap();
+    finish(&p, &cold, &chat, measured()).await;
+    p.until_task("Cold", |task| task.stage == TaskStage::Done)
+        .await;
+    assert_eq!(p.turns(), 1);
+    p.restart().await;
+    let mut sessions = [p.started().await, p.started().await];
+    let mut told = Vec::new();
+    for session in &mut sessions {
+        told.push(session.prompted().await);
+    }
+    assert!(
+        told.iter().any(|text| text.contains("“Cold” is done")),
+        "{told:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_lead_goes_on_alone_three_times() {
+    let mut p = Led::new().await;
+    p.add(json!([measure("Step 0")])).await;
+    p.settles().await;
+    for step in 0..4 {
+        let session = p.next_chat().await;
+        let title = format!("Step {step}");
+        let chat = p.task(&title).await.chat.unwrap();
+        finish(&p, &session, &chat, measured()).await;
+        let told = p.lead.prompted().await;
+        assert!(told.contains(&format!("“{title}” is done")), "{told}");
+        let idea = json!({ "title": format!("Idea {step}"), "idea": true });
+        p.add(json!([idea])).await;
+        if step < 3 {
+            p.add(json!([measure(&format!("Step {}", step + 1))])).await;
+            p.settles().await;
+        }
+    }
+    let more = json!({ "action": "add", "tasks": [measure("Step 4")] });
+    let refused = p.tasks(more.clone()).await;
+    assert!(
+        refused.to_string().contains("went on three times"),
+        "{refused}"
+    );
+    let first = p.task("Step 0").await.task_id;
+    let grow = json!({
+        "action": "write", "id": first, "edits": [{ "text": "- [ ] with a warm cache" }]
+    });
+    let refused = p.tasks(grow.clone()).await;
+    assert!(
+        refused.to_string().contains("went on three times"),
+        "{refused}"
+    );
+    assert_eq!(p.task("Step 0").await.stage, TaskStage::Done);
+    p.settles().await;
+
+    say(&p.h, "Go on").await;
+    p.lead.prompted().await;
+    p.tasks(grow).await;
+    assert_eq!(p.task("Step 0").await.stage, TaskStage::Work);
+    let added = p.tasks(more).await;
+    assert!(added["tasks"].is_array(), "{added}");
+}
+
+#[tokio::test]
+async fn a_lead_with_results_to_read_is_not_compacted() {
+    let mut p = Led::new().await;
+    p.h.engine.gather_results_for(Duration::from_secs(3600));
+    p.add(json!([measure("Cold"), measure("Warm")])).await;
+    let long = Usage {
+        context_tokens: Some(120_000),
+        ..Usage::default()
+    };
+    p.lead.end_with(StopReason::EndTurn, None, long);
+    until_run_ended(&p.h, &p.project()).await;
+    let [cold, _warm] = p.two_chats("Cold").await;
+    let chat = p.task("Cold").await.chat.unwrap();
+    finish(&p, &cold, &chat, measured()).await;
+    p.until_task("Cold", |task| task.stage == TaskStage::Done)
+        .await;
+    let minutes = |count: i64| now_ms() + count * 60_000;
+    for later in [5, 21] {
+        p.h.engine
+            .look_after_projects(minutes(later))
+            .await
+            .unwrap();
+    }
+    assert_eq!(p.turns(), 1);
+    assert!(p.h.engine.store().queued(&p.project()).unwrap().is_empty());
 }

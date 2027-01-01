@@ -69,7 +69,9 @@ pub(crate) use workstream_feed::{NewPost, PostChange, StoredPost};
 pub(crate) use workstream_folder::{ChangeKind, ChangeRow, NewChange, Writer};
 pub(crate) use workstream_lessons::LessonState;
 pub(crate) use workstream_routines::{DueRoutine, NewRoutine};
-pub(crate) use workstream_tasks::{Checked, NewEvent, Note, Outcome, Report, TaskRow, TaskRun};
+pub(crate) use workstream_tasks::{
+    Checked, NewEvent, Note, Outcome, Passed, Report, TaskRow, TaskRun,
+};
 pub(crate) use workstream_watches::{Looked, NewWatch, StoredWatch};
 pub(crate) use workstreams::Fallback;
 

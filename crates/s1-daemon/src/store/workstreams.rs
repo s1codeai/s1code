@@ -90,6 +90,22 @@ impl Store {
         Ok(thread)
     }
 
+    pub(crate) fn went_on(&self, project: &ThreadId) -> StoreResult<u32> {
+        Ok(self.conn.locked().query_row(
+            "SELECT went_on FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn goes_on(&self, project: &ThreadId) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE workstreams SET went_on = went_on + 1 WHERE thread_id = ?1",
+            [project.as_str()],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn parents_with_queued_children(&self) -> StoreResult<Vec<ThreadId>> {
         row::ids(
             &self.conn.locked(),

@@ -78,6 +78,7 @@ mod tests {
             written: true,
             note: None,
             rounds: 0,
+            passed: None,
             created_at: 1,
             updated_at: 1,
         }

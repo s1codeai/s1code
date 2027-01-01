@@ -75,6 +75,9 @@ impl Turn<'_> {
         if conditions(self.prompt) > 0 || works.iter().any(|mark| self.prompt.contains(mark)) {
             return self.do_task().await;
         }
+        if self.prompt.contains("What it handed in:") {
+            return self.message("NO_REPLY").await;
+        }
         if self.prompt.contains("is stuck (") {
             return self.message("One task is stuck. Its page says why.").await;
         }

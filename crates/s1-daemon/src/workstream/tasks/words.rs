@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
-use s1_protocol::workstream::task::conditions;
+use s1_protocol::model::ThreadSummary;
+use s1_protocol::workstream::task::{CheckState, TaskCheck, TaskStage, conditions};
 
 use crate::store::{TaskRow, TaskRun};
 
@@ -44,6 +45,64 @@ pub(super) fn review(row: &TaskRow, pulls: &[String], result: Option<&str>) -> S
             let _ = write!(text, " Pull request: {}.", pulls.join(", "));
         }
         text.push(']');
+    }
+    text
+}
+
+pub(super) fn done(row: &TaskRow, worker: Option<&ThreadSummary>, checked: bool) -> String {
+    let who = if checked {
+        "Another model checked it."
+    } else {
+        "Nobody else checked it."
+    };
+    let waits = match (row.stage, row.reads) {
+        (TaskStage::Ready, true) => " The user still has to judge what only they can.",
+        (TaskStage::Ready, false) => " Its change waits for the user to merge it.",
+        (
+            TaskStage::Idea
+            | TaskStage::Queue
+            | TaskStage::Work
+            | TaskStage::Review
+            | TaskStage::Done,
+            _,
+        ) => "",
+    };
+    let mut text = format!(
+        "[s1code: task {} “{}” is done. {who}{waits}]",
+        row.id, row.title
+    );
+    if let Some(worker) = worker.filter(|_| !row.reads) {
+        let pulls = worker
+            .pull_requests
+            .iter()
+            .map(|link| link.identity.url.as_str());
+        let places: Vec<&str> = worker.branch.as_deref().into_iter().chain(pulls).collect();
+        if !places.is_empty() {
+            let _ = write!(text, "\nThe change: {}", places.join(", "));
+        }
+    }
+    text
+}
+
+pub(super) fn handed_in(row: &TaskRow, checks: &[TaskCheck]) -> String {
+    let mut text = format!(
+        "What it handed in:\n\n{}",
+        row.summary.as_deref().unwrap_or("No summary.")
+    );
+    for check in checks {
+        let proof = check.proof.as_deref().unwrap_or_default();
+        let _ = match (check.yours, check.state) {
+            (true, CheckState::Open | CheckState::Claimed | CheckState::Unmet) => {
+                write!(text, "\n- for the user: {}\n  {proof}", check.text)
+            }
+            (true, CheckState::Met)
+            | (
+                false,
+                CheckState::Open | CheckState::Claimed | CheckState::Met | CheckState::Unmet,
+            ) => {
+                write!(text, "\n- [x] {}\n  {proof}", check.text)
+            }
+        };
     }
     text
 }

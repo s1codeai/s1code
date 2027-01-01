@@ -708,6 +708,10 @@ impl Store {
                 "UPDATE thread_queue SET kind='follow_up' WHERE thread_id=?1 AND kind='held'",
                 [thread.as_str()],
             )?;
+            tx.execute(
+                "UPDATE workstreams SET went_on = 0 WHERE thread_id = ?1",
+                [thread.as_str()],
+            )?;
         }
         let position = next_position(tx, thread, message.placement)?;
         tx.execute(

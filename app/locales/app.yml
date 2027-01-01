@@ -16429,6 +16429,10 @@ task.check.claimed:
   en: "done, not checked yet"
   zh-CN: "做到了，还没复查"
 
+task.check.alone:
+  en: "Done, not checked by anyone else"
+  zh-CN: "做到了，没有另外复查"
+
 task.check.met:
   en: "checked"
   zh-CN: "复查过了"

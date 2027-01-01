@@ -1,6 +1,7 @@
 pub(crate) mod page;
 mod plan;
 mod run;
+mod tell;
 mod words;
 
 use std::collections::{BTreeMap, HashMap};
@@ -21,7 +22,8 @@ use super::folder::{publish, refused};
 use crate::engine::Engine;
 use crate::store::{NewEvent, Note, QueueMutation, Store, StoreResult, TaskRow, TaskRun};
 
-pub(crate) use run::{accept, advance, page_changed, pick_up, turn_ended};
+pub(crate) use run::{accept, advance, page_changed, pick_up, reopens, turn_ended};
+pub(crate) use tell::{lead_has_news, started_by_done_work};
 
 const NOTE_WAKE: &str = "note:";
 
@@ -212,6 +214,7 @@ pub(crate) fn fresh(id: ProjectTaskId, title: String, place: i64, at: i64) -> Ta
         written: true,
         note: None,
         rounds: 0,
+        passed: None,
         created_at: at,
         updated_at: at,
     }
@@ -342,6 +345,7 @@ pub(crate) fn start(
         } else {
             return Err(refused(WorkstreamRefusal::TaskStage));
         }
+        row.passed = None;
         changes.push((row, vec![event(TaskEventKind::Started)]));
     }
     Ok(engine.store().save_tasks(project, &changes, now_ms())?)

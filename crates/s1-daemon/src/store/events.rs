@@ -880,6 +880,20 @@ impl Store {
         Ok(None)
     }
 
+    pub(crate) fn messages_of_turn(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+    ) -> StoreResult<Vec<ItemBody>> {
+        let items: Vec<Item> = row::json_list(
+            &self.conn.locked(),
+            "SELECT payload_json FROM thread_items
+             WHERE thread_id = ?1 AND turn_id = ?2 AND kind = 'user_msg' ORDER BY first_seq",
+            params![thread.as_str(), turn.as_str()],
+        )?;
+        Ok(items.into_iter().map(|item| item.body).collect())
+    }
+
     pub(crate) fn question_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
         row::json_list(
             &self.conn.locked(),

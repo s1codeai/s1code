@@ -152,7 +152,7 @@ impl Session {
         self.end_with(stop, reply, Usage::default());
     }
 
-    fn end_with(&self, stop: StopReason, reply: Option<&str>, usage: Usage) {
+    pub(super) fn end_with(&self, stop: StopReason, reply: Option<&str>, usage: Usage) {
         for part in reply.into_iter().flat_map(|text| text.split_inclusive('_')) {
             let delta = DriverEvent::Text {
                 key: "reply".into(),
@@ -255,6 +255,7 @@ impl Led {
         let (launcher, started) = capturing();
         let engine = Engine::new(self.h.engine.store().clone(), launcher, "test");
         engine.refresh_agents().await;
+        engine.gather_results_for(Duration::ZERO);
         engine.recover().unwrap();
         self.h.endpoint = engine.start_mcp().await.unwrap();
         self.h.engine = engine;

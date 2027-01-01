@@ -35,6 +35,13 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 - A child gets the tools and rules of its parent, except the pull request watch tools. Chats of a Project have their own.
 - Marking a thread done takes effect at the end of its turn, and a failed turn or a new watch cancels it. Background work blocks it only when the agent said it waits for that work.
 
+## Waking a Project
+
+- A task wakes the lead when it passes for the first time and when it gets stuck, which includes a pull request closed without a merge. Sending work back, a repeated check and the later merge do not.
+- What the lead still has to hear is saved with the stage (`passed`), so a restart loses nothing. Results within eight seconds share one message with up to 3,000 characters each and 12,000 in all. It gets a turn of its own.
+- A task that only read needs no second model when the checkpoints of its turns show no change. Without Git, no edit in its chat counts as no change.
+- In turns started by finished work the lead goes on three times (`went_on`). Then `project_tasks` refuses until the user writes.
+
 ## Work by weight
 
 A Project names a `weight`, `workstream/weight.rs` picks agent, model and effort. Order: a named `target`, the Project's row, its model for chats, the machine's row, the default.

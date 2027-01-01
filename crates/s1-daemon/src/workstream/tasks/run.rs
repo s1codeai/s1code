@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use s1_protocol::checkpoint::{Checkpoint, CheckpointStatus};
 use s1_protocol::event::StopReason;
 use s1_protocol::host::HostPressureLevel;
 use s1_protocol::ids::{ClientMsgId, ProjectTaskId, ThreadId, WAKE_CLIENT_PREFIX};
-use s1_protocol::item::DelegationStatus;
+use s1_protocol::item::{DelegationStatus, ItemBody};
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::ops::MessageSendParams;
 use s1_protocol::pull_request::{PullRequestState, ThreadPullRequestLink};
@@ -17,19 +19,19 @@ use s1_protocol::workstream::task::{
 use s1_protocol::workstream::weight::Weight;
 use s1_protocol::{ErrorCode, RpcError};
 
-use super::{page, plan, words};
+use super::{page, plan, tell, words};
 use crate::engine::Engine;
 use crate::git::local_merge::LocalMerge;
 use crate::git::repo;
 use crate::mcp::delegation::stop_task;
 use crate::mcp::tools::tasks::{Role, Sending, send_out};
 use crate::store::{
-    NewEvent, NewMessage, Outcome, QueuedTransition, StoreResult, TaskRow, TaskRun,
+    NewEvent, NewMessage, Outcome, Passed, QueuedTransition, StoreResult, TaskRow, TaskRun,
 };
 use crate::sync::LockExt;
 use crate::workstream::folder::refused;
 use crate::workstream::weight::{Raise, Table};
-use crate::workstream::{digest, feed, folder, tell_lead};
+use crate::workstream::{digest, feed, folder};
 
 const ROUNDS: u32 = 2;
 
@@ -92,6 +94,17 @@ fn message(thread: &ThreadId, key: &str, text: String) -> MessageSendParams {
     }
 }
 
+fn unmet(row: &TaskRow, runs: &[TaskRun]) -> bool {
+    page::checks(&row.body, runs, false)
+        .iter()
+        .any(|check| !check.yours && matches!(check.state, CheckState::Open | CheckState::Unmet))
+}
+
+pub(crate) fn reopens(engine: &Engine, row: &TaskRow) -> StoreResult<bool> {
+    Ok(matches!(row.stage, TaskStage::Ready | TaskStage::Done)
+        && unmet(row, &engine.store().task_runs(&row.id)?))
+}
+
 pub(crate) async fn page_changed(
     engine: &Arc<Engine>,
     project: &ThreadId,
@@ -102,9 +115,6 @@ pub(crate) async fn page_changed(
         return Ok(());
     };
     let runs = store.task_runs(id)?;
-    let unmet = page::checks(&row.body, &runs, false)
-        .iter()
-        .any(|check| !check.yours && matches!(check.state, CheckState::Open | CheckState::Unmet));
     match row.stage {
         TaskStage::Work => {
             if let Some(run) = open_run(&runs) {
@@ -115,11 +125,12 @@ pub(crate) async fn page_changed(
                     .await?;
             }
         }
-        TaskStage::Review | TaskStage::Ready | TaskStage::Done if unmet => {
+        TaskStage::Review | TaskStage::Ready | TaskStage::Done if unmet(&row, &runs) => {
             stop(engine, id)?;
             row.stage = TaskStage::Work;
             row.stuck = None;
             row.rounds = 0;
+            row.passed = None;
             store.save_tasks(project, &[(row, Vec::new())], now_ms())?;
         }
         TaskStage::Idea
@@ -228,6 +239,9 @@ async fn settle(
     }
     if !run.review {
         row.summary.clone_from(&run.report.summary);
+        if row.reads && !changed_files(engine, thread).await? {
+            return passed(engine, project, row, None);
+        }
         row.stage = TaskStage::Review;
         return store.save_tasks(project, &[(row, Vec::new())], at);
     }
@@ -252,14 +266,44 @@ async fn settle(
     if !row.reads && run.head.is_some() && now.is_some() && run.head != now {
         return store.save_tasks(project, &[(row, Vec::new())], at);
     }
-    passed(engine, project, row, thread)
+    passed(engine, project, row, Some(thread))
+}
+
+async fn changed_files(engine: &Engine, chat: &ThreadId) -> StoreResult<bool> {
+    let store = engine.store();
+    engine.checkpoints().settle(chat).await;
+    let kept: BTreeMap<u32, Checkpoint> = store
+        .checkpoints(chat)?
+        .into_iter()
+        .map(|checkpoint| (checkpoint.ordinal, checkpoint))
+        .collect();
+    let mut outside_git = false;
+    for (at, _) in store.live_turns(chat)?.iter().enumerate() {
+        let before = u32::try_from(at).unwrap_or(u32::MAX);
+        let (Some(before), Some(after)) = (kept.get(&before), kept.get(&(before + 1))) else {
+            return Ok(true);
+        };
+        match (before.status, after.status) {
+            (CheckpointStatus::Ready, CheckpointStatus::Ready) if after.files.is_empty() => (),
+            (CheckpointStatus::Missing, CheckpointStatus::Missing) => outside_git = true,
+            (
+                CheckpointStatus::Ready | CheckpointStatus::Missing | CheckpointStatus::Error,
+                CheckpointStatus::Ready | CheckpointStatus::Missing | CheckpointStatus::Error,
+            ) => return Ok(true),
+        }
+    }
+    Ok(outside_git
+        && store
+            .timeline(chat)?
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::EditDiff { .. })))
 }
 
 fn passed(
     engine: &Engine,
     project: &ThreadId,
     mut row: TaskRow,
-    reviewer: &ThreadId,
+    reviewer: Option<&ThreadId>,
 ) -> StoreResult<()> {
     let store = engine.store();
     let worker = chat_of(engine, &row.id, false)?;
@@ -267,7 +311,11 @@ fn passed(
         .iter()
         .any(|condition| condition.yours);
     row.rounds = 0;
-    let mut events = vec![NewEvent::agent(TaskEventKind::Passed, Some(reviewer))];
+    row.passed = row.passed.or(Some(Passed::Untold));
+    let mut events: Vec<NewEvent> = reviewer
+        .map(|reviewer| NewEvent::agent(TaskEventKind::Passed, Some(reviewer)))
+        .into_iter()
+        .collect();
     row.stage = if row.reads && !yours {
         events.push(NewEvent::agent(TaskEventKind::Finished, None));
         TaskStage::Done
@@ -320,17 +368,31 @@ fn stuck(
     let at = now_ms();
     let mut event = NewEvent::agent(TaskEventKind::Stuck, Some(thread));
     event.text.clone_from(&text);
-    let why = text.clone().unwrap_or_else(|| trouble.to_string());
+    let why = match (&text, trouble) {
+        (Some(text), _) => text.clone(),
+        (None, TaskTrouble::Closed) => "Its pull request was closed without a merge.".into(),
+        (
+            None,
+            TaskTrouble::Needs
+            | TaskTrouble::Silent
+            | TaskTrouble::Failed
+            | TaskTrouble::SentBack
+            | TaskTrouble::NotStarted,
+        ) => trouble.to_string(),
+    };
     let told = format!(
         "Task {} “{}” is stuck ({trouble}):\n{why}\n\nChange its page, split it or drop it with `project_tasks`, then `start` it again. Leave it when only the user can help and tell them in one line.",
         row.id, row.title
     );
-    let key = format!("{WAKE_CLIENT_PREFIX}stuck:{}:{at}", row.id);
+    let key = ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}stuck:{}:{at}", row.id));
     row.stuck = Some(TaskStuck { trouble, text });
+    row.passed = None;
     engine
         .store()
-        .save_tasks(project, &[(row, vec![event])], at)?;
-    tell_lead(engine, project, &key, &told, at)
+        .save_task_and_tell(project, (row, vec![event]), &key, &told, at)?;
+    engine.wake(project);
+    engine.notices().status_changed();
+    Ok(())
 }
 
 async fn head_of(engine: &Engine, chat: &ThreadSummary) -> Option<String> {
@@ -453,7 +515,7 @@ pub(crate) async fn advance(engine: &Arc<Engine>, project: &ThreadId) -> StoreRe
     if moved {
         folder::publish(engine, project)?;
     }
-    Ok(())
+    tell::passed(engine, project).await
 }
 
 fn give_up_on(
@@ -514,11 +576,9 @@ fn delivered(engine: &Engine, project: &ThreadId, row: &TaskRow) -> StoreResult<
         }
         Fate::Closed if row.stuck.is_some() => return Ok(false),
         Fate::Closed => {
-            row.stuck = Some(TaskStuck {
-                trouble: TaskTrouble::Closed,
-                text: None,
-            });
-            NewEvent::agent(TaskEventKind::Stuck, Some(&chat.thread_id))
+            let chat = &chat.thread_id;
+            stuck(engine, project, row, TaskTrouble::Closed, None, chat)?;
+            return Ok(true);
         }
     };
     store.save_tasks(project, &[(row, vec![event])], now_ms())?;

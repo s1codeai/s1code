@@ -19,6 +19,7 @@ const LEAD_CONDITIONS: usize = 5;
 const FOUND: usize = 5;
 const PROOF_CHARS: usize = 2_000;
 const SUMMARY_CHARS: usize = 2_000;
+const WITHOUT_THE_USER: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -100,6 +101,18 @@ pub struct TasksView {
 
 const STARTED: &str =
     "s1code starts what may start. End your turn after your answer, do not wait for it.";
+
+fn goes_on_alone(cx: &Context<'_>, project: &ThreadId) -> ToolResult<bool> {
+    if !tasks::started_by_done_work(cx.store(), project)? {
+        return Ok(false);
+    }
+    if cx.store().went_on(project)? >= WITHOUT_THE_USER {
+        return Err(ToolError::refused(
+            "Nothing was changed. You went on three times without a word from the user. Tell them where things stand against the goal and which step you would take next, then end your turn and wait for their answer.",
+        ));
+    }
+    Ok(true)
+}
 
 fn line(task: &ProjectTask) -> Line {
     Line {
@@ -198,6 +211,8 @@ fn add(
             )));
         }
     }
+    let works = new.iter().any(|task| !task.idea && task.question.is_none());
+    let alone = note.is_none() && works && goes_on_alone(cx, project)?;
     let ids: Vec<ProjectTaskId> = new.iter().map(|_| ProjectTaskId::new()).collect();
     let keys: HashMap<&str, &ProjectTaskId> = new
         .iter()
@@ -248,6 +263,9 @@ fn add(
     }
     let gone: Vec<ProjectTaskId> = from.into_iter().collect();
     cx.store().replace_tasks(project, &gone, &saved, at)?;
+    if alone {
+        cx.store().goes_on(project)?;
+    }
     Ok(ids)
 }
 
@@ -306,6 +324,7 @@ async fn write(
     let body = page::amend(&row.body, &row.mine, &args.edits)
         .map_err(|why| ToolError::invalid(format!("Nothing was written. {why}")))?;
     row.body = tasks::checked_body(&body)?;
+    let alone = tasks::reopens(cx.engine, &row)? && goes_on_alone(cx, project)?;
     if let Some(asked) = &args.question {
         row.question = Some(ask(cx, project, row.stage, asked)?);
     } else if conditions(&row.body).is_empty() {
@@ -323,6 +342,9 @@ async fn write(
     cx.store().save_tasks(project, &[(row, events)], now_ms())?;
     if changed {
         tasks::page_changed(cx.engine, project, id).await?;
+    }
+    if alone {
+        cx.store().goes_on(project)?;
     }
     Ok(())
 }
