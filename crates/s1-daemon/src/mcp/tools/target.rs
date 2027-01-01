@@ -1,7 +1,8 @@
 use s1_protocol::ids::ProjectId;
 use s1_protocol::model::{Actor, AgentInfo, CreationSource, ModelInfo, ThreadSummary};
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::{InteractionMode, ProviderOption};
+use s1_protocol::task::{InteractionMode, Isolation, ProviderOption};
+use s1_protocol::workstream::weight::{WorkPick, WorkReason, WorkRow};
 use s1_provider::setup::API_KEY_METHOD;
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +11,7 @@ use crate::engine::Engine;
 use crate::mcp::args::{Name, Options};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
 use crate::store::NewThread;
+use crate::workstream::weight::Table;
 
 const ADVERTISED_MODEL_LIMIT: usize = 8;
 
@@ -71,38 +73,42 @@ impl Target {
     }
 }
 
-pub(super) fn prefer_child_model(
-    agents: &[AgentInfo],
-    parent: &ThreadSummary,
+pub(super) fn weigh(
+    table: &Table<'_>,
     target: &mut Target,
-) {
-    let Some(preferred) = parent
-        .workstream
-        .as_ref()
-        .and_then(|stream| stream.child_model.as_ref())
-        .filter(|_| {
-            target.provider_instance_id.is_none()
-                && target.driver_kind.is_none()
-                && target.model.is_none()
-        })
-    else {
-        return;
+    row: WorkRow,
+    isolation: Isolation,
+) -> ToolResult<WorkPick> {
+    let named = target.provider_instance_id.is_some()
+        || target.driver_kind.is_some()
+        || target.model.is_some();
+    let (selection, work) = if named {
+        let agent = resolve_agent(table.agents, table.project, target)?;
+        let model = resolve_model(table.engine, agent, table.project, target.model_name())?;
+        let mut selection = s1_protocol::model_selection::ModelSelection {
+            agent_id: agent.agent_id.clone(),
+            model_id: model.unwrap_or_default(),
+            options: Default::default(),
+        };
+        selection.options.effort = table.effort(&selection, row);
+        if table.project.agent_id == selection.agent_id
+            && table.project.model_id.as_deref() == Some(&selection.model_id)
+        {
+            let tier = &table.project.service_tier;
+            selection.options.service_tier.clone_from(tier);
+        }
+        let reason = WorkReason::Named;
+        (selection, WorkPick { row, reason })
+    } else {
+        let choice = table.choose(row, isolation == Isolation::Cloud);
+        target.provider_instance_id = Name::of(&choice.selection.agent_id);
+        target.model = Name::of(&choice.selection.model_id);
+        (choice.selection, choice.work)
     };
-    let Some(agent) = agents
-        .iter()
-        .find(|agent| agent.agent_id == preferred.agent_id)
-    else {
-        return;
-    };
-    target.provider_instance_id = Name::of(&preferred.agent_id);
-    target.model = Name::of(&preferred.model_id);
     if target.options.is_none() {
-        target.options = Some(Options(selected_options(
-            driver_kind(agent).effort_option(),
-            preferred.options.effort.as_deref(),
-            preferred.options.service_tier.as_deref(),
-        )));
+        target.options = Some(Options(table.options(&selection)));
     }
+    Ok(work)
 }
 
 pub(super) fn resolve_agent<'a>(
@@ -371,6 +377,23 @@ pub(super) fn resolve_options(
                     .is_some_and(|tier| model.is_some_and(|model| model.supports_tier(tier))))
     });
     options
+}
+
+impl Table<'_> {
+    pub(super) fn options(
+        &self,
+        selection: &s1_protocol::model_selection::ModelSelection,
+    ) -> Vec<ProviderOption> {
+        let agent = self
+            .agents
+            .iter()
+            .find(|agent| agent.agent_id == selection.agent_id);
+        selected_options(
+            agent.map_or("effort", |agent| driver_kind(agent).effort_option()),
+            selection.options.effort.as_deref(),
+            selection.options.service_tier.as_deref(),
+        )
+    }
 }
 
 pub(super) fn thread_options(thread: &ThreadSummary, effort_id: &str) -> Vec<ProviderOption> {

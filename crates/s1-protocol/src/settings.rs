@@ -880,6 +880,8 @@ pub struct Settings {
     pub source_control_writer_model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_generation_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub work_models: crate::workstream::weight::WorkModels,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub review_guides_enabled: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1117,6 +1119,8 @@ pub struct SettingsUpdateParams {
         deserialize_with = "deserialize_nullable_update"
     )]
     pub text_generation_model_selection: Option<Option<ModelSelection>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_model: Option<crate::workstream::weight::WorkModelChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_guides_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

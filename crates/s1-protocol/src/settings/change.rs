@@ -273,6 +273,7 @@ impl Settings {
             source_control_writing_style,
             source_control_writer_model_selection,
             text_generation_model_selection,
+            work_model,
             review_guides_enabled,
             add_project_base_directory,
             ghq_clone_layout,
@@ -336,6 +337,9 @@ impl Settings {
             default_auto_pull,
             project_auto_pull,
         );
+        if let Some(change) = work_model {
+            self.work_models.apply(change);
+        }
         keep(&mut self.review_guides_enabled, review_guides_enabled);
         keep(&mut self.ghq_clone_layout, ghq_clone_layout);
         keep(&mut self.maintenance, maintenance);

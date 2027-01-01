@@ -2,7 +2,7 @@ use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::ActionCode;
 use s1_protocol::message::MessagePhase;
-use s1_protocol::model::{AgentKind, Capabilities};
+use s1_protocol::model::{AgentKind, Capabilities, ModelInfo};
 use s1_protocol::ops::{QueueAction, QueueUpdateParams};
 use s1_provider::{
     AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
@@ -52,6 +52,12 @@ impl Provider for Capture {
         Box::pin(async {
             ProviderStatus {
                 authenticated: Some(true),
+                models: ["small", "large"]
+                    .map(|id| ModelInfo {
+                        efforts: ["low", "medium", "high", "xhigh"].map(str::to_owned).into(),
+                        ..ModelInfo::new(id, id)
+                    })
+                    .into(),
                 ..ProviderStatus::installed(None)
             }
         })
@@ -239,6 +245,12 @@ impl Led {
         }
     }
 
+    pub(super) async fn next_chat(&mut self) -> Session {
+        let mut chat = self.started.recv().await.unwrap();
+        chat.prompted().await;
+        chat
+    }
+
     async fn delegate(&self, title: &str, after: &[&str]) -> String {
         let task = json!({ "task": title, "title": title, "role": "research", "after": after });
         let sent = call(&self.h, &self.token, "delegate_task", task).await;
@@ -248,9 +260,7 @@ impl Led {
 
     pub(super) async fn send_out(&mut self, title: &str) -> Session {
         self.delegate(title, &[]).await;
-        let mut chat = self.started.recv().await.unwrap();
-        chat.prompted().await;
-        chat
+        self.next_chat().await
     }
 
     pub(super) async fn until(&self, reached: impl Fn(&Store) -> bool) {

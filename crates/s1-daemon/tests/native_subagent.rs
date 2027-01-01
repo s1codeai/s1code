@@ -1632,6 +1632,7 @@ async fn a_delegated_child_the_user_continues_wakes_its_parent_again() {
             remote_child: None,
             remote_stop: None,
             after: Vec::new(),
+            work: None,
             task_id: s1_protocol::ids::TaskId::new(),
             parent_thread_id: h.thread.clone(),
             parent_run_id: None,

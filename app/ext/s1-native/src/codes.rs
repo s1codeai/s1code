@@ -1,7 +1,7 @@
 use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
-use s1_protocol::workstream::{feed, folder, routine, watch};
+use s1_protocol::workstream::{feed, folder, routine, watch, weight};
 use s1_protocol::{
     acp_registry, asset, attachment, checkpoint, context, git_action, host, item, message, model,
     permission, project_clone, pull_request, settings, source_control, task, workbench, workstream,
@@ -101,6 +101,27 @@ mirror!(
         Blue,
         Purple,
         Pink
+    }
+);
+mirror!(
+    WorkRow = weight::WorkRow {
+        Light,
+        Standard,
+        Heavy,
+        Review,
+        Stronger
+    }
+);
+mirror!(
+    WorkReason = weight::WorkReason {
+        Named,
+        ProjectRow,
+        ProjectModel,
+        MachineRow,
+        MainModel,
+        OtherVendor,
+        Quota,
+        Raised
     }
 );
 mirror!(PostKind = feed::PostKind { Update, Ask, Idea });

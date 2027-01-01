@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import { environmentOf, LOCAL, settingsIn } from "./session";
-import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, RegistryAgentView, ThreadView } from "./types";
+import type { ActionResult, AgentKind, AgentSettingsView, FollowUp, ModelSelectionView, RegistryAgentView, ThreadView, WorkRow } from "./types";
 
 export type ModelTier = "main" | "more" | "off";
 
@@ -50,6 +50,11 @@ export const saveAutoDone = (envId: string, change: { onMerge: boolean } | { aft
   updateSettingsIn(envId, "onMerge" in change
     ? { sidebar_auto_done_on_merge: change.onMerge }
     : { sidebar_auto_done_after_days: change.afterDays });
+
+export const saveWorkModel = (envId: string, row: WorkRow, model?: ModelSelectionView) =>
+  updateSettingsIn(envId, { work_model: { row, model: model && {
+    agent_id: model.agentId, model_id: model.modelId, effort: model.effort || undefined, service_tier: model.serviceTier || undefined,
+  } } });
 
 export const supportsChatRetention = (envId: string) => environmentOf(envId) !== undefined && Client.supportsChatRetention(envId);
 export const saveChatRetention = (envId: string, change: { archiveAfterDays: number | null } | { deleteAfterDays: number | null }) =>

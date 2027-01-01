@@ -275,7 +275,7 @@ const THREAD_SELECT: &str =
            AND (threads.status = 'waiting_approval' OR json_extract(payload_json, '$.by_message'))
          ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision, cloud, handoff, remote_parent,
     (SELECT json_object('icon', icon, 'color', color, 'child_model', json(child_model),
-        'fallback_model', json(fallback_model),
+        'fallback_model', json(fallback_model), 'work_models', json(work_models),
         'child_permission', child_permission, 'child_limit', child_limit,
         'paused', json(CASE WHEN paused THEN 'true' ELSE 'false' END),
         'auto_memory', json(CASE WHEN auto_memory THEN 'true' ELSE 'false' END),
@@ -295,7 +295,8 @@ const THREAD_SELECT: &str =
         'quiet', json(CASE WHEN d.quiet_at IS NOT NULL AND d.completed_at IS NULL THEN 'true' ELSE 'false' END),
         'result', (SELECT substr(f.summary, 1, 256) FROM delegated_tasks f
             WHERE f.child_thread_id = threads.thread_id AND f.completed_at IS NOT NULL
-            ORDER BY f.rowid DESC LIMIT 1))
+            ORDER BY f.rowid DESC LIMIT 1),
+        'work', json(d.work))
      FROM delegated_tasks d JOIN workstreams p ON p.thread_id = d.parent_thread_id
      WHERE d.child_thread_id = threads.thread_id ORDER BY d.rowid DESC LIMIT 1)
     FROM threads";
@@ -539,6 +540,7 @@ pub(crate) mod fixtures {
             remote_child: None,
             remote_stop: None,
             after: Vec::new(),
+            work: None,
             task_id: TaskId::new(),
             parent_thread_id: parent.clone(),
             parent_run_id: None,

@@ -13,6 +13,7 @@ const unread: WorkstreamBookView = {
   seenAt: 0, startedAt: 0, questions: [], stopped: [], asks: [], posts: [], more: false, routines: [], watches: [],
 };
 
+export const supportsWorkModels = (envId: string) => Client.supportsWorkModels(envId);
 export const supportsWorkstreams = (envId: string) => Client.supportsWorkstreams(envId);
 
 export function workstreamBook(thread: () => ThreadRef | undefined): Accessor<WorkstreamBookView> {

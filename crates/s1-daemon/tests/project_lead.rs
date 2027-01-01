@@ -59,6 +59,8 @@ pub struct Beat {
     pub child_turns: usize,
     pub briefs: Vec<String>,
     pub ordered: usize,
+    pub weights: Vec<String>,
+    pub raises: usize,
     pub edits: usize,
     pub commands: Vec<String>,
     pub tools: Vec<String>,
@@ -466,6 +468,10 @@ impl Lead {
                 .filter_map(|task| task.child_thread_id.clone())
                 .collect::<BTreeSet<_>>()
                 .len(),
+            weights: tasks
+                .iter()
+                .filter_map(|task| Some(task.work?.row.to_string()))
+                .collect(),
             child_turns: briefs.len(),
             briefs,
             asked,
@@ -492,10 +498,19 @@ impl Lead {
                     beat.commands.push(command.clone());
                 }
                 ItemBody::ReadSearch { action, .. } => beat.tools.push(action.to_string()),
-                ItemBody::Generic { tool, action, .. } => beat.tools.push(match action {
-                    ActionCode::Delegate => format!("native {tool}"),
-                    _ => tool.clone(),
-                }),
+                ItemBody::Generic {
+                    tool,
+                    action,
+                    input,
+                    ..
+                } => {
+                    let weight = input.as_ref().and_then(|input| input.get("weight"));
+                    beat.raises += usize::from(tool == "s1_thread_send" && weight.is_some());
+                    beat.tools.push(match action {
+                        ActionCode::Delegate => format!("native {tool}"),
+                        _ => tool.clone(),
+                    });
+                }
                 ItemBody::Delegation { .. } => beat.tools.push("delegate_task".into()),
                 _ => {}
             }
@@ -590,7 +605,7 @@ async fn run(
         "tone": checks(&talk),
         "beats": facts.beats.iter().map(|beat| json!({
             "children": beat.children, "childTurns": beat.child_turns, "briefs": beat.briefs,
-            "ordered": beat.ordered, "edits": beat.edits,
+            "ordered": beat.ordered, "weights": beat.weights, "raises": beat.raises, "edits": beat.edits,
             "tools": beat.tools, "commands": beat.commands, "reply": beat.reply,
             "asked": beat.asked, "seconds": beat.seconds,
         })).collect::<Vec<_>>(),

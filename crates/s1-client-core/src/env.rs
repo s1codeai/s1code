@@ -1614,6 +1614,7 @@ mod tests {
             child_permission: PermissionMode::AutoAcceptEdits,
             child_limit: 3,
             fallback_model: None,
+            work_models: Default::default(),
             auto_memory: true,
             paused: false,
             revision: 1,

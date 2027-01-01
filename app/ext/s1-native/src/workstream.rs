@@ -25,6 +25,7 @@ use s1_protocol::workstream::routine::{
     RoutineEdit, RoutineEditParams, RoutinePatch, RoutineSchedule, WorkstreamRoutine,
 };
 use s1_protocol::workstream::watch::{WatchEdit, WatchEditParams, WorkstreamWatch};
+use s1_protocol::workstream::weight;
 use s1_protocol::workstream::{
     self as w, Workstream, WorkstreamLook, WorkstreamRefusal, WorkstreamSource,
     WorkstreamUpdateParams,
@@ -36,7 +37,7 @@ use crate::attachments::{AttachmentInput, RejectedAttachment};
 use crate::bridge::Bridge;
 use crate::codes::{
     BasisKind, FailureCode, MemoryBy, PermissionMode, PostKind, PostVote, RoutineRunStatus,
-    StepKind, SystemCode, WatchBlock, WatchKind, WatchOrigin, WorkstreamColor,
+    StepKind, SystemCode, WatchBlock, WatchKind, WatchOrigin, WorkReason, WorkRow, WorkstreamColor,
 };
 use crate::live::{self, Session};
 use crate::rpc::{self, Failure, Fallible, thread_ref};
@@ -61,11 +62,45 @@ impl From<WorkstreamLookView> for WorkstreamLook {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkModelView {
+    pub row: WorkRow,
+    pub model: Option<ModelSelectionView>,
+}
+
+impl From<WorkModelView> for weight::WorkModelChange {
+    fn from(change: WorkModelView) -> Self {
+        Self {
+            row: change.row.into(),
+            model: change.model.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkPickView {
+    pub row: WorkRow,
+    pub reason: WorkReason,
+}
+
+pub fn work_models(table: &weight::WorkModels) -> Vec<WorkModelView> {
+    weight::WorkRow::ALL
+        .iter()
+        .filter_map(|row| {
+            Some(WorkModelView {
+                row: (*row).into(),
+                model: Some(table.get(*row)?.clone().into()),
+            })
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct WorkstreamView {
     pub icon: Option<String>,
     pub color: Option<WorkstreamColor>,
     pub child_model: Option<ModelSelectionView>,
     pub fallback_model: Option<ModelSelectionView>,
+    pub work_models: Vec<WorkModelView>,
     pub child_permission: PermissionMode,
     pub child_limit: u32,
     pub paused: bool,
@@ -81,6 +116,7 @@ impl From<Workstream> for WorkstreamView {
             color: stream.look.color.bridge(),
             child_model: stream.child_model.map(Into::into),
             fallback_model: stream.fallback_model.map(Into::into),
+            work_models: work_models(&stream.work_models),
             child_permission: stream.child_permission.into(),
             child_limit: stream.child_limit,
             paused: stream.paused,
@@ -109,6 +145,7 @@ pub struct WorkstreamPatch {
     pub inherit_model: bool,
     pub fallback_model: Option<ModelSelectionView>,
     pub no_fallback: bool,
+    pub work_model: Option<WorkModelView>,
     pub child_permission: Option<PermissionMode>,
     pub child_limit: Option<u32>,
     pub paused: Option<bool>,
@@ -130,6 +167,8 @@ impl WorkstreamPatch {
             self.look.map(|look| Change::Look(look.into())),
             model.map(Change::ChildModel),
             fallback.map(Change::FallbackModel),
+            self.work_model
+                .map(|change| Change::WorkModel(change.into())),
             self.child_permission
                 .map(|mode| Change::ChildPermission(mode.into())),
             self.child_limit.map(Change::ChildLimit),
