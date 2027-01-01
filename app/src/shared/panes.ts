@@ -1,4 +1,4 @@
-import { batch, signal, type Signal } from "nsh";
+import { batch, computed, signal, type Signal } from "nsh";
 import { splitFits, toolPanel } from "./layout";
 import { json, persisted } from "../lib/persisted";
 import type { FileSubject } from "../store/assets";
@@ -100,10 +100,10 @@ export const showsOwnPage = () => {
   return chat !== null && !hasWorkbench(chat);
 };
 
-export function workbenchOwner() {
+export const workbenchOwner = computed(() => {
   const chat = shownChat();
   return chat && hasWorkbench(chat) ? threadKey(chat) : null;
-}
+});
 
 export const workbenchChoice = (thread: ThreadRef) => workbenchByThread().get(threadKey(thread));
 

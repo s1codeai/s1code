@@ -280,6 +280,8 @@ test("cards that scrolled away are one press off, the oldest first", async ({ pa
   await expect(approval(page)).toBeInViewport({ ratio: 0.9 });
 
   await page.setViewportSize({ width: 390, height: 640 });
+  await page.getByTestId("workstream-pill").click();
+  await page.getByTestId("project-chats").getByTestId(/^project-chat-thr_/).filter({ hasText: "Check the long tables" }).click();
   await page.getByTestId("project-chat-answer").click();
   await approval(page).getByTestId("approval-once").click();
   await expect(askLine(page, "echo fake-inbox")).toContainText("Allowed once");
