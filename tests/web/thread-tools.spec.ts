@@ -306,9 +306,8 @@ test("linked issues recover the source from the new snapshot even when the URL i
     });
   });
   await page.goto("/");
-  const mark = page.getByTestId("sidebar").locator('[data-testid^="thread-issues-"]').first();
-  const threadId = (await mark.getAttribute("data-testid"))!.slice("thread-issues-".length);
-  await page.getByTestId(`thread-${threadId}`).hover();
+  await expect(page.getByTestId("thread-issue-chip")).toBeVisible();
+  await page.getByTestId("sidebar").getByTestId(/^thread-thr_/).first().hover();
   const line = page.getByTestId("thread-hint-links").getByTestId("thread-hint-link");
   await expect(line).toContainText("#3");
   await expect(line).toContainText("Parser regression");

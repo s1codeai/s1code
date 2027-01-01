@@ -14,7 +14,7 @@ export function offersMove(thread: ThreadView) {
   return isLive() && !thread.cloud && !thread.archived && !thread.handoff?.active && !thread.handoff?.fenced && !thread.handoff?.frozen &&
     environmentOf(thread.envId)?.threadHandoff && permitted(thread.envId);
 }
-export const canMove = (thread: ThreadView) => !thread.busy && !thread.worktreeRemoved && !thread.worktreeSetup && !thread.runningSubagents;
+export const canMove = (thread: ThreadView) => !thread.busy && !thread.worktreeRemoved && !thread.worktreeSetup && !thread.background.some((work) => work.kind === "subagent");
 
 export function showMove(thread: ThreadRef, choice: MoveChoice = {}) {
   moveRequest.set({ threadId: thread.threadId, envId: thread.envId, ...choice });

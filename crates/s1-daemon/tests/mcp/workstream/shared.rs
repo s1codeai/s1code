@@ -404,7 +404,11 @@ async fn a_project_cannot_put_itself_away() {
         let args = json!({ "action": action });
         let refused = call(&p.h, &p.token, "s1_thread_organize", args).await;
         assert!(refused.to_string().contains("threadId"), "{refused}");
+        let named = json!({ "action": action, "threadId": p.id() });
+        let refused = call(&p.h, &p.token, "s1_thread_organize", named).await;
+        assert!(refused.to_string().contains("Only the user"), "{refused}");
     }
+    assert!(!p.thread(p.id()).organization.is_done());
     assert!(!p.thread(p.id()).archived);
 }
 

@@ -420,6 +420,14 @@ impl Store {
         self.thread(id)
     }
 
+    pub(crate) fn note_reply(&self, id: &ThreadId, at: Timestamp) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE threads SET replied_at = ?2 WHERE thread_id = ?1",
+            params![id.as_str(), at],
+        )?;
+        Ok(())
+    }
+
     pub fn set_background(
         &self,
         id: &ThreadId,
@@ -927,6 +935,8 @@ impl NewThread {
             archived_at: None,
             created_at: at,
             latest_user_message_at: None,
+            run_started_at: None,
+            replied_at: None,
             updated_at: at,
         }
     }

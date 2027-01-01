@@ -8,7 +8,7 @@ pub mod weight;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ClientMsgId, ThreadId};
-use crate::model::Actor;
+use crate::model::{Actor, Timestamp};
 use crate::model_selection::ModelSelection;
 use crate::ops::ThreadCreateParams;
 use crate::permission::PermissionMode;
@@ -116,6 +116,8 @@ pub struct Workstream {
     pub asking: Vec<ThreadId>,
     #[serde(default)]
     pub unread: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +170,7 @@ impl Workstream {
             revision: 0,
             asking: Vec::new(),
             unread: 0,
+            posted_at: None,
         }
     }
 

@@ -111,6 +111,10 @@ impl Store {
                      (SELECT model_id FROM threads WHERE thread_id = ?2), ?5)",
             params![turn.as_str(), thread.as_str(), trigger.as_str(), at, restart_losses],
         )?;
+        conn.execute(
+            "UPDATE threads SET run_started_at = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), at],
+        )?;
         Ok(())
     }
 

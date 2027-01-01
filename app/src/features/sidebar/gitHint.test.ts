@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { PullRequestView, ThreadView } from "../../store/types";
-import { gitHintKind, pullRequestMark, threadPullRequests } from "./gitHint";
+import { gitHintKind, threadPullRequests } from "./gitHint";
 
 type Sample = Partial<Pick<PullRequestView, "state" | "isDraft">>;
 
@@ -21,47 +21,14 @@ function worktree(status: Partial<NonNullable<ThreadView["gitStatus"]>> = {}): P
 }
 
 const open: Sample = { state: "open" };
-const draft: Sample = { state: "open", isDraft: true };
 const merged: Sample = { state: "merged" };
 const closed: Sample = { state: "closed" };
-
-test("checkout states alone leave the row unmarked", () => {
-  expect(pullRequestMark(thread({}))).toBeNull();
-  expect(pullRequestMark(thread(worktree()))).toBeNull();
-  expect(pullRequestMark(thread(worktree({ dirtyFiles: 3 })))).toBeNull();
-  expect(pullRequestMark(thread(worktree({ ahead: 2 })))).toBeNull();
-  expect(pullRequestMark(thread({ ...worktree(), worktreeSetup: "creating" }))).toBeNull();
-  expect(pullRequestMark(thread({ ...worktree(), branch: "expected" }))).toBeNull();
-});
-
-test("one pull request shows its state icon", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([open]) }))).toEqual({ icon: "pull-request", tone: "success" });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([draft]) }))).toEqual({ icon: "pull-request", tone: "3" });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([{}]) }))).toEqual({ icon: "pull-request", tone: "3" });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged]) }))).toEqual({ icon: "merged", tone: "merged" });
-});
-
-test("several pull requests share one icon and no count", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([open, open, open]) }))).toEqual({ icon: "pull-request", tone: "success" });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, merged, merged]) }))).toEqual({ icon: "merged", tone: "merged" });
-});
-
-test("an open pull request outranks merged ones", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, open, merged]) }))).toEqual({ icon: "pull-request", tone: "success" });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, draft]) }))).toEqual({ icon: "pull-request", tone: "3" });
-});
-
-test("closed pull requests never lead the mark", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed]) }))).toBeNull();
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, merged]) }))).toEqual({ icon: "merged", tone: "merged" });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, open, closed]) }))).toEqual({ icon: "pull-request", tone: "success" });
-  expect(gitHintKind(thread({ pullRequests: pullRequests([closed]) }))).toBe("pr");
-});
 
 test("the branch pull request stands in only while open on the expected checkout", () => {
   const [branchOpen] = pullRequests([open]);
   const [branchMerged] = pullRequests([merged]);
-  expect(pullRequestMark(thread(worktree({ pr: branchOpen })))).toEqual({ icon: "pull-request", tone: "success" });
+  expect(threadPullRequests(thread(worktree({ pr: branchOpen })))).toEqual([branchOpen]);
+  expect(gitHintKind(thread({ pullRequests: pullRequests([closed]) }))).toBe("pr");
   expect(threadPullRequests(thread(worktree({ pr: branchMerged })))).toEqual([]);
   expect(threadPullRequests(thread({ ...worktree({ pr: branchOpen }), branch: "expected" }))).toEqual([]);
   expect(threadPullRequests(thread({ ...worktree({ pr: branchOpen }), worktreePath: undefined }))).toEqual([]);
@@ -101,7 +68,9 @@ test("a retired checkout keeps the merged badge in the thread preview", () => {
   expect(gitHintKind(thread(retired))).toBe("pr");
   expect(gitHintKind(thread({ ...retired, worktreeRecovery: "restorable" }))).toBe("pr");
   expect(gitHintKind(thread({ ...retired, worktreeRecovery: "missing", pullRequests: pullRequests([merged, merged]) }))).toBe("pr");
+  expect(gitHintKind(thread({ ...retired, pullRequests: pullRequests([closed, merged]) }))).toBe("pr");
   expect(gitHintKind(thread({ ...retired, pullRequests: pullRequests([merged, open]) }))).toBe("problem");
+  expect(gitHintKind(thread({ ...retired, pullRequests: pullRequests([closed]) }))).toBe("problem");
   expect(gitHintKind(thread({ ...retired, worktreeRecovery: "failed" }))).toBe("problem");
   expect(gitHintKind(thread({ ...retired, worktreeSetup: "failed" }))).toBe("problem");
   expect(gitHintKind(thread({ ...worktree(), branch: "unexpected", pullRequests: pullRequests([merged]) }))).toBe("problem");

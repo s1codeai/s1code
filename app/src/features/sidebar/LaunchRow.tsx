@@ -4,11 +4,9 @@ import { threadTitle } from "../../shared/names";
 import type { Launch } from "../../store/launches";
 import { forgePage, selectedLaunch, showLaunch } from "../../store/selection";
 import { LOCAL } from "../../store/session";
-import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { launchStage, reopenLaunch } from "../newthread/launch";
-import { StatusGlyph } from "./StatusGlyph";
-import { RemoteMark, RowAge } from "./ThreadRow";
+import { RemoteMark, RowStatus } from "./ThreadRow";
 import { rowAge } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 
@@ -21,13 +19,12 @@ export function LaunchRow(props: { launch: Launch; motion?: Motion; grouped?: bo
         label={threadTitle(props.launch)}
         dense
         selected={!forgePage() && selectedLaunch()?.id === props.launch.id}
-        leading={
-          <View class="w-4.5 shrink-0 items-center">
-            <StatusGlyph state={props.launch.problem ? "attention" : "done"} label={props.launch.problem?.text ?? launchStage(props.launch)} />
-          </View>
-        }
+        leading={<View class="size-4.5 shrink-0" />}
         trailing={remote() ? <RemoteMark envIds={[props.launch.choice.envId]} /> : undefined}
-        trailingLabel={isNarrow() ? undefined : <RowAge label={rowAge(props.launch.startedAt)} />}
+        trailingLabel={
+          <RowStatus state={props.launch.problem ? "attention" : "working"} age={rowAge(props.launch.startedAt)}
+            label={props.launch.problem?.text ?? launchStage(props.launch)} />
+        }
         onPress={() => {
           const { id, problem } = props.launch;
           setDrawerOpen(false);

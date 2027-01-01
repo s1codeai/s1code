@@ -2,8 +2,9 @@ import { signal } from "nsh";
 import { threadRows } from "./SectionHeader";
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
+import { threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, doneThreads, EXPAND_ALL_WITHIN, familyState, listed, PROJECT_PAGE_COUNT, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowsShown, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge, toggleFolded } from "./view";
+import { childrenByParent, doneThreads, EXPAND_ALL_WITHIN, listed, PROJECT_PAGE_COUNT, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowsShown, rowState, rowStates, setSidebarView, showsPause, sidebarNow, sortThreads, threadAge, toggleFolded, workBelow } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -13,9 +14,11 @@ function thread(extra: Partial<ThreadView>): ThreadView {
     status: "completed",
     busy: false,
     backgroundWaiting: false,
+    backgroundRunning: false,
     background: [],
     createdAt: 0,
     updatedAt: 0,
+    newsAt: 0,
     archived: false,
     done: false,
     ...extra,
@@ -43,17 +46,54 @@ test("background work that does not hold leaves the row done", () => {
   expect(rowState(thread({ background: [{ taskId: "s", kind: "command", holds: false }] as ThreadView["background"] }))).toBe("done");
 });
 
+test("a subagent at work counts as working, a queued one as waiting", () => {
+  expect(rowState(thread({ backgroundWaiting: true, backgroundRunning: true }))).toBe("working");
+  expect(rowState(thread({ status: "failed", backgroundWaiting: true, backgroundRunning: true }))).toBe("working");
+  expect(rowState(thread({ awaitingSlot: true }))).toBe("waiting");
+});
+
+test("a paused project shows the pause unless an agent runs, it failed or it needs the user", () => {
+  const project = (extra: Partial<ThreadView> = {}) =>
+    thread({ workstream: { paused: true, asking: [] } as unknown as ThreadView["workstream"], ...extra });
+  const pauses = (extra?: Partial<ThreadView>) => showsPause(project(extra), rowState(project(extra)));
+  expect([pauses(), pauses({ backgroundWaiting: true })]).toEqual([true, true]);
+  expect([pauses({ status: "running" }), pauses({ status: "failed" }), pauses({ waitingOnUser: true }), pauses({ done: true })]).toEqual([false, false, false, false]);
+  expect(showsPause(thread({}), "done")).toBe(false);
+});
+
+test("only news makes a chat unread, not a run that said nothing", () => {
+  const later = Date.now() + 60_000;
+  expect(rowState(thread({ updatedAt: later }))).toBe("done");
+  expect(rowState(thread({ updatedAt: later, newsAt: later }))).toBe("unread");
+});
+
 test("the status filter lists every state in the order a row picks between them", () => {
   expect(rowStates).toEqual(["attention", "working", "error", "waiting", "unread", "draft", "done"]);
 });
 
-test("a folded parent surfaces approvals and running work, never a failed subagent", () => {
-  const child = (status: ThreadView["status"]) => thread({ status, parentThreadId: "p" });
-  expect(familyState("working", [child("failed")])).toBe("working");
-  expect(familyState("done", [child("failed"), child("interrupted")])).toBe("done");
-  expect(familyState("unread", [child("running"), child("failed")])).toBe("working");
-  expect(familyState("working", [child("running"), child("waitingApproval")])).toBe("attention");
-  expect(familyState("error", [])).toBe("error");
+test("work and questions count for every chat above, whatever is folded, and failures stay where they are", () => {
+  const lead = thread({ threadId: "lead" });
+  const idle = thread({ threadId: "idle", parentThreadId: "lead", runStartedAt: 1 });
+  const nested = thread({ threadId: "nested", parentThreadId: "idle", status: "running", runStartedAt: 5 });
+  const late = thread({ threadId: "late", parentThreadId: "lead", status: "running", runStartedAt: 9 });
+  const failed = thread({ threadId: "failed", parentThreadId: "alone", status: "failed" });
+  const alone = thread({ threadId: "alone" });
+  const side = thread({ threadId: "side", parentThreadId: "alone", status: "running", creationSource: "sideChat" });
+  const { asking, runningSince } = workBelow([late, nested, idle, lead, failed, alone, side]);
+  expect([...runningSince].sort()).toEqual([[threadKey(idle), 5], [threadKey(lead), 5]]);
+  expect(asking.size).toBe(0);
+  const question = thread({ threadId: "question", parentThreadId: "nested", pendingRequest: "question" });
+  expect([...workBelow([lead, idle, nested, question]).asking].sort()).toEqual([idle, lead, nested].map(threadKey).sort());
+});
+
+test("finding the work below climbs each chain once", () => {
+  let climbed = 0;
+  const wide = Array.from({ length: 2000 }, (_, index) => {
+    const row = thread({ threadId: `w${index}`, status: "running", runStartedAt: index });
+    return Object.defineProperty(row, "parentThreadId", { get: () => { climbed++; return "lead"; } });
+  });
+  expect(workBelow([thread({ threadId: "lead" }), ...wide]).runningSince.get("local/lead")).toBe(0);
+  expect(climbed).toBeLessThanOrEqual(2 * wide.length);
 });
 
 test("the default list skips state lookups and excludes pinned and done threads", () => {
@@ -97,9 +137,10 @@ test("done chats list newest first, keep their subagents nested and never show a
   const split = doneThreads([shelved, newer, under, legacy]);
   expect([split.roots, split.archived, split.kin]).toEqual([[newer], [legacy, shelved], [under]]);
   const later = Date.now() + 60_000;
-  expect(rowState(thread({ updatedAt: later }))).toBe("unread");
-  expect(rowState(thread({ archived: true, updatedAt: later }))).toBe("done");
-  expect(rowState(thread({ done: true, updatedAt: later }))).toBe("done");
+  expect(rowState(thread({ newsAt: later }))).toBe("unread");
+  expect(rowState(thread({ archived: true, newsAt: later }))).toBe("done");
+  expect(rowState(thread({ done: true, newsAt: later }))).toBe("done");
+  expect(rowState(thread({ done: true, status: "failed" }))).toBe("done");
 });
 
 const list = (count: number) => Array.from({ length: count }, (_, index) => thread({ threadId: `t${index}` }));
@@ -137,7 +178,7 @@ test("streaming and completion do not move a chat ahead of a newer user message"
   }
 });
 
-test("sidebar age follows the selected time even when a chat is pinned or streaming", () => {
+test("sidebar age counts from the latest run, whatever the order of the list", () => {
   const now = sidebarNow();
   const chat = thread({ createdAt: now - 86_400_000, latestUserMessageAt: now - 59_999, updatedAt: now, status: "running", pinned: true, pinnedAt: now });
   try {
@@ -152,8 +193,10 @@ test("sidebar age follows the selected time even when a chat is pinned or stream
     expect(threadAge(chat, "ago")).toBe("1 分钟前");
     expect(threadAge({ ...chat, latestUserMessageAt: now - 3_600_000 })).toBe("1时");
     expect(threadAge({ ...chat, latestUserMessageAt: null })).toBe("1天");
+    expect(threadAge({ ...chat, runStartedAt: now - 7_200_000 })).toBe("2时");
+    expect(threadAge({ ...chat, runStartedAt: now - 7_200_000 }, "long")).toBe("2 小时");
     setSidebarView({ ordering: "created" });
-    expect(threadAge(chat)).toBe("1天");
+    expect(threadAge(chat)).toBe("1分");
   } finally {
     sidebarNow.set(now);
     setSidebarView({ ordering: "updated" });

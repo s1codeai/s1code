@@ -90,7 +90,7 @@ async function manyChats(page: Page, group: "normal" | "done" | "pinned" | "chil
         const organization = { pinned: { pinned_at: seed.updated_at }, done: { settled_override: "settled", settled_at: seed.updated_at } };
         const chats = Array.from({ length: 200 }, (_, index) => ({
           ...seed, thread_id: `thr_extra_${index}`, title: `Extra chat ${index}`, updated_at: seed.updated_at - index - 1,
-          created_at: seed.created_at - index - 1, latest_user_message_at: lastMessage - index - 1,
+          created_at: seed.created_at - index - 1, latest_user_message_at: lastMessage - index - 1, run_started_at: lastMessage - index - 1,
           archived: false,
           organization: group === "pinned" ? { pinned_at: organization.pinned.pinned_at - index } : group === "done" ? organization.done : {},
           parent_thread_id: group === "children" ? seed.thread_id : undefined,
@@ -100,7 +100,7 @@ async function manyChats(page: Page, group: "normal" | "done" | "pinned" | "chil
         update = (source, at = Math.max(seed.updated_at, thread.updated_at) + 1) => {
           thread.title = source === "user" ? "New message" : "New activity";
           thread.updated_at = at;
-          if (source === "user") thread.latest_user_message_at = at;
+          if (source === "user") thread.latest_user_message_at = thread.run_started_at = at;
           route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted", thread } }));
         };
       }

@@ -15,22 +15,33 @@ import { Txt } from "../../ui/Txt";
 import { branchOf, syncText } from "../workbench/OpenInSummary";
 import { checkoutMismatch, gitHintKind, type GitHintKind } from "./gitHint";
 import { LinkLines } from "./LinkLines";
-import { refusalOf, rowState, threadAge } from "./view";
+import { stateLabel } from "./StatusGlyph";
+import { refusalOf, rowState, showsPause, threadAge, type RowState } from "./view";
 
 type HintProps = { thread: ThreadView; plan: boolean; subthreads?: ThreadView[] };
 
+const tones: Record<RowState, Tone> = {
+  attention: "warning",
+  working: "3",
+  error: "destructive",
+  waiting: "3",
+  unread: "3",
+  draft: "3",
+  done: "3",
+};
+
 function notice({ thread, plan, subthreads }: HintProps): { text: string; tone: Tone } {
   const state = rowState(thread);
-  if (thread.waitingOnUser) return { text: t("state.needsYou"), tone: "warning" };
+  const lasting = (label: string) => joinDots([label, threadAge(thread, "long")]);
   const children = subthreads?.map(rowState) ?? [];
   const waiting = children.filter((entry) => entry === "attention").length;
   const failed = children.filter((entry) => entry === "error").length;
+  if (thread.waitingOnUser) return { text: lasting(t("state.needsYou")), tone: "warning" };
   if (waiting) return { text: tn("sidebar.subagentsWaiting", waiting), tone: "warning" };
-  if (state === "attention") return { text: t("state.attention"), tone: "warning" };
-  if (failed) return { text: tn("sidebar.subagentsFailed", failed), tone: "destructive" };
+  if (failed && state !== "attention" && state !== "working") return { text: tn("sidebar.subagentsFailed", failed), tone: "destructive" };
   if (plan) return { text: t("sidebar.planReady"), tone: "warning" };
-  if (state === "waiting") return { text: t("state.waiting"), tone: "3" };
-  return { text: threadAge(thread, "ago"), tone: "3" };
+  if (showsPause(thread, state)) return { text: t("workstream.paused"), tone: "3" };
+  return { text: state === "done" ? threadAge(thread, "ago") : lasting(stateLabel(state)), tone: tones[state] };
 }
 
 function badge(label: string, tone: Tone = "3", icon?: IconName) {

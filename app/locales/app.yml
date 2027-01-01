@@ -6253,21 +6253,6 @@ sidebar.git.unavailable:
 sidebar.git.unknown:
   en: "Status unknown"
   zh-CN: "状态未知"
-sidebar.git.pullRequest:
-  en: "Pull request #%{number} · %{state}"
-  zh-CN: "拉取请求 #%{number} · %{state}"
-sidebar.git.pullRequests:
-  en: "%{count} pull requests · %{states}"
-  zh-CN: "%{count} 个拉取请求 · %{states}"
-sidebar.git.count.open:
-  en: "%{count} open"
-  zh-CN: "%{count} 个打开"
-sidebar.git.count.merged:
-  en: "%{count} merged"
-  zh-CN: "%{count} 个已合并"
-sidebar.git.count.closed:
-  en: "%{count} closed"
-  zh-CN: "%{count} 个已关闭"
 sidebar.subagentsWaiting.one:
   en: "%{count} pending approval"
   zh-CN: "%{count} 个子任务等待审批"

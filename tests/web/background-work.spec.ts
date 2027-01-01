@@ -83,7 +83,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await dialog.getByTestId("background-work-dialog-stop").click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
+    await expect(mark).toHaveCount(0);
     await markDone(page, `Watch CI and keep the dev server up (${locale})`);
   });
 
@@ -94,14 +94,14 @@ for (const locale of ["en", "zh-CN"] as const) {
     expect(restart.ok).toBe(true);
     await expect(page.getByText(text.resumed, { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
+    await expect(mark).toHaveCount(0);
     await markDone(page, `Continue CI after a restart (${locale})`);
   });
 
   test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {
     const mark = await start(page, locale, "background-server", "Start the dev server");
     await expect(page.getByTestId("background-work")).toContainText("npm run dev");
-    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
+    await expect(mark).toHaveCount(0);
     await page.getByTestId("background-work").click();
     await page.getByTestId("background-work-list").getByText("npm run dev", { exact: true }).click();
     await expect(page.getByTestId("background-work-dialog").getByText(text.running, { exact: true })).toBeVisible();
@@ -147,8 +147,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.getByTestId("background-work").click();
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await expect(mark).not.toHaveAttribute("aria-label", text.working);
-    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
+    await expect(mark).toHaveCount(0);
     await expect(await subagentLine(page, `Review the parser in the background (${locale})`)).toHaveCount(0);
     await markDone(page, `Review the parser in the background (${locale})`);
   });

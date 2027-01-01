@@ -15,7 +15,6 @@ import { focusRing } from "./styles";
 export type Disclosure = {
   open: boolean;
   label: string;
-  keepLeading?: boolean;
   testID?: string;
   onToggle: () => void;
 };
@@ -117,17 +116,14 @@ export function ListItem(props: ListItemProps) {
 }
 
 function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHovered: boolean; rowFocused: boolean }) {
-  const slotHovered = signal(false);
   const nav = NavRows();
   const chevron = () => {
-    const disclosure = props.disclosure;
-    if (!disclosure || isNarrow()) return undefined;
-    const shown = disclosure.keepLeading === true ? slotHovered() : props.rowHovered;
-    return shown || props.rowFocused ? disclosure : undefined;
+    if (isNarrow()) return undefined;
+    return props.rowHovered || props.rowFocused ? props.disclosure : undefined;
   };
   return (
     <If when={props.disclosure} else={props.leading}>
-      <View testID="row-leading" class="shrink-0" onMouseEnter={() => slotHovered.set(true)} onMouseLeave={() => slotHovered.set(false)}>
+      <View testID="row-leading" class="shrink-0">
         <If when={chevron()} else={props.leading}>
           {(disclosure) => (
             <BaseButton

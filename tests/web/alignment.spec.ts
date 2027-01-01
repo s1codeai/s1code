@@ -18,7 +18,7 @@ scenarioTest("sidebar buttons share their columns with the title bar", async ({ 
   await expect.poll(() => centre(page, "nav-add-project")).toBe(columns[2]);
   await expect.poll(() => centre(page, /^workspace-more-menu-prj_/)).toBe(columns[1]);
   await expect.poll(() => centre(page, /^workspace-new-prj_/)).toBe(columns[2]);
-  await expect.poll(() => centre(page, /^glyph-thr_/)).toBe(await centre(page, "nav-settings"));
+  await expect.poll(() => centre(page, /^glyph-thr_/)).toBe(columns[2]);
 });
 
 scenarioTest("the title bar, the rail and panel toolbars share one right line", async ({ page, startChat }) => {

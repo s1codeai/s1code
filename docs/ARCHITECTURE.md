@@ -212,7 +212,7 @@ One SQLite file in WAL mode. Tables and migrations are in `crates/s1-daemon/src/
 - Deltas of a finished message and intermediate states of a finished tool are deleted. That is why `seq` has gaps.
 - A migration can be interrupted at any step and must continue on the next start. Test it from every released schema version.
 - Chats without a workspace belong to the built-in `scratch` project, so sorting, approvals and delegation need no special case.
-- "Done" is the user-facing state. Done chats are archived after 30 days, and deletion of archived chats is off by default. Before any of this writes, it rechecks queue, approvals, turns and delegated work in the same transaction. Any new message brings a chat back.
+- "Done" is the user-facing state. Only the user marks a project done. Done chats are archived after 30 days, and deletion of archived chats is off by default. Before any of this writes, it rechecks queue, approvals, turns and delegated work in the same transaction. Any new message brings a chat back.
 - Deleting rows does not shrink the file. Rewriting it needs an idle daemon, no local client and room for two copies.
 - Token counts and output speed come only from what an agent reports. Unknown stays empty. Never estimate it.
 

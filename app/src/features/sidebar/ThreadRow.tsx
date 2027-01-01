@@ -4,7 +4,7 @@ import { joinParts } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
 import { environmentOf, isDone, isInterrupted, isLive, LOCAL, parentOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
+import { AgentLogo } from "../../ui/AgentLogo";
 import { pressing } from "../../ui/failure";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -24,13 +24,11 @@ import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { doneAction, finishThreadRename, pinAction } from "./actions";
-import { pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
 import { dismissRowCard, forgetRowCard, requestRowCard, rowCardOpen } from "./rowCard";
-import { LinkMark } from "./LinkMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadHint } from "./ThreadHint";
 import { ThreadMenu } from "./ThreadMenu";
-import { familyState, isBeingRemoved, isFolded, isLeaving, refusalOf, rowState, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
+import { isBeingRemoved, isFolded, isLeaving, refusalOf, rowState, showsPause, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
 function RowAction(props: { thread: ThreadView; action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
@@ -48,32 +46,6 @@ function RowAction(props: { thread: ThreadView; action: ReturnType<typeof pinAct
   );
 }
 
-function markTone(state: RowState): LogoTone {
-  if (state === "error") return "destructive";
-  if (state === "working") return "1";
-  return "3";
-}
-
-function ChildMark(props: { thread: ThreadView }) {
-  const state = computed(() => rowState(props.thread));
-  const kind = () => agentKind(props.thread.agentId, props.thread.envId);
-  return (
-    <If when={state() !== "attention"} else={<StatusGlyph state="attention" needsYou={props.thread.waitingOnUser} testID={`glyph-${props.thread.threadId}`} />}>
-      <AgentLogo kind={kind()} size={14} cloud={props.thread.cloud} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
-    </If>
-  );
-}
-
-const urgentStates: Record<RowState, boolean> = {
-  attention: true,
-  error: true,
-  working: true,
-  waiting: true,
-  unread: false,
-  draft: false,
-  done: false,
-};
-
 function RowActions(props: { thread: ThreadView; gate: PressGate }) {
   return (
     <If when={isNarrow()} else={
@@ -86,21 +58,6 @@ function RowActions(props: { thread: ThreadView; gate: PressGate }) {
       >
         <ThreadMenu thread={props.thread} renameIn="row" />
       </Menu>
-    </If>
-  );
-}
-
-function ThreadLinks(props: { thread: ThreadView }) {
-  const pullRequests = () => threadPullRequests(props.thread);
-  return (
-    <If when={pullRequestMark(props.thread)} else={
-      <LinkMark thread={props.thread} links={props.thread.issues} label={t("issue.count", { count: props.thread.issues.length })}
-        icon="info" tone="3" testID={`thread-issues-${props.thread.threadId}`} />
-    }>
-      {(mark) => (
-        <LinkMark thread={props.thread} links={pullRequests()} label={pullRequestsLabel(pullRequests())}
-          icon={mark().icon} tone={mark().tone} testID={`thread-pull-requests-${props.thread.threadId}`} />
-      )}
     </If>
   );
 }
@@ -118,23 +75,19 @@ export function EdgeSlot(props: { children: JSX.Element }) {
   return <View class="min-w-6 items-end">{props.children}</View>;
 }
 
-export function RowAge(props: { label: string }) {
+export function RowStatus(props: {
+  state: RowState; age: string; paused?: boolean; plan?: boolean; needsYou?: boolean; label?: string; identity?: string; id?: string;
+}) {
   return (
     <EdgeSlot>
-      <Txt testID="row-label" size="small" tone="4" lines={1} tabular>{props.label}</Txt>
-    </EdgeSlot>
-  );
-}
-
-function ProjectState(props: { thread: ThreadView; paused: boolean; state: RowState; needsYou: boolean }) {
-  return (
-    <EdgeSlot>
-      <If when={props.state !== "done"} else={
-        <If when={props.paused}>
-          <View role="image" accessibilityLabel={t("workstream.paused")} testID={`project-paused-${props.thread.threadId}`}><Icon name="pause" size={16} tone="4" /></View>
-        </If>
+      <If when={!props.paused} else={
+        <View role="image" accessibilityLabel={t("workstream.paused")} testID={`project-paused-${props.id}`}><Icon name="pause" size={16} tone="4" /></View>
       }>
-        <StatusGlyph state={props.state} needsYou={props.needsYou} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
+        <If when={props.state !== "done" || props.plan} else={<Txt testID="row-label" size="small" tone="4" lines={1} tabular>{props.age}</Txt>}>
+          <View class="w-4 items-center">
+            <StatusGlyph state={props.state} plan={props.plan} needsYou={props.needsYou} label={props.label} identity={props.identity} testID={props.id && `glyph-${props.id}`} />
+          </View>
+        </If>
       </If>
     </EdgeSlot>
   );
@@ -156,24 +109,38 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       || (launch?.threadId === threadId && launch.choice.envId === envId)
       || (side?.threadId === threadId && side.envId === envId);
   };
-  const ownState = computed(() => rowState(props.thread));
+  const state = computed(() => rowState(props.thread));
   const editing = computed(() => isRenaming(threadKey(props.thread), "row"));
-  const state = computed(() => familyState(ownState(), folded() ? props.subthreads ?? [] : []));
   const menuOpen = signal(false);
   const cardKey = () => threadKey(props.thread);
   const cardOpen = () => rowCardOpen(cardKey());
   watch(cardKey, (key) => () => forgetRowCard(key));
-  const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && ownState() !== "attention";
+  const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && !isDone(props.thread) && state() !== "attention" && state() !== "working";
   const project = () => props.thread.workstream;
-  const linked = computed(() => !child() && (pullRequestMark(props.thread) !== null || props.thread.issues.length > 0));
-  const remote = computed(() => !props.grouped && props.thread.envId !== LOCAL && !child() && !linked());
+  const remote = computed(() => !props.grouped && props.thread.envId !== LOCAL && !child());
   const pinned = computed(() => props.thread.pinned);
   const marked = computed(() => pinned() || remote());
-  const shownPlan = () => plan() && state() === ownState();
-  const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const leaving = () => isLeaving(props.thread) && isDone(props.thread);
   const removing = slow(() => isBeingRemoved(props.thread));
   const actionable = computed(() => !leaving() && !removing() && (isNarrow() || isLive()));
+  const status = () => (
+    <View classList={{ "opacity-0": leaving() }}>
+      <If when={!removing()} else={<EdgeSlot><Spinner size={16} label={t("thread.deleting")} testID={`thread-removing-${props.thread.threadId}`} /></EdgeSlot>}>
+        <If when={refusalOf(props.thread)} else={
+          <RowStatus state={state()} age={threadAge(props.thread)} paused={showsPause(props.thread, state())} plan={plan()}
+            needsYou={props.thread.waitingOnUser} identity={threadKey(props.thread)} id={props.thread.threadId} />
+        }>
+          {(reason) => (
+            <EdgeSlot>
+              <View testID={`thread-refused-${props.thread.threadId}`} role="image" accessibilityLabel={reason()}>
+                <Icon name="alert-circle" size={16} tone="destructive" />
+              </View>
+            </EdgeSlot>
+          )}
+        </If>
+      </If>
+    </View>
+  );
   const row = () => (
     <ListItem
       testID={`thread-${props.thread.threadId}`}
@@ -194,19 +161,15 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       tone={isDone(props.thread) || child() ? "3" : "2"}
       selected={selected()}
       leading={
-        <View class="min-w-4.5 shrink-0 items-center">
-          <If when={!project()} else={<PickIcon look={project() ?? {}} size={18} testID={`project-icon-${props.thread.threadId}`} />}>
-          <If when={!child()} else={<ChildMark thread={props.thread} />}>
-            <StatusGlyph plan={shownPlan()} needsYou={needsYou()} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
-          </If>
-          </If>
+        <View class="h-4.5 min-w-4.5 shrink-0 items-center justify-center">
+          <If when={project()}>{(look) => <PickIcon look={look()} size={18} testID={`project-icon-${props.thread.threadId}`} />}</If>
+          <If when={child()}><AgentLogo kind={agentKind(props.thread.agentId, props.thread.envId)} size={14} cloud={props.thread.cloud} mono="3" /></If>
         </View>
       }
       disclosure={
         foldable()
           ? {
               open: !folded(),
-              keepLeading: !project() && (urgentStates[state()] || shownPlan()),
               label: folded() ? t("sidebar.expandChildren") : t("sidebar.collapseChildren"),
               testID: `thread-fold-${props.thread.threadId}`,
               onToggle: () => toggleFolded(props.thread),
@@ -220,24 +183,8 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
         rest: remote() ? <RemoteMark envIds={[props.thread.envId]} testID={`thread-env-${props.thread.threadId}`} /> : undefined,
         action: pinned() ? <RowAction thread={props.thread} action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
       } : undefined}
-      trailing={linked() ? <ThreadLinks thread={props.thread} /> : undefined}
-      trailingLabel={<View classList={{ "opacity-0": leaving() }}>
-        <If when={!removing()} else={<EdgeSlot><Spinner size={16} label={t("thread.deleting")} testID={`thread-removing-${props.thread.threadId}`} /></EdgeSlot>}>
-          <If when={refusalOf(props.thread)} else={
-            <If when={project()} else={<RowAge label={threadAge(props.thread)} />}>
-              {(stream) => <ProjectState thread={props.thread} paused={stream().paused} state={state()} needsYou={needsYou()} />}
-            </If>
-          }>
-            {(reason) => (
-              <EdgeSlot>
-                <View testID={`thread-refused-${props.thread.threadId}`} role="image" accessibilityLabel={reason()}>
-                  <Icon name="alert-circle" size={16} tone="destructive" />
-                </View>
-              </EdgeSlot>
-            )}
-          </If>
-        </If>
-      </View>}
+      accessory={isNarrow() ? status() : undefined}
+      trailingLabel={isNarrow() ? undefined : status()}
       onPressDown={gate.down}
       onPress={() => {
         if (!gate.take()) return;

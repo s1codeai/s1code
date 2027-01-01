@@ -547,7 +547,7 @@ test("the sidebar row card lists the PR with its state and leading signal from t
   await update(() => Object.assign(snapshot, { state: "merged", is_draft: false, merged_at: snapshot.updated_at }), "merged");
   await expect(stateWord).toHaveText("Merged");
   await expect(signal).toHaveCount(0);
-  await expect(id("sidebar").locator('[data-testid^="thread-pull-requests-"]')).toHaveCount(1);
+  await expect(id("sidebar").locator('[data-testid^="thread-pull-requests-"]')).toHaveCount(0);
   expect(state.descriptions).toBe(0);
 });
 

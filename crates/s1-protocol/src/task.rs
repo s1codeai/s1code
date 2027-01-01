@@ -93,6 +93,8 @@ pub struct BackgroundWork {
     pub needs_user_action: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub delegated: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queued: bool,
 }
 
 impl BackgroundWork {
@@ -116,7 +118,12 @@ impl BackgroundWork {
             awaited: false,
             needs_user_action: false,
             delegated: false,
+            queued: false,
         }
+    }
+
+    pub fn runs_agent(&self) -> bool {
+        self.kind == BackgroundKind::Subagent && !self.queued
     }
 
     pub fn holds(&self) -> bool {

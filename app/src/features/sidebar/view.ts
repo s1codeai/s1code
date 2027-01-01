@@ -225,8 +225,9 @@ export function markSeen(thread: ThreadView) {
   clearRefusal(thread, true);
   const seen = seenState();
   const key = sidebarThreadKey(thread);
-  if (seen.threads[key] === thread.updatedAt) return;
-  seenState.set({ since: seen.since, threads: { ...seen.threads, [key]: thread.updatedAt } });
+  const at = Math.max(thread.updatedAt, thread.newsAt);
+  if (seen.threads[key] === at) return;
+  seenState.set({ since: seen.since, threads: { ...seen.threads, [key]: at } });
   saveSeen();
 }
 
@@ -245,7 +246,7 @@ export function isUnread(thread: ThreadView): boolean {
   if (currentThreadId() === thread.threadId && currentEnvId() === thread.envId) return false;
   const seen = seenState();
   const mark = seen.threads[sidebarThreadKey(thread)] ?? seen.since;
-  return thread.updatedAt > mark;
+  return thread.newsAt > mark;
 }
 
 const statusState: Record<ThreadStatus, RowState | null> = {
@@ -258,15 +259,60 @@ const statusState: Record<ThreadStatus, RowState | null> = {
   cancelled: null,
 };
 
+const startedAt = (thread: ThreadView) => thread.runStartedAt ?? thread.latestUserMessageAt ?? thread.createdAt;
+const asksUser = (thread: ThreadView) => statusState[thread.status] === "attention" || thread.waitingOnUser
+  || thread.pendingRequest === "question" || (thread.workstream?.asking.length ?? 0) > 0;
+const runsAgent = (thread: ThreadView) => statusState[thread.status] === "working" || thread.backgroundRunning;
+
+type WorkBelow = { asking: ReadonlySet<string>; runningSince: ReadonlyMap<string, number> };
+
+export function workBelow(all: ThreadView[]): WorkBelow {
+  const byKey = indexThreads(all);
+  const climb = (from: ThreadView, mark: (key: string) => boolean) => {
+    let child: ThreadView | undefined = from;
+    while (child && child.creationSource !== "sideChat") {
+      const parent = parentOf(child);
+      if (!parent || !mark(threadKey(parent))) return;
+      child = byKey.get(threadKey(parent));
+    }
+  };
+  const asking = new Set<string>();
+  const runningSince = new Map<string, number>();
+  const active = all.filter((thread) => !thread.archived);
+  for (const thread of active) {
+    if (asksUser(thread)) climb(thread, (key) => !asking.has(key) && !!asking.add(key));
+  }
+  for (const thread of active.filter(runsAgent).sort((a, b) => startedAt(a) - startedAt(b))) {
+    climb(thread, (key) => !runningSince.has(key) && !!runningSince.set(key, startedAt(thread)));
+  }
+  return { asking, runningSince };
+}
+
+const below = computed(() => workBelow(allThreads()));
+
 export function rowState(thread: ThreadView): RowState {
-  if (approvalsFor(thread.threadId, thread.envId).length > 0 || thread.waitingOnUser || thread.pendingRequest === "question" || thread.workstream?.asking.length) return "attention";
-  const fromStatus = statusState[thread.status];
-  if (fromStatus) return fromStatus;
+  const key = threadKey(thread);
+  if (approvalsFor(thread.threadId, thread.envId).length > 0 || asksUser(thread) || below().asking.has(key)) return "attention";
+  if (runsAgent(thread) || below().runningSince.has(key)) return "working";
+  if (isDone(thread)) return "done";
+  if (statusState[thread.status] === "error") return "error";
   if (thread.backgroundWaiting || thread.awaitingSlot) return "waiting";
-  if (!isDone(thread) && isUnread(thread)) return "unread";
+  if (isUnread(thread)) return "unread";
   if (draftOf(thread).trim().length > 0) return "draft";
   return "done";
 }
+
+const yieldsToPause: Record<RowState, boolean> = {
+  attention: false,
+  working: false,
+  error: false,
+  waiting: true,
+  unread: true,
+  draft: true,
+  done: true,
+};
+
+export const showsPause = (thread: ThreadView, state: RowState) => thread.workstream?.paused === true && !isDone(thread) && yieldsToPause[state];
 
 const sortTime: Record<Ordering | "pinned", (thread: ThreadView) => number> = {
   updated: (thread) => thread.latestUserMessageAt ?? thread.createdAt,
@@ -288,8 +334,11 @@ export function trackNow() {
 }
 
 export const rowAge = (time: number) => formatAge(time, sidebarNow(), "narrow");
-export const threadAge = (thread: ThreadView, style: "narrow" | "ago" = "narrow") =>
-  formatAge(sortTime[viewState().ordering](thread), sidebarNow(), style);
+export function threadAge(thread: ThreadView, style: "narrow" | "long" | "ago" = "narrow"): string {
+  const own = startedAt(thread);
+  const since = below().runningSince.get(threadKey(thread));
+  return formatAge(since === undefined || (runsAgent(thread) && own < since) ? own : since, sidebarNow(), style);
+}
 
 function threadOrder(ordering: Ordering | "pinned") {
   const time = sortTime[ordering];
@@ -331,11 +380,6 @@ export function rowsShown(roots: ThreadView[], families: () => Map<string, Threa
   const open = roots.filter((root) => !isFolded(root));
   const unfolded = open.length > 0 ? families() : undefined;
   return open.reduce((count, root) => count + (unfolded?.get(threadKey(root))?.length ?? 0), roots.length);
-}
-
-export function familyState(own: RowState, folded: ThreadView[]): RowState {
-  const states = [own, ...folded.map(rowState)];
-  return (["attention", "working"] as const).find((state) => states.includes(state)) ?? own;
 }
 
 export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => ThreadView[]) {

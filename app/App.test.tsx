@@ -400,7 +400,7 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
-test("a parent starts with its subagents folded, keeps urgent children visible, and unfolds from the leading chevron", async () => {
+test("a parent starts with its subagents folded, shows what its subagents need, and unfolds from the leading chevron", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-new");
@@ -421,8 +421,6 @@ test("a parent starts with its subagents folded, keeps urgent children visible, 
   await app.waitFor("id:thread-title >> text:fix parser");
   await app.hover(`${parent} >> text:Delegate the review`);
   await app.waitFor("id:hint-text >> text:2 pending approval");
-  expect(app.shows("label:Expand subagents")).toBe(false);
-  await app.hover(`${parent} >> id:row-leading`);
   await app.press("label:Expand subagents");
   await app.waitFor("id:sidebar >> text:Sandbox approvals");
   expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);

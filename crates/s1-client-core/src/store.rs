@@ -718,6 +718,8 @@ mod tests {
                     issues: Vec::new(),
                     context_updated_at: None,
                     latest_user_message_at: None,
+                    run_started_at: None,
+                    replied_at: None,
                     pending_request: None,
                     background: Vec::new(),
                     archived: false,

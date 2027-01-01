@@ -390,6 +390,67 @@ async fn a_question_in_the_chat_can_be_the_whole_answer() {
 }
 
 #[tokio::test]
+async fn only_a_wake_that_says_something_counts_as_a_reply() {
+    let mut p = Led::new().await;
+    let id = p.h.thread.thread_id.clone();
+    let first = p.send_out("Measure startup").await;
+    let second = p.send_out("Read the logs").await;
+    p.lead.end(StopReason::EndTurn, Some("On it."));
+    until_run_ended(&p.h, &id).await;
+    let times = |p: &Led| {
+        let store = p.h.engine.store();
+        let lead = store.thread(&id).unwrap();
+        let runs = store.runs(&id).unwrap();
+        let last = runs.last().unwrap();
+        assert_eq!(lead.run_started_at, Some(last.started_at));
+        (lead.replied_at, last.ended_at)
+    };
+    let (said, ended) = times(&p);
+    assert_eq!(said, ended);
+
+    first.end(StopReason::EndTurn, Some("250 ms"));
+    p.lead.prompted().await;
+    p.lead.end(StopReason::EndTurn, Some("NO_REPLY"));
+    until_run_ended(&p.h, &id).await;
+    assert_eq!(times(&p).0, said);
+
+    second.end(StopReason::EndTurn, Some("Nothing odd"));
+    p.lead.prompted().await;
+    p.lead.end(StopReason::EndTurn, Some("Both are fine."));
+    until_run_ended(&p.h, &id).await;
+    let (said, ended) = times(&p);
+    assert_eq!(said, ended);
+}
+
+#[tokio::test]
+async fn a_queued_chat_does_not_count_as_running() {
+    let mut p = Led::new().await;
+    let first = p.send_out("Measure startup").await;
+    let after =
+        p.h.engine
+            .store()
+            .tasks_for_parent(&p.h.thread.thread_id)
+            .unwrap()[0]
+            .task_id
+            .to_string();
+    p.delegate("Compare the results", &[&after]).await;
+    p.lead.end(StopReason::EndTurn, Some("On it."));
+    until_run_ended(&p.h, &p.h.thread.thread_id).await;
+    let running = |p: &Led| -> Vec<bool> {
+        let lead = p.h.engine.store().thread(&p.h.thread.thread_id).unwrap();
+        lead.background
+            .iter()
+            .map(s1_protocol::task::BackgroundWork::runs_agent)
+            .collect()
+    };
+    assert_eq!(running(&p), [true, false]);
+    first.end(StopReason::EndTurn, Some("250 ms"));
+    let mut next = p.started.recv().await.unwrap();
+    next.prompted().await;
+    assert_eq!(running(&p), [true]);
+}
+
+#[tokio::test]
 async fn a_quiet_wake_sets_aside_what_it_said_on_the_way() {
     let mut p = Led::new().await;
     let first = p.send_out("Measure startup").await;

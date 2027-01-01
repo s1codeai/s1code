@@ -41,6 +41,7 @@ impl Roster {
                 awaited: self.awaits(task),
                 needs_user_action: self.awaits(task) && self.user_action.contains(&task.task_id),
                 delegated: false,
+                queued: false,
             })
             .chain(self.native.values().cloned())
             .collect()

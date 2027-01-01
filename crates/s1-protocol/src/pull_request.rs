@@ -214,6 +214,7 @@ impl ThreadPullRequestLink {
                     .is_some_and(|snapshot| snapshot.state == PullRequestState::Merged),
             needs_user_action: false,
             delegated: false,
+            queued: false,
         })
     }
 }

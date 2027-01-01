@@ -71,7 +71,6 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await row.hover();
   const hint = page.getByTestId("hint-text");
   await expect(hint.getByTestId("thread-hint-detail")).toContainText("Clean");
-  await expect(row.getByTestId(/^thread-pull-requests-/)).toHaveCount(0);
   await expect.poll(async () => (await hint.boundingBox())?.height).toBeLessThanOrEqual(38);
   await page.screenshot({ path: testInfo.outputPath("worktree.png") });
   await page.getByTestId("thread-title").click({ button: "right" });
