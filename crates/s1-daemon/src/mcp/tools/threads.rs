@@ -402,7 +402,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::HandoffRequest { .. } => "handoff_request",
         ItemBody::LinkRequest { .. } => "link_request",
         ItemBody::SecretRequest { .. } => "secret_request",
-        ItemBody::HtmlRender { .. } => "dynamic_tool",
+        ItemBody::HtmlRender { .. } | ItemBody::ProjectFile { .. } => "dynamic_tool",
     }
 }
 
@@ -455,6 +455,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
             ..
         } => Some(format!("{label} ({secret_status})")),
         ItemBody::HtmlRender { title, .. } => Some(title.clone()),
+        ItemBody::ProjectFile { path, .. } => Some(path.clone()),
         ItemBody::Ask { ask } => match &ask.about {
             AskAbout::Input { item } => item_text(&item.body),
             AskAbout::Approval { permission, .. } => permission
@@ -520,7 +521,8 @@ fn timeline_item(
         | ItemBody::SecretRequest { .. }
         | ItemBody::HtmlRender { .. }
         | ItemBody::SentMessage { .. }
-        | ItemBody::Ask { .. } => (None, None),
+        | ItemBody::Ask { .. }
+        | ItemBody::ProjectFile { .. } => (None, None),
     };
     TimelineItem {
         position,

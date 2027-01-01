@@ -342,6 +342,7 @@ fn describe(item: &Item) -> String {
         ItemBody::HtmlRender { title, height, .. } => {
             format!("· [html_render] {title} {height}px ({status})")
         }
+        ItemBody::ProjectFile { path, .. } => format!("· [project_file] {path}"),
         ItemBody::Plan { entries } => {
             let done = entries
                 .iter()

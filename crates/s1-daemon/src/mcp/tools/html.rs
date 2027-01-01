@@ -92,13 +92,13 @@ pub async fn render(cx: &Context<'_>, args: HtmlRenderArgs) -> ToolResult<HtmlRe
         .collect();
     let thread = caller.thread_id.clone();
     let stored_dir = dir.clone();
-    let (attachment_id, kept) = tokio::task::spawn_blocking(move || {
+    let attachment_id = tokio::task::spawn_blocking(move || {
         let html = match source {
             Source::Html(html) => html,
             Source::Path(path) => html_render::read_page_file(&path, &internal)?,
         };
         let page = html_render::prepare(&html, local_images)?;
-        html_render::store(&stored_dir, &thread, &page).map(|id| (id, page))
+        html_render::store(&stored_dir, &thread, &page)
     })
     .await
     .map_err(|_| failure(RenderError::Store))?
@@ -124,7 +124,6 @@ pub async fn render(cx: &Context<'_>, args: HtmlRenderArgs) -> ToolResult<HtmlRe
             "The calling provider no longer owns an active thread run.",
         ));
     }
-    super::workstream::keep_page(cx, &caller.thread_id, &reference.title, &kept).await;
     Ok(HtmlRendered {
         html_render: reference,
         message: SHOWN,

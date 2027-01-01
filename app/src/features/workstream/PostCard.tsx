@@ -232,7 +232,7 @@ export function PostCard(props: CardProps) {
           <If when={props.post.body}>{(body) => <Clamp limit={BODY_HEIGHT} slack={BODY_SLACK} identity={id()} testID="feed-read-on"><Txt size="step" tone="2">{plainMarkdown(body())}</Txt></Clamp>}</If>
           <If when={attached()}>
             <View class="gap-2 pt-2">
-              <Each of={props.post.files} key={(file) => file.path}>{(file) => <PostFile project={props.project} post={props.post} file={file()} />}</Each>
+              <Each of={props.post.files} key={(file) => file.path}>{(file) => <PostFile project={props.project} post={props.post} file={file()} entry={props.feed.file(file().path)} />}</Each>
               <If when={pull()}>{(link) => <PostPull project={props.project} chat={link().chat} pr={link().pr} />}</If>
               <If when={props.post.link}>{(link) => <PostLink project={props.project} link={link()} name={props.post.source?.name ?? ""} />}</If>
               <If when={props.post.around}>{(around) => <PostAround around={around()} />}</If>

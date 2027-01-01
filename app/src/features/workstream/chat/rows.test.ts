@@ -235,6 +235,15 @@ test("questions and cards stay in place between the messages", () => {
   expect(kinds(show([a.turn], items))).toEqual(["time", "bubble", "said", "ask", "plan", "render", "said", "said"]);
 });
 
+test("files saved one after the other share a row until the project speaks", () => {
+  const a = chatOf("a", 0);
+  const file = (path: string) => a.item("projectFile", { savedFile: { fileId: path, path } });
+  const items = [a.asks("Show me"), a.runs(), file("before.html"), a.runs(), a.item("htmlRender", { savedFile: { path: "after.html" } }), a.says("The second one is faster."), file("numbers.csv"), a.says("Done.")];
+  const rows = show([a.turn], items);
+  expect(kinds(rows)).toEqual(["time", "bubble", "files", "said", "files", "said"]);
+  expect(rows.flatMap((row) => row.kind === "files" ? [row.itemIds.length] : [])).toEqual([2, 1]);
+});
+
 test("a turn without a word keeps a way to its steps when the user asked for it", () => {
   const a = chatOf("a", 0);
   const items = [a.asks("Start it"), a.runs(), a.sends("cache")];

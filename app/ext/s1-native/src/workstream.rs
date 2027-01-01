@@ -201,6 +201,7 @@ pub struct WorkstreamNoteView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct WorkstreamFileView {
+    pub file_id: Option<String>,
     pub path: String,
     pub folder: bool,
     pub pinned: bool,
@@ -475,6 +476,7 @@ fn note(change: MemoryChange) -> WorkstreamNoteView {
 fn file(entry: FolderEntry) -> WorkstreamFileView {
     let origin = origin(entry.source);
     WorkstreamFileView {
+        file_id: entry.id,
         path: entry.path,
         folder: entry.folder,
         pinned: entry.pinned,

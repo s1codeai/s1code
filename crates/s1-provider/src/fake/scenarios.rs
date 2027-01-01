@@ -322,6 +322,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Orchestration(Flow::Project)],
     ),
     scenario(
+        "cards",
+        "Save a page, replace it and add two pictures and a note",
+        &[Orchestration(Flow::Cards)],
+    ),
+    scenario(
         "subagent",
         "Run a native subagent with its own chat",
         &[NativeSubagent],

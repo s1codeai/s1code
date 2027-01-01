@@ -236,7 +236,8 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. }
-            | ItemBody::Ask { .. } => None,
+            | ItemBody::Ask { .. }
+            | ItemBody::ProjectFile { .. } => None,
         })
         .collect()
 }

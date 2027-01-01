@@ -128,7 +128,8 @@ impl Store {
             | ItemBody::LinkRequest { .. }
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. }
-            | ItemBody::Ask { .. } => CheckpointRollbackResult::default(),
+            | ItemBody::Ask { .. }
+            | ItemBody::ProjectFile { .. } => CheckpointRollbackResult::default(),
         })
     }
 

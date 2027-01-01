@@ -84,6 +84,12 @@ pub struct SecretRequestView {
     pub status: SecretStatus,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SavedFileView {
+    pub file_id: Option<String>,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct HtmlRenderView {
     pub attachment_id: String,
@@ -399,6 +405,7 @@ pub struct ItemView {
     pub handoff_request: Option<crate::peers::handoff::MoveProposal>,
     pub link_request: Option<crate::peers::LinkRequestView>,
     pub html_render: Option<HtmlRenderView>,
+    pub saved_file: Option<SavedFileView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -437,6 +444,7 @@ pub struct ItemLayout {
     pub omits_steps: bool,
     pub blocks: Option<bool>,
     pub answers_ask: Option<String>,
+    pub saved_file: Option<SavedFileView>,
 }
 
 pub fn layout(thread_id: &str, i: &Item) -> ItemLayout {
@@ -474,6 +482,7 @@ pub fn layout(thread_id: &str, i: &Item) -> ItemLayout {
         phase: view.phase,
         substantial: view.substantial,
         omits_steps: view.omits_steps,
+        saved_file: view.saved_file,
     }
 }
 
@@ -585,7 +594,7 @@ pub fn item(env_id: &str, i: &Item) -> ItemView {
                 height: *height,
             });
         }
-        ItemBody::Ask { .. } => {}
+        ItemBody::Ask { .. } | ItemBody::ProjectFile { .. } => {}
     }
     view
 }
@@ -650,6 +659,34 @@ fn sent_as(view: &mut ItemView, id: &s1_protocol::ids::ClientMsgId, text: &str) 
     }
 }
 
+fn called_tool(
+    view: &mut ItemView,
+    tool: &str,
+    server: Option<&str>,
+    target: Option<&str>,
+    result: Option<&serde_json::Value>,
+) {
+    view.web_search = s1_protocol::item::is_web_search_tool(tool);
+    if view.web_search && view.action == Some(ActionCode::Fetch) {
+        view.action = Some(ActionCode::Search);
+    }
+    let named = tool_result::mcp_name(tool);
+    view.server = server
+        .or(named.map(|(server, _)| server))
+        .map(str::to_owned);
+    view.tool = named.map_or(tool, |(_, tool)| tool).to_owned();
+    view.target = target.unwrap_or(&view.tool).to_owned();
+    if let Some(result) = result {
+        view.images = result_images(result);
+        if tool.ends_with("s1_thread_send")
+            && let Some((thread, task)) = s1_protocol::wake::sent_to(result)
+        {
+            view.child_thread_id = Some(thread);
+            view.delegate_task_id = task;
+        }
+    }
+}
+
 fn shared_fields(i: &Item) -> ItemView {
     let mut view = ItemView {
         delivery: None,
@@ -674,7 +711,6 @@ fn shared_fields(i: &Item) -> ItemView {
         | ItemBody::Thought { .. }
         | ItemBody::ProposedPlan { .. }
         | ItemBody::Plan { .. }
-        | ItemBody::HtmlRender { .. }
         | ItemBody::Question { .. }
         | ItemBody::HandoffRequest { .. }
         | ItemBody::LinkRequest { .. }
@@ -691,28 +727,13 @@ fn shared_fields(i: &Item) -> ItemView {
             target,
             result,
             ..
-        } => {
-            view.web_search = s1_protocol::item::is_web_search_tool(tool);
-            if view.web_search && view.action == Some(ActionCode::Fetch) {
-                view.action = Some(ActionCode::Search);
-            }
-            let named = tool_result::mcp_name(tool);
-            view.server = server
-                .clone()
-                .or_else(|| named.map(|(server, _)| server.to_owned()));
-            view.tool = named.map_or(tool.as_str(), |(_, tool)| tool).to_owned();
-            view.target
-                .clone_from(target.as_ref().unwrap_or(&view.tool));
-            if let Some(result) = result {
-                view.images = result_images(result);
-                if tool.ends_with("s1_thread_send")
-                    && let Some((thread, task)) = s1_protocol::wake::sent_to(result)
-                {
-                    view.child_thread_id = Some(thread);
-                    view.delegate_task_id = task;
-                }
-            }
-        }
+        } => called_tool(
+            &mut view,
+            tool,
+            server.as_deref(),
+            target.as_deref(),
+            result.as_ref(),
+        ),
         ItemBody::UserMsg {
             text,
             client_msg_id,
@@ -746,8 +767,23 @@ fn shared_fields(i: &Item) -> ItemView {
             view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
         }
         ItemBody::Ask { ask } => view.child_thread_id = Some(ask.thread_id.to_string()),
+        ItemBody::HtmlRender { title, .. } => view.saved_file = page_file(title),
+        ItemBody::ProjectFile { file_id, path } => {
+            view.saved_file = Some(SavedFileView {
+                file_id: Some(file_id.clone()),
+                path: path.clone(),
+            });
+        }
     }
     view
+}
+
+fn page_file(title: &str) -> Option<SavedFileView> {
+    let path = s1_protocol::workstream::folder::file_name(&format!("{title}.html"))?;
+    Some(SavedFileView {
+        file_id: None,
+        path,
+    })
 }
 
 pub(crate) fn selection_contexts(

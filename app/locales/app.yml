@@ -15187,6 +15187,10 @@ feed.startMessage:
   en: "Go ahead and do this."
   zh-CN: "就按这个做吧。"
 
+workstream.file.newer:
+  en: "Updated later"
+  zh-CN: "后来更新过"
+
 feed.fileGone:
   en: "Deleted"
   zh-CN: "已删除"

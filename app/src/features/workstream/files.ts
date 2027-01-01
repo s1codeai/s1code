@@ -1,7 +1,15 @@
 import type { ShelfFilter } from "../../shared/projectPanel";
-import type { WorkstreamFileView } from "../../store/types";
+import { pathKind } from "../../store/assets";
+import type { PreviewKind, WorkstreamFileView } from "../../store/types";
 
-export const isPage = (file: WorkstreamFileView) => !file.folder && file.mimeType === "text/html";
+export type PictureKind = Extract<PreviewKind, "html" | "image" | "video">;
+
+export function pictureKind(path: string): PictureKind | undefined {
+  const kind = pathKind(path);
+  return kind === "html" || kind === "image" || kind === "video" ? kind : undefined;
+}
+
+const isPictured = (file: WorkstreamFileView) => !file.folder && pictureKind(file.path) !== undefined;
 export const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
 const byName = (a: WorkstreamFileView, b: WorkstreamFileView) => a.path.localeCompare(b.path, undefined, { numeric: true });
@@ -13,8 +21,8 @@ export function shelfOf(files: WorkstreamFileView[], folder: string, query: stri
   const needle = query.trim().toLowerCase();
   if (needle) return { pages: [], rows: files.filter((file) => file.path.toLowerCase().includes(needle)).sort(byName) };
   const here = files.filter((file) => parentOf(file.path) === folder);
-  const pages = here.filter(isPage).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modifiedAt - a.modifiedAt);
-  return { pages, rows: here.filter((file) => !isPage(file)).sort((a, b) => rank(a) - rank(b) || byName(a, b)) };
+  const pages = here.filter(isPictured).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modifiedAt - a.modifiedAt);
+  return { pages, rows: here.filter((file) => !isPictured(file)).sort((a, b) => rank(a) - rank(b) || byName(a, b)) };
 }
 
 export type ShelfPart = "pinned" | "made" | "reference";

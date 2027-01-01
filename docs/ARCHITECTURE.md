@@ -198,10 +198,10 @@ A project is a long-lived thread that leads other threads. In code it is a `work
 
 - Threads it sends out are delegated children. Stopping the project stops only its own turn. Its settings limit their permissions and number.
 - Normal chats, a project and its chats are three roles (`mcp/role.rs`) with their own tools and rules. A project gets no vendor subagents or schedulers. Its chats send out no work, since it would not queue or count.
-- The daemon supplies facts: a note before each message, marked as s1code's, results to a waiting successor and failed checks to the thread that opened the pull request. The project hears of them after three failed repairs.
+- The daemon supplies facts: a note before each message, marked as s1code's, results to a waiting successor and failed checks to the thread that opened the pull request. The project hears of them after three.
 - What it or its chats ask the user is an `ask` item in its chat that follows its source. Answers go to the source, without a turn.
 - Failures, questions and stalls wake it at once. Other results are grouped: each wake rereads the chat.
-- Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent reads the files and writes through `project_*` tools. A line the user wrote is never rewritten, and a line the user removed is not learned again.
+- Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent reads them and writes through `project_*` tools. A file has its own id, so cards survive a new name. A line the user wrote is never rewritten, a removed one is gone.
 - Text from outside (GitHub) is data. The model that filters it has no tools and answers in a fixed format.
 
 ## Data

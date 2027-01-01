@@ -4,7 +4,7 @@ import { control, corner } from "./control";
 import { AroundMenu, heldFill, RowHold } from "./RowHold";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
-type PressableShape = "filter" | "media" | "line" | "link" | "branch" | "row" | "block" | "band" | "inline" | "reference" | "fill" | "option" | "choice" | "askChoice" | "dockHead" | "cardFill" | "cardText" | "card" | "dock" | "dockCompact" | "reel" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "drawer" | "drawerSide" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow" | "answer";
+type PressableShape = "filter" | "media" | "line" | "link" | "branch" | "row" | "block" | "band" | "inline" | "reference" | "fill" | "option" | "choice" | "askChoice" | "dockHead" | "cardFill" | "cardText" | "card" | "item" | "dock" | "dockCompact" | "reel" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "drawer" | "drawerSide" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow" | "answer";
 
 export type PressableProps = {
   label: string;
@@ -45,6 +45,7 @@ const shapes: Record<PressableShape, string> = {
   cardFill: `h-7 min-w-0 flex-1 flex-row items-center px-2 hover:bg-surface-2 ${corner.row}`,
   cardText: `h-7 min-w-0 flex-1 flex-row items-center px-2 ${corner.row}`,
   card: corner.card,
+  item: corner.bubble,
   dock: `relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${corner.card}`,
   dockCompact: `relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${corner.row}`,
   float: `shrink-0 items-center justify-center hover:bg-surface-2 ${control[36].square} ${control[36].corner} ${pressScale}`,

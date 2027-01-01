@@ -76,6 +76,7 @@ pub struct Facts {
     pub brief: String,
     pub memory: String,
     pub routines: usize,
+    pub library: Vec<String>,
 }
 
 impl Facts {
@@ -536,6 +537,10 @@ impl Lead {
             brief: std::fs::read_to_string(brief.join("AGENTS.md")).unwrap_or_default(),
             memory: std::fs::read_to_string(brief.join("memory/MEMORY.md")).unwrap_or_default(),
             routines: routines.routines.len(),
+            library: std::fs::read_dir(brief.join("files"))
+                .unwrap()
+                .map(|file| file.unwrap().file_name().to_string_lossy().into_owned())
+                .collect(),
         }
     }
 }

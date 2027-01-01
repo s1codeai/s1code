@@ -54,8 +54,10 @@ export function createFeed(project: () => ThreadView, book: Accessor<WorkstreamB
     if (caughtUp) since.set(at);
     inBackground("Failed to mark the project feed as seen", seeFeed(untracked(project), at));
   });
+  const files = computed(() => new Map(book().files.map((file) => [file.path, file])));
   return {
     rows,
+    file: (path: string) => files().get(path),
     hidden: () => view().hidden,
     readingOlder: () => older.busy(),
     hold,

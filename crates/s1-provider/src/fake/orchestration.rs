@@ -16,9 +16,22 @@ pub(super) enum Flow {
     MachineLink,
     Secret,
     Project,
+    Cards,
 }
 
 const REPORT: &str = "<!doctype html><html><head><style>body{margin:0;font:14px var(--font-sans);color:var(--foreground)}table{border-collapse:collapse;width:100%}td,th{padding:8px 12px 8px 0;border-bottom:1px solid var(--border);text-align:left}</style></head><body><table><tr><th>Step</th><th>Before</th><th>After</th></tr><tr><td>Read the settings</td><td>180 ms</td><td>40 ms</td></tr><tr><td>Open the store</td><td>320 ms</td><td>210 ms</td></tr></table></body></html>";
+
+fn bars(widths: &[u32]) -> String {
+    let rows: String = widths
+        .iter()
+        .enumerate()
+        .map(|(at, width)| {
+            let top = 24 + at * 44;
+            format!("<rect x=\"24\" y=\"{top}\" width=\"{width}\" height=\"28\" rx=\"6\" fill=\"#4f8ef7\"/>")
+        })
+        .collect();
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 164\">{rows}</svg>")
+}
 
 fn endpoint(server: &McpServerConfig) -> Result<http::uri::Authority, String> {
     let url: Uri = server.url.parse().map_err(|_| "Invalid MCP endpoint")?;
@@ -452,6 +465,7 @@ impl<'session> Turn<'session> {
             Flow::Secret => self.secret_request().await,
             Flow::Project if self.variant == Some(Variant::Report) => self.project_report().await,
             Flow::Project => self.run_project().await,
+            Flow::Cards => self.save_cards().await,
         }
     }
 
@@ -473,8 +487,8 @@ impl<'session> Turn<'session> {
         )
         .await?;
         self.mcp_call(
-            "html_render",
-            json!({"title": "Startup time", "html": REPORT, "height": 160}),
+            "project_files",
+            json!({"action": "save", "to": "Startup time.html", "html": REPORT}),
         )
         .await?;
         self.mcp_call(
@@ -508,6 +522,34 @@ impl<'session> Turn<'session> {
         self.send_out_chats().await?;
         self.message("Four chats are working on it. The release note starts once the startup numbers and the build output are in.")
             .await
+    }
+
+    async fn save_cards(&mut self) -> Result<(), Stop> {
+        let page = json!({"action": "save", "to": "Startup time.html", "html": REPORT});
+        if self.n == 1 {
+            self.mcp_call("project_files", page).await?;
+            return self
+                .message("The first numbers, from one machine only.")
+                .await;
+        }
+        for (name, text) in [
+            ("Before.svg", bars(&[180, 320, 90])),
+            ("After.svg", bars(&[40, 210, 60])),
+            (
+                "Release note.md",
+                "# Faster start\n\nOpening the app takes half as long.\n".into(),
+            ),
+        ] {
+            let path = self.cwd.join(name);
+            tokio::fs::write(&path, text)
+                .await
+                .map_err(|_| Stop::Exit)?;
+            self.mcp_call("project_files", json!({"action": "save", "path": path}))
+                .await?;
+        }
+        self.message("Three machines agree: the start takes half as long.")
+            .await?;
+        self.mcp_call("project_files", page).await
     }
 
     async fn send_out_chats(&mut self) -> Result<(), Stop> {

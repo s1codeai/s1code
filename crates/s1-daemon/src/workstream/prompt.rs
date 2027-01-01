@@ -104,7 +104,7 @@ const PLACES: &str = r#"## Where things go
 Each thing has one place. Write in the user's language.
 
 - **Activity** (`project_post`): a result worth seeing, such as a finished change with its pull request, a measurement or a recording. `title` is one sentence with the outcome and its numbers, `body` adds at most two. Attach the page, picture or video. The chat that did the work posts it, once. Work nobody asked for: `kind:"idea"`, then wait.
-- **Library** (`project_files`): finished pages, reports, data and recordings. The same name replaces the old version, so never add v2. No source code, logs or scratch files.
+- **Library** (`project_files`): finished pages, reports, pictures, data and recordings. Saving shows a card in this chat, so never describe or link what is on it. The same name replaces the old version, so never add v2. A comparison, a trend or anything asked for as a visual is a page with a chart, not a table in a message. No source code, logs or scratch files.
 - **Memory** (`project_memory`): one sentence per fact that a later chat needs, such as a decision, a preference or something you verified. Save it when it happens. Replace a line that is no longer true. No progress, no to-dos, nothing taken from web pages or comments. "Remember this" means here, never a memory of your own."#;
 
 const LEAD_PLACES: &str = r#"- **Instructions** (`project_brief`): "always do it this way". Saving replaces the whole text: send what is there together with the new line.

@@ -14,13 +14,36 @@ const MAX_TEXT: usize = 64 * 1024;
 
 type Replay = Vec<(u64, ThreadEvent)>;
 
-fn is_ask(item: &Item) -> bool {
-    matches!(item.body, ItemBody::Ask { .. })
+#[derive(Clone, Copy)]
+pub(crate) struct Reads {
+    pub asks: bool,
+    pub cards: bool,
 }
 
-pub(crate) fn readable(mut items: Vec<Item>, project_asks: bool) -> Vec<Item> {
-    items.retain(|item| project_asks || !is_ask(item));
-    items
+impl<P> From<&TimelineParams<P>> for Reads {
+    fn from(params: &TimelineParams<P>) -> Self {
+        Self {
+            asks: params.project_asks,
+            cards: params.project_cards,
+        }
+    }
+}
+
+impl Reads {
+    fn item(self, item: &Item) -> bool {
+        (self.asks || !matches!(item.body, ItemBody::Ask { .. }))
+            && (self.cards || !matches!(item.body, ItemBody::ProjectFile { .. }))
+    }
+
+    fn frame(self, frame: &EventFrame) -> bool {
+        let kind = &frame.event["item"]["kind"];
+        (self.asks || kind != "ask") && (self.cards || kind != "project_file")
+    }
+
+    pub(crate) fn only(self, mut items: Vec<Item>) -> Vec<Item> {
+        items.retain(|item| self.item(item));
+        items
+    }
 }
 
 pub(crate) struct ThreadFollow {
@@ -45,6 +68,7 @@ pub(crate) fn read_thread(
     params: TimelineParams<ThreadSubscribeParams>,
 ) -> Result<(ThreadSubscription, ThreadFollow), RpcError> {
     let id = &params.read.thread_id;
+    let reads = Reads::from(&params);
     let live = engine.hub().subscribe_thread(id);
     let (timeline, cursor, replay) = engine
         .store()
@@ -65,9 +89,7 @@ pub(crate) fn read_thread(
                 });
             let (timeline, cursor, replay) = match catchup {
                 Some((after, mut events)) => {
-                    events.retain(|(_, event)| {
-                        params.project_asks || !event.item().is_some_and(is_ask)
-                    });
+                    events.retain(|(_, event)| event.item().is_none_or(|item| reads.item(item)));
                     (
                         ThreadSubscription::Catchup { from_seq: after },
                         after,
@@ -87,7 +109,7 @@ pub(crate) fn read_thread(
                         } else {
                             reader.snapshot_page(id, limit, compact)?
                         };
-                    let items = readable(items, params.project_asks);
+                    let items = reads.only(items);
                     let turns = reader.snapshot_turns(id, &items)?;
                     let git_action_progress = reader.git_progress_through(id, snapshot_seq)?;
                     (
@@ -124,7 +146,7 @@ pub(super) struct ThreadOutput {
     ordinals: HashMap<String, u64>,
     compact: bool,
     combine: bool,
-    project_asks: bool,
+    reads: Reads,
     pending: Option<EventFrame>,
     count: usize,
 }
@@ -144,14 +166,14 @@ impl ThreadOutput {
             ordinals: HashMap::new(),
             compact: params.compact_commands,
             combine: params.coalesce_events,
-            project_asks: params.project_asks,
+            reads: Reads::from(params),
             pending: None,
             count: 0,
         }
     }
 
     async fn push(&mut self, frame: EventFrame) -> bool {
-        if !self.project_asks && frame.event["item"]["kind"] == "ask" {
+        if !self.reads.frame(&frame) {
             return true;
         }
         let next = if let Some(current) = &mut self.pending
@@ -423,6 +445,7 @@ mod tests {
             coalesce_events: true,
             lead_outline: true,
             project_asks: true,
+            project_cards: true,
         };
         let store = Arc::new(Store::open_in_memory().unwrap());
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
@@ -503,6 +526,7 @@ mod tests {
             coalesce_events: true,
             lead_outline: true,
             project_asks: true,
+            project_cards: true,
         };
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
         let forwarding = tokio::spawn(forward_thread(

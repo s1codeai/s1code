@@ -79,7 +79,7 @@ export const makerShown = () => shown()?.maker ?? null;
 export const toggleMaker = (chat: ThreadRef) =>
   shown.update((current) => current && { ...current, maker: current.maker === chat.threadId ? null : chat.threadId });
 
-export const projectFile = ({ envId, threadId }: ThreadRef, path: string): FileSubject => ({ kind: "workspace", envId, threadId, path });
+export const projectFile = ({ envId, threadId }: ThreadRef, path: string, revision?: number): FileSubject => ({ kind: "workspace", envId, threadId, path, revision });
 
 export const showProjectPage = (project: ThreadRef, page: ProjectPage) => showInProject(project, page);
 export const showProjectChat = (project: ThreadRef, chat: ThreadRef, model = false) => showInProject(project, { kind: "chat", chat: refOf(chat), model });

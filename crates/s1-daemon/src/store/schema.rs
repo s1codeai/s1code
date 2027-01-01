@@ -505,6 +505,8 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE auth_sessions ADD COLUMN machine_id TEXT;")),
     (62, Step::Sql("ALTER TABLE workstreams ADD COLUMN work_models TEXT NOT NULL DEFAULT '{}';
         ALTER TABLE delegated_tasks ADD COLUMN work TEXT;")),
+    (63, Step::Sql("ALTER TABLE workstream_files ADD COLUMN file_id TEXT NOT NULL DEFAULT '';
+        UPDATE workstream_files SET file_id = lower(hex(randomblob(8)));")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {
@@ -823,6 +825,31 @@ mod tests {
         assert_eq!(row("done"), (Some("done".into()), Some(7), None));
         assert_eq!(row("back"), (Some("open".into()), None, Some(8)));
         assert_eq!(row("open"), (None, None, None));
+    }
+
+    #[test]
+    fn every_file_of_a_project_gets_an_id_of_its_own() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for (target, step) in MIGRATIONS.iter().filter(|(target, _)| *target < 63) {
+            apply(&mut conn, *target, step).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1);
+             INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
+             VALUES ('lead','p','','fake','auto','idle',1,1);
+             INSERT INTO workstreams(thread_id,child_permission,child_limit) VALUES ('lead','auto',4);
+             INSERT INTO workstream_files(workstream_id,path,pinned) VALUES ('lead','a.html',1), ('lead','b.html',0);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let (ids, pinned): (i64, i64) = conn
+            .query_row(
+                "SELECT count(DISTINCT file_id), sum(pinned) FROM workstream_files WHERE length(file_id) = 16",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((ids, pinned), (2, 1));
     }
 
     #[test]

@@ -53,7 +53,7 @@ function FilePage(props: { project: ThreadView; view: ViewedFile }) {
   });
   const subject = computed(() => {
     const file = entry();
-    return file && props.view.subject.kind === "workspace" ? { ...projectFile(props.project, file.file), line: props.view.subject.line } : props.view.subject;
+    return file && props.view.subject.kind === "workspace" ? { ...projectFile(props.project, file.file, file.modifiedAt), line: props.view.subject.line } : props.view.subject;
   });
   const name = () => fileName(subject());
   const turns = computed(() => turnsOf(props.project, props.view, entry(), book().files));
@@ -69,7 +69,7 @@ function FilePage(props: { project: ThreadView; view: ViewedFile }) {
       </If>
       <DownloadButton subject={subject()} testID="project-viewer-download" />
     </>}>
-      <Each of={[{ subject: subject(), source: props.view.source }]} key={(shown) => `${fileKey(shown.subject)}\n${shown.source === true}`}>
+      <Each of={[{ subject: subject(), source: props.view.source }]} key={(shown) => `${fileKey(shown.subject)}\n${shown.source === true}\n${entry()?.modifiedAt ?? ""}`}>
         {(shown) => <FileContent subject={shown().subject} source={shown().source} />}
       </Each>
     </Stage>

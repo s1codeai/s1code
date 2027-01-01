@@ -431,10 +431,11 @@ impl Engine {
         params: &s1_protocol::ops::ThreadTurnParams,
     ) -> Result<s1_protocol::ops::HistoryPage, RpcError> {
         Ok(self.store().read_timeline(|reader| {
-            let items = crate::rpc::server::timeline::readable(
-                reader.turn_items(&params.thread_id, &params.turn_id)?,
-                params.project_asks,
-            );
+            let reads = crate::rpc::server::timeline::Reads {
+                asks: params.project_asks,
+                cards: params.project_cards,
+            };
+            let items = reads.only(reader.turn_items(&params.thread_id, &params.turn_id)?);
             let turns = reader.turns_for(&params.thread_id, &items)?;
             Ok(s1_protocol::ops::HistoryPage {
                 items,

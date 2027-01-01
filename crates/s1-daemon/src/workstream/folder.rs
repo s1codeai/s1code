@@ -208,6 +208,7 @@ impl Folder {
                     open.push((path.clone(), depth + 1));
                 }
                 found.push(FolderEntry {
+                    id: None,
                     path: name,
                     folder: kind.is_dir(),
                     pinned: false,
@@ -296,6 +297,11 @@ pub(crate) fn publish(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
         .hub()
         .thread_upserted(&engine.store().thread(project)?);
     Ok(())
+}
+
+pub(crate) struct LibraryFile {
+    pub id: String,
+    pub path: String,
 }
 
 pub(crate) struct Book<'a> {
@@ -558,13 +564,23 @@ impl Book<'_> {
         &self,
         name: &str,
         contents: &Contents<'_>,
-    ) -> Result<String, RpcError> {
-        let name = self.folder().save(name, contents)?;
-        self.engine
+    ) -> Result<LibraryFile, RpcError> {
+        let path = self.folder().save(name, contents)?;
+        let id = self
+            .engine
             .store()
-            .note_file(self.project, &name, self.writer)?;
-        self.file_changed(ChangeKind::File, &name)?;
-        Ok(name)
+            .note_file(self.project, &path, self.writer)?;
+        self.file_changed(ChangeKind::File, &path)?;
+        Ok(LibraryFile { id, path })
+    }
+
+    pub(crate) fn kept_file(&self, path: &str) -> Result<LibraryFile, RpcError> {
+        let (path, file) = self.existing(path)?;
+        if !file.is_file() {
+            return Err(refused(WorkstreamRefusal::NotAFile));
+        }
+        let id = self.engine.store().file_id(self.project, &path)?;
+        Ok(LibraryFile { id, path })
     }
 
     fn file_changed(&self, kind: ChangeKind, path: &str) -> Result<(), RpcError> {
@@ -676,6 +692,7 @@ pub(crate) fn contents(
     let mut files = folder.listing().map_err(RpcError::internal)?;
     for note in engine.store().file_notes(project)? {
         if let Some(file) = files.iter_mut().find(|file| file.path == note.path) {
+            file.id = Some(note.id);
             file.pinned = note.pinned;
             file.source = note.source;
         }

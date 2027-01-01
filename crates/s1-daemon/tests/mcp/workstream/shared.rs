@@ -164,9 +164,9 @@ async fn files_are_shared_moved_pinned_and_deleted_with_the_project() {
         let saved = call(&p.h, &p.token, "project_files", save).await;
         assert_eq!(saved["saved"], "reports/timings.md", "{saved}");
     }
-    let page = json!({ "html": "<p>Slower</p>", "title": "Launch / report", "height": 200 });
-    let shown = call(&p.h, &p.token, "html_render", page).await;
-    assert!(shown["htmlRender"]["attachmentId"].is_string(), "{shown}");
+    let page = json!({ "action": "save", "html": "<p>Slower</p>", "to": "Launch report" });
+    let saved = call(&p.h, &p.token, "project_files", page).await;
+    assert_eq!(saved["saved"], "Launch report.html", "{saved}");
 
     let upload = AttachmentUploadParams {
         name: "spec.txt".into(),
@@ -189,7 +189,7 @@ async fn files_are_shared_moved_pinned_and_deleted_with_the_project() {
     assert_eq!(
         names,
         [
-            "Launch - report.html",
+            "Launch report.html",
             "reports",
             "reports/spec.txt",
             "reports/timings.md"
@@ -236,7 +236,7 @@ async fn files_are_shared_moved_pinned_and_deleted_with_the_project() {
         path: "2026".into(),
     };
     let left = p.edit_file(removed).await.unwrap();
-    assert_eq!(paths(&left), ["Launch - report.html"]);
+    assert_eq!(paths(&left), ["Launch report.html"]);
 
     let folder = p.home.path().join("workstreams").join(p.id().as_str());
     assert!(folder.is_dir());
@@ -245,6 +245,59 @@ async fn files_are_shared_moved_pinned_and_deleted_with_the_project() {
     };
     ask::<ThreadDelete>(&p.h.engine, &gone).await.unwrap();
     assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn a_saved_file_is_one_card_that_outlives_a_new_name() {
+    let p = Project::new(PermissionMode::FullAccess).await;
+    let files = async |args: Value| call(&p.h, &p.token, "project_files", args).await;
+    let save = async |html: &str| {
+        let page = json!({ "action": "save", "html": html, "to": "Cold start.html" });
+        files(page).await
+    };
+    for html in ["<p>1.9 s</p>", "<p>0.8 s</p>"] {
+        let saved = save(html).await;
+        let message = saved["message"].as_str().unwrap();
+        assert!(message.contains("card in this chat"), "{saved}");
+    }
+    let post = json!({ "action": "post", "title": "Twice as fast", "files": ["Cold start.html"] });
+    call(&p.h, &p.token, "project_post", post).await;
+    p.edit_file(FileEdit::Move {
+        path: "Cold start.html".into(),
+        to: "reports/Start.html".into(),
+    })
+    .await
+    .unwrap();
+    files(json!({ "action": "show", "path": "reports/Start.html" })).await;
+
+    let contents = p.contents().await;
+    let kept = contents.files.iter().find(|file| !file.folder).unwrap();
+    assert_eq!(kept.path, "reports/Start.html");
+    let cards: Vec<_> =
+        p.h.engine
+            .store()
+            .timeline(p.id())
+            .unwrap()
+            .into_iter()
+            .filter_map(|item| match item.body {
+                ItemBody::ProjectFile { file_id, path } => Some((Some(file_id), path)),
+                _ => None,
+            })
+            .collect();
+    assert_eq!(
+        cards,
+        ["Cold start.html", "Cold start.html", "reports/Start.html"]
+            .map(|path| (kept.id.clone(), path.to_owned()))
+    );
+    let feed = p.feed().await;
+    let attached = &feed.posts[0].files[0];
+    assert_eq!(attached.path, "reports/Start.html");
+    assert!(!attached.missing);
+
+    let twice = json!({ "action": "save", "path": "/tmp/a", "html": "<p>", "to": "a" });
+    assert_eq!(files(twice).await["code"], "invalid_request");
+    let gone = files(json!({ "action": "show", "path": "Cold start.html" })).await;
+    assert!(gone["saved"].is_null(), "{gone}");
 }
 
 #[tokio::test]
@@ -281,6 +334,8 @@ async fn each_role_keeps_to_its_own_tools() {
         (&p.token, "s1_worktree_handoff"),
         (&p.token, "s1_workspace_delete"),
         (&p.token, "send_to_user"),
+        (&p.token, "html_render"),
+        (&child, "html_render"),
         (&child, "delegate_task"),
         (&child, "task_status"),
         (&child, "create_threads"),

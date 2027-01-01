@@ -101,6 +101,7 @@ fn show_file(edit: &FileEdit, at: Timestamp, files: &mut Vec<FolderEntry>) {
                 files.insert(
                     0,
                     FolderEntry {
+                        id: None,
                         path,
                         folder: true,
                         pinned: false,
@@ -629,6 +630,7 @@ mod tests {
 
     fn file(path: &str) -> FolderEntry {
         FolderEntry {
+            id: Some(path.into()),
             path: path.into(),
             folder: false,
             pinned: false,

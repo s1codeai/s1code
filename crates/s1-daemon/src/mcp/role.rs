@@ -108,14 +108,14 @@ impl ToolName {
             | Self::PreviewNavigate
             | Self::PreviewAct
             | Self::PreviewWaitFor
-            | Self::HtmlRender
             | Self::ToolSearch => EVERY,
             Self::OrchestratorCapabilities
             | Self::DelegateTask
             | Self::TaskStatus
             | Self::TaskCancel => DELEGATES,
             Self::ThreadWait | Self::WorktreeHandoff => NOT_THE_LEAD,
-            Self::SendToUser
+            Self::HtmlRender
+            | Self::SendToUser
             | Self::ThreadLaunch
             | Self::CreateThreads
             | Self::ThreadTransfer
@@ -180,6 +180,7 @@ mod tests {
                 "s1_workspace_delete",
                 "s1_thread_handoff",
                 "send_to_user",
+                "html_render",
             ]
         );
         assert_eq!(
@@ -198,6 +199,7 @@ mod tests {
                 "s1_workspace_delete",
                 "s1_thread_handoff",
                 "send_to_user",
+                "html_render",
                 "project_brief",
                 "project_schedule",
                 "project_watch",

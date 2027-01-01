@@ -239,8 +239,10 @@ test("the filters of the feed leave with the posts and come back with the tab", 
   await page.mouse.wheel(0, 160);
   await expect(filter).not.toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "1");
-  await askCard(page, "echo fake-inbox").getByTestId("approval-once").click();
-  await expect(askLine(page, "echo fake-inbox")).toBeVisible();
+  await expect(async () => {
+    await askCard(page, "echo fake-inbox").getByTestId("approval-once").click({ timeout: 1000 }).catch(() => undefined);
+    await expect(askLine(page, "echo fake-inbox")).toBeVisible({ timeout: 2000 });
+  }).toPass();
   await expect(filter).not.toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "1");
   await expect(page.getByTestId("project-tab-feed")).toBeInViewport();

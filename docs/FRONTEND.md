@@ -48,19 +48,20 @@ What the interface should do and why. Values are in code and mechanical rules in
 
 ### Project chat
 
-The main chat of a project is boxes, cards and one status line, drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
+The main chat of a project is drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
 
-- One rule (`messages.ts`) says what is a message, while a turn runs and after it. When in doubt, show it.
-- Believe the phase an agent reports. Until the kind is known, the status line says a reply is being written.
+- One rule (`messages.ts`) says what is a message, during and after a turn. In doubt, show it.
+- Believe the phase an agent reports. Until it is known, the status says a reply is being written.
 - The status line names the kind of step, never a command, file, count or time. The answer takes its place.
-- One message is one box (`projectBubble`), the project left, the user right, all with one radius. The time stands above what the user says and after a pause.
-- Controls sit beside the box and stay in view. Sent messages are not edited.
-- A mention is one small tag. The chats a message comes from are its last words.
+- One message is one box (`projectBubble`), the project left, the user right, all with one radius. The time stands above the user's words and after a pause.
+- Controls sit beside the box, in view. Sent messages are not edited.
+- A mention is one tag. The chats a message comes from are its last words.
 - Above the composer: only what waits for the user.
-- No workbench. The side holds three lists, everything opens in one popup (`showInProject`).
+- No workbench. Three lists at the side, everything opens in one popup (`showInProject`).
+- A file is one `ItemCard` in chat, Activity and library. A newer version folds the older card.
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
-- Only words sent under the quote answer a card.
-- Number keys reach the newest card on screen, a chip those out of sight.
+- Only words under its quote answer a card.
+- Number keys reach the newest card in view, a chip the rest.
 
 ### Composer
 

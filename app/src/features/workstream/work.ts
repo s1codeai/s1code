@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { joinDots } from "../../i18n/format";
 import { effortLabel } from "../../shared/models";
 import type { ThreadView, WorkReason, WorkRow } from "../../store/types";
 
@@ -45,5 +46,5 @@ export const workDefault = (row: WorkRow) => defaults[row]();
 
 export function workText(chat: ThreadView): string | undefined {
   const work = chat.projectChat?.work ?? undefined;
-  return work && `${workTitle(work.row)} · ${reasons[work.reason]()}`;
+  return work && joinDots([workTitle(work.row), reasons[work.reason]()]);
 }
