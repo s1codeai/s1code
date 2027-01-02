@@ -147,6 +147,27 @@ test("Following switches a kind of news off and back on, and forgets what it lea
   await expect(page.getByTestId("composer-input").locator("textarea")).toBeFocused();
 });
 
+test("reading the page of a post is noted once", async ({ page, baseURL }) => {
+  const opened: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "workstream.post.edit" && params.edit.action === "opened") opened.push(params.post_id);
+      server.send(data);
+    });
+  });
+  await page.context().route("https://forum.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Slow starts</title>" }));
+  await post(page, baseURL!, "Reading", [outside("A thread about slow starts", "forum")]);
+  const news = inFeed(page, "A thread about slow starts");
+  for (const _ of [1, 2]) {
+    const popup = page.waitForEvent("popup");
+    await news.getByTestId("feed-page").click();
+    await (await popup).close();
+    await expect.poll(() => opened.length).toBe(1);
+  }
+});
+
 test("Activity is one stream: a decision comes first and leaves with its answer, and only Tasks starts a task", async ({ page, baseURL }) => {
   const question = "Should the old file cache go?";
   await post(page, baseURL!, "Stream", [

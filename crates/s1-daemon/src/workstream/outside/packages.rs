@@ -133,16 +133,15 @@ fn npm(text: &str) -> Vec<Package> {
         .chain(own.dev_dependencies.keys())
         .filter_map(|name| {
             let installed = lock.packages.get(&format!("node_modules/{name}"))?;
-            let public = installed
+            installed
                 .resolved
                 .as_ref()
-                .is_some_and(|from| from.starts_with(NPM));
+                .filter(|from| from.starts_with(NPM))?;
             Some(Package {
                 registry: Registry::Npm,
                 name: name.clone(),
                 version: installed.version.as_ref()?.parse().ok()?,
             })
-            .filter(|_| public)
         })
         .collect()
 }

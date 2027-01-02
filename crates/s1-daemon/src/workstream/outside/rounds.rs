@@ -594,7 +594,7 @@ impl Round<'_> {
                 let (joins, basis) = match (touched, &items[chosen[0]].topic) {
                     (Some(inside), _) => (inside.line.clone(), inside.basis.clone()),
                     (None, Some(topic)) => (
-                        format!("The field “{}” that the project follows", topic.as_str()),
+                        "None. It is news its people follow.".to_owned(),
                         Basis::Topic {
                             topic: topic.clone(),
                         },

@@ -3,6 +3,7 @@ import { joinList, tn } from "../../i18n/format";
 import type { MemoryEntryView, PostView, ProjectItemKind, RoutineView, SurroundingsView, TaskRowView, WatchView, WorkstreamFileView } from "../../store/types";
 import { baseName } from "../thread/paths";
 import { plainMarkdown } from "../thread/preview";
+import { eventText, eventTitle } from "./postEvents";
 import { scheduleText } from "./routine";
 import { watchTitle } from "./watch";
 
@@ -34,8 +35,12 @@ function aroundText({ named, found, waits }: SurroundingsView): string {
   return t("feed.around", { parts: joinList(parts) });
 }
 
-export const postTitle = (post: PostView) => post.around ? aroundText(post.around) : plainMarkdown(post.title);
-export const postText = (post: PostView) => [postTitle(post), post.body].filter(Boolean).join("\n");
+export function postTitle(post: PostView): string {
+  if (post.around) return aroundText(post.around);
+  return (post.event && eventTitle(post.event)) ?? plainMarkdown(post.title);
+}
+export const postBody = (post: PostView) => [post.event && eventText(post.event), plainMarkdown(post.body ?? "")].filter(Boolean).join("\n");
+export const postText = (post: PostView) => [postTitle(post), postBody(post)].filter(Boolean).join("\n");
 
 export const postItem = (project: string, post: PostView) =>
   record("post", postTitle(post), post.postId, postText(post), post.threadId === project ? undefined : post.threadId);

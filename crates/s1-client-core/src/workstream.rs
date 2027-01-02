@@ -899,6 +899,8 @@ mod tests {
             origin: WatchOrigin::Found,
             enabled: false,
             repository: Some("a/b".into()),
+            address: None,
+            topic: None,
             place: None,
             waits: Vec::new(),
             looked_at: None,
@@ -911,6 +913,7 @@ mod tests {
         let reply = WorkstreamWatches {
             revision: 1,
             watches: vec![watch],
+            subjects: Vec::new(),
             muted: Vec::new(),
         };
         books.received(&project(), BookReply::Watches(reply));

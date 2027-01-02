@@ -20,7 +20,6 @@ import { LineMark, Txt } from "../../ui/Txt";
 import { LinkMenu, pullThing } from "../forge/LinkItems";
 import { failingCheck } from "../forge/handoff";
 import { checksHeadline } from "../forge/PullRequestContent";
-import { openLink } from "../thread/open";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { WebLinkItems } from "../thread/WebLinks";
 import { compactNumber } from "../usage/usage";
@@ -31,6 +30,7 @@ import { pictureKind } from "./files";
 import { siteOf } from "./feed";
 import type { FeedState } from "./feedState";
 import { shownName, Shot } from "./ItemCard";
+import { markOpened, openPostLink } from "./postLink";
 import { projectFile, showInProject, showProjectPull } from "./viewer";
 
 const DOT = "·";
@@ -182,9 +182,9 @@ function LinkCard(props: CardProps & { testID: string; label: string; children: 
   const url = () => props.card.url ?? "";
   return (
     <ContextMenu trigger={
-      <View class="w-full"><Frame label={props.label} testID={props.testID} opensUrl onPress={() => openLink(url(), undefined, props.project)}>{props.children}</Frame></View>
+      <View class="w-full"><Frame label={props.label} testID={props.testID} opensUrl onPress={() => openPostLink(props.project, props.post, url())}>{props.children}</Frame></View>
     }>
-      <WebLinkItems thread={props.project} url={url()} />
+      <WebLinkItems thread={props.project} url={url()} onOpen={() => markOpened(props.project, props.post)} />
     </ContextMenu>
   );
 }
@@ -330,7 +330,7 @@ function FailureCard(props: CardProps) {
   const last = (index: number) => index === props.card.rows.length - 1;
   const url = () => props.post.url;
   return (
-    <Frame tint="red" label={props.card.title ?? ""} testID="feed-failure" opensUrl={!!url()} onPress={url() ? () => openLink(url() ?? "", undefined, props.project) : undefined}>
+    <Frame tint="red" label={props.card.title ?? ""} testID="feed-failure" opensUrl={!!url()} onPress={url() ? () => openPostLink(props.project, props.post, url() ?? "") : undefined}>
       <View class={room}>
         <Txt size="level" weight="semibold">{props.card.title}</Txt>
         <If when={props.card.rows.length > 0}>

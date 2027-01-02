@@ -15320,9 +15320,65 @@ feed.basis.repository:
   en: "This project’s repository"
   zh-CN: "这个项目的仓库"
 
+feed.basis.topic:
+  en: "You follow “%{topic}”"
+  zh-CN: "你在关注「%{topic}」"
+
 feed.basis.lookAround:
   en: "First look around"
   zh-CN: "第一次看一圈"
+
+feed.event.pullDraft:
+  en: "Draft pull request #%{number} is open"
+  zh-CN: "PR #%{number} 开了，还是草稿"
+
+feed.event.pullOpen:
+  en: "Pull request #%{number} is open"
+  zh-CN: "PR #%{number} 开了"
+
+feed.event.pullFailing:
+  en: "Checks fail on pull request #%{number}"
+  zh-CN: "PR #%{number} 的检查没过"
+
+feed.event.pullMerged:
+  en: "Pull request #%{number} was merged"
+  zh-CN: "PR #%{number} 合并了"
+
+feed.event.pullClosed:
+  en: "Pull request #%{number} was closed"
+  zh-CN: "PR #%{number} 关掉了"
+
+feed.event.checks:
+  en: "%{workflow} fails on %{branch}"
+  zh-CN: "%{branch} 上的 %{workflow} 没过"
+
+feed.event.stuck:
+  en: "“%{title}” is stuck"
+  zh-CN: "「%{title}」卡住了"
+
+feed.event.unstuck:
+  en: "“%{title}” is no longer stuck"
+  zh-CN: "「%{title}」已经不卡了"
+
+feed.event.fixed:
+  en: "%{issue} is fixed"
+  zh-CN: "%{issue} 修好了"
+
+feed.event.fixedIn:
+  en: "%{issue} is fixed in %{version}"
+  zh-CN: "%{issue} 在 %{version} 里修好了"
+
+feed.event.package:
+  en: "%{name} %{version} is out"
+  zh-CN: "%{name} 出了 %{version}"
+
+feed.event.packages.one:
+  en: "%{name} %{version} and %{count} more update are out"
+  zh-CN: "%{name} 出了 %{version}，还有 %{count} 个依赖有新版"
+
+feed.event.packages.other:
+  en: "%{name} %{version} and %{count} more updates are out"
+  zh-CN: "%{name} 出了 %{version}，还有 %{count} 个依赖有新版"
 
 feed.step.open:
   en: "Make it a task"
@@ -15547,6 +15603,18 @@ watch.named:
 watch.found:
   en: "Found"
   zh-CN: "找到的"
+
+watch.packages:
+  en: "New versions of dependencies"
+  zh-CN: "依赖新版"
+
+watch.newcomers:
+  en: "New repositories on GitHub"
+  zh-CN: "GitHub 新仓库"
+
+watch.online:
+  en: "Web search"
+  zh-CN: "上网找"
 
 watch.new:
   en: "Say what you want to see"

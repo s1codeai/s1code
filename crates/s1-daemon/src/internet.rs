@@ -9,6 +9,7 @@ use reqwest::{Client, StatusCode, Url};
 use s1_protocol::workstream::card::publisher;
 
 pub(crate) const PAGE_HEAD: Most = Most::Start(512 * 1024);
+const USER_AGENT: &str = if cfg!(test) { "feed-reader" } else { "s1code" };
 const TIMEOUT: Duration = Duration::from_secs(12);
 const REDIRECTS: usize = 5;
 
@@ -186,7 +187,7 @@ impl Default for Internet {
             .redirect(followed)
             .dns_resolver(Arc::new(PublicHosts))
             .timeout(TIMEOUT)
-            .user_agent("s1code")
+            .user_agent(USER_AGENT)
             .build()
             .expect("HTTPS client");
         Self {
@@ -218,7 +219,7 @@ impl Internet {
     }
 
     #[cfg(test)]
-    fn from_shelf(&self, url: &Url, most: Most) -> Option<Result<Page, Missing>> {
+    fn shelved(&self, url: &Url, most: Most) -> Option<Result<Page, Missing>> {
         let mut shelf = self.shelf.lock().unwrap();
         let shelf = shelf.as_mut()?;
         shelf.asked.push(url.to_string());
@@ -243,7 +244,7 @@ impl Internet {
             return Err(Missing::Gone);
         }
         #[cfg(test)]
-        if let Some(found) = self.from_shelf(url, most) {
+        if let Some(found) = self.shelved(url, most) {
             return found;
         }
         let mut reply = crate::http::send(self.client.get(url.clone()))

@@ -4,13 +4,13 @@ import { watch } from "../lib/reactive";
 import { newThreadPermission } from "./selection";
 import { isOnline, NO_WORKSPACE, threadKey } from "./session";
 import { ensureScratchProject, type Chosen } from "./threads";
-import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, TaskStep, ThreadRef, Topic, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
+import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, TaskStep, ThreadRef, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
 
 export type WorkstreamHome = { envId: string; projectId: string };
 
 const unread: WorkstreamBookView = {
   contentsLoaded: false, feedLoaded: false, routinesLoaded: false, watchesLoaded: false, root: "", brief: "", memory: [], entries: [], notes: [], files: [], uploads: [],
-  seenAt: 0, startedAt: 0, questions: [], stopped: [], asks: [], posts: [], more: false, routines: [], watches: [], muted: [],
+  seenAt: 0, startedAt: 0, questions: [], stopped: [], asks: [], posts: [], more: false, routines: [], watches: [], subjects: [],
   tasksLoaded: false, tasks: [], tasksDone: 0,
 };
 
@@ -35,6 +35,8 @@ export function workstreamBook(thread: () => ThreadRef | undefined): Accessor<Wo
   });
   return () => book();
 }
+
+export const subjectsOf = ({ envId, threadId }: ThreadRef) => Client.workstreamBook(envId, threadId).subjects;
 
 export async function createWorkstream(home: WorkstreamHome, commandId: string | undefined, title: string, model: ModelSelectionView, start: Omit<WorkstreamStart, "opening">): Promise<ActionResult> {
   const { envId } = home;
@@ -103,6 +105,7 @@ export const replyToPost = ({ envId, threadId }: ThreadRef, postId: string, text
 export const pickPostOption = ({ envId, threadId }: ThreadRef, postId: string, option: number) => Client.pickPostOption(envId, threadId, postId, option);
 export const votePost = ({ envId, threadId }: ThreadRef, postId: string, vote: PostVote | null) => Client.votePost(envId, threadId, postId, vote);
 export const takePostStep = ({ envId, threadId }: ThreadRef, postId: string, text: string) => Client.takePostStep(envId, threadId, postId, text);
+export const markPostOpened = ({ envId, threadId }: ThreadRef, postId: string) => Client.openPost(envId, threadId, postId);
 export const removePost = ({ envId, threadId }: ThreadRef, postId: string) => Client.removePost(envId, threadId, postId);
 export const showMorePosts = ({ envId, threadId }: ThreadRef) => Client.showMorePosts(envId, threadId);
 export const seeFeed = ({ envId, threadId }: ThreadRef, at: number) => Client.seeWorkstreamFeed(envId, threadId, at);
@@ -122,4 +125,4 @@ export const runRoutine = ({ envId, threadId }: ThreadRef, routineId: string) =>
 export const removeRoutine = ({ envId, threadId }: ThreadRef, routineId: string) => Client.removeRoutine(envId, threadId, routineId);
 
 export const switchWatch = ({ envId, threadId }: ThreadRef, watchId: string, enabled: boolean) => Client.switchWatch(envId, threadId, watchId, enabled);
-export const switchTopic = ({ envId, threadId }: ThreadRef, topic: Topic, enabled: boolean) => Client.switchTopic(envId, threadId, topic, enabled);
+export const switchTopic = ({ envId, threadId }: ThreadRef, topic: string, enabled: boolean) => Client.switchTopic(envId, threadId, topic, enabled);

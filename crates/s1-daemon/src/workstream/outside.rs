@@ -2,6 +2,8 @@ mod discussions;
 mod feeds;
 mod github;
 mod judge;
+#[cfg(test)]
+mod live;
 mod mentions;
 pub(crate) mod online;
 mod packages;

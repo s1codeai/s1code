@@ -1,7 +1,9 @@
 use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
-use s1_protocol::workstream::{card, feed, folder, routine, task as project_task, watch, weight};
+use s1_protocol::workstream::{
+    event as told, feed, folder, routine, task as project_task, watch, weight,
+};
 use s1_protocol::{
     acp_registry, asset, attachment, checkpoint, context, git_action, host, item, message, model,
     permission, project_clone, pull_request, settings, source_control, task, workbench, workstream,
@@ -133,9 +135,32 @@ mirror!(
         Daily,
         Repository,
         Upstream,
-        Peer
+        Peer,
+        Packages,
+        Newcomers,
+        Discussions,
+        Feed,
+        Online
     }
 );
+mirror!(
+    PullPhase = told::PullPhase {
+        Draft,
+        Open,
+        Failing,
+        Merged,
+        Closed
+    }
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum EventKind {
+    Pull,
+    Checks,
+    Stuck,
+    Fixed,
+    Packages,
+}
 mirror!(
     WatchOrigin = watch::WatchOrigin {
         Project,
@@ -159,6 +184,7 @@ pub enum BasisKind {
     Brief,
     Place,
     Repository,
+    Topic,
     LookAround,
     Day,
 }
@@ -271,16 +297,6 @@ mirror!(
         Cover,
         DarkCover,
         Logo
-    }
-);
-
-mirror!(
-    Topic = card::Topic {
-        Agents,
-        Peers,
-        Tools,
-        Interface,
-        Community
     }
 );
 
