@@ -1,13 +1,18 @@
 use s1_protocol::context::{ContextRecord, MessageContext, ProjectItemKind};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
-use s1_protocol::model::Timestamp;
+use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ThreadCreateParams, WorkstreamCreate, WorkstreamPostEdit,
     WorkstreamWatchEdit,
 };
+use s1_protocol::pull_request::{
+    PullRequestChecksState, ThreadPullRequestLink, ThreadPullRequestSnapshot,
+};
 use s1_protocol::rpc::Op;
+use s1_protocol::workstream::event::{Event, PullPhase};
 use s1_protocol::workstream::feed::{
-    Basis, FeedParams, PostEdit, PostEditParams, PostStep, Vote, WorkstreamFeed, WorkstreamPost,
+    Basis, FeedParams, PostContext, PostEdit, PostEditParams, PostKind, PostStep, Vote,
+    WorkstreamFeed, WorkstreamPost,
 };
 use s1_protocol::workstream::task::TaskStage;
 use s1_protocol::workstream::watch::{
@@ -20,6 +25,7 @@ use s1_protocol::{ErrorCode, RpcError};
 use super::watch_fixture::watched_engine;
 use super::*;
 use crate::store::Writer;
+use crate::workstream::feed::Draft;
 use crate::workstream::folder::Book;
 
 const HOUR: Timestamp = 60 * 60 * 1_000;
@@ -230,6 +236,114 @@ impl Outside {
         .remember(text, None)
         .unwrap();
     }
+}
+
+fn pull_link(number: u32, title: &str) -> ThreadPullRequestLink {
+    serde_json::from_value(json!({
+        "host": "github.com", "repository": "s1-test/demo", "number": number,
+        "url": format!("https://github.com/s1-test/demo/pull/{number}"),
+        "source": "created", "linked_at": iso(1), "stack": null,
+        "snapshot": {
+            "state": "open", "title": title, "head_branch": format!("work-{number}"),
+            "base_branch": "main", "is_draft": true, "updated_at": null, "synced_at": iso(1),
+            "author": null, "closed_at": null, "merged_at": null, "review_decision": null,
+            "checks_state": null
+        }
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn one_pull_request_is_one_post_from_its_draft_to_its_merge() {
+    let o = Outside::new().await;
+    let lead = o.engine.store().thread(&o.project).unwrap();
+    let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
+        .unwrap()
+        .thread_id;
+    let change = |edit: &dyn Fn(&mut ThreadSummary)| {
+        let updated = o
+            .engine
+            .store()
+            .update_pull_requests(&chat, |row| edit(row));
+        o.engine.pull_requests_changed(&updated.unwrap().1.unwrap());
+        let posts = o.feed().posts;
+        let pulls: Vec<_> = posts
+            .iter()
+            .filter(|post| post.pull_request.is_some())
+            .cloned()
+            .collect();
+        assert_eq!(pulls.len(), 1, "{pulls:?}");
+        (pulls[0].clone(), pulls[0].at >= posts[0].at)
+    };
+    let snapshot = |edit: &dyn Fn(&mut ThreadPullRequestSnapshot)| {
+        change(&|row| edit(row.pull_requests[0].snapshot.as_mut().unwrap()))
+    };
+    let phase = |post: &WorkstreamPost| match &post.context.event {
+        Some(Event::Pull { phase, named, .. }) => (*phase, *named),
+        other => panic!("a pull request, got {other:?}"),
+    };
+    let between = || {
+        let draft = crate::workstream::events::drafted(
+            Event::Checks {
+                workflow: "CI".into(),
+                branch: "main".into(),
+            },
+            "",
+            None,
+        );
+        crate::workstream::feed::add(&o.engine, &o.project, &o.project, &draft).unwrap();
+    };
+
+    let (first, _) = change(&|row| row.pull_requests.push(pull_link(31, "Keep pages open")));
+    assert_eq!(phase(&first), (PullPhase::Draft, false));
+    assert_eq!(first.title, "Pull request #31 is a draft: Keep pages open");
+    between();
+    let (same, _) = snapshot(&|pull| pull.title = "Keep three pages open".into());
+    assert_eq!(same.at, first.at, "a new title alone is no news");
+    let (ready, on_top) = snapshot(&|pull| pull.is_draft = false);
+    assert_eq!(phase(&ready), (PullPhase::Open, false));
+    assert!(on_top);
+    between();
+    let (red, on_top) = snapshot(&|pull| pull.checks_state = Some(PullRequestChecksState::Failing));
+    assert_eq!(phase(&red), (PullPhase::Failing, false));
+    assert!(on_top);
+
+    let result = Draft {
+        pull_request: Some("https://github.com/S1-test/demo/pull/31/files".into()),
+        title: "Pages switch in 22 ms instead of 451".into(),
+        body: Some("The list keeps its place".into()),
+        kind: PostKind::Update,
+        files: Vec::new(),
+        options: Vec::new(),
+        context: PostContext::default(),
+    };
+    let told = crate::workstream::feed::add(&o.engine, &o.project, &chat, &result).unwrap();
+    assert_eq!(told, first.post_id);
+    o.edit_post(
+        &first,
+        PostEdit::Vote {
+            vote: Some(Vote::Up),
+        },
+    )
+    .await;
+    between();
+    let (merged, on_top) = snapshot(&|pull| {
+        pull.state = PullRequestState::Merged;
+        pull.merged_at = Some(iso(s1_protocol::model::now_ms()));
+    });
+    assert_eq!(merged.post_id, first.post_id);
+    assert_eq!(phase(&merged), (PullPhase::Merged, true));
+    assert_eq!(merged.title, "Pages switch in 22 ms instead of 451");
+    assert!(on_top);
+
+    let (again, _) = change(&|row| {
+        let mut old = pull_link(7, "Long done");
+        let pull = old.snapshot.as_mut().unwrap();
+        pull.state = PullRequestState::Merged;
+        pull.merged_at = Some(iso(o.now - 3 * DAY));
+        row.pull_requests.push(old);
+    });
+    assert_eq!(again.at, merged.at, "what ended long ago is not told");
 }
 
 #[tokio::test]

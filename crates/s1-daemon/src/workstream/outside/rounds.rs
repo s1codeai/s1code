@@ -377,6 +377,7 @@ impl Round<'_> {
                 around: None,
                 topic: first.topic,
                 card,
+                event: None,
             },
         };
         if let Err(error) = feed::add(self.engine, project, project, &draft) {

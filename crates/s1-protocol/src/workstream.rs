@@ -1,5 +1,6 @@
 pub mod ask;
 pub mod card;
+pub mod event;
 pub mod feed;
 pub mod folder;
 pub mod routine;

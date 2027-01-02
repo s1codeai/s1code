@@ -31,7 +31,7 @@ use crate::store::{
 use crate::sync::LockExt;
 use crate::workstream::folder::refused;
 use crate::workstream::weight::{Raise, Table};
-use crate::workstream::{digest, feed, folder};
+use crate::workstream::{digest, events, feed, folder};
 
 const ROUNDS: u32 = 2;
 
@@ -447,10 +447,11 @@ fn stuck(
     let key = ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}stuck:{}:{at}", row.id));
     row.stuck = Some(TaskStuck { trouble, text });
     row.passed = None;
-    let change = (row, vec![event]);
+    let change = (row.clone(), vec![event]);
     engine
         .store()
         .settle_task(project, run, change, Some((&key, &told)), at)?;
+    events::stuck(engine, project, thread, &row);
     engine.wake(project);
     engine.notices().status_changed();
     Ok(())

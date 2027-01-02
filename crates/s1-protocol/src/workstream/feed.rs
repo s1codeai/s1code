@@ -6,6 +6,7 @@ use crate::model::Timestamp;
 use crate::string_enum;
 
 use super::card::{PostCard, Topic};
+use super::event::Event;
 
 pub const TITLE_CHARS: usize = 120;
 pub const BODY_CHARS: usize = 600;
@@ -99,6 +100,8 @@ pub struct PostContext {
     pub topic: Option<Topic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<PostCard>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<Event>,
 }
 
 impl PostContext {

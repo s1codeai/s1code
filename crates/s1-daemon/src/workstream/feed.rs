@@ -7,6 +7,7 @@ use s1_protocol::model::{
 use s1_protocol::ops::MessageSendParams;
 use s1_protocol::workstream::WorkstreamRefusal;
 use s1_protocol::workstream::card::PostCard;
+use s1_protocol::workstream::event::Event;
 use s1_protocol::workstream::feed::{
     BODY_CHARS, DETAIL_CHARS, FEED_MOST, FeedNeed, FeedParams, NeedKind, OPTION_CHARS, POST_FILES,
     POST_OPTIONS, PostContext, PostEdit, PostEditParams, PostFile, PostKind, PostOption, PostStep,
@@ -16,9 +17,10 @@ use s1_protocol::workstream::folder::MEMORY_INDEX;
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::folder::{Folder, publish, refused};
-use super::{asks, clock, learn, memory, outside};
+use super::{asks, clock, events, learn, memory, outside};
 use crate::engine::Engine;
 use crate::store::{NewPost, PostChange, QueuedMessage, StoreResult, StoredPost};
+use crate::sync::LockExt;
 
 const SAME_WINDOW_MS: i64 = 3 * 60 * 60 * 1_000;
 
@@ -77,47 +79,96 @@ pub(crate) fn add(
     if draft.files.len() > POST_FILES {
         return Err(refused(WorkstreamRefusal::PostFiles));
     }
-    let at = now_ms();
-    let day = clock::day_of(at);
-    if draft.kind == PostKind::Update
-        && author != project
-        && let Some(last) = engine.store().latest_post_of(author)?
-        && last.post.kind == PostKind::Update
-        && last.said.is_empty()
-        && at - last.post.at < SAME_WINDOW_MS
-    {
-        engine.store().change_post(
-            project,
-            &last.post.post_id,
-            &PostChange {
-                title: Some(&title),
-                body: Some(body.as_deref().unwrap_or_default()),
-                files: (!draft.files.is_empty()).then_some(&draft.files),
-                pull_request: draft.pull_request.as_deref(),
-                card: draft.context.card.as_ref(),
-            },
-            Some((&day, at)),
-        )?;
-        publish(engine, project)?;
-        return Ok(last.post.post_id);
-    }
-    let post = engine.store().add_post(
-        project,
-        &NewPost {
-            thread: author,
-            kind: draft.kind,
-            title: &title,
-            body: body.as_deref(),
-            files: &draft.files,
-            pull_request: draft.pull_request.as_deref(),
-            options: &options,
-            context: &draft.context,
-            day: &day,
-        },
-        at,
-    )?;
+    let mut draft = Draft {
+        kind: draft.kind,
+        title,
+        body,
+        files: draft.files.clone(),
+        pull_request: draft.pull_request.clone(),
+        options,
+        context: draft.context.clone(),
+    };
+    let posting = engine.workstream_posting.locked();
+    let post = match continued(engine, project, author, &draft)? {
+        Some(post) => post,
+        None => {
+            if draft.context.event.is_none() {
+                let url = draft.pull_request.as_deref();
+                draft.context.event = events::named(engine, author, url, None)?;
+            }
+            write(engine, project, author, &draft)?
+        }
+    };
+    drop(posting);
     changed(engine, project)?;
     Ok(post)
+}
+
+pub(crate) fn write(
+    engine: &Engine,
+    project: &ThreadId,
+    author: &ThreadId,
+    draft: &Draft,
+) -> StoreResult<PostId> {
+    let at = engine.clock().now_ms();
+    let new = NewPost {
+        thread: author,
+        kind: draft.kind,
+        title: &draft.title,
+        body: draft.body.as_deref(),
+        files: &draft.files,
+        pull_request: draft.pull_request.as_deref(),
+        options: &draft.options,
+        context: &draft.context,
+        day: &clock::day_of(at),
+    };
+    engine.store().add_post(project, &new, at)
+}
+
+fn continued(
+    engine: &Engine,
+    project: &ThreadId,
+    author: &ThreadId,
+    draft: &Draft,
+) -> StoreResult<Option<PostId>> {
+    if draft.kind != PostKind::Update {
+        return Ok(None);
+    }
+    let at = engine.clock().now_ms();
+    let same = match &draft.pull_request {
+        Some(url) => events::post_of_pull(engine, project, url)?,
+        None => None,
+    };
+    let last = || -> StoreResult<Option<(PostId, Option<Event>)>> {
+        if author == project {
+            return Ok(None);
+        }
+        let last = engine.store().latest_post_of(author)?.filter(|last| {
+            last.post.kind == PostKind::Update
+                && last.said.is_empty()
+                && at - last.post.at < SAME_WINDOW_MS
+                && (draft.pull_request.is_none() || last.post.pull_request.is_none())
+        });
+        Ok(last.map(|last| (last.post.post_id, last.post.context.event)))
+    };
+    let Some((post, before)) = same.map_or_else(last, |same| Ok(Some(same)))? else {
+        return Ok(None);
+    };
+    let event = events::named(engine, author, draft.pull_request.as_deref(), before)?;
+    engine.store().change_post(
+        project,
+        &post,
+        &PostChange {
+            title: Some(&draft.title),
+            body: Some(draft.body.as_deref().unwrap_or_default()),
+            files: (!draft.files.is_empty()).then_some(&draft.files),
+            pull_request: draft.pull_request.as_deref(),
+            card: draft.context.card.as_ref(),
+            event: event.as_ref(),
+        },
+        Some((&clock::day_of(at), at)),
+    )?;
+    Ok(Some(post))
 }
 
 fn changed(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
@@ -190,6 +241,7 @@ pub(crate) fn revise(
             files: change.files.as_deref(),
             pull_request: change.pull_request.as_deref(),
             card: change.card.as_ref(),
+            event: None,
         },
         None,
     )?;

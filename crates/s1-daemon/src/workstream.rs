@@ -3,6 +3,7 @@ pub(crate) mod chats;
 pub(crate) mod checks;
 pub(crate) mod clock;
 pub(crate) mod digest;
+pub(crate) mod events;
 pub(crate) mod fallback;
 pub(crate) mod feed;
 pub(crate) mod folder;

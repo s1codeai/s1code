@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
-use s1_protocol::ids::PostId;
+use s1_protocol::ids::{PostId, ProjectTaskId};
 use s1_protocol::workstream::card::PostCard;
+use s1_protocol::workstream::event::Event;
 use s1_protocol::workstream::feed::{
     Lesson, PostContext, PostKind, PostOption, Vote, WorkstreamFeed, WorkstreamPost,
 };
@@ -30,6 +31,7 @@ pub(crate) struct PostChange<'a> {
     pub files: Option<&'a [String]>,
     pub pull_request: Option<&'a str>,
     pub card: Option<&'a PostCard>,
+    pub event: Option<&'a Event>,
 }
 
 pub(crate) struct StoredPost {
@@ -196,6 +198,13 @@ impl Store {
         if changed == 0 {
             return Err(StoreError::NotFound("post"));
         }
+        if let Some(event) = change.event {
+            tx.execute(
+                "UPDATE workstream_posts SET context = json_set(context, '$.event', json(?2))
+                 WHERE post_id = ?1",
+                params![post.as_str(), serde_json::to_string(event)?],
+            )?;
+        }
         advance(&tx, project)?;
         tx.commit()?;
         Ok(())
@@ -244,6 +253,37 @@ impl Store {
         with_words(&conn, found)?
             .pop()
             .ok_or(StoreError::NotFound("post"))
+    }
+
+    pub(crate) fn pull_posts(
+        &self,
+        project: &ThreadId,
+    ) -> StoreResult<Vec<(PostId, String, Option<Event>)>> {
+        row::list(
+            &self.conn.locked(),
+            "SELECT post_id, pull_request, json_extract(context, '$.event') FROM workstream_posts
+             WHERE workstream_id = ?1 AND pull_request IS NOT NULL AND kind = 'update'
+             ORDER BY at DESC, rowid DESC",
+            [project.as_str()],
+            |r| Ok((r.id(0)?, r.get(1)?, r.json_opt(2)?)),
+        )
+    }
+
+    pub(crate) fn stuck_post(
+        &self,
+        project: &ThreadId,
+        task: &ProjectTaskId,
+    ) -> StoreResult<Option<PostId>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT post_id FROM workstream_posts
+                 WHERE workstream_id = ?1 AND json_extract(context, '$.event.task_id') = ?2",
+                params![project.as_str(), task.as_str()],
+                |r| r.id(0),
+            )
+            .optional()?)
     }
 
     pub(crate) fn latest_post_of(&self, thread: &ThreadId) -> StoreResult<Option<StoredPost>> {
