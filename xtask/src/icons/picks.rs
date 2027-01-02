@@ -11,6 +11,7 @@ use super::{DIR, SetRule, camel, judge, kebab, key, report};
 const FOLDER: &str = "picks";
 const REGISTRY: &str = "app/assets/icons/picks/picks.toml";
 pub const MODULE: &str = "app/src/ui/pickIcons.ts";
+const MOTIONS: &str = "app/src/ui/pickMotions.ts";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +35,7 @@ struct Registry {
 pub struct Picks {
     pub entries: Vec<Pick>,
     pub files: BTreeMap<String, String>,
+    motions: String,
 }
 
 impl Picks {
@@ -45,7 +47,31 @@ impl Picks {
         Ok(Self {
             entries: parsed.picks,
             files: super::read_dir(&root.join(DIR).join(FOLDER))?,
+            motions: fs::read_to_string(root.join(MOTIONS))
+                .with_context(|| format!("reading {MOTIONS}"))?,
         })
+    }
+
+    pub fn stale_motions(&self, icons: &BTreeMap<(Grid, String), String>) -> Vec<String> {
+        let moves = |name: &str| self.motions.contains(&format!("\n  {}: {{\n", key(name)));
+        let mut out = Vec::new();
+        for pick in self.entries.iter().filter(|pick| moves(&pick.name)) {
+            let drawing = match &pick.icon {
+                Some(icon) => icons.get(&(Grid::Standard, icon.clone())),
+                None => self.files.get(&pick.name),
+            };
+            let marks = drawing.into_iter().flat_map(|svg| {
+                svg.split_inclusive("/>")
+                    .filter_map(|mark| mark.rfind('<').map(|start| &mark[start..]))
+                    .filter(|mark| mark.ends_with("/>"))
+            });
+            if let Some(mark) = marks.into_iter().find(|mark| !self.motions.contains(mark)) {
+                let detail = format!("`{}` moves without its mark `{mark}`", pick.name);
+                let rule = SetRule::Motion;
+                out.push(report(MOTIONS, None, rule.id(), &detail, rule.advice()));
+            }
+        }
+        out
     }
 
     pub fn problems(&self, icons: &BTreeSet<&str>) -> Vec<String> {
@@ -149,7 +175,28 @@ mod tests {
                     ((*name).to_owned(), source)
                 })
                 .collect(),
+            motions: String::new(),
         }
+    }
+
+    #[test]
+    fn a_moving_pick_keeps_every_mark_of_its_still_icon() {
+        let head = "<path d=\"M3 8.125h10\"/>";
+        let tail = "<circle cx=\"8\" cy=\"8\" r=\"1\"/>";
+        let mut set = picks(
+            vec![pick("line", None), pick("bolt", Some("zap"))],
+            &[("line", &format!("{head}{tail}"))],
+        );
+        let icons = BTreeMap::from([(
+            (Grid::Standard, "zap".to_owned()),
+            format!("{}{tail}</svg>", Grid::Standard.header()),
+        )]);
+        set.motions = format!("\n  line: {{\n{head}{tail}\n  bolt: {{\n");
+        assert_eq!(set.stale_motions(&icons), Vec::<String>::new());
+        set.motions = format!("\n  line: {{\n{head}\n");
+        let found = set.stale_motions(&icons);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].contains("icon-motion") && found[0].contains("circle"));
     }
 
     #[test]

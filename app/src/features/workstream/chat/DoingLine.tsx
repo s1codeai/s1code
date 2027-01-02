@@ -4,10 +4,11 @@ import { sustained, watch } from "../../../lib/reactive";
 import { pending } from "../../../lib/timers";
 import { approvalsFor } from "../../../store/session";
 import { control } from "../../../ui/control";
-import { motionEnabled, Shimmer, Swap } from "../../../ui/motion";
-import { PickBadge, plainLook } from "../../../ui/PickIcon";
+import { Shimmer, Swap } from "../../../ui/motion";
+import { plainLook } from "../../../ui/PickIcon";
+import { WorkingBadge } from "../../../ui/PickMotion";
 import { focusRing } from "../../../ui/styles";
-import { breath, Txt } from "../../../ui/Txt";
+import { Txt } from "../../../ui/Txt";
 import { toggleExpanded } from "../../thread/expanded";
 import { type Gap, turnKey } from "../../thread/rows";
 import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
@@ -59,7 +60,7 @@ export function DoingLine(props: { turnId: string; doing: Doing; lead: Gap; hold
       <View class="flex-row" style={{ paddingTop: props.lead }}>
         <View role="button" focusable={!!props.steps} disabled={!props.steps} testID={scopedTestId(scope, "status")} accessibilityLabel={word()}
           accessibilityState={{ expanded: props.steps?.open === true }} class={`min-w-0 flex-row items-center gap-2.5 pr-1 ${control[24].height} ${control[24].corner} ${focusRing}`} onPress={toggle}>
-          <View class="shrink-0" style={motionEnabled() ? breath : undefined}><PickBadge look={scope.thread()?.workstream ?? plainLook} size={24} /></View>
+          <WorkingBadge look={scope.thread()?.workstream ?? plainLook} beat={`${scope.envId()}/${scope.threadId()}`} />
           <Swap value={work()} identity={props.turnId} class="min-w-0 shrink">
             <Shimmer active value={word()} class="min-w-0 shrink" glow={<Txt size="step" tone="1" lines={1} shrink>{word()}</Txt>}>
               <Txt size="step" tone="3" lines={1} shrink>{word()}</Txt>

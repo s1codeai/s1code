@@ -234,6 +234,7 @@ enum SetRule {
     Duplicate,
     Unused,
     State,
+    Motion,
 }
 
 impl SetRule {
@@ -246,6 +247,7 @@ impl SetRule {
             SetRule::Duplicate => "icon-duplicate",
             SetRule::Unused => "icon-unused",
             SetRule::State => "icon-state",
+            SetRule::Motion => "icon-motion",
         }
     }
 
@@ -271,6 +273,9 @@ impl SetRule {
             }
             SetRule::State => {
                 "An on-state is `<base>-on`: the base icon's drawing plus one filled region, so register the base icon too"
+            }
+            SetRule::Motion => {
+                "A moving icon is cut from its still one; copy the changed marks into the parts that draw them"
             }
         }
     }
@@ -517,6 +522,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
     let mut found = problems(&set, &app_sources(root)?);
     let names = set.entries.iter().map(|entry| entry.name.as_str());
     found.extend(picks.problems(&names.collect()));
+    found.extend(picks.stale_motions(&set.files));
     for (path, expected) in outputs(root, &set, &picks)? {
         if fs::read_to_string(&path).ok().as_ref() != Some(&expected) {
             found.push(format!(

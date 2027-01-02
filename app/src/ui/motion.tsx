@@ -913,6 +913,47 @@ export function loopedValue(active: () => boolean, end: number, duration: number
   return node;
 }
 
+const cycleStarts = new Map<string, number>();
+
+export function playedCycle(key: () => string, { cycle, rest }: { cycle: number; rest: number }): { at: AnimatedValue; playing: () => boolean } {
+  const span = cycle - rest;
+  const identity = computed(key);
+  const enabled = computed(motionEnabled);
+  const opens = untracked(enabled);
+  const elapsed = Date.now() - (cycleStarts.get(untracked(identity)) ?? 0);
+  let joins = opens && elapsed >= 0 && elapsed < cycle ? elapsed : 0;
+  const at = createAnimatedValue(Math.min(1, joins / span));
+  const playing = signal(opens && joins < span);
+  const next = pending();
+  watch(() => [identity(), enabled()] as const, ([id, plays]) => {
+    if (!plays) return;
+    let live = true;
+    const play = (from: number) => {
+      const start = Date.now() - from;
+      cycleStarts.set(id, start);
+      const settle = () => {
+        playing.set(false);
+        next.after(Math.max(0, start + cycle - Date.now()), () => play(0));
+      };
+      if (from >= span) return settle();
+      at.set(from / span);
+      playing.set(true);
+      void at.timing(1, { duration: span - from, easing: "linear", frameRate: 60 }).then(() => {
+        if (live) settle();
+      });
+    };
+    play(joins);
+    joins = 0;
+    return () => {
+      live = false;
+      next.cancel();
+      playing.set(false);
+      at.set(0);
+    };
+  });
+  return { at, playing: () => playing() };
+}
+
 const band = 72;
 const sweepSpeed = 0.13;
 const bandMask = () =>

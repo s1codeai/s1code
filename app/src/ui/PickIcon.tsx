@@ -52,10 +52,11 @@ export function PickIcon(props: { look: WorkstreamLookView; size?: 14 | 16 | 18;
 
 const badges: Record<24 | 28 | 32, string> = { 24: "size-6", 28: "size-7", 32: "size-8" };
 
-export function PickBadge(props: { look: WorkstreamLookView; size: 24 | 28 | 32 }) {
+export function PickBadge(props: { look: WorkstreamLookView; size: 24 | 28 | 32; covered?: boolean; children?: JSX.Element }) {
   return (
     <View class={`shrink-0 items-center justify-center ${corner.round} ${badges[props.size]} ${props.look.color ? swatches[props.look.color] : "bg-ink"}`}>
-      <Image src={pickIcons[pickOf(props.look.icon)].src} class={classes("shrink-0", iconSize[props.size === 32 ? 16 : 14], tintTone["on-ink"])} />
+      <Image src={pickIcons[pickOf(props.look.icon)].src} class={classes("shrink-0", iconSize[props.size === 32 ? 16 : 14], tintTone["on-ink"])} classList={{ "opacity-0": props.covered === true }} />
+      {props.children}
     </View>
   );
 }
