@@ -129,12 +129,12 @@ async fn settled(changed: &Notify) {
 
 #[cfg(test)]
 mod tests {
-    use s1_protocol::event::EnvEvent;
     use s1_provider::{AgentRegistry, Env};
 
     use super::super::folder::contents;
     use super::*;
     use crate::agent::launcher::Launcher;
+    use crate::rpc::hub::next_thread_upsert;
     use crate::store::Store;
     use crate::store::fixtures::{make_project, new_thread};
 
@@ -162,28 +162,25 @@ mod tests {
         let mut events = engine.hub().subscribe_env();
         let mut told = || {
             announce(&engine, &project).unwrap();
-            let mut revisions = Vec::new();
-            while let Ok(frame) = events.try_recv() {
-                if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event() {
-                    revisions.push(thread.workstream.unwrap().revision);
-                }
-            }
-            revisions
+            (!events.is_empty()).then(|| {
+                let thread = next_thread_upsert(&mut events, &project);
+                thread.workstream.unwrap().revision
+            })
         };
 
         std::fs::write(&file, "one").unwrap();
         let read = contents(&engine, &project).unwrap().revision;
-        assert!(told().is_empty());
+        assert_eq!(told(), None);
         std::fs::write(&file, "second").unwrap();
-        assert_eq!(told(), [read + 1]);
+        assert_eq!(told(), Some(read + 1));
 
         contents(&engine, &project).unwrap();
         store.advance_workstream(&project).unwrap();
-        assert!(told().is_empty());
+        assert_eq!(told(), None);
         std::fs::write(&file, "the third").unwrap();
-        assert_eq!(told(), [read + 2]);
+        assert_eq!(told(), Some(read + 2));
         let last = contents(&engine, &project).unwrap();
         assert_eq!(last.files[0].size_bytes, 9);
-        assert!(told().is_empty());
+        assert_eq!(told(), None);
     }
 }

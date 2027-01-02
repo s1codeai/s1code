@@ -73,7 +73,7 @@ test("a library of 600 files mounts and draws what is near, and a switch of tabs
     scroll.scrollTop = scroll.scrollHeight;
   });
   await expect(last).toBeInViewport();
-  expect(await near()).toBeLessThan(60);
+  await expect.poll(near).toBeLessThan(60);
   await expect(side(page).locator("video, iframe")).toHaveCount(0);
 
   const card = (await last.elementHandle())!;
