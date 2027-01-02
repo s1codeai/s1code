@@ -40,6 +40,11 @@ export function postTitle(post: PostView): string {
   return (post.event && eventTitle(post.event)) ?? plainMarkdown(post.title);
 }
 export const postBody = (post: PostView) => [post.event && eventText(post.event), plainMarkdown(post.body ?? "")].filter(Boolean).join("\n");
+export function shownPost(post: PostView, stuck: (taskId: string) => boolean): { title: string; body: string } {
+  const event = post.event;
+  const over = event?.taskId && !stuck(event.taskId);
+  return over ? { title: t("feed.event.unstuck", { title: event.name }), body: "" } : { title: postTitle(post), body: postBody(post) };
+}
 export const postText = (post: PostView) => [postTitle(post), postBody(post)].filter(Boolean).join("\n");
 
 export const postItem = (project: string, post: PostView) =>

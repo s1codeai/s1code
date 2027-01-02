@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
 import type { PostEventView, PostView } from "../../store/types";
-import { postBody, postTitle } from "./items";
+import { postTitle, shownPost } from "./items";
 
 const told = (event: Partial<PostEventView> & Pick<PostEventView, "kind">, body?: string): PostView => ({
   postId: "a", threadId: "chat", kind: "update", title: "What the chat wrote", body, files: [], options: [], waits: false, answered: false, learning: false,
@@ -31,6 +31,8 @@ test("a pull request the chat wrote about keeps the chat’s words", () => {
   expect(postTitle(told({ kind: "pull", number: 7 }))).toBe("What the chat wrote");
 });
 
-test("a stuck task says why before what its chat said", () => {
-  expect(postBody(told({ kind: "stuck", name: "Faster start", trouble: "needs" }, "A key for the host"))).toBe("It can’t go on without something\nA key for the host");
+test("a stuck task says why, and drops the reason once it goes on", () => {
+  const post = told({ kind: "stuck", taskId: "tsk_1", name: "Faster start", trouble: "needs" }, "A key for the host");
+  expect(shownPost(post, () => true)).toEqual({ title: "“Faster start” is stuck", body: "It can’t go on without something\nA key for the host" });
+  expect(shownPost(post, () => false)).toEqual({ title: "“Faster start” is no longer stuck", body: "" });
 });

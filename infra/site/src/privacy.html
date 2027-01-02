@@ -1,5 +1,5 @@
 <h1>Privacy</h1>
-<p class="muted">Effective December 11, 2026</p>
+<p class="muted">Effective January 2, 2027</p>
 <p>s1code runs on your own machines. Your code, prompts, and agent conversations stay there and go only to the agent providers you configure, under your own accounts with them. We never receive them.</p>
 <h2>No telemetry</h2>
 <p>s1code has no analytics, usage tracking, or crash reporting, and there is nothing to opt out of. The app and the daemon make only these requests:</p>
@@ -10,6 +10,7 @@
 <li>To the release feeds of npm, Claude Code, Codex, Gemini, and Grok Build, to tell you when an agent has an update.</li>
 <li>To the public LiteLLM price list on GitHub, to estimate token costs on the Usage page.</li>
 <li>To the ACP agent registry, when you browse agents to add.</li>
+<li>For the news of a Project: to public sources about its fields, such as GitHub, Hacker News, and blogs, and to crates.io and npm for new versions of the public packages it uses. Once a day your agent can also search the web with general words about those fields. Each field can be switched off.</li>
 <li>To the S1 Connect relay, only after you sign in to it.</li>
 </ul>
 <p>None of these requests include your code or conversations, apart from text you send to GitHub yourself, such as a pull request description. The source is open, and every outbound HTTP request in the daemon goes through one module, <a href="https://github.com/s1codeai/s1code/blob/main/crates/s1-daemon/src/http.rs"><code>crates/s1-daemon/src/http.rs</code></a>, which a lint enforces.</p>
