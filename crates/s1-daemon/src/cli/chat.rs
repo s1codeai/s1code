@@ -383,6 +383,7 @@ fn describe(item: &Item) -> String {
         | ItemBody::Thought { .. }
         | ItemBody::ProposedPlan { .. }
         | ItemBody::Question { .. }
-        | ItemBody::Ask { .. }) => format!("· [{}]", other.kind()),
+        | ItemBody::Ask { .. }
+        | ItemBody::TaskNews { .. }) => format!("· [{}]", other.kind()),
     }
 }

@@ -70,7 +70,7 @@ pub(crate) use workstream_folder::{ChangeKind, ChangeRow, NewChange, Writer};
 pub(crate) use workstream_lessons::LessonState;
 pub(crate) use workstream_routines::{DueRoutine, NewRoutine};
 pub(crate) use workstream_tasks::{
-    Checked, DoneWake, NewEvent, Note, Outcome, Passed, Report, TaskRow, TaskRun,
+    Checked, DoneWake, NewEvent, Note, Outcome, Passed, Reply, Report, Since, TaskRow, TaskRun,
 };
 pub(crate) use workstream_watches::{Looked, NewWatch, StoredWatch};
 pub(crate) use workstreams::Fallback;

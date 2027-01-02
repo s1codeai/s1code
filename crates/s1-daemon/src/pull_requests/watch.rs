@@ -335,36 +335,40 @@ fn apply(engine: &Engine, thread: &ThreadId, changes: Vec<Change>) -> StoreResul
 }
 
 fn ended_by_agent(engine: &Engine, target: &Target, read: &WatchObservation) -> bool {
-    let ended_at = read
-        .snapshot
+    ended_at_by(engine, &target.thread, &target.identity, &read.snapshot).is_some()
+}
+
+pub(crate) fn ended_at_by(
+    engine: &Engine,
+    agent: &ThreadId,
+    identity: &PullRequestIdentity,
+    snapshot: &ThreadPullRequestSnapshot,
+) -> Option<Timestamp> {
+    let ended_at = snapshot
         .merged_at
         .as_deref()
-        .or(read.snapshot.closed_at.as_deref())
-        .and_then(millis);
-    let Some(ended_at) = ended_at else {
-        return false;
-    };
-    let Ok(items) = engine.store().timeline(&target.thread) else {
-        return false;
-    };
-    let matches_branch = engine.store().thread(&target.thread).is_ok_and(|thread| {
+        .or(snapshot.closed_at.as_deref())
+        .and_then(millis)?;
+    let items = engine.store().timeline(agent).ok()?;
+    let matches_branch = engine.store().thread(agent).is_ok_and(|thread| {
         thread.git_status.as_ref().is_some_and(|status| {
             status.branch.as_deref().or(thread.branch.as_deref())
-                == Some(read.snapshot.head_branch.as_str())
+                == Some(snapshot.head_branch.as_str())
                 && status
                     .pr
                     .as_deref()
                     .and_then(|pr| parse_identity(&pr.url))
-                    .is_some_and(|pr| pr.key.matches(&target.identity.key))
+                    .is_some_and(|pr| pr.key.matches(&identity.key))
         })
     });
     items
         .iter()
         .rev()
-        .any(|item| command_ended(item, ended_at, target, matches_branch))
+        .find(|item| command_ended(item, ended_at, &identity.key, matches_branch))
+        .map(|item| item.created_at)
 }
 
-fn command_ended(item: &Item, ended: Timestamp, target: &Target, branch: bool) -> bool {
+fn command_ended(item: &Item, ended: Timestamp, key: &ThreadPullRequestKey, branch: bool) -> bool {
     if ended < item.created_at.saturating_sub(1_000)
         || ended > item.updated_at.saturating_add(2_000)
     {
@@ -391,7 +395,7 @@ fn command_ended(item: &Item, ended: Timestamp, target: &Target, branch: bool) -
     {
         return false;
     }
-    command_targets(&words[3..], &target.identity.key, branch)
+    command_targets(&words[3..], key, branch)
 }
 
 fn command_targets(args: &[String], key: &ThreadPullRequestKey, branch: bool) -> bool {
@@ -882,7 +886,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_closed_pull_request_tells_the_lead_and_a_merge_does_not() {
+    async fn the_lead_hears_of_a_merge_and_a_closed_pull_request_in_one_message() {
         use s1_protocol::ids::ProjectTaskId;
         use s1_protocol::workstream::task::{TaskStage, TaskTrouble};
         use serde_json::json;
@@ -942,7 +946,8 @@ mod tests {
             .collect();
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(
-            told[0].contains("“closed” is stuck (closed):\nIts pull request was closed"),
+            told[0].contains("“closed” is stuck (closed):\nIts pull request was closed")
+                && told[0].contains("the change of task ptk_1 “merged” is merged."),
             "{told:?}"
         );
     }

@@ -52,6 +52,19 @@ test("an order runs by itself, is checked and waits for the user, and only then 
   await expect(rows(page, "done").first()).toBeInViewport();
 });
 
+test("the main chat says once what waits for the user and shows the picture to look at", async ({ page, baseURL }) => {
+  await listed(page, baseURL!);
+  const news = messages(page).filter({ hasText: "“The sidebar jumps while you drag it” is ready" });
+  await expect(news).toHaveCount(1, { timeout: 40000 });
+  await expect(news).toContainText("Drag it once yourself, does it feel right?");
+  await expect(news).toContainText("Merge it on the task’s page");
+  const picture = news.getByTestId("markdown-image").locator("img");
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await page.reload();
+  await expect(news).toHaveCount(1);
+  await expect(news.getByTestId("markdown-image")).toHaveCount(1);
+});
+
 test("a task that only read says that nobody else checked it", async ({ page, baseURL }) => {
   await listed(page, baseURL!);
   await rows(page, "idea").filter({ hasText: "A new app icon" }).click();

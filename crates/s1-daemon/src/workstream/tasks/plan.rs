@@ -75,6 +75,7 @@ mod tests {
             question: None,
             stuck: None,
             summary: None,
+            found: Vec::new(),
             written: true,
             note: None,
             rounds: 0,

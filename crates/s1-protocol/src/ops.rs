@@ -295,6 +295,8 @@ pub struct ThreadTurnParams {
     pub project_asks: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_cards: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_news: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -801,6 +803,8 @@ pub struct TimelineParams<T> {
     pub project_asks: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_cards: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_news: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

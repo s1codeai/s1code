@@ -16,6 +16,7 @@ fn noted(id: &ProjectTaskId, text: &str, stage: TaskStage, at: Timestamp) -> Pro
         question: None,
         stuck: None,
         summary: None,
+        found: Vec::new(),
         filling: true,
         asks: false,
         waits_for_checks: false,

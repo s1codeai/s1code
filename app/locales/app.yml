@@ -16433,6 +16433,38 @@ task.trouble.notStarted:
   en: "It could not start"
   zh-CN: "没能开工"
 
+task.news.ready:
+  en: "“%{task}” is ready. %{summary}"
+  zh-CN: "「%{task}」做好了。%{summary}"
+
+task.news.look:
+  en: "For you to judge:"
+  zh-CN: "要你看的："
+
+task.news.mergePull:
+  en: "Merge it when it looks right: %{pull}"
+  zh-CN: "没问题就合并：%{pull}"
+
+task.news.mergeHere:
+  en: "Merge it on the task’s page when it looks right."
+  zh-CN: "没问题就在任务页点「合并」。"
+
+task.news.accept:
+  en: "Press “Done” on the task’s page when it fits."
+  zh-CN: "合适就在任务页点「可以了」。"
+
+task.news.stuck:
+  en: "“%{task}” is stuck. %{reason}"
+  zh-CN: "「%{task}」卡住了。%{reason}"
+
+task.news.stuckNext:
+  en: "Change what it asks for or try again on its page, or say here what to do."
+  zh-CN: "可以在任务页改要求或者再试一次，也可以直接在这里说怎么办。"
+
+task.news.merged:
+  en: "“%{task}” is merged. %{summary} %{pull}"
+  zh-CN: "「%{task}」合并了。%{summary} %{pull}"
+
 task.event.said:
   en: "You asked for it in the chat"
   zh-CN: "你在聊天里说的"

@@ -136,7 +136,9 @@ const isAsk = (item: ItemLayout) => item.kind === "ask" || item.kind === "questi
 
 const isCard = (item: ItemLayout) => staysOpen(item) || isProviderFailure(item) || goalSaved(item);
 
-const speaks = (item: ItemLayout) => item.kind === "agentMsg" || item.kind === "sentMessage";
+const saysAtOnce = (item: ItemLayout) => item.kind === "sentMessage" || item.kind === "taskNews";
+
+const speaks = (item: ItemLayout) => item.kind === "agentMsg" || saysAtOnce(item);
 
 function split(items: ItemLayout[], places: Map<string, Place>, endedAt: number | undefined): Split {
   let part: Part = { shown: [] };
@@ -156,7 +158,7 @@ function split(items: ItemLayout[], places: Map<string, Place>, endedAt: number 
       const place = places.get(item.itemId);
       if (place === "message") say(item);
       else if (place === "process") steps.push(item);
-    } else if (item.kind === "sentMessage") say(item);
+    } else if (saysAtOnce(item)) say(item);
     else if (works(item)) {
       if (shownElsewhere(item)) continue;
       const chat = sentChat(item);

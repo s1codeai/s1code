@@ -14,7 +14,6 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 
 - Every byte is sent with every session. Cut text before you add any. CI blocks growth unless a maintainer adds the `agent-context-increase` label. `cargo xtask mcp-tool-use --context` prints the current size.
 - Every tool names its roles: normal chat, Project, chat of a Project. A call from another role gets `capability_denied`.
-- Mention a tool only where it is mounted.
 - An optional parameter has no `null` branch in its schema. `s1_queue.beforeRunId` is the exception, where `null` means "to the end".
 - Evals cost money, use `--dry-run`: [README](../evals/mcp-tool-use/README.md).
 
@@ -29,14 +28,20 @@ How a chat hands work to other chats. The daemon serves MCP tools at `/mcp`, sta
 - Stopping the parent stops its children.
 - `clientRequestId` makes every launch safe to retry.
 - A child gets the tools and rules of its parent, except the pull request watch tools. Chats of a Project have their own.
-- Marking a thread done takes effect at the end of its turn. A failed turn or a new watch cancels it.
 
 ## Waking a Project
 
-- A task wakes the lead when it first passes and when it gets stuck or its pull request is closed unmerged. Sending back, checking again and merging do not.
-- What the lead must hear is saved with the stage (`passed`), so a restart loses nothing. Results within eight seconds share a turn, the rest follows.
+- A task wakes the lead when it waits for the user (passed, checks green, chat idle) or is stuck (also: pull request closed, checks stay red).
+- The user hears it once. `passed` says who knows (`told`: the lead, `said`: the user), so a restart repeats nothing.
+- If the lead's turn ends without a message, `workstream/tasks/tell.rs` shows a `task_news` item. A picture its message left out is added.
+- A merge needs no turn. Nothing is said when the lead merged and answered.
 - A task that only read needs no second model when its checkpoints hold the same files or, outside Git, nothing it used can write.
 - Unasked, the lead starts work three times (`went_on`), then `project_tasks` refuses.
+
+## What goes on the list
+
+- What the user asked for. `add` needs their words (`said`), for ideas too. The lead posts its own in Activity.
+- What a chat saw beside its work (`found`) is a note. What the change broke (`caused`, from the check) sends it back.
 
 ## Opening a Project
 
@@ -74,14 +79,11 @@ Each agent session gets its own bearer token for `/mcp`, bound to the thread and
 - Between machines a renamed tool keeps its old name (`ToolName::peer_name`), because the other side may be older.
 - The shell only sees this machine. Delegate to look elsewhere.
 - Only the user links machines, chooses permissions or approves a handoff.
-- Ask for a new link only when it is missing, expired or revoked.
 - Without a `projectId` the target is the one checkout of the same repository.
 - A remote child belongs under the chat that started it. The parent follows it across restarts by machine, thread and run.
-- `cloud` is a place of its own and cannot be combined with another machine.
 
 ## Tools that talk to the user
 
-- `send_to_user` stores the text as an item, so it survives a reconnect.
 - `request_secret` shows a card with a title and fields. The values stay in the daemon's memory or in a one-time file with mode `0600`. They never enter a prompt, a log or the database.
-- `html_render` stores the page as an attachment and shows it sandboxed, without network. `path` and local images need full access. A project has `project_files` instead: it keeps a page and shows a card.
+- `html_render` shows a page sandboxed, without network. `path` and local images need full access. A Project has `project_files` instead.
 - `preview_*` drives a Chromium on the thread's machine with its own profile. Page text is untrusted data.

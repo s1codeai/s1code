@@ -439,6 +439,7 @@ impl Engine {
             let reads = crate::rpc::server::timeline::Reads {
                 asks: params.project_asks,
                 cards: params.project_cards,
+                news: params.project_news,
             };
             let items = reads.only(reader.turn_items(&params.thread_id, &params.turn_id)?);
             let turns = reader.turns_for(&params.thread_id, &items)?;

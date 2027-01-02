@@ -24,7 +24,7 @@ pub(super) enum Flow {
 
 const REPORT: &str = "<!doctype html><html><head><style>body{margin:0;font:14px var(--font-sans);color:var(--foreground)}table{border-collapse:collapse;width:100%}td,th{padding:8px 12px 8px 0;border-bottom:1px solid var(--border);text-align:left}</style></head><body><table><tr><th>Step</th><th>Before</th><th>After</th></tr><tr><td>Read the settings</td><td>180 ms</td><td>40 ms</td></tr><tr><td>Open the store</td><td>320 ms</td><td>210 ms</td></tr></table></body></html>";
 
-fn bars(widths: &[u32]) -> String {
+pub(super) fn bars(widths: &[u32]) -> String {
     let rows: String = widths
         .iter()
         .enumerate()

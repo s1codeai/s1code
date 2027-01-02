@@ -217,6 +217,13 @@ mirror!(
     }
 );
 mirror!(
+    TaskNewsKind = project_task::TaskNewsKind {
+        Yours,
+        Stuck,
+        Merged
+    }
+);
+mirror!(
     TaskTrouble = project_task::TaskTrouble {
         Needs,
         Silent,
@@ -1267,6 +1274,7 @@ pub enum ItemKind {
     SentMessage,
     Ask,
     ProjectFile,
+    TaskNews,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -1293,6 +1301,7 @@ impl From<&item::ItemBody> for ItemKind {
             SentMessage { .. } => Self::SentMessage,
             Ask { .. } => Self::Ask,
             ProjectFile { .. } => Self::ProjectFile,
+            TaskNews { .. } => Self::TaskNews,
         }
     }
 }

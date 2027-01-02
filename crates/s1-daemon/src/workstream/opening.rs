@@ -19,7 +19,7 @@ const STEPS: &str = r#"Open the Project so the user knows where to begin.
 4. End your turn. Nothing starts before the user chooses or writes.
 5. After their answer:
    - With a goal, the direction they chose is their order, and the rules for the list apply.
-   - Without a goal, their answer to your question is the goal: save it with `project_goal`, put the first steps on the list as ideas and say in one or two lines what is there. Nothing starts. When they write about something else instead, follow that and save no goal.
+   - Without a goal, their answer to your question is the goal: save it with `project_goal` and name in one or two lines the first steps you would take. Nothing starts and nothing goes on the list before they agree. When they write about something else instead, follow that and save no goal.
 
 Write in the language of the goal, or of the name when there is no goal. When neither tells, use the interface language. Chinese sentences use full-width punctuation（，。：？）; digits and Latin letters stay half-width."#;
 

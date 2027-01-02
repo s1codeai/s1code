@@ -60,7 +60,8 @@ fn summarize(item: &Item) -> Option<String> {
         | ItemBody::SecretRequest { .. }
         | ItemBody::HtmlRender { .. }
         | ItemBody::Ask { .. }
-        | ItemBody::ProjectFile { .. } => None,
+        | ItemBody::ProjectFile { .. }
+        | ItemBody::TaskNews { .. } => None,
     }
 }
 
@@ -120,7 +121,8 @@ impl SideChatDigest {
             | ItemBody::SecretRequest { .. }
             | ItemBody::HtmlRender { .. }
             | ItemBody::Ask { .. }
-            | ItemBody::ProjectFile { .. } => return true,
+            | ItemBody::ProjectFile { .. }
+            | ItemBody::TaskNews { .. } => return true,
         };
         self.append(who, text)
     }

@@ -148,6 +148,33 @@ pub struct TaskStuck {
     pub text: Option<String>,
 }
 
+string_enum! {
+    pub enum TaskNewsKind {
+        Yours => "yours",
+        Stuck => "stuck",
+        Merged => "merged",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskNews {
+    pub task_id: ProjectTaskId,
+    pub title: String,
+    pub kind: TaskNewsKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuck: Option<TaskStuck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub yours: Vec<TaskCheck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merges: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskEvent {
     pub at: Timestamp,
@@ -175,6 +202,8 @@ pub struct ProjectTask {
     pub stuck: Option<TaskStuck>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub filling: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

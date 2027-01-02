@@ -17,6 +17,8 @@ use crate::mcp::wake::LEAD_RESULTS_CHARS;
 use crate::store::fixtures::{make_project, new_thread};
 use crate::store::{Checked, NewThread, Outcome, Passed, Report};
 
+mod news;
+
 struct Fixture {
     engine: Arc<Engine>,
     lead: ThreadId,
@@ -117,6 +119,7 @@ impl Fixture {
                 met: true,
                 proof: "20 runs".into(),
             }],
+            caused: Vec::new(),
         };
         store.write_task_run(&self.lead, &run).unwrap();
         id
@@ -281,7 +284,7 @@ async fn work_cut_off_while_it_is_settled_is_settled_after_a_restart_and_not_rep
 async fn more_results_than_fit_wait_in_further_messages_and_each_page_can_be_read() {
     let f = Fixture::new(false).await;
     let ids = f.finish(TASKS_DONE_SHOWN + 15);
-    tell::passed(&f.engine, &f.lead).await.unwrap();
+    tell::news(&f.engine, &f.lead).await.unwrap();
     let told = f.told();
     let lengths: Vec<usize> = told.iter().map(|text| text.chars().count()).collect();
     assert!(
@@ -296,7 +299,7 @@ async fn more_results_than_fit_wait_in_further_messages_and_each_page_can_be_rea
     }
 
     let late = f.finish(1);
-    tell::passed(&f.engine, &f.lead).await.unwrap();
+    tell::news(&f.engine, &f.lead).await.unwrap();
     let after = f.told();
     assert_eq!(after.len(), told.len());
     assert_eq!(after[..told.len() - 1], told[..told.len() - 1]);
@@ -308,7 +311,7 @@ async fn work_is_counted_and_saved_together_also_after_a_restart_of_the_turn() {
     let f = Fixture::new(false).await;
     let store = f.store();
     f.finish(1);
-    tell::passed(&f.engine, &f.lead).await.unwrap();
+    tell::news(&f.engine, &f.lead).await.unwrap();
     let mut told = store.next_queued(&f.lead).unwrap().unwrap();
     store.start_queued_turn(&mut told, 6).unwrap();
     store.deliver_queued(&told, &told.turn_id, 6).unwrap();

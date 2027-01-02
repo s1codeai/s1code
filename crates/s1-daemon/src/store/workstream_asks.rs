@@ -191,7 +191,7 @@ fn open_requests(
     Ok(open)
 }
 
-fn latest_turn(conn: &Connection, thread: &ThreadId) -> StoreResult<TurnId> {
+pub(super) fn latest_turn(conn: &Connection, thread: &ThreadId) -> StoreResult<TurnId> {
     Ok(conn
         .query_row(
             "SELECT turn_id FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL

@@ -89,6 +89,7 @@ const isStep: Record<ItemKind, boolean> = {
   sentMessage: false,
   ask: true,
   projectFile: false,
+  taskNews: false,
 };
 
 export function isDelegation(item: ItemLayout | undefined): boolean {
@@ -116,6 +117,7 @@ const isTrace: Record<ItemKind, boolean> = {
   sentMessage: false,
   ask: false,
   projectFile: false,
+  taskNews: false,
 };
 
 export function compaction(item: ItemLayout | undefined): boolean {

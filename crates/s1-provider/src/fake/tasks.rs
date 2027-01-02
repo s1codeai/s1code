@@ -2,6 +2,7 @@ use super::*;
 use serde_json::{Value, json};
 
 const SLOW: Duration = Duration::from_secs(3);
+const DRAG: &str = "@you Drag it once yourself, does it feel right?";
 
 fn conditions(page: &str) -> usize {
     page.lines()
@@ -24,7 +25,7 @@ fn sample(said: &str) -> Value {
         },
         {
             "title": "The sidebar jumps while you drag it", "said": [said], "area": ["src/sidebar"],
-            "body": "At its narrowest the sidebar jumps to 160 instead of stopping at 180.\n\n- [ ] Drag to the narrowest and back, nothing jumps\n- [ ] @you Drag it once yourself, does it feel right?"
+            "body": format!("At its narrowest the sidebar jumps to 160 instead of stopping at 180.\n\n- [ ] Drag to the narrowest and back, nothing jumps\n- [ ] {DRAG}")
         },
         {
             "title": "Settings open half a second late", "said": [said], "area": ["src/settings"],
@@ -50,7 +51,7 @@ fn sample(said: &str) -> Value {
             "body": "You said later.\n\n- [ ] Three drawings at three sizes\n- [ ] @you Which one fits?"
         },
         {
-            "title": "One search box instead of two copies", "idea": true, "area": ["src/search"],
+            "title": "One search box instead of two copies", "said": [said], "idea": true, "area": ["src/search"],
             "body": "The main search and the one in the settings are two copies.\n\n- [ ] One piece of code serves both"
         }
     ])
@@ -148,9 +149,21 @@ impl Turn<'_> {
         }
         self.pause_for(SLOW).await?;
         self.progress(&steps, 3);
-        let checks: Vec<Value> = (1..=count)
+        let mut checks: Vec<Value> = (1..=count)
             .map(|n| json!({ "n": n, "met": true, "proof": proof }))
             .collect();
+        if self.prompt.contains(DRAG) {
+            let path = self.cwd.join("Sidebar.svg");
+            tokio::fs::write(&path, orchestration::bars(&[180, 320, 180]))
+                .await
+                .map_err(|_| Stop::Exit)?;
+            self.mcp_call("project_files", json!({ "action": "save", "path": path }))
+                .await?;
+            tokio::fs::remove_file(&path)
+                .await
+                .map_err(|_| Stop::Exit)?;
+            checks[count - 1]["proof"] = json!("Sidebar.svg shows its width while dragging");
+        }
         let last = json!({
             "outcome": "done", "checks": checks,
             "summary": "It works as the page asks. The numbers are below each condition.",

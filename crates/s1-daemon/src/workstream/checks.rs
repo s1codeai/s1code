@@ -33,12 +33,16 @@ pub(crate) fn follow(engine: &Engine, task: &DelegatedTask) -> StoreResult<()> {
     if store.thread(&task.parent_thread_id)?.workstream.is_none() {
         return Ok(());
     }
-    for identity in unwatched(&store.thread(child)?) {
-        if let Err(error) = engine.repair_failed_checks(child, identity) {
-            tracing::warn!(%child, ?error, "a chat's pull request could not be watched");
+    watch(engine, &store.thread(child)?);
+    Ok(())
+}
+
+pub(crate) fn watch(engine: &Engine, chat: &ThreadSummary) {
+    for identity in unwatched(chat) {
+        if let Err(error) = engine.repair_failed_checks(&chat.thread_id, identity) {
+            tracing::warn!(chat = %chat.thread_id, ?error, "a chat's pull request could not be watched");
         }
     }
-    Ok(())
 }
 
 pub(crate) fn hears_remarks(engine: &Engine, chat: &ThreadId) -> bool {
@@ -100,9 +104,13 @@ pub(crate) fn give_up(
     pull_request: &PullRequestIdentity,
     failed: &str,
 ) -> StoreResult<()> {
-    let Some(task) = engine.store().task_for_child(child)? else {
+    let store = engine.store();
+    let Some(task) = store.task_for_child(child)? else {
         return Ok(());
     };
+    if store.run_of_chat(child)?.is_some() {
+        return Ok(());
+    }
     let text = format!(
         "{}:\nPull request #{} ({}) still fails after {REPAIRS} repairs by this chat. s1code stopped asking it.\n{failed}",
         heading(

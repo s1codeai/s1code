@@ -1,4 +1,5 @@
 pub(crate) mod page;
+mod pictures;
 mod plan;
 mod run;
 mod tell;
@@ -24,8 +25,8 @@ use super::folder::{publish, refused};
 use crate::engine::Engine;
 use crate::store::{NewEvent, Note, QueueMutation, Store, StoreResult, TaskRow, TaskRun};
 
-pub(crate) use run::{accept, advance, page_changed, pick_up, reopen, turn_ended};
-pub(crate) use tell::{lead_has_news, tells_of_done_work};
+pub(crate) use run::{accept, advance, merged_by, page_changed, pick_up, reopen, turn_ended};
+pub(crate) use tell::{lead_has_news, tells_of, tells_of_done_work};
 
 const NOTE_WAKE: &str = "note:";
 
@@ -33,6 +34,10 @@ pub(crate) type Change = (TaskRow, Vec<NewEvent>);
 
 pub(crate) async fn reserve(engine: &Engine, project: &ThreadId) -> impl Drop + use<> {
     engine.reserve_request(&format!("tasks/{project}")).await
+}
+
+fn merges_here(row: &TaskRow, chat: &ThreadSummary) -> bool {
+    !row.reads && chat.worktree_path.is_some() && !chat.worktree_removed
 }
 
 pub(super) fn checks_hold(chat: &ThreadSummary) -> bool {
@@ -117,6 +122,7 @@ fn shown(store: &Store, project: &ThreadId, rows: Vec<TaskRow>) -> StoreResult<V
             question: row.question,
             stuck: row.stuck,
             summary: row.summary,
+            found: row.found.into_iter().map(|found| found.text).collect(),
             filling: !row.written,
             asks,
             waits_for_checks,
@@ -226,6 +232,7 @@ pub(crate) fn fresh(id: ProjectTaskId, title: String, place: i64, at: i64) -> Ta
         question: None,
         stuck: None,
         summary: None,
+        found: Vec::new(),
         written: true,
         note: None,
         rounds: 0,
@@ -318,7 +325,7 @@ async fn edit(engine: &Arc<Engine>, project: &ThreadId, edit: TaskEdit) -> Resul
         TaskEdit::Join { note } => join(engine, project, &note)?,
         TaskEdit::Accept { task_id } => {
             let row = find(engine, project, &task_id)?;
-            accept(engine, project, row).await?;
+            accept(engine, project, row, None).await?;
         }
     }
     Ok(())
@@ -363,7 +370,7 @@ pub(crate) fn started(
         } else {
             return Err(refused(WorkstreamRefusal::TaskStage));
         }
-        row.passed = None;
+        row.starts_over();
         changes.push((row, vec![event(TaskEventKind::Started)]));
     }
     Ok(changes)

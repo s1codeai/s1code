@@ -79,7 +79,7 @@ impl Runtime {
                 .start_restart_turn(&self.thread_id, enabled, now_ms())
             {
                 Ok(Some(turn)) => return Some((Next::Restart(turn), checkout)),
-                Ok(None) => {}
+                Ok(None) => self.shared.mcp.notices.slots_changed(&self.thread_id),
                 Err(error) => {
                     tracing::error!(thread = %self.thread_id, %error, "restart admission failed");
                     return None;

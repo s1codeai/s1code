@@ -5,7 +5,7 @@ use s1_protocol::item::ItemBody;
 use s1_protocol::model::now_ms;
 use s1_protocol::workstream::feed::PostOption;
 use s1_protocol::workstream::task::{
-    ProjectTask, TASKS_AT_ONCE, TaskEventKind, TaskQuestion, TaskStage, conditions, first_title,
+    ProjectTask, TASKS_AT_ONCE, TaskEventKind, TaskQuestion, TaskStage, conditions,
 };
 use s1_protocol::workstream::weight::Weight;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ const LEAD_CONDITIONS: usize = 5;
 const FOUND: usize = 5;
 const PROOF_CHARS: usize = 2_000;
 const SUMMARY_CHARS: usize = 2_000;
+const FOUND_CHARS: usize = 400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -219,8 +220,8 @@ fn add(
         let wrong = known_words(task, &words)
             .or_else(|| complete(task).map(str::to_owned))
             .or_else(|| {
-                (task.said.is_empty() && !task.idea).then(|| {
-                    "`said` is missing. Work nobody asked for is an idea: set `idea`.".to_owned()
+                task.said.is_empty().then(|| {
+                    "`said` is missing. The list holds only what the user asked for. Post your own idea with `project_post`, `kind: \"idea\"`.".to_owned()
                 })
             });
         if let Some(wrong) = wrong {
@@ -275,12 +276,11 @@ fn add(
         if let Some(asked) = &task.question {
             row.question = Some(ask(cx, project, row.stage, asked)?);
         }
-        let event = match (&note, task.said.is_empty()) {
-            (Some(_), _) => NewEvent::user(TaskEventKind::Noted),
-            (None, true) => NewEvent::agent(TaskEventKind::Found, Some(project)),
-            (None, false) => NewEvent::user(TaskEventKind::Said),
+        let event = match &note {
+            Some(_) => TaskEventKind::Noted,
+            None => TaskEventKind::Said,
         };
-        saved.push((row, vec![event]));
+        saved.push((row, vec![NewEvent::user(event)]));
     }
     let gone: Vec<ProjectTaskId> = from.into_iter().collect();
     save(cx, project, &gone, &saved, starts)?;
@@ -420,7 +420,7 @@ pub async fn tasks(cx: &Context<'_>, args: TasksArgs) -> ToolResult<TasksView> {
             }
             for id in &ids {
                 let row = tasks::find(cx.engine, &project, id)?;
-                tasks::accept(cx.engine, &project, row).await?;
+                tasks::accept(cx.engine, &project, row, Some(&project)).await?;
             }
             ids
         }
@@ -460,6 +460,8 @@ pub struct ReportArgs {
     checks: Vec<CheckArgs>,
     #[serde(default)]
     found: Vec<String>,
+    #[serde(default)]
+    caused: Vec<String>,
     needs: Option<String>,
 }
 
@@ -481,6 +483,9 @@ fn clipped(text: &str, chars: usize) -> String {
 }
 
 fn refusal(row: &TaskRow, review: bool, merged: &Report, args: &ReportArgs) -> Option<String> {
+    if !review && !args.caused.is_empty() {
+        return Some("`caused` is for the check. Fix what your change broke, in this task.".into());
+    }
     let found = conditions(&row.body);
     if let Some(bad) = args
         .checks
@@ -535,6 +540,14 @@ fn refusal(row: &TaskRow, review: bool, merged: &Report, args: &ReportArgs) -> O
     (!review && silent).then(|| "`summary` is missing.".to_owned())
 }
 
+fn texts(given: &[String], chars: usize) -> impl Iterator<Item = String> {
+    given
+        .iter()
+        .map(move |text| clipped(text, chars))
+        .filter(|text| !text.is_empty())
+        .take(FOUND)
+}
+
 pub async fn report(cx: &Context<'_>, args: ReportArgs) -> ToolResult<Handed> {
     let caller = cx.live_caller()?;
     let thread = &caller.thread_id;
@@ -575,27 +588,20 @@ pub async fn report(cx: &Context<'_>, args: ReportArgs) -> ToolResult<Handed> {
         .as_deref()
         .map(|text| clipped(text, SUMMARY_CHARS))
         .or(merged.summary);
+    for text in texts(&args.caused, FOUND_CHARS) {
+        if !merged.caused.contains(&text) {
+            merged.caused.push(text);
+        }
+    }
     run.report = merged;
-    store.write_task_run(&project, &run)?;
-    let at = now_ms();
-    let place = store.next_task_place(&project)?;
-    let ideas: Vec<_> = args
-        .found
-        .iter()
-        .map(|text| text.trim())
-        .filter(|text| !text.is_empty())
-        .take(FOUND)
-        .map(|text| {
-            let mut idea = tasks::fresh(ProjectTaskId::new(), first_title(text), place, at);
-            idea.stage = TaskStage::Idea;
-            idea.body = clipped(text, SUMMARY_CHARS);
-            let event = NewEvent::agent(TaskEventKind::Found, Some(thread)).with(&row.title);
-            (idea, vec![event])
-        })
-        .filter(|(idea, _)| !idea.title.is_empty())
-        .collect();
-    if !ideas.is_empty() && tasks::room(cx.engine, &project, ideas.len()).is_ok() {
-        store.save_tasks(&project, &ideas, at)?;
+    let mut noted = row.clone();
+    for text in texts(&args.found, FOUND_CHARS) {
+        noted.note_found(&text);
+    }
+    if noted != row {
+        store.settle_task(&project, Some(&run), (noted, Vec::new()), now_ms())?;
+    } else {
+        store.write_task_run(&project, &run)?;
     }
     crate::workstream::folder::publish(cx.engine, &project)?;
     let handed = found

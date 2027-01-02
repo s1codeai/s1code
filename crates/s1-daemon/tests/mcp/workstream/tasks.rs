@@ -172,10 +172,8 @@ async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
     assert_eq!(checking.summary.as_deref(), Some("No letter is lost."));
     let second = checking.reviewer.clone().unwrap();
     assert_ne!(second, chat);
-    let found = json!({
-        "outcome": "done", "checks": all([true, false]), "found": ["The settings page is slow."]
-    });
-    finish(&p, &reviewer, &second, found).await;
+    let fails = json!({ "outcome": "done", "checks": all([true, false]) });
+    finish(&p, &reviewer, &second, fails).await;
 
     let back = worker.prompted().await;
     assert!(
@@ -183,12 +181,6 @@ async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
         "{back}"
     );
     assert!(!back.contains("npm test"), "{back}");
-    let idea = p.task("The settings page is slow.").await;
-    assert_eq!(idea.stage, TaskStage::Idea);
-    assert_eq!(
-        idea.events[0].text.as_deref(),
-        Some("Search drops a letter")
-    );
     finish(&p, &worker, &chat, done()).await;
     let again = reviewer.prompted().await;
     assert!(again.contains("The author changed it"), "{again}");
@@ -216,7 +208,7 @@ async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
     );
     let told = p.lead.prompted().await;
     assert!(
-        told.contains("“Search drops a letter” is done. Another model checked it. Its change waits for the user to merge it.]"),
+        told.contains("“Search drops a letter” is done. Another model checked it. The user still has to look at it and accept it.]"),
         "{told}"
     );
     assert!(
@@ -240,10 +232,123 @@ async fn a_task_is_done_checked_sent_back_and_passed_without_the_lead() {
 }
 
 #[tokio::test]
+async fn what_was_seen_beside_the_work_is_one_note_of_the_task_and_reaches_the_lead_once() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let with = |mut report: Value, found: &[&str]| {
+        report["found"] = json!(found);
+        report
+    };
+    let slow = "The settings page is slow.";
+    finish(&p, &worker, &chat, with(done(), &[slow])).await;
+    let mut reviewer = p.next_chat().await;
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    let fails = json!({ "outcome": "done", "checks": all([true, false]) });
+    finish(
+        &p,
+        &reviewer,
+        &checker,
+        with(fails, &["the settings page is slow"]),
+    )
+    .await;
+    worker.prompted().await;
+    finish(&p, &worker, &chat, with(done(), &[slow])).await;
+    let again = reviewer.prompted().await;
+    assert!(
+        again.contains("already noted") && again.matches(slow).count() == 1,
+        "{again}"
+    );
+    let good = with(passes(), &[slow, "The logo is blurred."]);
+    finish(&p, &reviewer, &checker, good).await;
+
+    let told = p.lead.prompted().await;
+    assert_eq!(
+        told.to_lowercase().matches("settings page").count(),
+        1,
+        "{told}"
+    );
+    assert!(
+        told.contains(
+            "not part of the change:\n- The settings page is slow.\n- The logo is blurred."
+        ),
+        "{told}"
+    );
+    let list = p.list().await;
+    assert_eq!(list.tasks.len(), 1, "{list:?}");
+    assert_eq!(list.tasks[0].found, [slow, "The logo is blurred."]);
+    let read = json!({ "action": "read", "id": list.tasks[0].task_id });
+    let page = p.tasks(read).await;
+    assert_eq!(page["page"]["found"][0], slow, "{page}");
+
+    let grow = json!({
+        "action": "write", "id": list.tasks[0].task_id, "edits": [{ "text": "- [ ] the phone too" }]
+    });
+    p.tasks(grow).await;
+    p.settles().await;
+    worker.prompted().await;
+    let more = json!({
+        "outcome": "done", "summary": "The phone too.",
+        "checks": [
+            { "n": 1, "met": true, "proof": "x" }, { "n": 2, "met": true, "proof": "x" },
+            { "n": 3, "met": true, "proof": "x" }
+        ]
+    });
+    finish(&p, &worker, &chat, more.clone()).await;
+    reviewer.prompted().await;
+    finish(&p, &reviewer, &checker, more).await;
+    let told = p.lead.prompted().await;
+    assert!(told.contains("The phone too."), "{told}");
+    assert!(!told.contains("not part of the change"), "{told}");
+}
+
+#[tokio::test]
+async fn a_problem_the_change_brought_sends_it_back_although_every_condition_is_met() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let broke = "The sidebar no longer opens.";
+    let mut own = done();
+    own["caused"] = json!([broke]);
+    let refused = p.hand_in(&chat, own).await;
+    assert!(
+        refused.to_string().contains("Fix what your change broke"),
+        "{refused}"
+    );
+    finish(&p, &worker, &chat, done()).await;
+    let mut reviewer = p.next_chat().await;
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    let mut caused = passes();
+    caused["caused"] = json!([broke]);
+    finish(&p, &reviewer, &checker, caused).await;
+    let back = worker.prompted().await;
+    assert!(
+        back.contains(&format!("Your change caused this: {broke}")),
+        "{back}"
+    );
+    let task = p.task("Search drops a letter").await;
+    assert_eq!((task.stage, task.found.len()), (TaskStage::Work, 0));
+    let last = task
+        .events
+        .iter()
+        .rev()
+        .find(|event| event.kind == TaskEventKind::SentBack);
+    assert_eq!(last.unwrap().text.as_deref(), Some(broke));
+    assert_eq!(p.list().await.tasks.len(), 1);
+
+    finish(&p, &worker, &chat, done()).await;
+    reviewer.prompted().await;
+    pass(&p, &reviewer).await;
+}
+
+#[tokio::test]
 async fn an_order_starts_an_idea_waits_and_tasks_in_one_place_take_turns() {
     let mut p = Led::new().await;
     let idea = json!({ "title": "New icon", "said": ["Look after launch speed"], "idea": true, "reads": true });
-    let own = json!({ "title": "One search box", "idea": true, "body": "Two copies" });
     let beside = json!({
         "title": "Search by keyboard", "said": ["launch speed"], "body": "- [ ] arrows move",
         "area": ["src/search/keys.rs"]
@@ -252,7 +357,7 @@ async fn an_order_starts_an_idea_waits_and_tasks_in_one_place_take_turns() {
         "title": "Nicer settings", "said": ["launch speed"],
         "question": { "title": "Which part?", "options": [{ "label": "Opening" }] }
     });
-    p.add(json!([search(), beside, idea, own, vague])).await;
+    p.add(json!([search(), beside, idea, vague])).await;
     p.settles().await;
     let _worker = p.next_chat().await;
     let stages = |list: &ProjectTasks| -> Vec<(String, TaskGroup)> {
@@ -268,11 +373,10 @@ async fn an_order_starts_an_idea_waits_and_tasks_in_one_place_take_turns() {
             ("Search drops a letter".to_owned(), TaskGroup::Working),
             ("Search by keyboard".to_owned(), TaskGroup::Queued),
             ("New icon".to_owned(), TaskGroup::Idea),
-            ("One search box".to_owned(), TaskGroup::Idea),
             ("Nicer settings".to_owned(), TaskGroup::You),
         ]
     );
-    assert_eq!(kinds(&list.tasks[3]), [TaskEventKind::Found]);
+    assert_eq!(kinds(&list.tasks[2]), [TaskEventKind::Said]);
 
     let id = |title: &str| {
         let task = list.tasks.iter().find(|task| task.title == title);
@@ -337,14 +441,18 @@ async fn words_nobody_said_and_pages_without_a_condition_are_refused() {
         ),
         (
             json!({ "title": "a", "body": SEARCH, "area": ["a"] }),
-            "set `idea`",
+            "Post your own idea with `project_post`",
         ),
         (
-            json!({ "title": "a", "idea": true, "after": ["nope"] }),
+            json!({ "title": "a", "idea": true, "body": "Two copies" }),
+            "Post your own idea with `project_post`",
+        ),
+        (
+            json!({ "title": "a", "said": ["launch speed"], "idea": true, "after": ["nope"] }),
             "nope",
         ),
         (
-            json!({ "title": "a", "idea": true, "later": true }),
+            json!({ "title": "a", "said": ["launch speed"], "idea": true, "later": true }),
             "later",
         ),
     ] {
@@ -354,6 +462,9 @@ async fn words_nobody_said_and_pages_without_a_condition_are_refused() {
         assert!(refused.to_string().contains(why), "{refused}");
     }
     assert!(p.list().await.tasks.is_empty());
+    p.add(json!([{ "title": "a", "said": ["launch speed"], "idea": true }]))
+        .await;
+    assert_eq!(p.task("a").await.stage, TaskStage::Idea);
     let listed = rpc(&p.h, &p.token, "tools/list", json!({})).await;
     let listed = listed["result"]["tools"].to_string();
     assert!(listed.contains("project_tasks"));
@@ -565,7 +676,7 @@ async fn a_task_that_only_read_passes_without_a_second_model() {
     assert_eq!(ready.reviewer, None);
     let told = p.lead.prompted().await;
     assert!(
-        told.contains("is done. Nobody else checked it. The user still has to judge"),
+        told.contains("is done. Nobody else checked it. The user still has to look at it"),
         "{told}"
     );
     let task_id = ready.task_id;
@@ -720,7 +831,7 @@ async fn work_that_is_sent_back_twice_goes_on_with_more_effort() {
     reviewer.prompted().await;
     finish(&p, &reviewer, &checker, fails()).await;
     let told = worker.prompted().await;
-    assert!(told.contains("Not met yet"), "{told}");
+    assert!(told.contains("Not right yet"), "{told}");
     assert_ne!(effort(&p), first);
 }
 
@@ -853,7 +964,9 @@ async fn the_lead_goes_on_alone_three_times() {
         finish(&p, &session, &chat, measured()).await;
         let told = p.lead.prompted().await;
         assert!(told.contains(&format!("“{title}” is done")), "{told}");
-        let idea = json!({ "title": format!("Idea {step}"), "idea": true });
+        let idea = json!({
+            "title": format!("Idea {step}"), "said": ["launch speed"], "idea": true
+        });
         p.add(json!([idea])).await;
         if step < 3 {
             p.add(json!([measure(&format!("Step {}", step + 1))])).await;

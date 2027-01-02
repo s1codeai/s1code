@@ -67,6 +67,13 @@ test("rows keep their order and their keys from the running turn to the ended on
   expect(shown.length).toBe(9);
 });
 
+test("news of a task is a message of its own, also when the turn it came after said nothing", () => {
+  const a = chatOf("a", 0);
+  const items = [a.wakes(["cache", "Faster"]), a.runs(), a.item("taskNews", {})];
+  expect(kinds(show([a.turn], items))).toContain("said");
+  expect(show([a.turn], items).filter((row) => row.kind === "said")).toHaveLength(1);
+});
+
 test("one line says what the project does, and only while it does something", () => {
   const a = chatOf("a", 0);
   const line = (items: ItemLayout[]) => {

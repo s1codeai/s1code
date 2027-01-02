@@ -24,6 +24,36 @@ pub fn workspace_preview(name: &str) -> (PreviewKind, String) {
     preview_type(name, "text/plain")
 }
 
+pub fn link_target(path: &str) -> String {
+    let mut target = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            ' ' | '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\' => {
+                target.push_str(&format!("%{:02X}", u32::from(c)));
+            }
+            c => target.push(c),
+        }
+    }
+    target
+}
+
+pub fn embedded(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let name = name.replace(['[', ']'], "");
+    let mark = match workspace_preview(path).0 {
+        PreviewKind::Image => "!",
+        PreviewKind::Video
+        | PreviewKind::Audio
+        | PreviewKind::Pdf
+        | PreviewKind::Html
+        | PreviewKind::Mermaid
+        | PreviewKind::Model
+        | PreviewKind::Text
+        | PreviewKind::File => "",
+    };
+    format!("{mark}[{name}]({})", link_target(path))
+}
+
 pub fn preview_type(name: &str, mime: &str) -> (PreviewKind, String) {
     use PreviewKind::*;
     let mime = mime

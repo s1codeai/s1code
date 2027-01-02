@@ -1,4 +1,5 @@
 use s1_protocol::ids::{ClientMsgId, PostId, ProjectTaskId};
+use s1_protocol::message::{MessagePhase, substantial};
 use s1_protocol::model::Actor;
 use s1_protocol::workstream::task::{
     TASKS_DONE_SHOWN, TaskEvent, TaskEventKind, TaskQuestion, TaskStage, TaskStuck,
@@ -8,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::events::messages_in;
 use super::queue::queued_in;
+use super::workstream_asks::latest_turn;
 use super::workstreams::advance;
 use super::*;
 
@@ -24,7 +26,16 @@ s1_protocol::string_enum! {
     pub enum Passed {
         Untold => "untold",
         Told => "told",
+        Merged => "merged",
+        Said => "said",
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Found {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub told: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,12 +54,48 @@ pub(crate) struct TaskRow {
     pub question: Option<TaskQuestion>,
     pub stuck: Option<TaskStuck>,
     pub summary: Option<String>,
+    pub found: Vec<Found>,
     pub written: bool,
     pub note: Option<Note>,
     pub rounds: u32,
     pub passed: Option<Passed>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+fn in_few_marks(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+impl TaskRow {
+    pub(crate) fn note_found(&mut self, text: &str) {
+        let new = in_few_marks(text);
+        let known = |found: &Found| {
+            let known = in_few_marks(&found.text);
+            known.contains(&new) || new.contains(&known)
+        };
+        if !new.is_empty() && !self.found.iter().any(known) {
+            self.found.push(Found {
+                text: text.to_owned(),
+                told: false,
+            });
+        }
+    }
+
+    pub(crate) fn starts_over(&mut self) {
+        if matches!(
+            self.passed,
+            Some(Passed::Told | Passed::Merged | Passed::Said)
+        ) {
+            for found in &mut self.found {
+                found.told = true;
+            }
+        }
+        self.passed = None;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +122,14 @@ pub(crate) struct Report {
     pub needs: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<Checked>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub caused: Vec<String>,
+}
+
+impl Report {
+    pub(crate) fn sends_back(&self) -> bool {
+        !self.caused.is_empty() || self.checks.iter().any(|checked| !checked.met)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +149,7 @@ pub(crate) struct NewEvent {
     pub kind: TaskEventKind,
     pub text: Option<String>,
     pub thread_id: Option<ThreadId>,
+    pub at: Option<Timestamp>,
 }
 
 impl NewEvent {
@@ -103,6 +159,7 @@ impl NewEvent {
             kind,
             text: None,
             thread_id: None,
+            at: None,
         }
     }
 
@@ -112,6 +169,7 @@ impl NewEvent {
             kind,
             text: None,
             thread_id: thread.cloned(),
+            at: None,
         }
     }
 
@@ -124,8 +182,8 @@ impl NewEvent {
 }
 
 const TASK: &str = "SELECT task_id, title, stage, body, said, mine, area, after, weight, reads,
-    place, question, stuck, summary, written, note_id, note_text, rounds, created_at, updated_at, passed
-    FROM workstream_tasks";
+    place, question, stuck, summary, written, note_id, note_text, rounds, created_at, updated_at, passed,
+    found FROM workstream_tasks";
 const RUN: &str = "SELECT run_id, task_id, thread_id, review, nudged, closed, head, report
     FROM workstream_task_runs";
 
@@ -153,6 +211,7 @@ fn read_row(r: &Row<'_>) -> rusqlite::Result<TaskRow> {
         created_at: r.get(18)?,
         updated_at: r.get(19)?,
         passed: r.parsed_opt(20, Passed::parse)?,
+        found: r.json(21)?,
     })
 }
 
@@ -169,6 +228,16 @@ fn read_run(r: &Row<'_>) -> rusqlite::Result<TaskRun> {
     })
 }
 
+fn task_event(r: &Row<'_>) -> rusqlite::Result<TaskEvent> {
+    Ok(TaskEvent {
+        at: r.get(0)?,
+        by: r.parsed(1, Actor::parse)?,
+        kind: r.parsed(2, TaskEventKind::parse)?,
+        text: r.get(3)?,
+        thread_id: r.id_opt(4)?,
+    })
+}
+
 fn json<T: Serialize>(value: Option<&T>) -> StoreResult<Option<String>> {
     Ok(value.map(serde_json::to_string).transpose()?)
 }
@@ -177,16 +246,16 @@ fn save(conn: &Connection, project: &ThreadId, row: &TaskRow, at: Timestamp) -> 
     conn.execute(
         "INSERT INTO workstream_tasks(task_id, workstream_id, title, stage, body, said, mine, area,
             after, weight, reads, place, question, stuck, summary, written, note_id, note_text,
-            rounds, created_at, updated_at, passed)
+            rounds, created_at, updated_at, passed, found)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-            ?19, ?20, ?21, ?22)
+            ?19, ?20, ?21, ?22, ?23)
          ON CONFLICT(task_id) DO UPDATE SET title=excluded.title, stage=excluded.stage,
             body=excluded.body, said=excluded.said, mine=excluded.mine, area=excluded.area,
             after=excluded.after, weight=excluded.weight, reads=excluded.reads,
             place=excluded.place, question=excluded.question, stuck=excluded.stuck,
             summary=excluded.summary, written=excluded.written, note_id=excluded.note_id,
             note_text=excluded.note_text, rounds=excluded.rounds, updated_at=excluded.updated_at,
-            passed=excluded.passed",
+            passed=excluded.passed, found=excluded.found",
         params![
             row.id.as_str(),
             project.as_str(),
@@ -210,6 +279,7 @@ fn save(conn: &Connection, project: &ThreadId, row: &TaskRow, at: Timestamp) -> 
             row.created_at,
             at,
             row.passed.map(Passed::as_str),
+            serde_json::to_string(&row.found)?,
         ],
     )?;
     Ok(())
@@ -230,7 +300,7 @@ fn log(
             event.text,
             event.thread_id.as_ref().map(ThreadId::as_str),
             event.by.as_str(),
-            at,
+            event.at.unwrap_or(at),
         ],
     )?;
     Ok(())
@@ -268,6 +338,142 @@ fn write_run(conn: &Connection, project: &ThreadId, run: &TaskRun) -> StoreResul
     Ok(())
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum Since<'a> {
+    Wake(&'a ProjectTaskId),
+    At(Timestamp),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Reply {
+    Open,
+    Silent,
+    Asked,
+    Said(Vec<Item>),
+}
+
+struct LeadTurn {
+    row: i64,
+    id: TurnId,
+    trigger: TurnTrigger,
+    open: bool,
+    whole: bool,
+}
+
+const LEAD_TURN: &str = "SELECT t.rowid, t.turn_id, t.trigger, t.ended_at IS NULL,
+    t.stop_reason IS NULL OR t.stop_reason NOT IN ('failed', 'cancelled') FROM turns t
+    WHERE t.thread_id = ?1 AND t.rolled_back_at IS NULL";
+
+fn lead_turn(r: &Row<'_>) -> rusqlite::Result<LeadTurn> {
+    Ok(LeadTurn {
+        row: r.get(0)?,
+        id: r.id(1)?,
+        trigger: r.parsed(2, TurnTrigger::parse)?,
+        open: r.get(3)?,
+        whole: r.get(4)?,
+    })
+}
+
+fn names(entry: Option<&ClientMsgId>, task: &ProjectTaskId) -> bool {
+    entry
+        .and_then(crate::workstream::tasks::tells_of)
+        .is_some_and(|told| told.contains(task))
+}
+
+fn heard_at(
+    conn: &Connection,
+    project: &ThreadId,
+    since: &Since<'_>,
+) -> StoreResult<Option<(i64, i64)>> {
+    match since {
+        Since::Wake(task) => {
+            let wakes: Vec<(i64, i64, ClientMsgId)> = row::list(
+                conn,
+                "SELECT t.rowid, i.first_seq, json_extract(i.payload_json, '$.client_msg_id')
+                 FROM thread_items i JOIN turns t USING(turn_id)
+                 WHERE i.thread_id = ?1 AND i.kind = 'user_msg' AND t.rolled_back_at IS NULL
+                   AND instr(json_extract(i.payload_json, '$.client_msg_id'), ?2) > 0
+                 ORDER BY i.first_seq DESC",
+                params![project.as_str(), task.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.id(2)?)),
+            )?;
+            Ok(wakes
+                .into_iter()
+                .find(|(_, _, id)| names(Some(id), task))
+                .map(|(turn, seq, _)| (turn, seq)))
+        }
+        Since::At(at) => Ok(conn
+            .query_row(
+                "SELECT rowid FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL
+                   AND started_at <= ?2 AND (ended_at IS NULL OR ended_at >= ?2)
+                 ORDER BY rowid DESC LIMIT 1",
+                params![project.as_str(), at],
+                |r| Ok((r.get(0)?, 0)),
+            )
+            .optional()?),
+    }
+}
+
+fn works(body: &ItemBody) -> bool {
+    !body.is_compaction()
+        && matches!(
+            body,
+            ItemBody::ReadSearch { .. }
+                | ItemBody::EditDiff { .. }
+                | ItemBody::ExecCommand { .. }
+                | ItemBody::Delegation { .. }
+                | ItemBody::Generic { .. }
+        )
+}
+
+fn last_words(
+    conn: &Connection,
+    project: &ThreadId,
+    turn: &LeadTurn,
+    after: i64,
+) -> StoreResult<Vec<Item>> {
+    let items: Vec<Item> = row::json_list(
+        conn,
+        "SELECT payload_json FROM thread_items
+         WHERE thread_id = ?1 AND turn_id = ?2 AND first_seq > ?3 ORDER BY first_seq",
+        params![project.as_str(), turn.id.as_str(), after],
+    )?;
+    let mut said = Vec::new();
+    let mut last = Vec::new();
+    for item in items {
+        if works(&item.body) {
+            last.clear();
+            continue;
+        }
+        let (ItemBody::AgentMsg { text } | ItemBody::SentMessage { text }) = &item.body else {
+            continue;
+        };
+        let sent = matches!(item.body, ItemBody::SentMessage { .. });
+        let whole = sent || item.phase == Some(MessagePhase::Answer) || substantial(text);
+        match item.phase {
+            Some(MessagePhase::Commentary) => {}
+            _ if text.trim().is_empty() => {}
+            _ if whole => said.push(item),
+            _ => last.push(item),
+        }
+    }
+    if turn.whole {
+        said.append(&mut last);
+    }
+    Ok(said)
+}
+
+fn carries_on(heard: &[ItemBody], trigger: TurnTrigger) -> bool {
+    match heard.first() {
+        Some(ItemBody::UserMsg {
+            client_msg_id: Some(id),
+            ..
+        }) => crate::workstream::fallback::takes_over(id),
+        Some(_) => false,
+        None => trigger == TurnTrigger::Restart,
+    }
+}
+
 fn goes_on_alone(conn: &Connection, project: &ThreadId) -> StoreResult<bool> {
     let mut turns = conn.prepare_cached(
         "SELECT turn_id, trigger, ended_at IS NULL FROM turns
@@ -284,19 +490,15 @@ fn goes_on_alone(conn: &Connection, project: &ThreadId) -> StoreResult<bool> {
         if heard.iter().any(ItemBody::is_user_authored) {
             return Ok(false);
         }
-        let first = heard.first().and_then(|body| match body {
-            ItemBody::UserMsg { client_msg_id, .. } => client_msg_id.as_ref(),
-            _ => None,
+        let tells = heard.first().is_some_and(|body| {
+            matches!(body, ItemBody::UserMsg { client_msg_id: Some(id), .. }
+                if crate::workstream::tasks::tells_of_done_work(id))
         });
-        let continues = match first {
-            Some(id) if crate::workstream::tasks::tells_of_done_work(id) => {
-                let waiting = queued_in(conn, project)?;
-                return Ok(!waiting.iter().any(QueuedMessage::is_user_authored));
-            }
-            Some(id) => crate::workstream::fallback::takes_over(id),
-            None => turn.parsed(1, TurnTrigger::parse)? == TurnTrigger::Restart,
-        };
-        if !continues {
+        if tells {
+            let waiting = queued_in(conn, project)?;
+            return Ok(!waiting.iter().any(QueuedMessage::is_user_authored));
+        }
+        if !carries_on(&heard, turn.parsed(1, TurnTrigger::parse)?) {
             return Ok(false);
         }
     }
@@ -391,7 +593,6 @@ impl Store {
         project: &ThreadId,
         run: Option<&TaskRun>,
         change: (TaskRow, Vec<NewEvent>),
-        told: Option<(&ClientMsgId, &str)>,
         at: Timestamp,
     ) -> StoreResult<()> {
         let mut conn = self.conn.locked();
@@ -400,9 +601,6 @@ impl Store {
             write_run(&tx, project, run)?;
         }
         save_all(&tx, project, &[change], at)?;
-        if let Some((key, text)) = told {
-            Self::enqueue_in(&tx, project, key, NewMessage::text(text), at)?;
-        }
         tx.commit()?;
         Ok(())
     }
@@ -479,26 +677,131 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn untold_tasks(
-        &self,
-        project: &ThreadId,
-        unheard: &[ProjectTaskId],
-    ) -> StoreResult<Vec<TaskRow>> {
+    pub(crate) fn tasks_with_news(&self, project: &ThreadId) -> StoreResult<Vec<TaskRow>> {
         row::list(
             &self.conn.locked(),
             &format!(
-                "{TASK} WHERE workstream_id = ?1 AND stage IN ('ready', 'done') AND stuck IS NULL
-                 AND (passed = ?2 OR (passed = ?3 AND task_id IN (SELECT value FROM json_each(?4))))
-                 ORDER BY updated_at, rowid"
+                "{TASK} WHERE workstream_id = ?1 AND passed IN ('untold', 'told', 'merged')
+                 AND (stage IN ('ready', 'done') OR stuck IS NOT NULL) ORDER BY updated_at, rowid"
             ),
-            params![
-                project.as_str(),
-                Passed::Untold.as_str(),
-                Passed::Told.as_str(),
-                serde_json::to_string(unheard)?
-            ],
+            [project.as_str()],
             read_row,
         )
+    }
+
+    pub(crate) fn lead_reply(&self, project: &ThreadId, since: &Since<'_>) -> StoreResult<Reply> {
+        let conn = self.conn.locked();
+        let waiting = queued_in(&conn, project)?;
+        if let Since::Wake(task) = since
+            && waiting
+                .iter()
+                .any(|entry| names(entry.client_msg_id.as_ref(), task))
+        {
+            return Ok(Reply::Open);
+        }
+        let Some((first, after)) = heard_at(&conn, project, since)? else {
+            return Ok(Reply::Silent);
+        };
+        let turns: Vec<LeadTurn> = row::list(
+            &conn,
+            &format!("{LEAD_TURN} AND t.rowid >= ?2 ORDER BY t.rowid"),
+            params![project.as_str(), first],
+            lead_turn,
+        )?;
+        let mut said = Vec::new();
+        let mut asked = false;
+        let mut newest = true;
+        for turn in &turns {
+            if turn.row != first
+                && !carries_on(&messages_in(&conn, project, &turn.id)?, turn.trigger)
+            {
+                newest = false;
+                break;
+            }
+            if turn.open {
+                return Ok(Reply::Open);
+            }
+            let after = if turn.row == first { after } else { 0 };
+            said.append(&mut last_words(&conn, project, turn, after)?);
+            asked |= conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workstream_posts p JOIN turns t ON t.turn_id = ?2
+                   WHERE p.workstream_id = ?1 AND p.thread_id = ?1 AND p.kind = 'ask'
+                     AND p.created_at BETWEEN t.started_at AND t.ended_at)",
+                params![project.as_str(), turn.id.as_str()],
+                |r| r.get::<_, bool>(0),
+            )?;
+        }
+        if !said.is_empty() {
+            return Ok(Reply::Said(said));
+        }
+        if asked {
+            return Ok(Reply::Asked);
+        }
+        let goes_on: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM background_losses
+             WHERE thread_id = ?1 AND restart_source IS NOT NULL)",
+            [project.as_str()],
+            |r| r.get(0),
+        )?;
+        let taken_over = waiting.iter().any(|entry| {
+            let id = entry.client_msg_id.as_ref();
+            id.is_some_and(crate::workstream::fallback::takes_over)
+        });
+        Ok(if newest && (goes_on || taken_over) {
+            Reply::Open
+        } else {
+            Reply::Silent
+        })
+    }
+
+    pub(crate) fn user_knows(
+        &self,
+        project: &ThreadId,
+        tasks: &[ProjectTaskId],
+        shown: Option<Item>,
+        at: Timestamp,
+    ) -> StoreResult<Option<(u64, ThreadEvent)>> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let event = match shown {
+            Some(item) => Some(append_item(&tx, project, item, at)?),
+            None => None,
+        };
+        tx.execute(
+            "UPDATE workstream_tasks SET passed = 'said'
+             WHERE workstream_id = ?1 AND task_id IN (SELECT value FROM json_each(?2))",
+            params![project.as_str(), serde_json::to_string(tasks)?],
+        )?;
+        tx.commit()?;
+        Ok(event)
+    }
+
+    pub(crate) fn last_merge(&self, task: &ProjectTaskId) -> StoreResult<Option<TaskEvent>> {
+        let last = self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT at, author, kind, text, thread_id FROM workstream_task_log
+                 WHERE task_id = ?1 AND kind IN ('working', 'merged', 'accepted', 'finished')
+                 ORDER BY seq DESC LIMIT 1",
+                [task.as_str()],
+                task_event,
+            )
+            .optional()?;
+        Ok(last.filter(|event| event.kind == TaskEventKind::Merged))
+    }
+
+    pub(crate) fn log_task(
+        &self,
+        task: &ProjectTaskId,
+        event: &NewEvent,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        log(&self.conn.locked(), task, event, at)
+    }
+
+    pub(crate) fn latest_turn(&self, thread: &ThreadId) -> StoreResult<TurnId> {
+        latest_turn(&self.conn.locked(), thread)
     }
 
     pub(crate) fn replace_tasks(
@@ -522,22 +825,13 @@ impl Store {
     ) -> StoreResult<Vec<(ProjectTaskId, TaskEvent)>> {
         row::list(
             &self.conn.locked(),
-            "SELECT task_id, at, author, kind, text, thread_id FROM (
+            "SELECT at, author, kind, text, thread_id, task_id FROM (
                 SELECT l.*, row_number() OVER (PARTITION BY task_id ORDER BY seq DESC) newest
                 FROM workstream_task_log l JOIN workstream_tasks t USING(task_id)
                 WHERE t.workstream_id = ?1)
              WHERE newest <= ?2 ORDER BY seq",
             params![project.as_str(), EVENTS_SHOWN],
-            |r| {
-                let event = TaskEvent {
-                    at: r.get(1)?,
-                    by: r.parsed(2, Actor::parse)?,
-                    kind: r.parsed(3, TaskEventKind::parse)?,
-                    text: r.get(4)?,
-                    thread_id: r.id_opt(5)?,
-                };
-                Ok((r.id(0)?, event))
-            },
+            |r| Ok((r.id(5)?, task_event(r)?)),
         )
     }
 

@@ -351,7 +351,15 @@ impl Engine {
                     }
                 });
             match updated {
-                Ok(((), Some(thread))) => self.pull_requests_changed(&thread),
+                Ok(((), Some(thread))) => {
+                    if let Some(actor) = actor
+                        && let Err(error) =
+                            crate::workstream::tasks::merged_by(self, actor, &thread)
+                    {
+                        tracing::warn!(thread = %thread.thread_id, %error, "who merged a task was not kept");
+                    }
+                    self.pull_requests_changed(&thread);
+                }
                 Ok(((), None)) => {}
                 Err(error) => {
                     tracing::warn!(thread_id = %thread.thread_id, %error, "could not refresh pull request status")
