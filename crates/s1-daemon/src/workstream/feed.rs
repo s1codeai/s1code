@@ -6,6 +6,7 @@ use s1_protocol::model::{
 };
 use s1_protocol::ops::MessageSendParams;
 use s1_protocol::workstream::WorkstreamRefusal;
+use s1_protocol::workstream::card::PostCard;
 use s1_protocol::workstream::feed::{
     BODY_CHARS, DETAIL_CHARS, FEED_MOST, FeedNeed, FeedParams, NeedKind, OPTION_CHARS, POST_FILES,
     POST_OPTIONS, PostContext, PostEdit, PostEditParams, PostFile, PostKind, PostOption, PostStep,
@@ -93,6 +94,7 @@ pub(crate) fn add(
                 body: Some(body.as_deref().unwrap_or_default()),
                 files: (!draft.files.is_empty()).then_some(&draft.files),
                 pull_request: draft.pull_request.as_deref(),
+                card: draft.context.card.as_ref(),
             },
             Some((&day, at)),
         )?;
@@ -153,6 +155,7 @@ pub(crate) struct Revision {
     pub body: Option<String>,
     pub files: Option<Vec<String>>,
     pub pull_request: Option<String>,
+    pub card: Option<PostCard>,
 }
 
 pub(crate) fn revise(
@@ -186,6 +189,7 @@ pub(crate) fn revise(
                 .map(|_| text.as_deref().unwrap_or_default()),
             files: change.files.as_deref(),
             pull_request: change.pull_request.as_deref(),
+            card: change.card.as_ref(),
         },
         None,
     )?;
@@ -298,12 +302,7 @@ fn quoted(post: &WorkstreamPost) -> String {
     if let Some(body) = &post.body {
         lines.extend(body.lines().map(|line| format!("> {line}")));
     }
-    lines.extend(
-        post.context
-            .link
-            .as_ref()
-            .map(|link| format!(">\n> {}", link.url)),
-    );
+    lines.extend(post.context.address().map(|url| format!(">\n> {url}")));
     lines.join("\n")
 }
 

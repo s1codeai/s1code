@@ -288,7 +288,9 @@ const THREAD_SELECT: &str =
             WHERE p.workstream_id = workstreams.thread_id AND p.kind = 'ask' AND NOT p.answered)),
         'unread', (SELECT count(*) FROM workstream_posts p
             WHERE p.workstream_id = workstreams.thread_id AND p.at > seen_at
-              AND p.kind != 'ask'),
+              AND p.kind != 'ask' AND (muted_topics = '[]' OR NOT EXISTS(
+                SELECT 1 FROM json_each(muted_topics) m
+                WHERE m.value = json_extract(p.context, '$.topic')))),
         'posted_at', (SELECT max(p.at) FROM workstream_posts p
             WHERE p.workstream_id = workstreams.thread_id AND p.kind != 'ask'))
      FROM workstreams WHERE thread_id = threads.thread_id),

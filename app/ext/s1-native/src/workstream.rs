@@ -15,6 +15,7 @@ use s1_protocol::ops::{
     WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamTaskEdit,
     WorkstreamTasksGet, WorkstreamUpdate, WorkstreamWatchEdit, WorkstreamWatchesGet,
 };
+use s1_protocol::workstream::card::{Happened, Measure, Package, PostCard, publisher};
 use s1_protocol::workstream::feed::{
     self, Basis, FeedParams, FeedSeenParams, NeedKind, PostContext, PostEdit, PostEditParams,
     PostStep, WorkstreamPost,
@@ -39,8 +40,9 @@ use crate::actions::publish_thread;
 use crate::attachments::{AttachmentInput, RejectedAttachment};
 use crate::bridge::Bridge;
 use crate::codes::{
-    BasisKind, FailureCode, MemoryBy, PermissionMode, PostKind, PostVote, RoutineRunStatus,
-    StepKind, SystemCode, WatchBlock, WatchKind, WatchOrigin, WorkReason, WorkRow, WorkstreamColor,
+    BasisKind, CardKind, FailureCode, MemoryBy, PermissionMode, PostKind, PostVote,
+    RoutineRunStatus, StepKind, SystemCode, Topic, WatchBlock, WatchKind, WatchOrigin, WorkReason,
+    WorkRow, WorkstreamColor,
 };
 use crate::live::{self, Session};
 use crate::rpc::{self, Failure, Fallible, thread_ref};
@@ -265,9 +267,41 @@ pub struct PostSourceView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct PostLinkView {
+pub struct PublisherView {
+    pub name: String,
     pub url: String,
-    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CardRowView {
+    pub label: String,
+    pub value: Option<String>,
+    pub amount: Option<f64>,
+    pub good: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CardDayView {
+    pub done: u32,
+    pub waiting: u32,
+    pub working: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CardView {
+    pub kind: CardKind,
+    pub url: Option<String>,
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub value: Option<String>,
+    pub language: Option<String>,
+    pub license: Option<String>,
+    pub stars: Option<u32>,
+    pub votes: Option<u32>,
+    pub comments: Option<u32>,
+    pub at: Option<f64>,
+    pub rows: Vec<CardRowView>,
+    pub day: Option<CardDayView>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -300,7 +334,10 @@ pub struct PostView {
     pub lesson: Option<LessonView>,
     pub basis: Option<BasisView>,
     pub source: Option<PostSourceView>,
-    pub link: Option<PostLinkView>,
+    pub url: Option<String>,
+    pub card: Option<CardView>,
+    pub publisher: Option<PublisherView>,
+    pub topic: Option<Topic>,
     pub step: Option<PostStepView>,
     pub around: Option<SurroundingsView>,
     pub stepped: bool,
@@ -427,6 +464,7 @@ pub struct WorkstreamBookView {
     pub more: bool,
     pub routines: Vec<RoutineView>,
     pub watches: Vec<WatchView>,
+    pub muted: Vec<Topic>,
     pub tasks_loaded: bool,
     pub tasks: Vec<tasks::TaskRowView>,
     pub tasks_done: u32,
@@ -583,14 +621,164 @@ fn watched(watch: WorkstreamWatch) -> WatchView {
     }
 }
 
+fn words(points: Vec<String>) -> Vec<CardRowView> {
+    points
+        .into_iter()
+        .map(|label| CardRowView {
+            label,
+            value: None,
+            amount: None,
+            good: false,
+        })
+        .collect()
+}
+
+fn measured(rows: Vec<Measure>) -> Vec<CardRowView> {
+    rows.into_iter()
+        .map(|row| CardRowView {
+            label: row.label,
+            value: row.shown,
+            amount: Some(row.amount),
+            good: false,
+        })
+        .collect()
+}
+
+fn packed(packages: Vec<Package>) -> impl Iterator<Item = CardRowView> {
+    packages.into_iter().map(|package| CardRowView {
+        label: package.name,
+        value: Some(package.version),
+        amount: None,
+        good: false,
+    })
+}
+
+fn happened(steps: Vec<Happened>) -> Vec<CardRowView> {
+    steps
+        .into_iter()
+        .map(|step| CardRowView {
+            label: step.text,
+            value: step.at,
+            amount: None,
+            good: step.fixed,
+        })
+        .collect()
+}
+
+fn card(card: PostCard) -> CardView {
+    let blank = |kind| CardView {
+        kind,
+        url: card.url().map(str::to_owned),
+        title: None,
+        text: None,
+        value: None,
+        language: None,
+        license: None,
+        stars: None,
+        votes: None,
+        comments: None,
+        at: None,
+        rows: Vec::new(),
+        day: None,
+    };
+    match card.clone() {
+        PostCard::Page { title, .. } => CardView {
+            title: Some(title),
+            ..blank(CardKind::Page)
+        },
+        PostCard::Release {
+            name,
+            version,
+            at,
+            packages,
+            points,
+            ..
+        } => CardView {
+            title: Some(name),
+            value: Some(version),
+            at: at.map(|at| at as f64),
+            rows: packed(packages).chain(words(points)).collect(),
+            ..blank(CardKind::Release)
+        },
+        PostCard::Repository {
+            name,
+            text,
+            language,
+            stars,
+            license,
+            ..
+        } => CardView {
+            title: Some(name),
+            text: Some(text),
+            language,
+            stars,
+            license,
+            ..blank(CardKind::Repository)
+        },
+        PostCard::Discussion {
+            title,
+            rows,
+            votes,
+            comments,
+            ..
+        } => CardView {
+            title: Some(title),
+            rows: measured(rows),
+            votes,
+            comments,
+            ..blank(CardKind::Discussion)
+        },
+        PostCard::Failure { title, steps } => CardView {
+            title: Some(title),
+            rows: happened(steps),
+            ..blank(CardKind::Failure)
+        },
+        PostCard::Number { value, text, rows } => CardView {
+            value: Some(value),
+            text: Some(text),
+            rows: measured(rows),
+            ..blank(CardKind::Number)
+        },
+        PostCard::Idea { points } => CardView {
+            rows: words(points),
+            ..blank(CardKind::Idea)
+        },
+        PostCard::Day {
+            done,
+            waiting,
+            working,
+        } => CardView {
+            day: Some(CardDayView {
+                done,
+                waiting,
+                working,
+            }),
+            ..blank(CardKind::Day)
+        },
+    }
+}
+
 fn posted(post: WorkstreamPost) -> PostView {
+    let context = post.context.clone();
+    let url = context.address().map(str::to_owned);
+    let publisher = context
+        .is_outside()
+        .then(|| publisher(url.as_deref()?))
+        .flatten()
+        .map(|found| PublisherView {
+            name: found.name,
+            url: found.url,
+        });
+    let shown = context.shown_card().map(card);
     let PostContext {
         basis: why,
         source,
-        link,
+        link: _,
         step: next,
         around,
-    } = post.context.clone();
+        topic,
+        card: _,
+    } = context;
     PostView {
         waits: post.waits(),
         post_id: post.post_id.into_string(),
@@ -623,10 +811,10 @@ fn posted(post: WorkstreamPost) -> PostView {
             watch_id: source.watch_id.into_string(),
             name: source.name,
         }),
-        link: link.map(|link| PostLinkView {
-            url: link.url,
-            title: link.title,
-        }),
+        url,
+        card: shown,
+        publisher,
+        topic: topic.bridge(),
         step: next.map(step),
         around: around.map(|around| SurroundingsView {
             named: around.named,
@@ -766,6 +954,7 @@ pub fn view(env_id: &str, id: &ThreadId) -> WorkstreamBookView {
         if let Some(watches) = books.watches(id) {
             view.watches_loaded = true;
             view.watches = watches.watches.into_iter().map(watched).collect();
+            view.muted = watches.muted.into_iter().map(Into::into).collect();
         }
         if let Some(shown) = books.tasks(id) {
             view.tasks_loaded = true;
@@ -1168,11 +1357,6 @@ pub async fn edit_routine(
 }
 
 pub async fn edit_watch(env_id: &str, thread_id: String, change: WatchEdit) -> Result<(), Failure> {
-    if let WatchEdit::Add { repository } = &change
-        && w::watch::repository_name(repository).is_none()
-    {
-        return Err(refused(WorkstreamRefusal::WatchName));
-    }
     let params = WatchEditParams {
         thread_id: ThreadId::from_raw(thread_id),
         edit: change,

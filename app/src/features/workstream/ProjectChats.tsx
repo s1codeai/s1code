@@ -99,7 +99,7 @@ export function ProjectChats(props: { project: ThreadView }) {
   const stopped = (thread: ThreadView) => book().stopped.find((entry) => entry.threadId === thread.threadId);
   const head = () => (
     <PaneBar actions={<IconButton icon="plus" label={t("workstream.newChat")} tip testID="project-chats-new" onPress={() => startTalk(props.project, "chat")} />}>
-      <PageTabs variant="bar" label={t("workstream.tab.chats")} value={filter()} options={filters.map((value) => ({ value, label: filterLabels[value](), testID: `project-chats-${value}` }))}
+      <PageTabs variant="filter" label={t("workstream.tab.chats")} value={filter()} options={filters.map((value) => ({ value, label: filterLabels[value](), testID: `project-chats-${value}` }))}
         onChange={(next) => chooseFilter(props.project, "chats", next)} />
     </PaneBar>
   );

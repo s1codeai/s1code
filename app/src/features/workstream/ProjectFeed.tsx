@@ -1,38 +1,20 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { chooseFilter, projectFilter, type FeedFilter } from "../../shared/projectPanel";
 import type { ThreadView } from "../../store/types";
 import { workstreamBook } from "../../store/workstreams";
-import { Button } from "../../ui/Button";
 import { corner } from "../../ui/control";
 import { Icon } from "../../ui/Icon";
-import { PageTabs } from "../../ui/PageTabs";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
+import { createDecisions, DecisionRow } from "./Decisions";
 import type { FeedRow } from "./feed";
 import { createFeed, type FeedState } from "./feedState";
 import { NearContext, nearScroll } from "../../lib/near";
 import { PageShown } from "../../ui/KeptPages";
-import { Empty, PaneBar, PaneInset, PaneScroll, Waiting } from "./parts";
+import { Empty, PaneInset, PaneScroll, Waiting } from "./parts";
 import { PostCard } from "./PostCard";
-import { showProjectPage } from "./viewer";
-
-const filterLabels: Record<FeedFilter, () => string> = {
-  all: () => t("feed.filter.all"),
-  results: () => t("feed.filter.results"),
-  findings: () => t("feed.filter.findings"),
-  outside: () => t("feed.filter.outside"),
-};
-const filters: FeedFilter[] = ["all", "results", "findings", "outside"];
-
-const emptyTexts: Record<FeedFilter, { title: () => string; text: () => string }> = {
-  all: { title: () => t("feed.empty"), text: () => t("feed.emptyHint") },
-  results: { title: () => t("feed.empty.results"), text: () => t("feed.emptyHint.results") },
-  findings: { title: () => t("feed.empty.findings"), text: () => t("feed.emptyHint.findings") },
-  outside: { title: () => t("feed.empty.outside"), text: () => t("feed.emptyHint.outside") },
-};
 
 const postOf = (row: FeedRow) => (row.kind === "post" ? row.post : undefined);
 
@@ -79,20 +61,19 @@ export function ProjectFeed(props: { project: ThreadView }) {
   const book = workstreamBook(() => props.project);
   const feed = createFeed(() => props.project, book, PageShown());
   const near = nearScroll();
-  const filter = () => projectFilter(props.project, "feed");
-  const head = () => (
-    <PaneBar actions={<Button icon="bell" quiet="3" label={t("watch.title")} testID="feed-watch" onPress={() => showProjectPage(props.project, { kind: "watch" })} />}>
-      <PageTabs variant="bar" label={t("workstream.tab.feed")} value={filter()} options={filters.map((value) => ({ value, label: filterLabels[value](), testID: `feed-filter-${value}` }))}
-        onChange={(next) => chooseFilter(props.project, "feed", next)} />
-    </PaneBar>
-  );
+  const decisions = createDecisions(() => props.project, book);
   return (
     <NearContext.Provider value={near.step}>
-      <PaneScroll project={props.project} testID="project-feed" scrollRef={feed.ref} head={head()} over={<NewPosts feed={feed} />}
+      <PaneScroll project={props.project} testID="project-feed" scrollRef={feed.ref} over={<NewPosts feed={feed} />}
         onScroll={(event) => { feed.scrolled(event); near.scrolled(event.offset.y); }}>
         <Waiting loaded={book().feedLoaded} error={book().error} skeleton={() => <PostSkeletons count={4} testID="feed-loading" />}>
           <View class="flex-1 pb-12">
-            <If when={feed.rows().length > 0} else={<Empty title={emptyTexts[filter()].title()} text={emptyTexts[filter()].text()} testID="feed-empty" />}>
+            <If when={decisions().length > 0}>
+              <View class="w-full" role="group" accessibilityLabel={t("feed.yourCall")} testID="feed-decisions">
+                <Each of={decisions()} key={(decision) => decision.key}>{(decision) => <DecisionRow project={props.project} decision={decision()} />}</Each>
+              </View>
+            </If>
+            <If when={feed.rows().length > 0} else={<If when={decisions().length === 0}><Empty title={t("feed.empty")} text={t("feed.emptyHint")} testID="feed-empty" /></If>}>
               <Each of={feed.rows()} key={(row) => row.key}>
                 {(row) => <If when={postOf(row())} else={<Seen />}>{(post) => <PostCard project={props.project} feed={feed} post={post()} />}</If>}
               </Each>

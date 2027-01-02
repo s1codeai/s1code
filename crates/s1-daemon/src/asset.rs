@@ -1,4 +1,6 @@
 mod cover;
+mod pictures;
+mod sources;
 
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
@@ -36,10 +38,22 @@ const TTL_MS: Timestamp = 3_600_000;
 const HTML_POLICY: &str = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; font-src 'self' https: data:; media-src 'self' https: data: blob:; connect-src https: wss: data: blob:; frame-src https:; worker-src blob:";
 type Body = BoxBody<Bytes, io::Error>;
 
-#[derive(Default)]
 pub(crate) struct Assets {
     port: OnceCell<u16>,
-    covers: cover::Covers,
+    covers: pictures::Pictures,
+    sources: pictures::Pictures,
+    internet: sources::Internet,
+}
+
+impl Default for Assets {
+    fn default() -> Self {
+        Self {
+            port: OnceCell::default(),
+            covers: pictures::Pictures::new("covers", cover::LIMIT_BYTES),
+            sources: pictures::Pictures::new("sources", sources::LIMIT_BYTES),
+            internet: sources::Internet::default(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -129,7 +143,7 @@ impl Engine {
     ) -> Result<AssetLocation, RpcError> {
         if matches!(
             params.purpose,
-            AssetPurpose::Cover | AssetPurpose::DarkCover
+            AssetPurpose::Cover | AssetPurpose::DarkCover | AssetPurpose::Logo
         ) {
             return Err(ErrorCode::InvalidParams.into());
         }
@@ -206,6 +220,7 @@ impl Engine {
                 let path = parent.join(path.file_name().ok_or(ErrorCode::NotFound)?);
                 (path, name, mime_type)
             }
+            AssetSubject::Source { .. } => return Err(ErrorCode::InvalidParams.into()),
         };
         let original = path
             .file_name()

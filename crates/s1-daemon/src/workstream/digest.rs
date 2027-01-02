@@ -5,10 +5,12 @@ use s1_protocol::event::StopReason;
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::{Actor, Timestamp};
+use s1_protocol::workstream::card::PostCard;
 use s1_protocol::workstream::feed::{
     BODY_CHARS, Basis, PostContext, PostKind, TITLE_CHARS, headline,
 };
 use s1_protocol::workstream::folder::{MEMORY_ARCHIVE, MEMORY_INDEX, note};
+use s1_protocol::workstream::task::{ProjectTask, TaskGroup};
 use s1_protocol::workstream::watch::{DAILY_SUMMARY, DAILY_SUMMARY_POSTS, WatchBlock, WatchKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,7 +20,7 @@ use super::folder::{Book, Folder};
 use super::model::{Silence, ask, cut, listed};
 use super::{clock, memory};
 use crate::engine::Engine;
-use crate::store::{Looked, StoreResult, Writer};
+use crate::store::{Looked, Store, StoreResult, Writer};
 use crate::sync::LockExt;
 
 pub(crate) const QUIET: Duration = Duration::from_secs(2 * 60);
@@ -369,6 +371,22 @@ pub(crate) async fn sum_up(engine: &Engine, now: Timestamp) -> StoreResult<()> {
     Ok(())
 }
 
+fn day_card(store: &Store, project: &ThreadId, day: &str, updates: usize) -> StoreResult<PostCard> {
+    let tasks = super::tasks::list(store, project)?.tasks;
+    let count = |fits: &dyn Fn(&ProjectTask) -> bool| {
+        u32::try_from(tasks.iter().filter(|task| fits(task)).count()).unwrap_or(u32::MAX)
+    };
+    Ok(PostCard::Day {
+        done: if tasks.is_empty() {
+            u32::try_from(updates).unwrap_or(u32::MAX)
+        } else {
+            count(&|task| task.group() == TaskGroup::Done && clock::day_of(task.updated_at) == day)
+        },
+        waiting: count(&|task| task.group() == TaskGroup::You),
+        working: count(&|task| task.group() == TaskGroup::Working),
+    })
+}
+
 async fn sum_day(
     engine: &Engine,
     project: &ThreadId,
@@ -413,6 +431,7 @@ async fn sum_day(
             options: Vec::new(),
             context: PostContext {
                 basis: Some(Basis::Day),
+                card: Some(day_card(store, project, day, titles.len())?),
                 ..Default::default()
             },
         };

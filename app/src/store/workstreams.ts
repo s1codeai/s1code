@@ -4,18 +4,19 @@ import { watch } from "../lib/reactive";
 import { newThreadPermission } from "./selection";
 import { isOnline, NO_WORKSPACE, threadKey } from "./session";
 import { ensureScratchProject, type Chosen } from "./threads";
-import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, TaskStep, ThreadRef, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
+import type { ActionResult, AnswerView, Decision, ModelSelectionView, PostVote, RejectedAttachment, RoutineChange, SecretValueView, TaskStep, ThreadRef, Topic, WorkstreamBookView, WorkstreamPatch, WorkstreamStart } from "./types";
 
 export type WorkstreamHome = { envId: string; projectId: string };
 
 const unread: WorkstreamBookView = {
   contentsLoaded: false, feedLoaded: false, routinesLoaded: false, watchesLoaded: false, root: "", brief: "", memory: [], entries: [], notes: [], files: [], uploads: [],
-  seenAt: 0, startedAt: 0, questions: [], stopped: [], asks: [], posts: [], more: false, routines: [], watches: [],
+  seenAt: 0, startedAt: 0, questions: [], stopped: [], asks: [], posts: [], more: false, routines: [], watches: [], muted: [],
   tasksLoaded: false, tasks: [], tasksDone: 0,
 };
 
 export const supportsWorkModels = (envId: string) => Client.supportsWorkModels(envId);
 export const supportsProjectTasks = (envId: string) => Client.supportsProjectTasks(envId);
+export const supportsPostSources = (envId: string) => Client.supportsPostSources(envId);
 export const supportsProjectOpening = (envId: string) => Client.supportsProjectOpening(envId);
 export const supportsWorkstreams = (envId: string) => Client.supportsWorkstreams(envId);
 
@@ -121,5 +122,4 @@ export const runRoutine = ({ envId, threadId }: ThreadRef, routineId: string) =>
 export const removeRoutine = ({ envId, threadId }: ThreadRef, routineId: string) => Client.removeRoutine(envId, threadId, routineId);
 
 export const switchWatch = ({ envId, threadId }: ThreadRef, watchId: string, enabled: boolean) => Client.switchWatch(envId, threadId, watchId, enabled);
-export const lookAtWatch = ({ envId, threadId }: ThreadRef, watchId: string) => Client.lookAtWatch(envId, threadId, watchId);
-export const removeWatch = ({ envId, threadId }: ThreadRef, watchId: string) => Client.removeWatch(envId, threadId, watchId);
+export const switchTopic = ({ envId, threadId }: ThreadRef, topic: Topic, enabled: boolean) => Client.switchTopic(envId, threadId, topic, enabled);

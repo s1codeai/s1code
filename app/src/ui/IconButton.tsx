@@ -106,13 +106,16 @@ export function IconButton(props: IconButtonProps) {
   </If>;
 }
 
-export function FloatingIconButton(props: Pick<IconButtonProps, "icon" | "label" | "testID" | "tip" | "onPress">) {
+export function FloatingIconButton(props: Pick<IconButtonProps, "icon" | "label" | "testID" | "tip" | "opensPopup" | "turned" | "onPress">) {
+  const tooltip = () => {
+    if (props.turned) return undefined;
+    return typeof props.tip === "object" ? <Tip label={props.label} {...props.tip} /> : <Tip label={props.label} />;
+  };
   return (
-    <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={isNarrow() ? 8 : 0} onPress={props.onPress}
-      tooltip={typeof props.tip === "object" ? <Tip label={props.label} {...props.tip} /> : <Tip label={props.label} />}
-      class={classes(glyphBox, "overflow-hidden shadow-md", focusRing, pressScale, control[28].square, corner.round, floating)}>
-      <View class="absolute inset-0 group-hover:bg-surface-2" />
-      <Icon name={props.icon} size={16} tone="3" hoverTone="1" />
+    <BaseButton testID={props.testID} accessibilityLabel={props.label} expanded={props.turned} hitSlop={isNarrow() ? 8 : 0} onPress={props.onPress} tooltip={tooltip()}
+      class={classes(glyphBox, "overflow-hidden shadow-md", focusRing, !props.opensPopup && pressScale, control[28].square, corner.round, floating)}>
+      <View class="absolute inset-0 group-hover:bg-surface-2" classList={{ "bg-surface-3": props.turned === true }} />
+      <Icon name={props.icon} size={16} tone={props.turned ? "1" : "3"} hoverTone="1" />
     </BaseButton>
   );
 }

@@ -332,6 +332,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Orchestration(Flow::Opening)],
     ),
     scenario(
+        "posts",
+        "Post every entry of a JSON list, each with the arguments of a post",
+        &[Orchestration(Flow::Posts)],
+    ),
+    scenario(
         "cards",
         "Save a page, replace it and add two pictures and a note",
         &[Orchestration(Flow::Cards)],

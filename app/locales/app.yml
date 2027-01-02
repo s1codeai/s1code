@@ -15153,8 +15153,8 @@ feed.empty:
   zh-CN: "还没有动态"
 
 feed.emptyHint:
-  en: "What the chats finish and what the project notices show up here"
-  zh-CN: "对话做出的结果、项目留意到的事，都会发在这里"
+  en: "What the chats finish, what the project notices and news from outside show up here"
+  zh-CN: "对话做出的结果、项目留意到的事、外面的消息，都会发在这里"
 
 feed.more:
   en: "Post options"
@@ -15163,6 +15163,54 @@ feed.more:
 feed.openChat:
   en: "Open chat"
   zh-CN: "打开对话"
+
+feed.openSourceChat:
+  en: "Open the chat it came from"
+  zh-CN: "打开来源对话"
+
+feed.openOriginal:
+  en: "Open the original"
+  zh-CN: "打开原文"
+
+feed.discuss:
+  en: "Discuss"
+  zh-CN: "讨论"
+
+feed.files:
+  en: "%{count} files"
+  zh-CN: "共 %{count} 个"
+
+feed.idea:
+  en: "Once it’s done"
+  zh-CN: "做完之后"
+
+feed.started:
+  en: "Started"
+  zh-CN: "已开始"
+
+feed.day.done:
+  en: "Done"
+  zh-CN: "做完"
+
+feed.day.waiting:
+  en: "Waiting for you"
+  zh-CN: "等你决定"
+
+feed.day.working:
+  en: "In progress"
+  zh-CN: "还在做"
+
+feed.yourCall:
+  en: "Your call"
+  zh-CN: "等你决定"
+
+feed.answer:
+  en: "Answer"
+  zh-CN: "去回答"
+
+feed.review:
+  en: "Review"
+  zh-CN: "去处理"
 
 feed.copyText:
   en: "Copy text"
@@ -15223,46 +15271,6 @@ feed.newPosts.one:
 feed.newPosts.other:
   en: "%{count} new posts"
   zh-CN: "%{count} 条新动态"
-
-feed.filter.all:
-  en: "All"
-  zh-CN: "全部"
-
-feed.filter.results:
-  en: "Results"
-  zh-CN: "结果"
-
-feed.filter.findings:
-  en: "Findings"
-  zh-CN: "发现"
-
-feed.filter.outside:
-  en: "Outside"
-  zh-CN: "外面"
-
-feed.empty.results:
-  en: "No results yet"
-  zh-CN: "还没有结果"
-
-feed.emptyHint.results:
-  en: "Posted here when a chat finishes something"
-  zh-CN: "对话做完一件事，会发在这里"
-
-feed.empty.findings:
-  en: "No findings yet"
-  zh-CN: "还没有发现"
-
-feed.emptyHint.findings:
-  en: "Posted here when the project notices something itself"
-  zh-CN: "项目自己看出来的事，会发在这里"
-
-feed.empty.outside:
-  en: "Nothing from outside yet"
-  zh-CN: "外面还没有消息"
-
-feed.emptyHint.outside:
-  en: "Only news that touches something in this project is posted"
-  zh-CN: "接得上这个项目的事才发，一天最多三条"
 
 feed.around:
   en: "Looked around the repository: %{parts}"
@@ -15337,8 +15345,8 @@ feed.stepText.tell:
   zh-CN: "这个可能对你正在做的事有用。"
 
 feed.stepped.open:
-  en: "On the list"
-  zh-CN: "已放进任务"
+  en: "Added to tasks"
+  zh-CN: "已加入任务"
 
 feed.stepped.follow:
   en: "Following"
@@ -15380,14 +15388,6 @@ feed.openLesson:
   en: "Open this in memory"
   zh-CN: "在记忆里打开"
 
-feed.openSource:
-  en: "Open its source"
-  zh-CN: "看它的来源"
-
-feed.release:
-  en: "Release"
-  zh-CN: "发布"
-
 talk.about:
   en: "Talk about this in the main chat"
   zh-CN: "在主对话里说这条"
@@ -15421,8 +15421,8 @@ talk.hint.memory:
   zh-CN: "记一条、改一条、忘一条"
 
 talk.hint.watch:
-  en: "Follow a repository, or change one"
-  zh-CN: "加一个仓库，或改一个"
+  en: "Say what Activity should show"
+  zh-CN: "说说动态里想看什么"
 
 talk.hint.routine:
   en: "Do something on a schedule"
@@ -15445,8 +15445,8 @@ talk.start.memory:
   zh-CN: "记住："
 
 talk.start.watch:
-  en: "Watch this repository: "
-  zh-CN: "关注这个仓库："
+  en: "I want to see more about "
+  zh-CN: "我想在动态里多看到："
 
 talk.start.routine:
   en: "Add a routine: "
@@ -15460,37 +15460,57 @@ watch.title:
   en: "Watching"
   zh-CN: "关注"
 
-watch.group.findings:
-  en: "Findings"
-  zh-CN: "发现"
+topic.agents:
+  en: "Coding agents"
+  zh-CN: "编程智能体"
 
-watch.group.outside:
-  en: "Outside"
-  zh-CN: "外面"
+topic.peers:
+  en: "Similar products"
+  zh-CN: "同类产品"
 
-watch.group.own:
-  en: "Yours"
-  zh-CN: "自己"
+topic.tools:
+  en: "Dependencies and tools"
+  zh-CN: "依赖和工具"
 
-watch.group.dependencies:
-  en: "Dependencies"
-  zh-CN: "依赖"
+topic.interface:
+  en: "Interface tech"
+  zh-CN: "界面技术"
 
-watch.group.peers:
-  en: "Peers"
-  zh-CN: "同行"
+topic.community:
+  en: "Community"
+  zh-CN: "社区讨论"
 
-watch.group.added:
-  en: "Added by you"
-  zh-CN: "你加的"
+following.outside:
+  en: "News from outside"
+  zh-CN: "外面想看哪些"
 
-watch.outsideRule:
-  en: "Only what touches the project, 3 a day"
-  zh-CN: "接得上项目才发，一天最多三条"
+following.learned:
+  en: "Learned from your feedback"
+  zh-CN: "从你的反馈里学到的"
 
-watch.outsideEmpty:
-  en: "Filled in after the first look around the repository"
-  zh-CN: "看过一圈仓库后列在这里"
+following.none:
+  en: "Nothing yet. What your thumbs teach shows up here."
+  zh-CN: "还没有。点赞或点踩以后会出现在这里。"
+
+following.votes.one:
+  en: "%{count} vote"
+  zh-CN: "%{count} 次反馈"
+
+following.votes.other:
+  en: "%{count} votes"
+  zh-CN: "%{count} 次反馈"
+
+following.told:
+  en: "You said so"
+  zh-CN: "你说过"
+
+following.forget:
+  en: "Forget this"
+  zh-CN: "忘掉这条"
+
+following.tell:
+  en: "Say what you want to see"
+  zh-CN: "直接告诉它想看什么"
 
 watch.findings:
   en: "What the project notices"
@@ -15520,18 +15540,6 @@ watch.upstream:
   en: "Waiting on upstream"
   zh-CN: "欠着的上游"
 
-watch.noWaits:
-  en: "No workaround is waiting for a fix"
-  zh-CN: "没有在等上游的补救"
-
-watch.waits.one:
-  en: "%{count} workaround waits for a fix"
-  zh-CN: "%{count} 处补救在等上游修"
-
-watch.waits.other:
-  en: "%{count} workarounds wait for a fix"
-  zh-CN: "%{count} 处补救在等上游修"
-
 watch.named:
   en: "Named"
   zh-CN: "点名的"
@@ -15540,73 +15548,9 @@ watch.found:
   en: "Found"
   zh-CN: "找到的"
 
-watch.from.named:
-  en: "Named in %{place}"
-  zh-CN: "%{place} 里写着它"
-
-watch.from.found:
-  en: "Similar project, found by the project"
-  zh-CN: "同类项目，项目找的"
-
-watch.from.added:
-  en: "Added by you"
-  zh-CN: "你加的"
-
-watch.everyHour:
-  en: "Every hour"
-  zh-CN: "每小时"
-
-watch.everyDay:
-  en: "Daily at 9:00"
-  zh-CN: "每天 9:00"
-
-watch.looking:
-  en: "looking now"
-  zh-CN: "正在看"
-
-watch.notYet:
-  en: "not looked at yet"
-  zh-CN: "还没看过"
-
-watch.lookedAt:
-  en: "looked %{ago}"
-  zh-CN: "%{ago}看过"
-
-watch.posts.one:
-  en: "%{count} post"
-  zh-CN: "发过 %{count} 条"
-
-watch.posts.other:
-  en: "%{count} posts"
-  zh-CN: "发过 %{count} 条"
-
-watch.noPosts:
-  en: "Nothing posted yet"
-  zh-CN: "还没发过"
-
-watch.heldBack.one:
-  en: "%{count} held back by the daily limit"
-  zh-CN: "%{count} 条超出当天上限没发"
-
-watch.heldBack.other:
-  en: "%{count} held back by the daily limit"
-  zh-CN: "%{count} 条超出当天上限没发"
-
-watch.lookNow:
-  en: "Look now"
-  zh-CN: "现在看一次"
-
-watch.openRepository:
-  en: "Open on GitHub"
-  zh-CN: "在 GitHub 打开"
-
 watch.new:
-  en: "Watch a repository"
-  zh-CN: "关注一个仓库"
-
-watch.remove:
-  en: "Remove"
-  zh-CN: "删掉"
+  en: "Say what you want to see"
+  zh-CN: "告诉它想看什么"
 
 watch.blocked.noModel:
   en: "Needs an agent that can write text"
@@ -15619,18 +15563,6 @@ watch.blocked.signIn:
 watch.blocked.unavailable:
   en: "The last look failed. It tries again in an hour"
   zh-CN: "上次没看成，一小时后再试"
-
-watch.learnedCount.one:
-  en: "%{count} line, from your thumbs"
-  zh-CN: "%{count} 句，从你点的拇指学到"
-
-watch.learnedCount.other:
-  en: "%{count} lines, from your thumbs"
-  zh-CN: "%{count} 句，从你点的拇指学到"
-
-watch.learnedNone:
-  en: "Learned from your thumbs in Activity"
-  zh-CN: "从你在动态里点的拇指学到"
 
 memory.all:
   en: "All"
@@ -15683,6 +15615,10 @@ memory.forget:
 files.project.known:
   en: "Known"
   zh-CN: "知道的"
+
+files.project.all:
+  en: "All"
+  zh-CN: "全部"
 
 files.project.made:
   en: "Made"

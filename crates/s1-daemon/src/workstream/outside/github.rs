@@ -112,6 +112,7 @@ pub(super) struct News {
     pub title: String,
     pub url: String,
     pub text: String,
+    pub version: Option<String>,
     pub at: Timestamp,
 }
 
@@ -128,6 +129,7 @@ fn news(raw: RawChange, at: Option<&str>) -> Option<News> {
         title: raw.title,
         url: raw.html_url,
         text: raw.body.unwrap_or_default(),
+        version: None,
     })
 }
 
@@ -144,6 +146,7 @@ fn release(raw: RawRelease) -> Option<News> {
         title: name,
         url: raw.html_url,
         text: raw.body.unwrap_or_default(),
+        version: Some(raw.tag_name),
     })
 }
 
@@ -178,6 +181,7 @@ fn broken(runs: Vec<Run>) -> Option<News> {
                 "The first failing commit in this run: {}",
                 run.display_title
             ),
+            version: None,
             at: 0,
         })
 }

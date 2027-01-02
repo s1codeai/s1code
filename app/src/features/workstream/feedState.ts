@@ -2,13 +2,12 @@ import { computed, signal, untracked, type Accessor, type ScrollEvent, type Scro
 import { task, watch } from "../../lib/reactive";
 import { windowFocused } from "../../lib/windowFocus";
 import { inBackground } from "../../shared/feedback";
-import { projectFilter } from "../../shared/projectPanel";
 import { approvalsFor } from "../../store/session";
 import type { PostView, ThreadView, WorkstreamBookView } from "../../store/types";
 import { seeFeed, showMorePosts } from "../../store/workstreams";
 import { distanceToEnd } from "../thread/reading";
 import { asksInChat } from "./asks";
-import { feedRows, filterPosts, heldPosts, holdPosts, type Held } from "./feed";
+import { feedRows, heldPosts, holdPosts, spread, type Held } from "./feed";
 
 const TOP = 24;
 const AHEAD = 600;
@@ -29,18 +28,13 @@ export function createFeed(project: () => ThreadView, book: Accessor<WorkstreamB
   const since = signal(0);
   let scroll: ScrollRef | undefined;
   let caughtUp = false;
-  const filter = computed(() => projectFilter(project(), "feed"));
-  const chosen = computed(() => filterPosts(book().posts, filter(), project().threadId));
+  const chosen = computed(() => spread(book().posts));
   const view = computed(() => heldPosts(chosen(), held()));
   const rows = computed(() => feedRows(view().shown, since()));
   const hold = () => {
     if (!untracked(held)) held.set(holdPosts(untracked(chosen)));
   };
   const release = () => held.set(null);
-  watch(filter, () => {
-    release();
-    if (!untracked(top)) scroll?.scrollTo({ y: 0, animated: false });
-  });
   const older = task(async () => { await showMorePosts(project()); });
   watch(() => top() && view().hidden > 0, (stale) => { if (stale) release(); });
   const reads = computed(() => book().feedLoaded && windowFocused() && shown());

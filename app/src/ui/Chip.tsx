@@ -1,5 +1,5 @@
 import { View, type JSX } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { Button as BaseButton, Checkbox as BaseCheckbox } from "nsh/base";
 import { control, corner } from "./control";
 import { Icon } from "./Icon";
 import type { MicroIconName } from "./icons";
@@ -12,6 +12,15 @@ export function Tag(props: { label: string; testID?: string }) {
     <View class={`shrink-0 bg-surface-2 px-2 py-0.5 ${corner.round}`}>
       <Txt size="kbd" weight="medium" tone="2" testID={props.testID}>{props.label}</Txt>
     </View>
+  );
+}
+
+export function ChoicePill(props: { on: boolean; label: string; disabled?: boolean; testID?: string; onPress: () => void }) {
+  return (
+    <BaseCheckbox testID={props.testID} checked={props.on} disabled={props.disabled} accessibilityLabel={props.label} onChange={props.onPress} indicatorClass="hidden"
+      class={`group shrink-0 flex-row items-center border border-line-1 hover:bg-surface-2 checked:border-transparent checked:bg-ink checked:hover:bg-ink checked:hover:opacity-90 disabled:opacity-40 ${control[28].height} ${control[28].pad} ${corner.round} ${focusRing} ${pressScale}`}>
+      <Txt weight={props.on ? "medium" : "normal"} tone={props.on ? "on-ink" : "3"} hoverTone={props.on ? undefined : "1"}>{props.label}</Txt>
+    </BaseCheckbox>
   );
 }
 

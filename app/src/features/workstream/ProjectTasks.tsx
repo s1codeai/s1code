@@ -18,7 +18,7 @@ import { SectionBody, SectionHeader } from "../sidebar/SectionHeader";
 import { membersOf } from "../workbench/AgentCrew";
 import { chatRows } from "./groups";
 import { taskItem } from "./items";
-import { Empty, PaneScroll, Waiting } from "./parts";
+import { Empty, PaneBar, PaneScroll, Waiting } from "./parts";
 import { ChatRow } from "./ProjectChats";
 import { talkAbout } from "./talk";
 import { chatsOfTasks, groupLabels, inGroup, mayStart, shownRows, TASK_MORE, TASK_ROWS, taskGroups, taskWhy } from "./tasks";
@@ -154,13 +154,14 @@ export function ProjectTasks(props: { project: ThreadView }) {
   const none = () => tasks().length === 0 && membersOf(props.project).length === 0;
   let end: ViewRef | undefined;
   const showEnd = () => nextFrame(() => end?.reveal({ vertical: "end" }));
+  const head = () => (
+    <PaneBar actions={<Button icon="plus" quiet="3" label={t("task.new")} testID="project-task-new" onPress={() => startTask(props.project)} />}><View class="flex-1" /></PaneBar>
+  );
   return (
-    <PaneScroll project={props.project} testID="project-tasks" class="px-2 pb-4" place={`project-tasks:${threadKey(props.project)}`}>
+    <PaneScroll project={props.project} testID="project-tasks" class="px-2 pb-4" head={head()} place={`project-tasks:${threadKey(props.project)}`}>
       <Waiting loaded={book().tasksLoaded} error={book().error}>
         <If when={!none()} else={
-          <Empty title={t("task.none")} text={t("task.noneHint")} testID="project-tasks-empty">
-            <View class="pt-3"><Button variant="outline" icon="plus" label={t("task.new")} testID="project-tasks-empty-new" onPress={() => startTask(props.project)} /></View>
-          </Empty>
+          <Empty title={t("task.none")} text={t("task.noneHint")} testID="project-tasks-empty" />
         }>
           <NavRows.Provider value={true}>
             <Each of={taskGroups}>{(group) => <Group project={props.project} group={group()} tasks={inGroup(tasks(), group())} />}</Each>

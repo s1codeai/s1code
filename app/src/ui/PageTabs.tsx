@@ -9,8 +9,8 @@ import { floating, focusRing } from "./styles";
 import { Txt } from "./Txt";
 
 const faces = {
-  capsule: { row: `h-9 shrink-0 items-center gap-[3px] p-[3px] shadow-md ${floating} ${corner.round}`, tab: `h-full px-3.5 ${corner.round}`, mark: `inset-y-[3px] bg-surface-3 ${corner.round}`, shift: -1, trim: 0 },
-  bar: { row: "h-full", tab: "h-full px-2.5", mark: "-bottom-px h-0.5 rounded-full bg-ink", shift: 10, trim: 20 },
+  capsule: { row: `h-9 shrink-0 items-center gap-[3px] p-[3px] shadow-md ${floating} ${corner.round}`, tab: `h-full px-3.5 ${corner.round}`, mark: `inset-y-[3px] bg-surface-3 ${corner.round}`, shift: -1 },
+  filter: { row: "h-7 gap-0.5", tab: `h-full px-3 ${corner.round}`, mark: `inset-y-0 bg-surface-3 ${corner.round}`, shift: 0 },
 } as const;
 
 function WordTabs<V extends string>(props: Pick<SegmentedProps<V>, "value" | "label" | "options" | "onChange"> & { face: keyof typeof faces }) {
@@ -20,14 +20,14 @@ function WordTabs<V extends string>(props: Pick<SegmentedProps<V>, "value" | "la
   const slide = glide(() => `${place()?.x}/${place()?.width}`, () => place() !== undefined, "smooth");
   return <View role="tablist" accessibilityLabel={props.label} class={`relative min-w-0 flex-row ${face.row}`}>
     <If when={place()}>
-      {(at) => <View ref={slide} class={`absolute pointer-events-none ${face.mark}`} style={{ left: at().x + face.shift, width: at().width - face.trim }} />}
+      {(at) => <View ref={slide} class={`absolute pointer-events-none ${face.mark}`} style={{ left: at().x + face.shift, width: at().width }} />}
     </If>
     <Each of={props.options} key={(option) => option.value}>
       {(option) => {
         const active = () => option().value === props.value;
         return <BaseButton role="tab" testID={option().testID} selected={active()} accessibilityLabel={option().label}
-          class={`group relative min-w-0 items-center justify-center ${face.tab} ${focusRing}`}
-          classList={{ "transition-colors ease-out": props.face === "capsule", "hover:bg-surface-2 duration-0": props.face === "capsule" && !active(), "duration-180": props.face === "capsule" && active() }}
+          class={`group relative min-w-0 items-center justify-center transition-colors ease-out ${face.tab} ${focusRing}`}
+          classList={{ "hover:bg-surface-2 duration-0": !active(), "duration-180": active() }}
           onLayout={(event) => bounds.measure(option().value, event.bounds)}
           onPress={() => props.onChange(option().value)}>
           <Txt lines={1} weight="semibold" tone={active() ? "1" : "3"} hoverTone="1">{option().label}</Txt>
@@ -38,9 +38,9 @@ function WordTabs<V extends string>(props: Pick<SegmentedProps<V>, "value" | "la
 }
 
 export function PageTabs<V extends string>(props: Pick<SegmentedProps<V>, "value" | "label" | "options" | "onChange"> & {
-  variant?: "pill" | "bar" | "capsule"; trailing?: Partial<Record<V, JSX.Element>>;
+  variant?: "pill" | "filter" | "capsule"; trailing?: Partial<Record<V, JSX.Element>>;
 }) {
-  if (props.variant === "bar" || props.variant === "capsule") return <WordTabs {...props} face={props.variant} />;
+  if (props.variant === "filter" || props.variant === "capsule") return <WordTabs {...props} face={props.variant} />;
   const height = rowSlot().height();
   return <View role="tablist" accessibilityLabel={props.label} class="min-w-0 flex-row gap-0.5" classList={{ "shrink-0": props.variant === "pill" }}>
     <Each of={props.options} key={(option) => option.value}>

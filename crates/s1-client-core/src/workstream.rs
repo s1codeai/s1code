@@ -323,6 +323,12 @@ impl Pending {
                 }
             }
             WatchEdit::Remove { watch_id } => watches.retain(|w| w.watch_id != *watch_id),
+            WatchEdit::Topic { topic, enabled } => {
+                shown.muted.retain(|other| other != topic);
+                if !enabled {
+                    shown.muted.push(*topic);
+                }
+            }
             WatchEdit::Add { repository } => {
                 let known = |name: &String| {
                     watches.iter().any(|watch| {
@@ -497,8 +503,18 @@ impl Workstreams {
         let feed = book.pages.feed.as_ref()?;
         let mut asks = book.shown_posts(&feed.asks);
         asks.retain(WorkstreamPost::waits);
+        let muted = self
+            .watches(id)
+            .map(|shown| shown.muted)
+            .unwrap_or_default();
+        let mut posts = book.shown_posts(&feed.posts);
+        posts.retain(|post| {
+            post.context
+                .topic
+                .is_none_or(|topic| !muted.contains(&topic))
+        });
         Some(WorkstreamFeed {
-            posts: book.shown_posts(&feed.posts),
+            posts,
             asks,
             ..feed.clone()
         })
@@ -655,6 +671,7 @@ impl Workstreams {
 mod tests {
     use s1_protocol::ids::PostId;
     use s1_protocol::item::SystemCode;
+    use s1_protocol::workstream::card::Topic;
     use s1_protocol::workstream::feed::{FeedNeed, Lesson, NeedKind, PostKind, PostOption, Vote};
     use s1_protocol::workstream::routine::RoutineSchedule;
 
@@ -889,6 +906,7 @@ mod tests {
         let reply = WorkstreamWatches {
             revision: 1,
             watches: vec![watch],
+            muted: Vec::new(),
         };
         books.received(&project(), BookReply::Watches(reply));
         let edits = [
@@ -918,6 +936,31 @@ mod tests {
             .map(|watch| (watch.repository.as_deref().unwrap(), watch.enabled))
             .collect();
         assert_eq!(names, [("a/b", true), ("c/d", true)]);
+    }
+
+    #[test]
+    fn news_of_a_topic_leaves_as_soon_as_it_is_switched_off() {
+        let mut books = Workstreams::default();
+        let mut news = post("news");
+        news.context.topic = Some(Topic::Peers);
+        books.received(&project(), feed(1, vec![news, post("own")]));
+        books.received(&project(), BookReply::Watches(WorkstreamWatches::default()));
+        let mut switch = |enabled| {
+            let edit = WatchEdit::Topic {
+                topic: Topic::Peers,
+                enabled,
+            };
+            let thread_id = project();
+            books
+                .begin(BookEdit::Watch(WatchEditParams { thread_id, edit }), 5)
+                .unwrap();
+            let posts = books.feed(&project()).unwrap().posts.into_iter();
+            posts
+                .map(|post| post.post_id.into_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(switch(false), ["own"]);
+        assert_eq!(switch(true), ["news", "own"]);
     }
 
     #[test]

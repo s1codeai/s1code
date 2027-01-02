@@ -275,6 +275,7 @@ test("the copy of a chat deleted while this browser was away goes with the next 
     await startScenario(page, "markdown", title);
     await expect(id(page, "copy-answer").filter({ visible: true })).toBeVisible();
     started.push((await activeThread(page, baseURL!)).threadId);
+    await expect.poll(() => savedInBrowser(page, title)).toBe(true);
   }
   await rowOf(page, seededThread).click();
   for (const title of [gone, kept]) await expect.poll(() => savedInBrowser(page, title)).toBe(true);

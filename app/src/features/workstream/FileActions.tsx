@@ -21,7 +21,7 @@ import { projectFile } from "./viewer";
 
 export const stamp = (at: number) => formatStamp(at, prefs().timeFormat, sidebarNow());
 
-export type FileActed = { project: ThreadView; file: WorkstreamFileView; onRename: (renaming: boolean) => void };
+export type FileActed = { project: ThreadView; file: WorkstreamFileView; onRename?: (renaming: boolean) => void };
 
 function removeAsked(project: ThreadView, file: WorkstreamFileView) {
   return confirmAndRun({
@@ -42,7 +42,7 @@ export function FileMenuItems(props: FileActed) {
     <>
       <MenuItem icon={props.file.pinned ? "unpin" : "pin"} label={props.file.pinned ? t("thread.unpin") : t("thread.pin")} disabled={!online()} testID="project-file-pin"
         onSelect={() => void reportAsync(pinFile(props.project, props.file.path, !props.file.pinned))} />
-      <MenuItem icon="rename" label={t("more.rename")} disabled={!online()} testID="project-file-rename" onSelect={() => props.onRename(true)} />
+      <If when={props.onRename}>{(rename) => <MenuItem icon="rename" label={t("more.rename")} disabled={!online()} testID="project-file-rename" onSelect={() => rename()(true)} />}</If>
       <If when={local}>
         <MenuItem icon="folder-open" label={desktopText("files.revealInFinder")} testID="project-file-reveal" onSelect={() => reveal(props.file.file)} />
       </If>
@@ -69,7 +69,7 @@ export function FileMore(props: FileActed & { failure: FailureSlot }) {
 export function NameEditor(props: FileActed) {
   return (
     <InlineInput testID="project-file-name" value={baseName(props.file.path)} label={t("more.rename")} onDone={(value) => {
-      props.onRename(false);
+      props.onRename?.(false);
       const name = value?.trim();
       if (!name || name === baseName(props.file.path)) return;
       const folder = parentOf(props.file.path);

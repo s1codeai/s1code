@@ -13,6 +13,8 @@ import { isUploading, watchUploads } from "./uploads";
 export type AttachmentSubject = { kind: "attachment"; envId: string; threadId: string | null; attachment: AttachmentView };
 export type WorkspaceSubject = { kind: "workspace"; envId: string; threadId: string | null; path: string; line?: number; revision?: number };
 export type FileSubject = AttachmentSubject | WorkspaceSubject;
+export type SourceSubject = { kind: "source"; envId: string; threadId: string; url: string };
+type AssetSubject = FileSubject | SourceSubject;
 
 export function attachmentKind(file: AttachmentView): PreviewKind {
   return Client.previewKind(file.name, file.mimeType);
@@ -26,41 +28,59 @@ export function fileKind(subject: FileSubject): PreviewKind {
 
 export const filePath = (subject: FileSubject) => subject.kind === "attachment" ? subject.attachment.name : subject.path;
 
-export function fileKey(subject: FileSubject) {
+export function fileKey(subject: AssetSubject) {
   const { envId, threadId, kind } = subject;
+  if (kind === "source") return JSON.stringify([envId, kind, subject.url]);
   if (kind === "attachment") return JSON.stringify([envId, threadId, kind, subject.attachment.id]);
   const thread = threadId && threadOf(threadId, envId);
   return JSON.stringify([envId, threadId, kind, subject.path, thread && rootOf(thread)]);
 }
 
-function fileVersion(subject: FileSubject) {
-  if (subject.kind === "attachment" || !subject.threadId) return fileKey(subject);
+function fileVersion(subject: AssetSubject) {
+  if (subject.kind !== "workspace" || !subject.threadId) return fileKey(subject);
   return JSON.stringify([fileKey(subject), threadOf(subject.threadId, subject.envId)?.gitStatus?.headSha, subject.revision]);
 }
 
 const minted = new Map<string, number>();
-const revisionOf = (subject: FileSubject) => subject.kind === "workspace" ? subject.revision : undefined;
-const mintedKey = (subject: FileSubject, purpose: AssetPurpose) => `${purpose}\n${fileKey(subject)}`;
-const outdated = (subject: FileSubject, purpose: AssetPurpose) => revisionOf(subject) !== undefined && minted.get(mintedKey(subject, purpose)) !== revisionOf(subject);
+const revisionOf = (subject: AssetSubject) => subject.kind === "workspace" ? subject.revision : undefined;
+const mintedKey = (subject: AssetSubject, purpose: AssetPurpose) => `${purpose}\n${fileKey(subject)}`;
+const outdated = (subject: AssetSubject, purpose: AssetPurpose) => revisionOf(subject) !== undefined && minted.get(mintedKey(subject, purpose)) !== revisionOf(subject);
 
-function input(subject: FileSubject): AssetInput {
+function input(subject: AssetSubject): AssetInput {
   const { envId, threadId } = subject;
-  return subject.kind === "attachment"
-    ? { envId, threadId, attachment: subject.attachment }
-    : { envId, threadId, path: subject.path };
+  switch (subject.kind) {
+    case "attachment": return { envId, threadId, attachment: subject.attachment };
+    case "workspace": return { envId, threadId, path: subject.path };
+    case "source": return { envId, threadId, source: subject.url };
+  }
 }
 
 const previewAllowed = (envId: string) => envId === LOCAL || hasPermission(envId, "previewForward");
 
 const throughWorker = (envId: string) => platform.os === "web" && envId !== LOCAL;
 
-async function mint(subject: FileSubject, purpose: AssetPurpose, renew: boolean) {
+async function mint(subject: AssetSubject, purpose: AssetPurpose, renew: boolean) {
   if (!previewAllowed(subject.envId)) return null;
   const asset = await Client.assetUrl(input(subject), purpose, renew);
   return asset && throughWorker(subject.envId) ? webAsset(subject.envId, asset) : asset;
 }
 
-function saved(subject: FileSubject, purpose: AssetPurpose) {
+const AGAIN_MS = 600_000;
+const missing = new Map<string, { at: number; reply: Promise<AssetView | null> }>();
+
+function mintOnce(subject: AssetSubject, purpose: AssetPurpose, renew: boolean) {
+  if (subject.kind !== "source") return mint(subject, purpose, renew);
+  const key = mintedKey(subject, purpose);
+  const earlier = missing.get(key);
+  if (earlier && !renew && Date.now() - earlier.at < AGAIN_MS) return earlier.reply;
+  const reply = mint(subject, purpose, renew);
+  rememberRecent(missing, key, { at: Date.now(), reply }, 500);
+  const found = (asset: AssetView | null) => { if (asset || !isOnline(subject.envId)) missing.delete(key); };
+  reply.then(found, () => missing.delete(key));
+  return reply;
+}
+
+function saved(subject: AssetSubject, purpose: AssetPurpose) {
   if (isOnline(subject.envId) && !previewAllowed(subject.envId)) return null;
   if (outdated(subject, purpose)) return null;
   const recent = Client.recentAsset(input(subject), purpose);
@@ -74,7 +94,9 @@ const coverLook = (): AssetPurpose => colorScheme() === "dark" ? "darkCover" : "
 
 export const coverResource = (source: () => FileSubject | null) => assetResource(source, coverLook);
 
-export function assetResource(source: () => FileSubject | null, purpose: () => AssetPurpose = viewed) {
+export const sourceResource = (source: () => SourceSubject | null, purpose: Extract<AssetPurpose, "logo" | "cover">) => assetResource(source, () => purpose);
+
+export function assetResource(source: () => AssetSubject | null, purpose: () => AssetPurpose = viewed) {
   const subject = computed(source);
   const env = computed(() => subject()?.envId);
   const id = computed(() => {
@@ -104,7 +126,7 @@ export function assetResource(source: () => FileSubject | null, purpose: () => A
     const wanted = purpose();
     const renewing = renew || outdated(current, wanted);
     renew = false;
-    const asset = await mint(current, wanted, renewing);
+    const asset = await mintOnce(current, wanted, renewing);
     const revision = revisionOf(current);
     if (asset && revision !== undefined) rememberRecent(minted, mintedKey(current, wanted), revision, 500);
     return asset;

@@ -32,7 +32,7 @@ import { QuotableText } from "../thread/QuotableText";
 import { PlanList } from "../thread/Steps";
 import { createPageEditor, PageEditor, StyleMenu } from "./PageEditor";
 import { PaneInset, PaneScroll } from "./parts";
-import { PostPull } from "./PostParts";
+import { PullRow } from "./PullRow";
 import { eventText, mayStart, partsOf, taskWhy, troubleText } from "./tasks";
 import { followWorkingChat, leaveTask, openTask, quoteTask, taskView } from "./taskView";
 import { projectViewer, showProjectChat } from "./viewer";
@@ -206,7 +206,7 @@ function Pulls(props: { project: ThreadView; task: TaskRowView }) {
     <If when={chat()}>
       {(thread) => (
         <>
-          <Each of={thread().pullRequests} key={(pr) => pr.url}>{(pr) => <PostPull project={props.project} chat={thread()} pr={pr()} />}</Each>
+          <Each of={thread().pullRequests} key={(pr) => pr.url}>{(pr) => <PullRow project={props.project} chat={thread()} pr={pr()} />}</Each>
           <If when={props.task.stage === "ready" && !thread().pullRequests.some((pr) => pr.state === "open")}>
             <View class="flex-row"><Button variant="solid" label={acceptLabel(thread())} disabled={!isOnline(props.project.envId)} testID="task-accept" onPress={accept} /></View>
           </If>

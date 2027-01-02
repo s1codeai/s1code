@@ -532,7 +532,7 @@ pub async fn asset(env: &str, params: AssetUrlParams, renew: bool) -> Result<Ass
                 AssetPurpose::View | AssetPurpose::Download => {
                     rpc::call::<s1_protocol::ops::AssetUrl>(&env, &params).await
                 }
-                AssetPurpose::Cover | AssetPurpose::DarkCover => {
+                AssetPurpose::Cover | AssetPurpose::DarkCover | AssetPurpose::Logo => {
                     rpc::call::<s1_protocol::ops::AssetCover>(&env, &params).await
                 }
             };

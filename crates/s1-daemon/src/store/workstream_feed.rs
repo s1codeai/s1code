@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use s1_protocol::ids::PostId;
+use s1_protocol::workstream::card::PostCard;
 use s1_protocol::workstream::feed::{
     Lesson, PostContext, PostKind, PostOption, Vote, WorkstreamFeed, WorkstreamPost,
 };
@@ -28,6 +29,7 @@ pub(crate) struct PostChange<'a> {
     pub body: Option<&'a str>,
     pub files: Option<&'a [String]>,
     pub pull_request: Option<&'a str>,
+    pub card: Option<&'a PostCard>,
 }
 
 pub(crate) struct StoredPost {
@@ -175,7 +177,9 @@ impl Store {
             "UPDATE workstream_posts SET title = COALESCE(?3, title),
                 body = CASE WHEN ?4 IS NULL THEN body ELSE NULLIF(?4, '') END,
                 files = COALESCE(?5, files), pull_request = COALESCE(?6, pull_request),
-                day = COALESCE(?7, day), at = COALESCE(?8, at)
+                day = COALESCE(?7, day), at = COALESCE(?8, at),
+                context = CASE WHEN ?9 IS NULL THEN context
+                    ELSE json_set(context, '$.card', json(?9)) END
              WHERE workstream_id = ?1 AND post_id = ?2",
             params![
                 project.as_str(),
@@ -186,6 +190,7 @@ impl Store {
                 change.pull_request,
                 moved.map(|(day, _)| day),
                 moved.map(|(_, at)| at),
+                change.card.map(serde_json::to_string).transpose()?,
             ],
         )?;
         if changed == 0 {
@@ -262,12 +267,25 @@ impl Store {
             &conn,
             &format!(
                 "{POST} WHERE workstream_id = ?1 AND kind <> 'ask'
+                   AND ifnull(json_extract(context, '$.topic'), '') NOT IN (
+                     SELECT value FROM workstreams, json_each(muted_topics) WHERE thread_id = ?1)
                  ORDER BY at DESC, rowid DESC LIMIT ?2"
             ),
             params![project.as_str(), limit],
             read_post,
         )?;
         with_words(&conn, posts)
+    }
+
+    pub(crate) fn links(&self, project: &ThreadId) -> StoreResult<Vec<String>> {
+        row::list(
+            &self.conn.locked(),
+            "SELECT DISTINCT coalesce(json_extract(context, '$.card.url'),
+                json_extract(context, '$.link.url')) AS url
+             FROM workstream_posts WHERE workstream_id = ?1 AND url IS NOT NULL",
+            [project.as_str()],
+            |r| r.get(0),
+        )
     }
 
     pub(crate) fn feed_head(&self, project: &ThreadId) -> StoreResult<WorkstreamFeed> {

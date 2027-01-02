@@ -24,7 +24,7 @@ test("one file is one card in the chat, in Activity and in the library, and keep
   await expect(card(page, report)).toBeVisible();
   await expect(post).toBeVisible();
   for (const shown of [card(page, report), post]) {
-    await expect(shown).toContainText("Startup time");
+    await expect(shown).toHaveAccessibleName("Startup time");
     await shown.click();
     await expect(title(page)).toHaveText(report);
     await page.getByTestId("project-viewer-close").click();

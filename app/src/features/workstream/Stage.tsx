@@ -11,7 +11,7 @@ import { watch } from "../../lib/reactive";
 import { ProjectChatView } from "./ProjectChatView";
 import { canLeaveView, closeProjectViewer, leaveView, makerOf, makerShown, showProjectChat, toggleMaker, turnView, viewed, type ProjectView } from "./viewer";
 
-export type Turns = { before?: ProjectView; after?: ProjectView };
+export type Turns = { before?: ProjectView; after?: ProjectView; place?: { current: number; total: number } };
 
 function Turn(props: { turns: Turns }) {
   const go = (view: ProjectView | undefined) => () => { if (view) turnView(view); };
@@ -19,6 +19,7 @@ function Turn(props: { turns: Turns }) {
   return (
     <>
       <IconButton icon="chevron-left" label={t("result.previous")} tip disabled={!props.turns.before} testID="project-viewer-previous" onPress={go(props.turns.before)} />
+      <If when={props.turns.place}>{(place) => <Txt size="small" tone="3" tabular testID="project-viewer-place">{t("question.progress", place())}</Txt>}</If>
       <IconButton icon="chevron-right" label={t("result.next")} tip disabled={!props.turns.after} testID="project-viewer-next" onPress={go(props.turns.after)} />
     </>
   );

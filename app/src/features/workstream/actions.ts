@@ -6,7 +6,7 @@ import { allThreads, defaultEnvId, NO_WORKSPACE, threadOf } from "../../store/se
 import { supportsWorkstreams, updateWorkstream, type WorkstreamHome } from "../../store/workstreams";
 import type { ThreadRef, ThreadView, WorkstreamLookView } from "../../store/types";
 
-export type ProjectSettingsPage = "general" | "brief" | "memory" | "repositories";
+export type ProjectSettingsPage = "general" | "brief" | "memory" | "routines" | "repositories";
 const settingsPage = signal<ProjectSettingsPage>("general");
 export const projectSettingsPage = () => settingsPage();
 export const showProjectSettings = (page: ProjectSettingsPage) => settingsPage.set(page);

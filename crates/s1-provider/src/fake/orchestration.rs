@@ -19,6 +19,7 @@ pub(super) enum Flow {
     Tasks,
     Cards,
     Opening,
+    Posts,
 }
 
 const REPORT: &str = "<!doctype html><html><head><style>body{margin:0;font:14px var(--font-sans);color:var(--foreground)}table{border-collapse:collapse;width:100%}td,th{padding:8px 12px 8px 0;border-bottom:1px solid var(--border);text-align:left}</style></head><body><table><tr><th>Step</th><th>Before</th><th>After</th></tr><tr><td>Read the settings</td><td>180 ms</td><td>40 ms</td></tr><tr><td>Open the store</td><td>320 ms</td><td>210 ms</td></tr></table></body></html>";
@@ -473,6 +474,7 @@ impl<'session> Turn<'session> {
             Flow::Tasks => self.list().await,
             Flow::Cards => self.save_cards().await,
             Flow::Opening => self.take_goal().await,
+            Flow::Posts => self.post_list().await,
         }
     }
 
@@ -566,6 +568,45 @@ impl<'session> Turn<'session> {
                 .message("The first numbers, from one machine only.")
                 .await;
         }
+        self.save_pictures().await?;
+        self.message("Three machines agree: the start takes half as long.")
+            .await?;
+        self.mcp_call("project_files", page).await
+    }
+
+    async fn post_list(&mut self) -> Result<(), Stop> {
+        let list = self.prompt.find("[{").zip(self.prompt.rfind("}]"));
+        let list = list.and_then(|(start, end)| self.prompt.get(start..end + 2));
+        let Some(posts) = list.and_then(|list| serde_json::from_str::<Vec<Value>>(list).ok())
+        else {
+            return self
+                .message("Send the posts as a JSON list on one line.")
+                .await;
+        };
+        if posts.iter().any(|post| post.get("files").is_some()) {
+            self.save_pictures().await?;
+        }
+        for mut args in posts {
+            let chat = args.as_object_mut().and_then(|args| args.remove("by"));
+            if let Some(title) = chat {
+                let sent = json!({
+                    "target": {"model": "posts"}, "role": "research", "title": title,
+                    "task": json!([args]).to_string(), "isolation": "shared"
+                });
+                self.mcp_call("delegate_task", sent).await?;
+                continue;
+            }
+            let tool = if args.get("options").is_some() {
+                "project_ask"
+            } else {
+                "project_post"
+            };
+            self.mcp_call(tool, args).await?;
+        }
+        self.message("Every post is up.").await
+    }
+
+    async fn save_pictures(&mut self) -> Result<(), Stop> {
         for (name, text) in [
             ("Before.svg", bars(&[180, 320, 90])),
             ("After.svg", bars(&[40, 210, 60])),
@@ -581,9 +622,7 @@ impl<'session> Turn<'session> {
             self.mcp_call("project_files", json!({"action": "save", "path": path}))
                 .await?;
         }
-        self.message("Three machines agree: the start takes half as long.")
-            .await?;
-        self.mcp_call("project_files", page).await
+        Ok(())
     }
 
     async fn send_out_chats(&mut self) -> Result<(), Stop> {

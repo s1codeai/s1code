@@ -68,6 +68,7 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     work_models: true,
     project_tasks: true,
     project_opening: true,
+    post_sources: true,
     chat_retention: true,
 };
 

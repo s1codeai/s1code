@@ -1,25 +1,22 @@
 import { expect, test } from "nsh/test";
 import type { PostView } from "../../store/types";
-import { feedRows, filterPosts, heldPosts, holdPosts, linkNumber, sourceOf } from "./feed";
+import { feedRows, heldPosts, holdPosts, siteOf, spread } from "./feed";
 
 const post = (postId: string, at: number, more: Partial<PostView> = {}): PostView => ({
   postId, threadId: "chat", kind: "update", title: postId, files: [], options: [], waits: false, answered: false, learning: false, stepped: false, at, ...more,
 });
 const keys = (posts: PostView[]) => posts.map((entry) => entry.postId);
-const source = { watchId: "w", name: "owner/peer" };
+const outside = (postId: string, at: number) => post(postId, at, { publisher: { name: "owner", url: "https://github.com/owner" } });
 
-test("a post belongs to whoever sent it", () => {
-  expect(sourceOf(post("a", 1), "project")).toBe("results");
-  expect(sourceOf(post("a", 1, { threadId: "project" }), "project")).toBe("findings");
-  expect(sourceOf(post("a", 1, { threadId: "project", source }), "project")).toBe("outside");
-  expect(sourceOf(post("a", 1, { threadId: "project", basis: { kind: "lookAround" } }), "project")).toBe("outside");
+test("no more than two posts from outside follow each other", () => {
+  const posts = [outside("h", 8), outside("g", 7), outside("f", 6), outside("e", 5), post("d", 4), post("c", 3), outside("b", 2), post("a", 1)];
+  expect(keys(spread(posts))).toEqual(["h", "g", "d", "f", "e", "c", "b", "a"]);
 });
 
-test("a filter keeps the order of the feed", () => {
-  const posts = [post("c", 3), post("b", 2, { threadId: "project" }), post("a", 1)];
-  expect(keys(filterPosts(posts, "all", "project"))).toEqual(["c", "b", "a"]);
-  expect(keys(filterPosts(posts, "results", "project"))).toEqual(["c", "a"]);
-  expect(keys(filterPosts(posts, "outside", "project"))).toEqual([]);
+test("posts stay in order of time when nothing has to move", () => {
+  const posts = [outside("e", 5), outside("d", 4), post("c", 3), outside("b", 2), post("a", 1)];
+  expect(keys(spread(posts))).toEqual(["e", "d", "c", "b", "a"]);
+  expect(keys(spread([outside("c", 3), outside("b", 2), outside("a", 1)]))).toEqual(["c", "b", "a"]);
 });
 
 test("the last visit is marked once, below the new posts", () => {
@@ -42,8 +39,12 @@ test("a held post shows its newest state", () => {
   expect(heldPosts([post("a", 10, { vote: "up" })], held).shown[0]?.vote).toBe("up");
 });
 
-test("a link to a pull request or an issue goes by its number", () => {
-  expect(linkNumber("https://github.com/owner/peer/pull/12")).toBe("#12");
-  expect(linkNumber("https://github.com/owner/peer/issues/7#comment")).toBe("#7");
-  expect(linkNumber("https://github.com/owner/peer/releases/tag/v1")).toBeUndefined();
+test("the last visit is marked below every new post after posts moved", () => {
+  const posts = spread([outside("d", 40), outside("c", 30), outside("b", 20), post("a", 10)]);
+  expect(feedRows(posts, 25).map((row) => row.key)).toEqual(["d", "c", "seen", "a", "b"]);
+  expect(feedRows(posts, 15).map((row) => row.key)).toEqual(["d", "c", "a", "b"]);
+});
+
+test("a site goes by its host", () => {
+  expect(siteOf("https://www.example.com/news/1?from=feed")).toBe("example.com");
 });

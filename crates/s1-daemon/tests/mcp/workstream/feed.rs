@@ -1,9 +1,11 @@
+use s1_protocol::asset::{AssetPurpose, AssetSubject, AssetUrlParams};
 use s1_protocol::event::StopReason;
 use s1_protocol::ops::{
-    WorkstreamChat, WorkstreamFeedGet, WorkstreamFeedSeen, WorkstreamPostEdit,
+    AssetCover, WorkstreamChat, WorkstreamFeedGet, WorkstreamFeedSeen, WorkstreamPostEdit,
     WorkstreamRoutineEdit, WorkstreamRoutinesGet,
 };
 use s1_protocol::workstream::WorkstreamChatParams;
+use s1_protocol::workstream::card::Topic;
 use s1_protocol::workstream::feed::{
     FEED_PAGE, FeedParams, FeedSeenParams, NeedKind, PostEdit, PostEditParams, PostKind,
     WorkstreamFeed,
@@ -171,6 +173,51 @@ async fn the_project_changes_what_it_watches_when_the_user_says_so() {
     let child = token_for(&p.h, &p.thread(&chat));
     let refused = watch(&child, json!({ "action": "list" })).await;
     assert!(refused.get("watches").is_none(), "{refused}");
+}
+
+#[tokio::test]
+async fn news_shows_its_card_until_its_topic_is_switched_off() {
+    let p = Project::new(PermissionMode::FullAccess).await;
+    let news = |url: &str| {
+        json!({
+            "action": "post", "title": "A peer runs chats side by side", "topic": "peers",
+            "card": { "type": "page", "url": url, "title": "Side by side" }
+        })
+    };
+    let refused = call(&p.h, &p.token, "project_post", news("http://example.com/a")).await;
+    assert!(refused.to_string().contains("https"), "{refused}");
+    let address = "https://example.com/a";
+    call(&p.h, &p.token, "project_post", news(address)).await;
+    let feed = p.feed().await;
+    let [post] = &feed.posts[..] else {
+        panic!("one post");
+    };
+    assert_eq!(post.context.topic, Some(Topic::Peers));
+    assert_eq!(post.context.address(), Some(address));
+    assert!(post.context.is_outside());
+
+    let logo = |url: &str| AssetUrlParams {
+        subject: AssetSubject::Source {
+            thread_id: p.id().clone(),
+            url: url.into(),
+        },
+        purpose: AssetPurpose::Logo,
+    };
+    let unposted = ask::<AssetCover>(&p.h.engine, &logo("https://example.org")).await;
+    assert_eq!(unposted.unwrap_err(), ErrorCode::NotFound);
+
+    let switch = async |enabled: bool| {
+        let args = json!({ "action": "switch", "topic": "peers", "enabled": enabled });
+        call(&p.h, &p.token, "project_watch", args).await
+    };
+    let unread = || p.thread(p.id()).workstream.unwrap().unread;
+    let before = unread();
+    assert_eq!(switch(false).await["offTopics"], json!(["peers"]));
+    assert!(p.feed().await.posts.is_empty());
+    assert_eq!(unread(), before - 1);
+    assert!(switch(true).await.get("offTopics").is_none());
+    assert_eq!(p.feed().await.posts.len(), 1);
+    assert_eq!(unread(), before);
 }
 
 #[tokio::test]

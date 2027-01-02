@@ -34,7 +34,6 @@ import { BriefView } from "./SettingsPages";
 import { Stage, type Turns } from "./Stage";
 import { talkAbout, talkAboutChat } from "./talk";
 import { closeProjectViewer, leaveView, makerShown, projectFile, projectViewer, viewed, viewKey, type ProjectView, type ViewedFile } from "./viewer";
-import { WatchPage } from "./WatchPage";
 
 function turnsOf(project: ThreadRef, view: ViewedFile, entry: WorkstreamFileView | undefined, files: WorkstreamFileView[]): Turns | undefined {
   const { gallery, subject } = view;
@@ -42,7 +41,7 @@ function turnsOf(project: ThreadRef, view: ViewedFile, entry: WorkstreamFileView
     ?? (entry ? besides(files, entry.path).map((file) => ({ kind: "file", subject: projectFile(project, file.file), chatId: file.threadId ?? undefined })) : []);
   const key = fileKey(entry && !gallery ? projectFile(project, entry.file) : subject);
   const at = views.findIndex((other) => fileKey(other.subject) === key);
-  return at < 0 || views.length < 2 ? undefined : { before: views[at - 1], after: views[at + 1] };
+  return at < 0 || views.length < 2 ? undefined : { before: views[at - 1], after: views[at + 1], place: gallery && { current: at + 1, total: views.length } };
 }
 
 function FilePage(props: { project: ThreadView; view: ViewedFile }) {
@@ -136,7 +135,6 @@ function Viewed(props: { project: ThreadView; view: ProjectView }) {
     }
     case "chat":
       return <If when={live(view.chat)}>{(chat) => <ChatPage project={project} chat={chat()} model={view.model} />}</If>;
-    case "watch": return <WatchPage project={project} watchId={view.watchId} />;
     case "routine": return <RoutinePage project={project} routineId={view.routineId} onBack={leaveView} />;
     case "memory": return <MemoryLinesPage project={project} text={view.text} shown={view.shown} />;
     case "brief": return <BriefView project={project} />;
