@@ -34,6 +34,7 @@ Icons side by side have one size. If unsure, take the larger one.
 - Icons users pick for a project are in `app/assets/icons/picks/`. They may repeat a meaning. Do not offer glyphs the sidebar already uses.
 - In the main chat of a project the icon moves while the project works. `app/src/ui/pickMotions.ts` holds its parts and poses, one entry for every icon. The parts together draw the still icon. The circle never moves, and a rest shows the still icon itself.
 - macOS moves an image as pixels, so the parts are drawn at twice the size and scaled by half. Browsers blur that, so there they are drawn at their own size. A rest is a timer between two plays, because a pause inside an endless animation wakes the app every frame.
+- An image that loads before its view has a size is drawn at the 16 of its file, and NSH keeps that picture when the view turns out smaller, so a 14 icon stays soft. `PickBadge` therefore sets its image after its first layout.
 - NSH rasterizes the whole SVG and tints it once, so overlapping strokes do not darken. Preview with a CSS `mask` or a contact sheet, not with translucent inline SVG.
 
 ## Root tag

@@ -1,5 +1,6 @@
-import { Image, View, type JSX } from "nsh";
+import { Image, signal, View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { isAvailable } from "nsh/desktop";
 import type { WorkstreamColor, WorkstreamLookView } from "../store/types";
 import { control, corner } from "./control";
 import { pickIcons, type PickIconName } from "./pickIcons";
@@ -53,9 +54,10 @@ export function PickIcon(props: { look: WorkstreamLookView; size?: 14 | 16 | 18;
 const badges: Record<24 | 28 | 32, string> = { 24: "size-6", 28: "size-7", 32: "size-8" };
 
 export function PickBadge(props: { look: WorkstreamLookView; size: 24 | 28 | 32; covered?: boolean; children?: JSX.Element }) {
+  const placed = signal(!isAvailable);
   return (
-    <View class={`shrink-0 items-center justify-center ${corner.round} ${badges[props.size]} ${props.look.color ? swatches[props.look.color] : "bg-ink"}`}>
-      <Image src={pickIcons[pickOf(props.look.icon)].src} class={classes("shrink-0", iconSize[props.size === 32 ? 16 : 14], tintTone["on-ink"])} classList={{ "opacity-0": props.covered === true }} />
+    <View class={`shrink-0 items-center justify-center ${corner.round} ${badges[props.size]} ${props.look.color ? swatches[props.look.color] : "bg-ink"}`} onLayout={() => placed.set(true)}>
+      <Image src={placed() ? pickIcons[pickOf(props.look.icon)].src : undefined} class={classes("shrink-0", iconSize[props.size === 32 ? 16 : 14], tintTone["on-ink"])} classList={{ "opacity-0": props.covered === true }} />
       {props.children}
     </View>
   );
