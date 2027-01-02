@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { WorkstreamFileView } from "../../store/types";
-import { besides, crumbs, freeName, shelfOf, shelvesOf } from "./files";
+import { besides, crumbs, freeName, inPairs, shelfOf, shelvesOf } from "./files";
 
 const file = (path: string, more: Partial<WorkstreamFileView> = {}) => ({ path, mimeType: "text/plain", pinned: false, folder: false, modifiedAt: 1, ...more }) as WorkstreamFileView;
 const names = (files: WorkstreamFileView[]) => files.map((entry) => entry.path);
@@ -15,6 +15,11 @@ test("pages lead a folder, pinned and new ones first", () => {
   expect(names(shelfOf(files, "", "").pages)).toEqual(["kept.html", "new.html", "old.html"]);
   expect(names(shelfOf(files, "", "").rows)).toEqual(["budget.csv", "data", "notes.md"]);
   expect(names(shelfOf(files, "data", "").pages)).toEqual(["data/run.html"]);
+});
+
+test("two cards share a row, and the last row may hold one", () => {
+  expect(inPairs(["a", "b", "c"])).toEqual([["a", "b"], ["c"]]);
+  expect(inPairs([])).toEqual([]);
 });
 
 test("a search looks through every folder", () => {

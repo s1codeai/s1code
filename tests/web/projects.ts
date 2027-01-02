@@ -35,7 +35,7 @@ export async function remember(page: Page, origin: string) {
   return threadId;
 }
 
-export async function createProject(page: Page, origin: string, name: string, goal = "", scenario = "project") {
+export async function createProject(page: Page, origin: string, name: string, goal = "", scenario = "project", shown: "feed" | "files" | "chats" = "feed") {
   await openDialog(page, name);
   if (goal) {
     await page.getByTestId("new-workstream-goal").locator("input").fill(goal);
@@ -47,6 +47,7 @@ export async function createProject(page: Page, origin: string, name: string, go
   await expect(page.getByTestId("project-pane")).toBeVisible();
   const threadId = await remember(page, origin);
   await tab(page, "feed");
+  if (shown !== "feed") await tab(page, shown);
   if (goal) {
     await firstTurnEnded(origin, threadId);
     await page.getByTestId("composer-input").locator("textarea").fill(goal);

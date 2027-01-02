@@ -1,12 +1,14 @@
 import { Image, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { nearView } from "../../lib/near";
+import { bridged } from "../../lib/reactive";
 import { assetResource, coverResource, fileKey, filePath, type FileSubject } from "../../store/assets";
 import type { ThreadView, WorkstreamFileView } from "../../store/types";
 import { ControlRow } from "../../ui/ControlRow";
 import { FailureMark, failureSlot } from "../../ui/failure";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
+import { PageShown } from "../../ui/KeptPages";
 import { isNarrow } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { PlayMark } from "../../ui/PlayMark";
@@ -37,7 +39,9 @@ function Shot(props: { subject: FileSubject; shape: PictureKind }) {
   const { shape } = props;
   const { cover, fit } = looks[shape];
   const { near, ref, onLayout } = nearView();
-  const picture = (cover ? coverResource : assetResource)(() => near() ? props.subject : null);
+  const shown = PageShown();
+  const subject = bridged(() => near() ? props.subject : null, () => !shown());
+  const picture = (cover ? coverResource : assetResource)(subject);
   const steady = steadyImage(() => fileKey(props.subject), () => picture.value()?.url);
   return (
     <View ref={ref} onLayout={onLayout} class="h-full w-full items-center justify-center">

@@ -15,6 +15,10 @@ export const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastInd
 const byName = (a: WorkstreamFileView, b: WorkstreamFileView) => a.path.localeCompare(b.path, undefined, { numeric: true });
 const rank = (file: WorkstreamFileView) => (file.pinned ? 0 : 2) + (file.folder ? 0 : 1);
 
+export function inPairs<T>(items: readonly T[]): T[][] {
+  return Array.from({ length: Math.ceil(items.length / 2) }, (_, row) => items.slice(row * 2, row * 2 + 2));
+}
+
 export type Shelf = { pages: WorkstreamFileView[]; rows: WorkstreamFileView[] };
 
 export function shelfOf(files: WorkstreamFileView[], folder: string, query: string): Shelf {

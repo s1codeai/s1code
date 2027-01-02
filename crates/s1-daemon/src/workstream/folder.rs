@@ -689,7 +689,7 @@ pub(crate) fn contents(
     project: &ThreadId,
 ) -> Result<WorkstreamContents, RpcError> {
     let folder = Folder::of(&engine.home(), project);
-    let mut files = folder.listing().map_err(RpcError::internal)?;
+    let (revision, mut files) = engine.workstream_listings.read(engine, project)?;
     for note in engine.store().file_notes(project)? {
         if let Some(file) = files.iter_mut().find(|file| file.path == note.path) {
             file.id = Some(note.id);
@@ -698,7 +698,7 @@ pub(crate) fn contents(
         }
     }
     Ok(WorkstreamContents {
-        revision: engine.store().workstream_revision(project)?,
+        revision,
         root: folder.root().to_string_lossy().into_owned(),
         brief: folder.brief().map_err(RpcError::internal)?,
         memory: folder.memory_files().map_err(RpcError::internal)?,

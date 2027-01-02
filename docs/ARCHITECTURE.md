@@ -216,7 +216,7 @@ One SQLite file in WAL mode. Tables and migrations are in `crates/s1-daemon/src/
 - Chats without a workspace belong to the built-in `scratch` project, so sorting, approvals and delegation need no special case.
 - "Done" is the user-facing state. Only the user marks a project done. Done chats are archived after 30 days, and their deletion is off by default. Each write rechecks queue, approvals, turns and delegated work in its transaction. Any new message brings a chat back.
 - Deleting rows does not shrink the file. Rewriting it needs an idle daemon, no local client and room for two copies.
-- The machine with a page or video draws its cover in the agents' browser, once per version. `covers/` keeps 64 MB.
+- The agents' browser draws covers, one per version. `covers/` keeps 64 MB. An open project's files are watched.
 - Token counts and output speed come only from what an agent reports. Unknown stays empty. Never estimate it.
 
 ## Recovery

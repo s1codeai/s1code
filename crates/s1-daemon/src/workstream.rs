@@ -9,6 +9,7 @@ pub(crate) mod folder;
 pub(crate) mod learn;
 pub(crate) mod memory;
 pub(crate) mod model;
+pub(crate) mod on_disk;
 pub(crate) mod opening;
 pub(crate) mod outside;
 pub(crate) mod page;

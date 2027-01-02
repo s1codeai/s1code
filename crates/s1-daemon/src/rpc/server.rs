@@ -1029,7 +1029,7 @@ impl Client {
             store.clone(),
             &params,
         );
-        let shared = self.engine.runtime_shared().clone();
+        let watched = self.engine.clone();
         let (mut begin, ready) = oneshot::channel::<ThreadFollow>();
         let events = async move {
             let Ok(ThreadFollow {
@@ -1042,9 +1042,15 @@ impl Client {
             };
             let forwarding = forward_thread(store, id.clone(), live, cursor, replay, output);
             tokio::pin!(forwarding);
+            let watching = async {
+                tokio::join!(
+                    crate::git::head_watch::watch_thread(watched.runtime_shared(), &id),
+                    crate::workstream::on_disk::watch(&watched, &id),
+                )
+            };
             tokio::select! {
                 () = &mut forwarding => {}
-                () = crate::git::head_watch::watch_thread(&shared, &id) => forwarding.await,
+                _ = watching => forwarding.await,
             }
         };
         self.track(stream.clone(), tokio::spawn(events));

@@ -26,11 +26,11 @@ import { Pressable } from "../../ui/Pressable";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { itemFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { baseName } from "../thread/paths";
 import { plainMarkdown } from "../thread/preview";
-import { crumbs, freeName, parentOf, shelfOf, shelvesOf, type Shelf, type ShelfPart } from "./files";
+import { crumbs, freeName, inPairs, parentOf, shelfOf, shelvesOf, type Shelf, type ShelfPart } from "./files";
 import { latestLine } from "./memory";
-import { NearContext, nearScroll } from "../../lib/near";
 import { Empty, PaneBar, PaneScroll, Search, Waiting } from "./parts";
 import { ItemCard } from "./ItemCard";
 import { FileMenuItems, FileMore, NameEditor, stamp } from "./FileActions";
@@ -146,6 +146,9 @@ function ShelfCard(props: Shelved) {
   );
 }
 
+const CARD_ROW = 154;
+const FILE_ROW = 44;
+
 type Shelving = { files: WorkstreamFileView[]; shelved: (file: WorkstreamFileView) => Shelved };
 
 function ShelfItems(props: Shelving & { shelf: Shelf; found: boolean }) {
@@ -153,9 +156,15 @@ function ShelfItems(props: Shelving & { shelf: Shelf; found: boolean }) {
   return (
     <>
       <If when={props.shelf.pages.length > 0}>
-        <View class="w-full flex-row flex-wrap pt-0.5"><Each of={props.shelf.pages} key={(file) => file.path}>{(file) => <ShelfCard {...props.shelved(file())} />}</Each></View>
+        <View class="w-full pt-0.5">
+          <VirtualRows each={inPairs(props.shelf.pages)} keyExtractor="index" estimatedItemSize={CARD_ROW}>
+            {(pair) => <View class="w-full flex-row"><Each of={pair()} key={(file) => file.path}>{(file) => <ShelfCard {...props.shelved(file())} />}</Each></View>}
+          </VirtualRows>
+        </View>
       </If>
-      <Each of={props.shelf.rows} key={(file) => file.path}>{(file) => <FileRow {...props.shelved(file())} found={props.found} count={count(file().path)} />}</Each>
+      <VirtualRows each={props.shelf.rows} keyExtractor={(file) => file.path} estimatedItemSize={FILE_ROW}>
+        {(file) => <FileRow {...props.shelved(file())} found={props.found} count={count(file().path)} />}
+      </VirtualRows>
     </>
   );
 }
@@ -289,7 +298,6 @@ function ShelfView(props: { project: ThreadView; state: ShelfState; filter: Shel
 
 export function ProjectFiles(props: { project: ThreadView }) {
   const state = createShelf(() => props.project);
-  const near = nearScroll();
   const filter = () => projectFilter(props.project, "files");
   const head = () => (
     <>
@@ -298,14 +306,12 @@ export function ProjectFiles(props: { project: ThreadView }) {
     </>
   );
   return (
-    <NearContext.Provider value={near.step}>
-      <View class="min-h-0 flex-1" testID="project-files" onFileDrop={(event) => { if (isOnline(props.project.envId)) void state.take(event); }}>
-        <PaneScroll project={props.project} class="px-2.5 pb-6 pt-3" head={head()} onScroll={({ offset }) => near.scrolled(offset.y)}>
-          <Waiting loaded={state.book().contentsLoaded} error={state.book().error}>
-            <View class="flex-1"><ShelfView project={props.project} state={state} filter={filter()} /></View>
-          </Waiting>
-        </PaneScroll>
-      </View>
-    </NearContext.Provider>
+    <View class="min-h-0 flex-1" testID="project-files" onFileDrop={(event) => { if (isOnline(props.project.envId)) void state.take(event); }}>
+      <PaneScroll project={props.project} class="px-2.5 pb-6 pt-3" head={head()}>
+        <Waiting loaded={state.book().contentsLoaded} error={state.book().error}>
+          <View class="flex-1"><ShelfView project={props.project} state={state} filter={filter()} /></View>
+        </Waiting>
+      </PaneScroll>
+    </View>
   );
 }

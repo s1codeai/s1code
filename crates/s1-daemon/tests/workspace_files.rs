@@ -22,6 +22,7 @@ mod common;
 struct Harness {
     store: Arc<Store>,
     client: DaemonClient,
+    events: tokio::sync::mpsc::UnboundedReceiver<s1_protocol::EventFrame>,
     project: ProjectSummary,
     project_dir: tempfile::TempDir,
 }
@@ -36,7 +37,7 @@ async fn setup_in(project_dir: tempfile::TempDir, paths: DaemonPaths) -> Harness
     engine.set_paths(paths);
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
-    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("workspace-files").await.unwrap();
     let project = client
         .request::<ProjectCreate>(&ProjectCreateParams {
@@ -50,24 +51,29 @@ async fn setup_in(project_dir: tempfile::TempDir, paths: DaemonPaths) -> Harness
     Harness {
         store,
         client,
+        events,
         project,
         project_dir,
     }
 }
 
+fn thread_params(h: &Harness) -> ThreadCreateParams {
+    ThreadCreateParams {
+        workspace_strategy: None,
+        project_id: h.project.project_id.clone(),
+        agent_id: "fake".into(),
+        title: Some("files".into()),
+        permission_mode: None,
+        model_id: None,
+        effort: None,
+        service_tier: None,
+        interaction_mode: None,
+    }
+}
+
 async fn create_thread(h: &Harness) -> ThreadSummary {
     h.client
-        .request::<ThreadCreate>(&ThreadCreateParams {
-            workspace_strategy: None,
-            project_id: h.project.project_id.clone(),
-            agent_id: "fake".into(),
-            title: Some("files".into()),
-            permission_mode: None,
-            model_id: None,
-            effort: None,
-            service_tier: None,
-            interaction_mode: None,
-        })
+        .request::<ThreadCreate>(&thread_params(h))
         .await
         .unwrap()
 }
@@ -755,4 +761,71 @@ async fn a_cover_is_kept_for_one_version_of_a_page_and_follows_the_file() {
     assert_ne!(second.0, first.0);
     assert_ne!(second.1, first.1);
     assert_eq!(kept(), 2);
+}
+
+#[tokio::test]
+async fn files_written_behind_the_daemon_are_announced_once_while_the_project_is_open() {
+    use s1_protocol::event::EnvEvent;
+    use s1_protocol::ids::ClientMsgId;
+    use s1_protocol::ops::{
+        Empty, EnvSubscribe, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
+        WorkstreamContentsGet, WorkstreamCreate,
+    };
+    use s1_protocol::workstream::{WorkstreamCreateParams, WorkstreamLook};
+    let home = tempfile::tempdir().unwrap();
+    let paths = DaemonPaths {
+        home: home.path().into(),
+        ..DaemonPaths::default()
+    };
+    let mut h = setup_in(tempfile::tempdir().unwrap(), paths).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let create = WorkstreamCreateParams {
+        command_id: ClientMsgId::new(),
+        create: thread_params(&h),
+        look: WorkstreamLook::default(),
+        fallback_model: None,
+        goal: None,
+        opening: None,
+    };
+    let made = h.client.request::<WorkstreamCreate>(&create).await.unwrap();
+    let project = ThreadRef {
+        thread_id: made.thread_id.clone(),
+    };
+    let contents = async |client: &DaemonClient| {
+        let read = client.request::<WorkstreamContentsGet>(&project).await;
+        read.unwrap()
+    };
+    let first = contents(&h.client).await;
+    let file = std::path::Path::new(&first.root).join("files/page.html");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "<body>one").unwrap();
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: made.thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let mut known = first.revision;
+    let mut shown = Vec::new();
+    for text in ["<body>one", "<body>second", "<body>the third"] {
+        std::fs::write(&file, text).unwrap();
+        while shown.last() != Some(&(text.len() as u64)) {
+            let frame = tokio::time::timeout(Duration::from_secs(20), h.events.recv())
+                .await
+                .expect("the written file was not announced")
+                .unwrap();
+            let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event() else {
+                continue;
+            };
+            let revision = thread.workstream.map_or(0, |stream| stream.revision);
+            if revision <= known {
+                continue;
+            }
+            known = revision;
+            let listed = contents(&h.client).await;
+            shown.push(listed.files[0].size_bytes);
+        }
+    }
+    assert_eq!(shown, [9, 12, 15]);
 }
