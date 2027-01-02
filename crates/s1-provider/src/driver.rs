@@ -17,7 +17,7 @@ use crate::events::EventSink;
 use crate::exposure::{TOOL_CALL, TOOL_SEARCH};
 use crate::output_pace::Generated;
 use crate::shell_env::Env;
-use crate::text::{TextError, TextRequest};
+use crate::text::{Searched, TextError, TextRequest};
 
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
@@ -448,6 +448,17 @@ pub trait Provider: Send + Sync + 'static {
         Box::pin(async {
             Err(TextError::new(
                 "Text generation is not supported by this provider.",
+            ))
+        })
+    }
+    fn goes_online(&self) -> bool {
+        false
+    }
+    fn look_online(&self, request: TextRequest) -> BoxFuture<Result<Searched, TextError>> {
+        let _ = request;
+        Box::pin(async {
+            Err(TextError::new(
+                "Searching the web in the background is not supported by this provider.",
             ))
         })
     }

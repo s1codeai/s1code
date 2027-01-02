@@ -5,6 +5,7 @@ use s1_protocol::event::StopReason;
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::{Actor, Timestamp};
+use s1_protocol::remote::token_digest;
 use s1_protocol::workstream::card::PostCard;
 use s1_protocol::workstream::feed::{
     BODY_CHARS, Basis, PostContext, PostKind, TITLE_CHARS, headline,
@@ -453,6 +454,10 @@ async fn tidy(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
     let index = Folder::of(&engine.home(), project)
         .memory_text(MEMORY_INDEX)
         .unwrap_or_default();
+    let text = token_digest(&index);
+    if engine.store().tidied_memory(project)?.as_deref() == Some(&text) {
+        return Ok(());
+    }
     let movable: Vec<(usize, &str)> = index
         .lines()
         .enumerate()
@@ -491,7 +496,7 @@ async fn tidy(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
         .take(most)
         .collect();
     if drop.is_empty() {
-        return Ok(());
+        return engine.store().set_tidied_memory(project, &text);
     }
     let book = Book {
         engine,
@@ -503,8 +508,14 @@ async fn tidy(engine: &Engine, project: &ThreadId) -> StoreResult<()> {
     };
     if let Err(error) = book.archive(&index, &drop) {
         tracing::warn!(%project, ?error, archive = MEMORY_ARCHIVE, "tidying a project's memory failed");
+        return Ok(());
     }
-    Ok(())
+    let kept = Folder::of(&engine.home(), project)
+        .memory_text(MEMORY_INDEX)
+        .unwrap_or_default();
+    engine
+        .store()
+        .set_tidied_memory(project, &token_digest(kept))
 }
 
 pub(crate) fn due(engine: &Engine, now: Timestamp) -> StoreResult<bool> {

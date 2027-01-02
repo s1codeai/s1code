@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use s1_protocol::model::{AgentKind, Capabilities, ModelInfo, ProviderCatalog};
 use s1_provider::{
-    BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
-    TextError, TextRequest,
+    BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, Searched, SessionConfig,
+    StartError, TextError, TextRequest,
 };
 use serde_json::Value;
 
@@ -68,6 +68,14 @@ impl Provider for ClaudeProvider {
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<Value, TextError>> {
         Box::pin(text::generate(request))
+    }
+
+    fn goes_online(&self) -> bool {
+        true
+    }
+
+    fn look_online(&self, request: TextRequest) -> BoxFuture<Result<Searched, TextError>> {
+        Box::pin(text::look_online(request))
     }
 }
 

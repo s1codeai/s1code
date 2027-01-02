@@ -1,8 +1,14 @@
+mod discussions;
+mod feeds;
 mod github;
 mod judge;
 mod mentions;
+pub(crate) mod online;
+mod packages;
 mod rounds;
 mod start;
+mod subjects;
+mod taste;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -13,16 +19,18 @@ use s1_protocol::RpcError;
 use s1_protocol::ids::{ThreadId, WatchId};
 use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::workstream::WorkstreamRefusal;
-use s1_protocol::workstream::card::Topic;
+use s1_protocol::workstream::card::Subject;
 use s1_protocol::workstream::feed::Basis;
 use s1_protocol::workstream::folder::MEMORY_INDEX;
 use s1_protocol::workstream::watch::{
-    DAILY_LOOK, WATCHES, WatchBlock, WatchEdit, WatchEditParams, WatchKind, WatchOrigin,
-    WorkstreamWatches, repository_name,
+    LOOKS, WATCHES, WatchBlock, WatchEdit, WatchEditParams, WatchKind, WatchOrigin,
+    WorkstreamWatch, WorkstreamWatches, repository_name,
 };
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use super::folder::{Folder, publish, refused};
-use super::model::{Silence, cut};
+use super::model::{Silence, ask_for, cut};
 use super::{clock, memory};
 use crate::engine::Engine;
 use crate::forge::{Error, GitHubHost};
@@ -31,6 +39,7 @@ use crate::store::{NewWatch, StoreResult, StoredWatch};
 use crate::sync::LockExt;
 use github::GitHub;
 use judge::Inside;
+use taste::Taste;
 
 const CHECK: Duration = Duration::from_secs(15 * 60);
 const HOUR: Timestamp = 60 * 60 * 1_000;
@@ -49,6 +58,7 @@ pub(crate) struct Looks {
     alarm: tokio::sync::Notify,
     asked: Mutex<HashSet<WatchId>>,
     not_before: Mutex<HashMap<ThreadId, Timestamp>>,
+    held: Mutex<HashMap<ThreadId, Vec<rounds::Item>>>,
 }
 
 struct Place {
@@ -149,10 +159,23 @@ fn on_github(engine: &Engine) -> Result<GitHub<'_>, Error> {
     })
 }
 
-fn silent(silence: Silence) -> WatchBlock {
+fn silent(silence: Silence) -> Option<WatchBlock> {
     match silence {
-        Silence::NoModel => WatchBlock::NoModel,
-        Silence::Failed => WatchBlock::Unavailable,
+        Silence::NoModel => Some(WatchBlock::NoModel),
+        Silence::Failed => Some(WatchBlock::Unavailable),
+        Silence::Spent => None,
+    }
+}
+
+struct Asking<'a> {
+    engine: &'a Engine,
+    project: &'a ThreadId,
+    now: Timestamp,
+}
+
+impl Asking<'_> {
+    async fn ask<T: DeserializeOwned>(&self, prompt: String, schema: Value) -> Result<T, Silence> {
+        ask_for(self.engine, self.project, prompt, schema, self.now).await
     }
 }
 
@@ -178,7 +201,7 @@ pub(crate) fn start(engine: &Arc<Engine>) -> StoreResult<()> {
             if let Err(error) = engine.look_outside(now).await {
                 tracing::warn!(%error, "looking outside a project failed");
             }
-            let wait = clock::at_most(CHECK, engine.clock().now_ms(), &[DAILY_LOOK]);
+            let wait = clock::at_most(CHECK, engine.clock().now_ms(), &LOOKS);
             let alarm = engine.workstream_looks.alarm.notified();
             let _ = tokio::time::timeout(wait, alarm).await;
         }
@@ -192,6 +215,8 @@ fn watch(kind: WatchKind, origin: WatchOrigin, since: Timestamp) -> NewWatch<'st
         origin,
         enabled: origin != WatchOrigin::Found,
         repository: None,
+        address: None,
+        topic: None,
         place: None,
         waits: &[],
         since,
@@ -214,27 +239,60 @@ fn rests(project: &ThreadSummary, now: Timestamp) -> bool {
     project.archived || project.organization.is_done() || now - project.updated_at > RESTING
 }
 
-fn is_due(stored: &StoredWatch, muted: &[Topic], now: Timestamp) -> bool {
+fn is_due(stored: &StoredWatch, unseen: Option<Timestamp>, now: Timestamp) -> bool {
     let watch = &stored.watch;
-    if watch
-        .kind
-        .topic()
-        .is_some_and(|topic| muted.contains(&topic))
-    {
+    if !watch.enabled {
         return false;
     }
     let every_hour = match watch.kind {
         WatchKind::Findings | WatchKind::Daily => return false,
         WatchKind::Repository => true,
         WatchKind::Upstream | WatchKind::Peer => watch.blocked.is_some(),
+        WatchKind::Packages
+        | WatchKind::Newcomers
+        | WatchKind::Discussions
+        | WatchKind::Feed
+        | WatchKind::Online => false,
     };
-    if !watch.enabled {
-        return false;
+    let Some(at) = watch.looked_at else {
+        return true;
+    };
+    let passed = clock::passed(now, &LOOKS);
+    let new_day = clock::day_of(at) != clock::day_of(now);
+    match watch.kind {
+        _ if every_hour => now - at >= HOUR,
+        WatchKind::Online => passed > 0 && online::is_due(at, unseen, now),
+        WatchKind::Packages => passed > 0 && new_day,
+        WatchKind::Findings
+        | WatchKind::Daily
+        | WatchKind::Repository
+        | WatchKind::Upstream
+        | WatchKind::Peer
+        | WatchKind::Newcomers
+        | WatchKind::Discussions
+        | WatchKind::Feed => {
+            passed
+                > if new_day {
+                    0
+                } else {
+                    clock::passed(at, &LOOKS)
+                }
+        }
     }
-    match watch.looked_at {
-        None => true,
-        Some(at) if every_hour => now - at >= HOUR,
-        Some(at) => clock::day_of(at) != clock::day_of(now) && !clock::before(now, DAILY_LOOK),
+}
+
+fn fills_the_day(kind: WatchKind) -> bool {
+    match kind {
+        WatchKind::Peer
+        | WatchKind::Newcomers
+        | WatchKind::Discussions
+        | WatchKind::Feed
+        | WatchKind::Online => true,
+        WatchKind::Findings
+        | WatchKind::Daily
+        | WatchKind::Repository
+        | WatchKind::Upstream
+        | WatchKind::Packages => false,
     }
 }
 
@@ -242,28 +300,24 @@ impl Engine {
     pub async fn look_outside(self: &Arc<Self>, now: Timestamp) -> StoreResult<()> {
         for project in self.store().workstream_ids()? {
             let thread = self.store().thread(&project)?;
+            let muted = self.store().muted_topics(&project)?;
             let rests = rests(&thread, now);
             if !rests {
-                start::look_around(self, &thread, now).await?;
+                start::look_around(self, &thread, &muted, now).await?;
             }
-            let asked = self.workstream_looks.asked.locked().clone();
-            let around = self.store().looked_around_at(&project)?.is_some();
-            let muted = self.store().muted_topics(&project)?;
-            let due: Vec<StoredWatch> = self
+            let followed: Vec<Subject> = self
                 .store()
-                .watches(&project)?
+                .subjects(&project)?
+                .unwrap_or_else(Subject::always)
                 .into_iter()
-                .filter(|stored| {
-                    let ready = around || stored.watch.kind != WatchKind::Upstream;
-                    asked.contains(&stored.watch.watch_id)
-                        || (!rests && ready && is_due(stored, &muted, now))
-                })
+                .filter(|subject| !muted.contains(&subject.topic))
                 .collect();
+            let due = self.due(&thread, &followed, rests, now)?;
             if due.is_empty() {
                 continue;
             }
             let looked: Vec<WatchId> = due.iter().map(|due| due.watch.watch_id.clone()).collect();
-            let done = rounds::look(self, &thread, due, now).await;
+            let done = rounds::look(self, &thread, followed, due, now).await;
             self.workstream_looks
                 .asked
                 .locked()
@@ -272,6 +326,36 @@ impl Engine {
             publish(self, &project)?;
         }
         Ok(())
+    }
+
+    fn due(
+        &self,
+        project: &ThreadSummary,
+        followed: &[Subject],
+        rests: bool,
+        now: Timestamp,
+    ) -> StoreResult<Vec<StoredWatch>> {
+        let store = self.store();
+        let id = &project.thread_id;
+        let asked = self.workstream_looks.asked.locked().clone();
+        let around = store.looked_around_at(id)?.is_some();
+        let taste = Taste::new(store.outside_posts(id)?, now);
+        let (full, unseen) = (taste.is_full(), taste.unseen_since());
+        let follows = |watch: &WorkstreamWatch| match watch.subject() {
+            Some(topic) => followed.iter().any(|subject| subject.topic == topic),
+            None => watch.kind != WatchKind::Online || !followed.is_empty(),
+        };
+        let mut due = store.watches(id)?;
+        due.retain(|stored| {
+            let watch = &stored.watch;
+            let ready = around || watch.kind != WatchKind::Upstream;
+            let room = !full || !fills_the_day(watch.kind);
+            follows(watch)
+                && room
+                && (asked.contains(&watch.watch_id)
+                    || (!rests && ready && is_due(stored, unseen, now)))
+        });
+        Ok(due)
     }
 
     pub(crate) fn workstream_watches(
@@ -305,7 +389,10 @@ impl Engine {
             }
             WatchEdit::Remove { watch_id } => self.store().remove_watch(project, &watch_id)?,
             WatchEdit::Topic { topic, enabled } => {
-                self.store().switch_topic(project, topic, enabled)?;
+                let resumed =
+                    self.store()
+                        .switch_topic(project, topic, enabled, now - LOOK_BACK)?;
+                self.workstream_looks.asked.locked().extend(resumed);
             }
         }
         self.workstream_looks.alarm.notify_one();

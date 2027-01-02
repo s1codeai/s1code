@@ -4,11 +4,12 @@ use crate::ids::{ThreadId, WatchId};
 use crate::model::Timestamp;
 use crate::string_enum;
 
-use super::card::Topic;
+use super::card::{Subject, Topic};
 
 pub const WATCHES: usize = 40;
-pub const OUTSIDE_POSTS_A_DAY: u32 = 3;
-pub const DAILY_LOOK: (i8, i8) = (9, 0);
+pub const OUTSIDE_POSTS_A_DAY: u32 = 5;
+pub const OUTSIDE_POSTS_A_LOOK: u32 = 2;
+pub const LOOKS: [(i8, i8); 3] = [(9, 0), (13, 0), (18, 0)];
 pub const DAILY_SUMMARY: (i8, i8) = (18, 30);
 pub const DAILY_SUMMARY_POSTS: u32 = 3;
 
@@ -19,15 +20,21 @@ string_enum! {
         Repository => "repository",
         Upstream => "upstream",
         Peer => "peer",
+        Packages => "packages",
+        Newcomers => "newcomers",
+        Discussions => "discussions",
+        Feed => "feed",
+        Online => "online",
     }
 }
 
 impl WatchKind {
     pub fn topic(self) -> Option<Topic> {
         match self {
-            Self::Peer => Some(Topic::Peers),
-            Self::Upstream => Some(Topic::Tools),
-            Self::Findings | Self::Daily | Self::Repository => None,
+            Self::Peer | Self::Newcomers => Some(Topic::peers()),
+            Self::Upstream | Self::Packages => Some(Topic::tools()),
+            Self::Discussions => Some(Topic::community()),
+            Self::Findings | Self::Daily | Self::Repository | Self::Feed | Self::Online => None,
         }
     }
 }
@@ -68,6 +75,10 @@ pub struct WorkstreamWatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<Topic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<UpstreamWait>,
@@ -85,10 +96,18 @@ pub struct WorkstreamWatch {
     pub looking: bool,
 }
 
+impl WorkstreamWatch {
+    pub fn subject(&self) -> Option<Topic> {
+        self.topic.clone().or_else(|| self.kind.topic())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkstreamWatches {
     pub revision: u64,
     pub watches: Vec<WorkstreamWatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subjects: Vec<Subject>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub muted: Vec<Topic>,
 }

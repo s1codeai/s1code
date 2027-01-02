@@ -14,7 +14,7 @@ use s1_protocol::workstream::watch::DAILY_SUMMARY;
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::folder::{publish, refused};
-use super::{clock, digest};
+use super::{clock, digest, findings};
 use crate::engine::Engine;
 use crate::store::{DueRoutine, NewRoutine, StoreResult};
 
@@ -118,6 +118,9 @@ async fn check(engine: &Weak<Engine>) -> Option<Duration> {
     }
     if let Err(error) = digest::sum_up(&engine, now).await {
         tracing::warn!(%error, "a project's day was not summed up");
+    }
+    if let Err(error) = findings::think(&engine, now).await {
+        tracing::warn!(%error, "looking over a project failed");
     }
     let next = engine
         .store()

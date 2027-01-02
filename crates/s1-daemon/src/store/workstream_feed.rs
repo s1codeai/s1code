@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use s1_protocol::ids::{PostId, ProjectTaskId};
-use s1_protocol::workstream::card::PostCard;
+use s1_protocol::workstream::card::{PostCard, Topic};
 use s1_protocol::workstream::event::Event;
 use s1_protocol::workstream::feed::{
     Lesson, PostContext, PostKind, PostOption, Vote, WorkstreamFeed, WorkstreamPost,
@@ -34,6 +34,19 @@ pub(crate) struct PostChange<'a> {
     pub event: Option<&'a Event>,
 }
 
+pub(crate) struct Outside {
+    pub title: String,
+    pub day: String,
+    pub at: Timestamp,
+    pub topic: Option<Topic>,
+    pub site: Option<String>,
+    pub vote: Option<Vote>,
+    pub opened: bool,
+    pub discussed: bool,
+    pub started: bool,
+    pub seen: bool,
+}
+
 pub(crate) struct StoredPost {
     pub post: WorkstreamPost,
     pub files: Vec<String>,
@@ -43,7 +56,8 @@ pub(crate) struct StoredPost {
 const POST: &str = "SELECT post_id, thread_id, kind, title, body, files, pull_request, options,
     answered, created_at, at, context, stepped, step_thread_id, vote, lesson, told, lesson_state,
     (SELECT count(*) FROM workstream_posts l
-     WHERE l.workstream_id = p.workstream_id AND l.lesson = p.lesson) FROM workstream_posts p";
+     WHERE l.workstream_id = p.workstream_id AND l.lesson = p.lesson), opened
+    FROM workstream_posts p";
 
 fn read_post(r: &Row<'_>) -> rusqlite::Result<StoredPost> {
     Ok(StoredPost {
@@ -63,6 +77,7 @@ fn read_post(r: &Row<'_>) -> rusqlite::Result<StoredPost> {
             at: r.get(10)?,
             context: r.json(11)?,
             stepped: r.get(12)?,
+            opened: r.get(19)?,
             step_thread: r.id_opt(13)?,
             vote: r.parsed_opt(14, Vote::parse)?,
             lesson: read_lesson(r)?,
@@ -370,6 +385,47 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn open_post(&self, project: &ThreadId, post: &PostId) -> StoreResult<bool> {
+        let conn = self.conn.locked();
+        let opened = conn.execute(
+            "UPDATE workstream_posts SET opened = 1
+             WHERE workstream_id = ?1 AND post_id = ?2 AND NOT opened",
+            params![project.as_str(), post.as_str()],
+        )? > 0;
+        if opened {
+            advance(&conn, project)?;
+        }
+        Ok(opened)
+    }
+
+    pub(crate) fn outside_posts(&self, project: &ThreadId) -> StoreResult<Vec<Outside>> {
+        row::list(
+            &self.conn.locked(),
+            "SELECT title, day, p.at, context, vote, opened, stepped,
+                EXISTS(SELECT 1 FROM workstream_replies r WHERE r.post_id = p.post_id),
+                p.at <= w.seen_at
+             FROM workstream_posts p JOIN workstreams w ON w.thread_id = p.workstream_id
+             WHERE workstream_id = ?1 AND json_extract(context, '$.topic') IS NOT NULL
+             ORDER BY p.at, p.rowid",
+            [project.as_str()],
+            |r| {
+                let context: PostContext = r.json(3)?;
+                Ok(Outside {
+                    title: r.get(0)?,
+                    day: r.get(1)?,
+                    at: r.get(2)?,
+                    site: context.site(),
+                    topic: context.topic,
+                    vote: r.parsed_opt(4, Vote::parse)?,
+                    opened: r.get(5)?,
+                    started: r.get(6)?,
+                    discussed: r.get(7)?,
+                    seen: r.get(8)?,
+                })
+            },
+        )
+    }
+
     pub(crate) fn see_feed(&self, project: &ThreadId, at: Timestamp) -> StoreResult<bool> {
         Ok(self.conn.locked().execute(
             "UPDATE workstreams SET seen_at = ?2 WHERE thread_id = ?1 AND seen_at < ?2",
@@ -433,6 +489,22 @@ impl Store {
             [project.as_str()],
             |r| r.get(0),
         )?)
+    }
+
+    pub(crate) fn tidied_memory(&self, project: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT tidied_memory FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn set_tidied_memory(&self, project: &ThreadId, text: &str) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE workstreams SET tidied_memory = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), text],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn mark_tidied(&self, project: &ThreadId, day: &str) -> StoreResult<()> {

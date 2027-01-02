@@ -7,6 +7,7 @@ use crate::forge::{Error, Forge, GitHubHost, Priority, RestRequest};
 
 const PULLS: &str = "100";
 const FEW: &str = "20";
+const STARS: u32 = 20;
 
 pub(super) struct GitHub<'a> {
     pub forge: &'a Forge,
@@ -33,6 +34,14 @@ fn millis(time: &str) -> Option<Timestamp> {
 pub(super) struct About {
     pub full_name: String,
     #[serde(default)]
+    pub private: bool,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    license: Option<License>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
     pub stargazers_count: u64,
@@ -42,6 +51,35 @@ pub(super) struct About {
     pub fork: bool,
     #[serde(default)]
     pub default_branch: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct License {
+    spdx_id: Option<String>,
+}
+
+impl About {
+    pub(super) fn license(&self) -> Option<String> {
+        self.license
+            .as_ref()?
+            .spdx_id
+            .clone()
+            .filter(|id| id != "NOASSERTION")
+    }
+
+    pub(super) fn news(&self) -> Option<News> {
+        Some(News {
+            title: format!(
+                "{}: {}",
+                self.full_name,
+                self.description.as_deref().unwrap_or_default()
+            ),
+            url: format!("https://github.com/{}", self.full_name),
+            text: format!("A new repository with {} stars.", self.stargazers_count),
+            version: None,
+            at: millis(self.created_at.as_deref()?)?,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -108,7 +146,7 @@ struct Run {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct News {
+pub(crate) struct News {
     pub title: String,
     pub url: String,
     pub text: String,
@@ -177,10 +215,7 @@ fn broken(runs: Vec<Run>) -> Option<News> {
         .map(|run| News {
             title: run.name.unwrap_or_else(|| "Checks".into()),
             url: run.html_url,
-            text: format!(
-                "The first failing commit in this run: {}",
-                run.display_title
-            ),
+            text: run.display_title,
             version: None,
             at: 0,
         })
@@ -225,12 +260,27 @@ impl GitHub<'_> {
         self.of(repository, &[], &[]).await
     }
 
+    pub async fn about_owned(&self, repository: String) -> Result<About, Error> {
+        self.about(&repository).await
+    }
+
+    pub async fn newcomers(&self, topic: &str, since: &str) -> Result<Vec<About>, Error> {
+        self.find(&format!(
+            "topic:{topic} archived:false fork:false created:>{since} stars:>{STARS}"
+        ))
+        .await
+    }
+
     pub async fn search(&self, topic: &str) -> Result<Vec<About>, Error> {
-        let query = format!("topic:{topic} archived:false fork:false");
+        self.find(&format!("topic:{topic} archived:false fork:false"))
+            .await
+    }
+
+    async fn find(&self, query: &str) -> Result<Vec<About>, Error> {
         let found: Found = self
             .get(
                 &["search", "repositories"],
-                &[("q", &query), ("sort", "stars"), ("per_page", FEW)],
+                &[("q", query), ("sort", "stars"), ("per_page", FEW)],
             )
             .await?;
         Ok(found.items)

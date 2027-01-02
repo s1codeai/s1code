@@ -1,11 +1,6 @@
-use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::sync::Arc;
 
-use regex::Regex;
-use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::redirect::Policy;
-use reqwest::{StatusCode, Url};
+use reqwest::Url;
 use s1_protocol::asset::{AssetLocation, AssetPurpose, PreviewKind};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::remote::token_digest;
@@ -16,162 +11,13 @@ use s1_provider::attachment::image_mime_from_bytes;
 use super::pictures::NotMade;
 use super::{Grant, Granted, TTL_MS, open};
 use crate::engine::{Engine, configured_home};
+use crate::internet::{Attributes, Internet, Missing, Most, PAGE_HEAD, Page, attribute};
 
 pub(super) const LIMIT_BYTES: u64 = 32 * 1024 * 1024;
-const PAGE_HEAD: Most = Most::Start(512 * 1024);
 const LOGO: Most = Most::Whole(512 * 1024);
 const COVER: Most = Most::Whole(3 * 1024 * 1024);
-const TIMEOUT: Duration = Duration::from_secs(12);
-const REDIRECTS: usize = 5;
 const ICONS_TRIED: usize = 4;
 const SVG: &str = "image/svg+xml";
-
-static TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<(link|meta)\b([^>]*)>").expect("a valid pattern"));
-static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?s)([a-zA-Z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#)
-        .expect("a valid pattern")
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Missing {
-    Gone,
-    Unreachable,
-}
-
-struct Page {
-    url: Url,
-    body: Vec<u8>,
-}
-
-#[derive(Clone, Copy)]
-enum Most {
-    Whole(usize),
-    Start(usize),
-}
-
-trait Web {
-    async fn get(&self, url: &Url, most: Most) -> Result<Page, Missing>;
-}
-
-fn is_public(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => {
-            let shared = ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]);
-            !(ip.is_private()
-                || ip.is_loopback()
-                || ip.is_link_local()
-                || ip.is_multicast()
-                || ip.is_broadcast()
-                || ip.octets()[0] == 0
-                || shared)
-        }
-        IpAddr::V6(ip) => {
-            !(ip.is_loopback()
-                || ip.is_unspecified()
-                || ip.is_multicast()
-                || ip.is_unique_local()
-                || ip.is_unicast_link_local())
-        }
-    }
-}
-
-struct PublicHosts;
-
-impl Resolve for PublicHosts {
-    fn resolve(&self, name: Name) -> Resolving {
-        Box::pin(async move {
-            let name = name.as_str().to_owned();
-            let proxy = !name.contains('.');
-            let found: Vec<SocketAddr> = tokio::net::lookup_host((name, 0))
-                .await?
-                .filter(|address| proxy || is_public(address.ip()))
-                .collect();
-            if found.is_empty() {
-                return Err("the host is not on the public internet".into());
-            }
-            Ok(Box::new(found.into_iter()) as Addrs)
-        })
-    }
-}
-
-pub(super) struct Internet(reqwest::Client);
-
-impl Default for Internet {
-    fn default() -> Self {
-        let followed = Policy::custom(|attempt| {
-            if attempt.previous().len() > REDIRECTS || publisher(attempt.url().as_str()).is_none() {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        });
-        let client = crate::http::https()
-            .redirect(followed)
-            .dns_resolver(Arc::new(PublicHosts))
-            .timeout(TIMEOUT)
-            .user_agent("s1code")
-            .build()
-            .expect("HTTPS client");
-        Self(client)
-    }
-}
-
-impl Web for Internet {
-    async fn get(&self, url: &Url, most: Most) -> Result<Page, Missing> {
-        if publisher(url.as_str()).is_none() {
-            return Err(Missing::Gone);
-        }
-        let mut reply = crate::http::send(self.0.get(url.clone()))
-            .await
-            .map_err(|_| Missing::Unreachable)?;
-        let status = reply.status();
-        if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
-            return Err(Missing::Unreachable);
-        }
-        if !status.is_success() {
-            return Err(Missing::Gone);
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = reply.chunk().await.map_err(|_| Missing::Unreachable)? {
-            body.extend_from_slice(&chunk);
-            match most {
-                Most::Whole(most) if body.len() > most => return Err(Missing::Gone),
-                Most::Start(most) if body.len() >= most => break,
-                Most::Whole(_) | Most::Start(_) => (),
-            }
-        }
-        Ok(Page {
-            url: reply.url().clone(),
-            body,
-        })
-    }
-}
-
-type Attributes = Vec<(String, String)>;
-
-fn tags(page: &Page, wanted: &str) -> Vec<Attributes> {
-    let text = String::from_utf8_lossy(&page.body);
-    TAG.captures_iter(&text)
-        .filter(|tag| tag[1].eq_ignore_ascii_case(wanted))
-        .map(|tag| {
-            ATTRIBUTE
-                .captures_iter(&tag[2])
-                .map(|found| {
-                    let value = found.get(2).or(found.get(3)).or(found.get(4));
-                    let value = value.map_or("", |value| value.as_str());
-                    (found[1].to_ascii_lowercase(), value.replace("&amp;", "&"))
-                })
-                .collect()
-        })
-        .collect()
-}
-
-fn attribute<'a>(tag: &'a Attributes, name: &str) -> &'a str {
-    tag.iter()
-        .find(|(key, _)| key == name)
-        .map_or("", |(_, value)| value.as_str())
-}
 
 fn icon_rank(tag: &Attributes) -> Option<u32> {
     let rel = attribute(tag, "rel").to_ascii_lowercase();
@@ -199,7 +45,8 @@ fn icon_rank(tag: &Attributes) -> Option<u32> {
 }
 
 fn icons(page: &Page) -> Vec<Url> {
-    let mut found: Vec<(u32, Url)> = tags(page, "link")
+    let mut found: Vec<(u32, Url)> = page
+        .tags("link")
         .iter()
         .filter_map(|tag| Some((icon_rank(tag)?, page.url.join(attribute(tag, "href")).ok()?)))
         .collect();
@@ -214,7 +61,7 @@ fn icons(page: &Page) -> Vec<Url> {
 }
 
 fn title_picture(page: &Page) -> Option<Url> {
-    let metas = tags(page, "meta");
+    let metas = page.tags("meta");
     ["og:image", "og:image:url", "twitter:image"]
         .into_iter()
         .find_map(|name| {
@@ -257,7 +104,7 @@ fn logo_bytes(body: Vec<u8>) -> Option<Vec<u8>> {
     inside_ico(&body)
 }
 
-async fn logo(web: &impl Web, site: &Url) -> Result<Vec<u8>, Missing> {
+async fn logo(web: &Internet, site: &Url) -> Result<Vec<u8>, Missing> {
     let owner = site.path().trim_matches('/');
     if !owner.is_empty() {
         let avatar = site
@@ -268,7 +115,7 @@ async fn logo(web: &impl Web, site: &Url) -> Result<Vec<u8>, Missing> {
     }
     let page = match web.get(site, PAGE_HEAD).await {
         Ok(page) => page,
-        Err(Missing::Gone) => Page {
+        Err(Missing::Gone | Missing::Refused) => Page {
             url: site.clone(),
             body: Vec::new(),
         },
@@ -283,13 +130,13 @@ async fn logo(web: &impl Web, site: &Url) -> Result<Vec<u8>, Missing> {
                 }
             }
             Err(Missing::Unreachable) => missing = Missing::Unreachable,
-            Err(Missing::Gone) => (),
+            Err(Missing::Gone | Missing::Refused) => (),
         }
     }
     Err(missing)
 }
 
-async fn cover(web: &impl Web, address: &Url) -> Result<Vec<u8>, Missing> {
+async fn cover(web: &Internet, address: &Url) -> Result<Vec<u8>, Missing> {
     let page = web.get(address, PAGE_HEAD).await?;
     let picture = title_picture(&page).ok_or(Missing::Gone)?;
     let body = web.get(&picture, COVER).await?.body;
@@ -336,7 +183,7 @@ impl Engine {
         let name = token_digest(format!("{part}\n{url}"));
         let home = self.home();
         let home = configured_home(&home).ok_or(ErrorCode::NotFound)?;
-        let web = &self.assets.internet;
+        let web = &self.internet;
         let fetch = async {
             let found = if purpose == AssetPurpose::Logo {
                 logo(web, &address).await
@@ -346,7 +193,7 @@ impl Engine {
             found.map_err(|missing| {
                 tracing::info!(%address, part, ?missing, "no picture for this source");
                 match missing {
-                    Missing::Gone => NotMade::Never(ErrorCode::NotFound.into()),
+                    Missing::Gone | Missing::Refused => NotMade::Never(ErrorCode::NotFound.into()),
                     Missing::Unreachable => NotMade::Now(ErrorCode::NotFound.into()),
                 }
             })
@@ -374,40 +221,14 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use super::*;
 
     const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0];
     const DRAWING: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
 
-    struct Shelf(HashMap<&'static str, Vec<u8>>);
-
-    impl Web for Shelf {
-        async fn get(&self, url: &Url, most: Most) -> Result<Page, Missing> {
-            let mut body = self.0.get(url.as_str()).ok_or(Missing::Gone)?.clone();
-            if body.is_empty() {
-                return Err(Missing::Unreachable);
-            }
-            match most {
-                Most::Whole(most) => assert!(body.len() <= most),
-                Most::Start(most) => body.truncate(most),
-            }
-            Ok(Page {
-                url: url.clone(),
-                body,
-            })
-        }
-    }
-
-    fn shelf(pages: &[(&'static str, &[u8])]) -> Shelf {
-        Shelf(
-            pages
-                .iter()
-                .map(|(url, body)| (*url, body.to_vec()))
-                .collect(),
-        )
+    fn shelf(pages: &[(&str, &[u8])]) -> Internet {
+        Internet::shelf(pages)
     }
 
     fn url(text: &str) -> Url {
@@ -501,27 +322,6 @@ mod tests {
         assert_eq!(cover("https://example.com/news").await.unwrap(), JPEG);
         for page in ["https://example.com/bare", "https://example.com/odd"] {
             assert_eq!(cover(page).await, Err(Missing::Gone), "{page}");
-        }
-    }
-
-    #[test]
-    fn only_public_addresses_are_reached() {
-        for (ip, public) in [
-            ("203.0.113.8", true),
-            ("198.18.0.4", true),
-            ("2606:4700::1", true),
-            ("127.0.0.1", false),
-            ("10.1.2.3", false),
-            ("192.168.1.1", false),
-            ("169.254.169.254", false),
-            ("100.64.0.1", false),
-            ("0.0.0.0", false),
-            ("::1", false),
-            ("::ffff:127.0.0.1", false),
-            ("fd00::1", false),
-            ("fe80::1", false),
-        ] {
-            assert_eq!(is_public(ip.parse().unwrap()), public, "{ip}");
         }
     }
 }

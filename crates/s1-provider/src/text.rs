@@ -21,6 +21,14 @@ pub struct TextRequest {
     pub effort: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Searched {
+    pub value: Value,
+    pub searches: Vec<String>,
+    pub opened: Vec<String>,
+    pub tokens: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{detail}")]
 pub struct TextError {

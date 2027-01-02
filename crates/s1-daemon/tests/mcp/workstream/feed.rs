@@ -192,7 +192,7 @@ async fn news_shows_its_card_until_its_topic_is_switched_off() {
     let [post] = &feed.posts[..] else {
         panic!("one post");
     };
-    assert_eq!(post.context.topic, Some(Topic::Peers));
+    assert_eq!(post.context.topic, Some(Topic::peers()));
     assert_eq!(post.context.address(), Some(address));
     assert!(post.context.is_outside());
 

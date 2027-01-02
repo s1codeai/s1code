@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use s1_protocol::model::{AgentKind, Capabilities, ProviderCatalog};
 use s1_provider::{
-    BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
-    TextError, TextRequest,
+    BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, Searched, SessionConfig,
+    StartError, TextError, TextRequest,
 };
 use serde_json::Value;
 
@@ -64,5 +64,13 @@ impl Provider for CodexProvider {
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<Value, TextError>> {
         Box::pin(text::generate(request))
+    }
+
+    fn goes_online(&self) -> bool {
+        true
+    }
+
+    fn look_online(&self, request: TextRequest) -> BoxFuture<Result<Searched, TextError>> {
+        Box::pin(text::look_online(request))
     }
 }

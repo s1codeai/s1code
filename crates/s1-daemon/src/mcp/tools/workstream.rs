@@ -520,6 +520,23 @@ fn checked_card(card: Option<PostCard>) -> ToolResult<Option<PostCard>> {
         .transpose()
 }
 
+fn topics(cx: &Context<'_>, project: &ThreadId) -> ToolResult<Vec<Topic>> {
+    let subjects = cx.store().shown_watches(project)?.subjects;
+    Ok(subjects.into_iter().map(|subject| subject.topic).collect())
+}
+
+fn known_topic(cx: &Context<'_>, project: &ThreadId, topic: &Topic) -> ToolResult<()> {
+    let topics = topics(cx, project)?;
+    if topics.contains(topic) {
+        return Ok(());
+    }
+    let names: Vec<&str> = topics.iter().map(Topic::as_str).collect();
+    Err(ToolError::invalid(format!(
+        "`topic` is one of {}.",
+        names.join(", ")
+    )))
+}
+
 fn line(cx: &Context<'_>, post: WorkstreamPost) -> PostLine {
     PostLine {
         waits_for_user: post.waits(),
@@ -582,6 +599,9 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
                 return Err(ToolError::invalid(
                     "The user switched off the Project's own posts. Say it in this chat, only if they need it.",
                 ));
+            }
+            if let Some(topic) = &args.topic {
+                known_topic(cx, &project, topic)?;
             }
             let draft = Draft {
                 kind,
@@ -747,6 +767,8 @@ pub struct WatchLine {
     enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     repository: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     waits: Vec<UpstreamWait>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -756,6 +778,7 @@ pub struct WatchLine {
 #[derive(Debug, Serialize)]
 pub struct WatchView {
     watches: Vec<WatchLine>,
+    topics: Vec<Topic>,
     #[serde(rename = "offTopics", skip_serializing_if = "Vec::is_empty")]
     muted: Vec<Topic>,
 }
@@ -766,6 +789,7 @@ fn watched(watch: WorkstreamWatch) -> WatchLine {
         kind: watch.kind,
         enabled: watch.enabled,
         repository: watch.repository,
+        address: watch.address,
         waits: watch.waits,
         blocked: watch.blocked,
     }
@@ -782,7 +806,10 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
         WatchAction::Switch => {
             let enabled = required(args.enabled, "enabled")?;
             Some(match args.topic {
-                Some(topic) => WatchEdit::Topic { topic, enabled },
+                Some(topic) => {
+                    known_topic(cx, &project, &topic)?;
+                    WatchEdit::Topic { topic, enabled }
+                }
                 None => WatchEdit::Switch {
                     watch_id: watch_id()?,
                     enabled,
@@ -807,6 +834,11 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
         None => cx.engine.workstream_watches(&project)?,
     };
     Ok(WatchView {
+        topics: shown
+            .subjects
+            .into_iter()
+            .map(|subject| subject.topic)
+            .collect(),
         watches: shown.watches.into_iter().map(watched).collect(),
         muted: shown.muted,
     })

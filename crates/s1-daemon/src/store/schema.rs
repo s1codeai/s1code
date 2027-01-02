@@ -547,6 +547,23 @@ const MIGRATIONS: &[(i64, Step)] = &[
         FROM workstream_watches watches
         WHERE watches.watch_id = json_extract(context, '$.source.watch_id')
           AND watches.kind IN ('peer', 'upstream');")),
+    (68, Step::Sql("ALTER TABLE workstreams ADD COLUMN subjects TEXT;
+        ALTER TABLE workstreams ADD COLUMN thought_of TEXT;
+        ALTER TABLE workstreams ADD COLUMN tidied_memory TEXT;
+        ALTER TABLE workstreams ADD COLUMN asked_on TEXT;
+        ALTER TABLE workstreams ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE workstream_posts ADD COLUMN opened INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX workstream_posts_by_pull ON workstream_posts(workstream_id)
+        WHERE pull_request IS NOT NULL;
+        ALTER TABLE workstream_watches ADD COLUMN address TEXT;
+        ALTER TABLE workstream_watches ADD COLUMN topic TEXT;
+        DROP INDEX workstream_watches_once;
+        CREATE UNIQUE INDEX workstream_watches_once ON workstream_watches(
+            workstream_id, kind, coalesce(repository, address, '') COLLATE NOCASE);
+        CREATE TABLE workstream_read (
+        workstream_id TEXT NOT NULL REFERENCES workstreams(thread_id) ON DELETE CASCADE,
+        key TEXT NOT NULL, at INTEGER NOT NULL,
+        PRIMARY KEY(workstream_id, key)) WITHOUT ROWID;")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {

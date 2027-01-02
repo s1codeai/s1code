@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use s1_protocol::model::AgentKind;
 use s1_protocol::model_selection::ModelSelection;
-use s1_provider::{LaunchCommand, Provider, TextError, TextRequest};
+use s1_provider::{LaunchCommand, Provider, Searched, TextError, TextRequest};
 use serde_json::{Value, json};
 
 use crate::agent::launcher::Launcher;
-use crate::agent::maintenance::resolve_provider;
+use crate::agent::maintenance::{Work, resolve_provider};
 
 pub(crate) struct TextGenerator {
     provider: Arc<dyn Provider>,
@@ -81,27 +81,50 @@ impl TextGenerator {
         (&self.agent_id, &self.model)
     }
 
+    pub(crate) fn goes_online(&self) -> bool {
+        self.provider.goes_online()
+    }
+
+    async fn ready(
+        &self,
+        cwd: PathBuf,
+        prompt: String,
+        schema: Value,
+    ) -> Result<(TextRequest, Work), TextError> {
+        let command = resolve_provider(self.command.clone())
+            .await
+            .map_err(|error| TextError::new(error.to_string()))?;
+        let work = self.maintenance.work(&self.agent_id, Some(&command)).await;
+        let request = TextRequest {
+            program: command.program,
+            env: command.env,
+            cwd,
+            prompt,
+            schema,
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+        };
+        Ok((request, work))
+    }
+
     pub(crate) async fn generate(
         self,
         cwd: PathBuf,
         prompt: String,
         schema: Value,
     ) -> Result<Value, TextError> {
-        let command = resolve_provider(self.command)
-            .await
-            .map_err(|error| TextError::new(error.to_string()))?;
-        let _work = self.maintenance.work(&self.agent_id, Some(&command)).await;
-        self.provider
-            .generate(TextRequest {
-                program: command.program,
-                env: command.env,
-                cwd,
-                prompt,
-                schema,
-                model: self.model,
-                effort: self.effort,
-            })
-            .await
+        let (request, _work) = self.ready(cwd, prompt, schema).await?;
+        self.provider.generate(request).await
+    }
+
+    pub(crate) async fn look_online(
+        self,
+        cwd: PathBuf,
+        prompt: String,
+        schema: Value,
+    ) -> Result<Searched, TextError> {
+        let (request, _work) = self.ready(cwd, prompt, schema).await?;
+        self.provider.look_online(request).await
     }
 
     pub(crate) async fn field(

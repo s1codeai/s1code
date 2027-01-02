@@ -248,6 +248,7 @@ impl Pending {
                 }
             }
             PostEdit::Step { .. } => post.stepped = true,
+            PostEdit::Opened => post.opened = true,
             PostEdit::Remove => (),
         }
     }
@@ -326,7 +327,7 @@ impl Pending {
             WatchEdit::Topic { topic, enabled } => {
                 shown.muted.retain(|other| other != topic);
                 if !enabled {
-                    shown.muted.push(*topic);
+                    shown.muted.push(topic.clone());
                 }
             }
             WatchEdit::Add { repository } => {
@@ -343,6 +344,8 @@ impl Pending {
                     watches.push(WorkstreamWatch {
                         watch_id: WatchId::from_raw(format!("unsaved_{}", self.ticket)),
                         kind: WatchKind::Peer,
+                        address: None,
+                        topic: None,
                         origin: WatchOrigin::Added,
                         enabled: true,
                         repository: Some(name),
@@ -511,7 +514,8 @@ impl Workstreams {
         posts.retain(|post| {
             post.context
                 .topic
-                .is_none_or(|topic| !muted.contains(&topic))
+                .as_ref()
+                .is_none_or(|topic| !muted.contains(topic))
         });
         Some(WorkstreamFeed {
             posts,
@@ -722,6 +726,7 @@ mod tests {
             lesson: None,
             context: Default::default(),
             stepped: false,
+            opened: false,
             step_thread: None,
             created_at: 1,
             at: 1,
@@ -942,12 +947,12 @@ mod tests {
     fn news_of_a_topic_leaves_as_soon_as_it_is_switched_off() {
         let mut books = Workstreams::default();
         let mut news = post("news");
-        news.context.topic = Some(Topic::Peers);
+        news.context.topic = Some(Topic::peers());
         books.received(&project(), feed(1, vec![news, post("own")]));
         books.received(&project(), BookReply::Watches(WorkstreamWatches::default()));
         let mut switch = |enabled| {
             let edit = WatchEdit::Topic {
-                topic: Topic::Peers,
+                topic: Topic::peers(),
                 enabled,
             };
             let thread_id = project();

@@ -73,6 +73,16 @@ pub(crate) fn add(
     author: &ThreadId,
     draft: &Draft,
 ) -> Result<PostId, RpcError> {
+    add_at(engine, project, author, draft, engine.clock().now_ms())
+}
+
+pub(crate) fn add_at(
+    engine: &Engine,
+    project: &ThreadId,
+    author: &ThreadId,
+    draft: &Draft,
+    at: Timestamp,
+) -> Result<PostId, RpcError> {
     let title = headline(&draft.title).ok_or_else(|| refused(WorkstreamRefusal::PostTitle))?;
     let body = body(draft.body.as_deref())?;
     let options = checked_options(&draft.options)?;
@@ -89,14 +99,14 @@ pub(crate) fn add(
         context: draft.context.clone(),
     };
     let posting = engine.workstream_posting.locked();
-    let post = match continued(engine, project, author, &draft)? {
+    let post = match continued(engine, project, author, &draft, at)? {
         Some(post) => post,
         None => {
             if draft.context.event.is_none() {
                 let url = draft.pull_request.as_deref();
                 draft.context.event = events::named(engine, author, url, None)?;
             }
-            write(engine, project, author, &draft)?
+            write(engine, project, author, &draft, at)?
         }
     };
     drop(posting);
@@ -109,8 +119,8 @@ pub(crate) fn write(
     project: &ThreadId,
     author: &ThreadId,
     draft: &Draft,
+    at: Timestamp,
 ) -> StoreResult<PostId> {
-    let at = engine.clock().now_ms();
     let new = NewPost {
         thread: author,
         kind: draft.kind,
@@ -130,11 +140,11 @@ fn continued(
     project: &ThreadId,
     author: &ThreadId,
     draft: &Draft,
+    at: Timestamp,
 ) -> StoreResult<Option<PostId>> {
     if draft.kind != PostKind::Update {
         return Ok(None);
     }
-    let at = engine.clock().now_ms();
     let same = match &draft.pull_request {
         Some(url) => events::post_of_pull(engine, project, url)?,
         None => None,
@@ -400,6 +410,11 @@ impl Engine {
         match params.edit {
             PostEdit::Remove => remove(self, project, id, Actor::User)?,
             PostEdit::Vote { vote } => learn::vote(self, project, id, vote)?,
+            PostEdit::Opened => {
+                if self.store().open_post(project, id)? {
+                    publish(self, project)?;
+                }
+            }
             PostEdit::Step { text } => {
                 let post = self.store().post(project, id)?.post;
                 self.take_step(project, &post, &text).await?;

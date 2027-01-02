@@ -5,7 +5,7 @@ use crate::item::{Item, SystemCode};
 use crate::model::Timestamp;
 use crate::string_enum;
 
-use super::card::{PostCard, Topic};
+use super::card::{PostCard, Topic, publisher};
 use super::event::Event;
 
 pub const TITLE_CHARS: usize = 120;
@@ -52,6 +52,7 @@ pub enum Basis {
     Repository,
     LookAround,
     Day,
+    Topic { topic: Topic },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +121,10 @@ impl PostContext {
         self.card.as_ref().and_then(PostCard::url).or_else(linked)
     }
 
+    pub fn site(&self) -> Option<String> {
+        publisher(self.address()?).map(|found| found.url)
+    }
+
     pub fn is_outside(&self) -> bool {
         self.topic.is_some() || (self.source.is_none() && self.address().is_some())
     }
@@ -167,6 +172,8 @@ pub struct WorkstreamPost {
     pub context: PostContext,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stepped: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opened: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_thread: Option<ThreadId>,
     pub created_at: Timestamp,
@@ -223,6 +230,7 @@ pub enum PostEdit {
     Pick { option: u32 },
     Vote { vote: Option<Vote> },
     Step { text: String },
+    Opened,
     Remove,
 }
 

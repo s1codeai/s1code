@@ -6,6 +6,7 @@ pub(crate) mod digest;
 pub(crate) mod events;
 pub(crate) mod fallback;
 pub(crate) mod feed;
+pub(crate) mod findings;
 pub(crate) mod folder;
 pub(crate) mod learn;
 pub(crate) mod memory;

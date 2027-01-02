@@ -11,9 +11,10 @@ use s1_protocol::pull_request::{
 use s1_protocol::rpc::Op;
 use s1_protocol::workstream::event::{Event, PullPhase};
 use s1_protocol::workstream::feed::{
-    Basis, FeedParams, PostContext, PostEdit, PostEditParams, PostKind, PostStep, Vote,
+    Basis, FEED_MOST, FeedParams, PostContext, PostEdit, PostEditParams, PostKind, PostStep, Vote,
     WorkstreamFeed, WorkstreamPost,
 };
+use s1_protocol::workstream::routine::RoutineSchedule;
 use s1_protocol::workstream::task::TaskStage;
 use s1_protocol::workstream::watch::{
     WatchBlock, WatchEdit, WatchEditParams, WatchKind, WatchOrigin, WorkstreamWatch,
@@ -22,20 +23,21 @@ use s1_protocol::workstream::watch::{
 use s1_protocol::workstream::{WorkstreamCreateParams, WorkstreamLook};
 use s1_protocol::{ErrorCode, RpcError};
 
-use super::watch_fixture::watched_engine;
+use super::watch_fixture::engine_with;
 use super::*;
 use crate::store::Writer;
+use crate::workstream::clock;
 use crate::workstream::feed::Draft;
 use crate::workstream::folder::Book;
 
 const HOUR: Timestamp = 60 * 60 * 1_000;
 const DAY: Timestamp = 24 * HOUR;
 
-struct Outside {
-    engine: Arc<Engine>,
-    project: ThreadId,
+pub(super) struct Outside {
+    pub engine: Arc<Engine>,
+    pub project: ThreadId,
     state: PathBuf,
-    now: Timestamp,
+    pub now: Timestamp,
     _server: Child,
     _temp: tempfile::TempDir,
 }
@@ -63,6 +65,14 @@ async fn ask<O: Op>(engine: &Arc<Engine>, params: &O::Params) -> Result<O::Outpu
         .map(|value| serde_json::from_value(value).unwrap())
 }
 
+fn noon_after(at: Timestamp) -> Timestamp {
+    let noon = RoutineSchedule::At {
+        time: "12:00".into(),
+        weekdays: Vec::new(),
+    };
+    clock::next_run(&noon, at).unwrap()
+}
+
 async fn commit(root: &Path, message: &str) {
     for args in [vec!["add", "-A"], vec!["commit", "-q", "-m", message]] {
         let run = crate::git::process::GitCommand::new(root)
@@ -75,7 +85,7 @@ async fn commit(root: &Path, message: &str) {
     }
 }
 
-async fn repo(root: &Path) {
+async fn repo(root: &Path, readme: &str) {
     fs::create_dir(root).unwrap();
     for args in [
         vec!["init", "-q", "-b", "main"],
@@ -103,17 +113,24 @@ async fn repo(root: &Path) {
         "until https://github.com/acme/shell/issues/7 ships\n",
     )
     .unwrap();
+    fs::write(root.join("README.md"), readme).unwrap();
     commit(root, "Start").await;
 }
 
 impl Outside {
     async fn new() -> Self {
+        let fake = s1_provider::fake::FakeProvider::new(Duration::ZERO);
+        Self::with(Arc::new(fake), "").await
+    }
+
+    pub async fn with(provider: Arc<dyn s1_provider::Provider>, readme: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let (server, address, state) = fixture(temp.path()).await;
         let env = fake_path(temp.path());
-        let engine = watched_engine(temp.path(), address, &env).await;
+        let engine = engine_with(temp.path(), address, &env, provider).await;
+        engine.internet.serve(&[]);
         let root = temp.path().join("repo");
-        repo(&root).await;
+        repo(&root, readme).await;
         engine.set_paths(DaemonPaths {
             home: temp.path().join("home"),
             ..Default::default()
@@ -142,7 +159,7 @@ impl Outside {
         };
         let project = ask::<WorkstreamCreate>(&engine, &create).await.unwrap();
         let outside = Self {
-            now: project.updated_at,
+            now: noon_after(project.updated_at - DAY),
             engine,
             project: project.thread_id,
             state,
@@ -153,7 +170,7 @@ impl Outside {
         outside
     }
 
-    fn answers(&self, more: Value) {
+    pub fn answers(&self, more: Value) {
         let mut routes = json!({
             "GET /user": { "body": { "login": "s1-test" } },
             "GET /repos/s1-test/demo": { "body": repository("s1-test/demo", "Ours") },
@@ -178,19 +195,19 @@ impl Outside {
         fs::write(&self.state, serde_json::to_vec(&state).unwrap()).unwrap();
     }
 
-    async fn look(&self, at: Timestamp) {
+    pub async fn look(&self, at: Timestamp) {
         self.engine.look_outside(at).await.unwrap();
     }
 
-    fn feed(&self) -> WorkstreamFeed {
+    pub fn feed(&self) -> WorkstreamFeed {
         let params = FeedParams {
             thread_id: self.project.clone(),
-            limit: 60,
+            limit: FEED_MOST,
         };
         self.engine.workstream_feed(&params).unwrap()
     }
 
-    fn outside_posts(&self) -> Vec<WorkstreamPost> {
+    pub fn outside_posts(&self) -> Vec<WorkstreamPost> {
         let mut posts = self.feed().posts;
         posts.retain(|post| post.context.source.is_some());
         posts
@@ -210,12 +227,12 @@ impl Outside {
             .unwrap()
     }
 
-    async fn edit(&self, edit: WatchEdit) -> Result<WorkstreamWatches, RpcError> {
+    pub async fn edit(&self, edit: WatchEdit) -> Result<WorkstreamWatches, RpcError> {
         let thread_id = self.project.clone();
         ask::<WorkstreamWatchEdit>(&self.engine, &WatchEditParams { thread_id, edit }).await
     }
 
-    async fn edit_post(&self, post: &WorkstreamPost, edit: PostEdit) -> WorkstreamFeed {
+    pub async fn edit_post(&self, post: &WorkstreamPost, edit: PostEdit) -> WorkstreamFeed {
         let params = PostEditParams {
             thread_id: self.project.clone(),
             post_id: post.post_id.clone(),
@@ -227,7 +244,7 @@ impl Outside {
             .unwrap()
     }
 
-    fn remember(&self, text: &str) {
+    pub fn remember(&self, text: &str) {
         Book {
             engine: &self.engine,
             project: &self.project,
@@ -380,7 +397,7 @@ async fn a_new_project_looks_around_once_and_asks_before_following_strangers() {
 }
 
 #[tokio::test]
-async fn only_news_that_touches_the_project_is_posted_and_at_most_three_a_day() {
+async fn only_news_that_touches_the_project_is_posted_and_one_a_day_from_a_source() {
     let o = Outside::new().await;
     o.remember("Startup reads every plugin");
     let at = o.now - HOUR;
@@ -400,8 +417,9 @@ async fn only_news_that_touches_the_project_is_posted_and_at_most_three_a_day() 
     o.answers(json!({ "GET /repos/acme/peer/pulls": { "body": pulls } }));
     o.look(o.now).await;
     let posts = o.outside_posts();
-    assert_eq!(posts.len(), 3, "{posts:?}");
-    let first = posts.last().unwrap();
+    let [first] = &posts[..] else {
+        panic!("one post, got {posts:?}");
+    };
     assert!(first.title.starts_with(titles[0]), "{}", first.title);
     assert_eq!(
         first.context.basis,
@@ -415,12 +433,14 @@ async fn only_news_that_touches_the_project_is_posted_and_at_most_three_a_day() 
         first.context.link.as_ref().unwrap().url,
         "https://github.com/acme/peer/pull/1"
     );
-    assert!(posts.iter().all(|post| !post.title.contains("colour")));
     let peer = o.watch(WatchKind::Peer, "acme/peer");
-    assert_eq!((peer.posts, peer.held_back), (3, 1));
+    assert_eq!((peer.posts, peer.held_back), (1, 3));
 
     o.look(o.now + DAY).await;
-    assert_eq!(o.outside_posts().len(), 3, "nothing is told twice");
+    let later = o.outside_posts();
+    assert_eq!(later.len(), 2, "what had no room waits for the next day");
+    assert!(later[0].title.starts_with(titles[2]), "{}", later[0].title);
+    assert!(later.iter().all(|post| !post.title.contains("colour")));
 
     let feed = o
         .edit_post(
@@ -545,9 +565,11 @@ async fn checks_that_turn_red_and_strangers_issues_are_told() {
     let posts = o.outside_posts();
     let titles: Vec<_> = posts.iter().map(|post| post.title.as_str()).collect();
     assert_eq!(titles.len(), 2, "{titles:?}");
-    assert!(titles[1].starts_with("CI: "), "{titles:?}");
+    assert!(titles.contains(&"CI fails on main"), "{titles:?}");
     assert!(
-        titles[0].starts_with("Crash on an empty file"),
+        titles
+            .iter()
+            .any(|title| title.starts_with("Crash on an empty file")),
         "{titles:?}"
     );
     assert!(

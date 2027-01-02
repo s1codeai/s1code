@@ -125,7 +125,7 @@ fn tell_pull(
             pull_request: Some(link.identity.url.clone()),
             ..drafted(event, &snapshot.title, None)
         };
-        feed::write(engine, project, chat, &draft)?;
+        feed::write(engine, project, chat, &draft, engine.clock().now_ms())?;
         return Ok(true);
     };
     let (known, named) = match before {
@@ -198,7 +198,7 @@ pub(crate) fn stuck(engine: &Engine, project: &ThreadId, chat: &ThreadId, row: &
     let told = || -> StoreResult<()> {
         let _one = engine.workstream_posting.locked();
         let Some(post) = engine.store().stuck_post(project, &row.id)? else {
-            feed::write(engine, project, project, &draft)?;
+            feed::write(engine, project, project, &draft, engine.clock().now_ms())?;
             return publish(engine, project);
         };
         let at = engine.clock().now_ms();
