@@ -177,6 +177,15 @@ const HOMES: &[Home] = &[
         fix: "fade content under a side panel with SideVeil from app/src/ui/SideVeil.tsx",
     },
     Home {
+        name: "kept-page",
+        pattern: r#"\bfunction KeptPages?\b|"absolute inset-0" classList=\{\{ invisible:"#,
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/KeptPages.tsx"],
+        fix: "keep the pages of a tab bar open with KeptPages from app/src/ui/KeptPages.tsx, which hides them without losing their scroll position",
+    },
+    Home {
         name: "video",
         pattern: r"<Video\b",
         scan: APP,
@@ -2258,6 +2267,10 @@ mod tests {
             ("landing-sentence", "function createPen() {}"),
             ("checkout-removal", "await removeWorktree(path, envId);"),
             ("video", "<Video src={url()} controls />"),
+            (
+                "kept-page",
+                "<View class=\"absolute inset-0\" classList={{ invisible: !props.shown }}>",
+            ),
             (
                 "review-draft-submit",
                 "async function submitReviewDraft() {}",

@@ -46,7 +46,7 @@ function Shot(props: { subject: FileSubject; shape: PictureKind }) {
       }>
         {(asset) => <Image testID={`item-${shape}`} src={asset().url} placeholder={steady.placeholder()} onLoad={steady.done} accessibilityLabel={nameOf(props.subject)} class={fit} />}
       </If>
-      <If when={shape === "video"}><View class="absolute inset-0 items-center justify-center"><PlayMark /></View></If>
+      <If when={shape === "video" && picture.value()}><View class="absolute inset-0 items-center justify-center"><PlayMark /></View></If>
     </View>
   );
 }

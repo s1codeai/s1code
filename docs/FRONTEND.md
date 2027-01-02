@@ -1,6 +1,6 @@
 # Interface
 
-What the interface should do and why. Values are in code and mechanical rules in `cargo xtask lint`. The bridge to Rust is in [ARCHITECTURE.md](./ARCHITECTURE.md#client).
+What the interface should do and why. Values are in code and mechanical rules in `cargo xtask lint`.
 
 ## Principles
 
@@ -21,7 +21,7 @@ What the interface should do and why. Values are in code and mechanical rules in
 | Below 600 | Drawer | Over the chat. Menus open as bottom sheets |
 
 - Chat, composer and dock share one center line. Size inside a panel comes from container queries (`@[360px]:`), never from measuring and writing back.
-- When a layout switches, move the same view. Do not rebuild it.
+- When a layout switches, move the same view. Tabs keep their pages (`KeptPages`).
 - Panels keep tabs, scroll position and width per chat.
 - Touch targets are at least 44 pt on narrow screens.
 
@@ -59,7 +59,7 @@ The main chat of a project is drawn by `app/src/features/workstream/chat/`. The 
 - A mention is one tag. The chats a message comes from are its last words.
 - Above the composer: only what waits for the user.
 - No workbench. Three lists beside it, everything opens in one popup (`showInProject`), tasks over the chat.
-- A file is one `ItemCard` in chat, Activity and library. A newer version folds the older card.
+- A file is one `ItemCard` in chat, Activity and library. A newer version folds the older card. It shows a cover, not a live page or player.
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
 - Only words under its quote answer a card.
 - Number keys reach the newest card in view, a chip the rest.
@@ -176,7 +176,6 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 ### Motion
 
 - Motion explains where something went. First load, reconnect, switching chats and reduced motion go straight to the end state.
-- Use the helpers in `app/src/ui/motion.tsx`.
 - A row that leaves and the rows that close the gap move in one layout pass.
 - After something moved by itself, a press is ignored for a moment.
 
@@ -189,7 +188,8 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 
 The NSH website documents unreleased `main`. Read the installed crate.
 
-- On macOS the first style a view gets is not animated. Browsers do animate it, so the preview hides this. Keep a zero-length transition at rest.
+- On macOS the first style a view gets is not animated, but browsers animate it. Keep a zero-length transition at rest.
+- `hidden` empties a `Scroll`, so macOS loses its offset. `invisible` keeps it.
 - `animateLayout` also moves the siblings of every ancestor. Avoid it beside content that changes size. A list that follows its end jumps: use `FoldInto`.
 - A menu, popover or tooltip is its own window on desktop. A size change is visible at once, and `margin` counts from the screen edge.
 - `List` recycles rows. Read row data without a dependency (`heldRow`), or streaming rebuilds the row and restarts its animations.
