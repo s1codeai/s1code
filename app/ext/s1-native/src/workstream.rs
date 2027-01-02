@@ -15,7 +15,10 @@ use s1_protocol::ops::{
     WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamTaskEdit,
     WorkstreamTasksGet, WorkstreamUpdate, WorkstreamWatchEdit, WorkstreamWatchesGet,
 };
-use s1_protocol::workstream::card::{Happened, Measure, Package, PostCard, publisher};
+use s1_protocol::workstream::card::{
+    Happened, Measure, Package, PostCard, Subject, Topic, publisher,
+};
+use s1_protocol::workstream::event::Event;
 use s1_protocol::workstream::feed::{
     self, Basis, FeedParams, FeedSeenParams, NeedKind, PostContext, PostEdit, PostEditParams,
     PostStep, WorkstreamPost,
@@ -28,7 +31,9 @@ use s1_protocol::workstream::routine::{
     RoutineEdit, RoutineEditParams, RoutinePatch, RoutineSchedule, WorkstreamRoutine,
 };
 use s1_protocol::workstream::task::{ProjectTasks, TaskEditParams, TasksParams};
-use s1_protocol::workstream::watch::{WatchEdit, WatchEditParams, WorkstreamWatch};
+use s1_protocol::workstream::watch::{
+    WatchEdit, WatchEditParams, WorkstreamWatch, WorkstreamWatches,
+};
 use s1_protocol::workstream::weight;
 use s1_protocol::workstream::{
     self as w, Workstream, WorkstreamLook, WorkstreamRefusal, WorkstreamSource,
@@ -40,9 +45,9 @@ use crate::actions::publish_thread;
 use crate::attachments::{AttachmentInput, RejectedAttachment};
 use crate::bridge::Bridge;
 use crate::codes::{
-    BasisKind, CardKind, FailureCode, MemoryBy, PermissionMode, PostKind, PostVote,
-    RoutineRunStatus, StepKind, SystemCode, Topic, WatchBlock, WatchKind, WatchOrigin, WorkReason,
-    WorkRow, WorkstreamColor,
+    BasisKind, CardKind, EventKind, FailureCode, MemoryBy, PermissionMode, PostKind, PostVote,
+    PullPhase, RoutineRunStatus, StepKind, SystemCode, TaskTrouble, WatchBlock, WatchKind,
+    WatchOrigin, WorkReason, WorkRow, WorkstreamColor,
 };
 use crate::live::{self, Session};
 use crate::rpc::{self, Failure, Fallible, thread_ref};
@@ -318,6 +323,18 @@ pub struct SurroundingsView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PostEventView {
+    pub kind: EventKind,
+    pub phase: Option<PullPhase>,
+    pub trouble: Option<TaskTrouble>,
+    pub task_id: Option<String>,
+    pub name: String,
+    pub place: Option<String>,
+    pub version: Option<String>,
+    pub number: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PostView {
     pub post_id: String,
     pub thread_id: String,
@@ -337,7 +354,9 @@ pub struct PostView {
     pub url: Option<String>,
     pub card: Option<CardView>,
     pub publisher: Option<PublisherView>,
-    pub topic: Option<Topic>,
+    pub topic: Option<String>,
+    pub event: Option<PostEventView>,
+    pub opened: bool,
     pub step: Option<PostStepView>,
     pub around: Option<SurroundingsView>,
     pub stepped: bool,
@@ -380,6 +399,7 @@ pub struct WatchView {
     pub origin: WatchOrigin,
     pub enabled: bool,
     pub repository: Option<String>,
+    pub address: Option<String>,
     pub place: Option<String>,
     pub waits: Vec<UpstreamWaitView>,
     pub looked_at: Option<f64>,
@@ -388,6 +408,13 @@ pub struct WatchView {
     pub held_back: u32,
     pub blocked: Option<WatchBlock>,
     pub looking: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SubjectView {
+    pub topic: String,
+    pub name: Option<String>,
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -464,7 +491,7 @@ pub struct WorkstreamBookView {
     pub more: bool,
     pub routines: Vec<RoutineView>,
     pub watches: Vec<WatchView>,
-    pub muted: Vec<Topic>,
+    pub subjects: Vec<SubjectView>,
     pub tasks_loaded: bool,
     pub tasks: Vec<tasks::TaskRowView>,
     pub tasks_done: u32,
@@ -553,6 +580,7 @@ fn basis(basis: Basis) -> BasisView {
         Basis::Brief { text } => (BasisKind::Brief, None, Some(text)),
         Basis::Place { text } => (BasisKind::Place, None, Some(text)),
         Basis::Repository => (BasisKind::Repository, None, None),
+        Basis::Topic { topic } => (BasisKind::Topic, None, Some(topic.as_str().to_owned())),
         Basis::LookAround => (BasisKind::LookAround, None, None),
         Basis::Day => (BasisKind::Day, None, None),
     };
@@ -600,6 +628,7 @@ fn watched(watch: WorkstreamWatch) -> WatchView {
         origin: watch.origin.into(),
         enabled: watch.enabled,
         repository: watch.repository,
+        address: watch.address,
         place: watch.place,
         waits: watch
             .waits
@@ -619,6 +648,15 @@ fn watched(watch: WorkstreamWatch) -> WatchView {
         blocked: watch.blocked.bridge(),
         looking: watch.looking,
     }
+}
+
+fn subjects(watches: &WorkstreamWatches) -> Vec<SubjectView> {
+    let shown = |subject: &Subject| SubjectView {
+        topic: subject.topic.as_str().to_owned(),
+        name: subject.name.clone(),
+        on: !watches.muted.contains(&subject.topic),
+    };
+    watches.subjects.iter().map(shown).collect()
 }
 
 fn words(points: Vec<String>) -> Vec<CardRowView> {
@@ -758,6 +796,61 @@ fn card(card: PostCard) -> CardView {
     }
 }
 
+fn told(event: Event) -> PostEventView {
+    let blank = |kind, name| PostEventView {
+        kind,
+        phase: None,
+        trouble: None,
+        task_id: None,
+        name,
+        place: None,
+        version: None,
+        number: 0,
+    };
+    match event {
+        Event::Pull {
+            number,
+            phase,
+            named,
+        } => PostEventView {
+            phase: (!named).then(|| phase.into()),
+            number,
+            ..blank(EventKind::Pull, String::new())
+        },
+        Event::Checks { workflow, branch } => PostEventView {
+            place: Some(branch),
+            ..blank(EventKind::Checks, workflow)
+        },
+        Event::Stuck {
+            task_id,
+            title,
+            trouble,
+        } => PostEventView {
+            trouble: Some(trouble.into()),
+            task_id: Some(task_id.into_string()),
+            ..blank(EventKind::Stuck, title)
+        },
+        Event::Fixed {
+            repository,
+            number,
+            version,
+        } => PostEventView {
+            place: Some(format!("{repository}#{number}")),
+            version,
+            ..blank(EventKind::Fixed, String::new())
+        },
+        Event::Packages {
+            name,
+            version,
+            more,
+        } => PostEventView {
+            version: Some(version),
+            number: more,
+            ..blank(EventKind::Packages, name)
+        },
+    }
+}
+
 fn posted(post: WorkstreamPost) -> PostView {
     let context = post.context.clone();
     let url = context.address().map(str::to_owned);
@@ -778,6 +871,7 @@ fn posted(post: WorkstreamPost) -> PostView {
         around,
         topic,
         card: _,
+        event,
     } = context;
     PostView {
         waits: post.waits(),
@@ -814,7 +908,9 @@ fn posted(post: WorkstreamPost) -> PostView {
         url,
         card: shown,
         publisher,
-        topic: topic.bridge(),
+        topic: topic.map(|topic| topic.as_str().to_owned()),
+        event: event.map(told),
+        opened: post.opened,
         step: next.map(step),
         around: around.map(|around| SurroundingsView {
             named: around.named,
@@ -953,8 +1049,8 @@ pub fn view(env_id: &str, id: &ThreadId) -> WorkstreamBookView {
         }
         if let Some(watches) = books.watches(id) {
             view.watches_loaded = true;
+            view.subjects = subjects(&watches);
             view.watches = watches.watches.into_iter().map(watched).collect();
-            view.muted = watches.muted.into_iter().map(Into::into).collect();
         }
         if let Some(shown) = books.tasks(id) {
             view.tasks_loaded = true;
@@ -1362,6 +1458,16 @@ pub async fn edit_watch(env_id: &str, thread_id: String, change: WatchEdit) -> R
         edit: change,
     };
     edit(env_id, BookEdit::Watch(params)).await
+}
+
+pub async fn switch_topic(
+    env_id: &str,
+    thread_id: String,
+    topic: &str,
+    enabled: bool,
+) -> Result<(), Failure> {
+    let topic = Topic::parse(topic).ok_or_else(|| refused(WorkstreamRefusal::WatchMissing))?;
+    edit_watch(env_id, thread_id, WatchEdit::Topic { topic, enabled }).await
 }
 
 fn shelve(

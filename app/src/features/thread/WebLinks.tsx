@@ -77,7 +77,7 @@ const webSchemes = ["http", "https"];
 const opensPanel = (thread?: ThreadRef) =>
   nativeBrowser && !!thread && !browserBlocked(thread) && !threadOf(thread.threadId, thread.envId)?.archived;
 
-export function WebLinkItems(props: { thread?: ThreadRef; url: string }) {
+export function WebLinkItems(props: { thread?: ThreadRef; url: string; onOpen?: () => void }) {
   const { panel, external } = untracked(() => ({
     panel: opensPanel(props.thread) ? props.thread : undefined,
     external: !props.thread || externalAllowed(props.thread, props.url),
@@ -85,10 +85,10 @@ export function WebLinkItems(props: { thread?: ThreadRef; url: string }) {
   return (
     <>
       <If when={panel}>
-        {(ref) => <MenuItem icon="workbench" label={t("browser.openPanel")} testID="link-open-panel" onSelect={() => openRecentBrowser(ref(), props.url)} />}
+        {(ref) => <MenuItem icon="workbench" label={t("browser.openPanel")} testID="link-open-panel" onSelect={() => { props.onOpen?.(); openRecentBrowser(ref(), props.url); }} />}
       </If>
       <If when={external}>
-        <MenuItem icon="external" label={t("browser.externalOpen")} testID="link-open-external" onSelect={() => void openExternal(props.url, props.thread)} />
+        <MenuItem icon="external" label={t("browser.externalOpen")} testID="link-open-external" onSelect={() => { props.onOpen?.(); void openExternal(props.url, props.thread); }} />
       </If>
       <MenuItem icon="copy" label={t("browser.copy")} testID="link-copy" onSelect={() => copyText(props.url, "link")} />
     </>

@@ -1,5 +1,7 @@
+use std::collections::HashSet;
+
 use s1_protocol::ids::WatchId;
-use s1_protocol::workstream::card::Topic;
+use s1_protocol::workstream::card::{Subject, Topic};
 use s1_protocol::workstream::watch::{
     UpstreamWait, WatchBlock, WatchKind, WatchOrigin, WorkstreamWatch, WorkstreamWatches,
 };
@@ -7,11 +9,15 @@ use s1_protocol::workstream::watch::{
 use super::workstreams::{advance, revision};
 use super::*;
 
+const READ_KEPT: Timestamp = 90 * 24 * 60 * 60 * 1_000;
+
 pub(crate) struct NewWatch<'a> {
     pub kind: WatchKind,
     pub origin: WatchOrigin,
     pub enabled: bool,
     pub repository: Option<&'a str>,
+    pub address: Option<&'a str>,
+    pub topic: Option<&'a Topic>,
     pub place: Option<&'a str>,
     pub waits: &'a [UpstreamWait],
     pub since: Timestamp,
@@ -37,7 +43,7 @@ const WATCH: &str = "SELECT watch_id, kind, origin, enabled, repository, place, 
     (SELECT count(*) FROM workstream_posts p WHERE p.workstream_id = w.workstream_id
       AND json_extract(p.context, '$.source.watch_id') = w.watch_id),
     (SELECT max(at) FROM workstream_posts p WHERE p.workstream_id = w.workstream_id
-      AND json_extract(p.context, '$.source.watch_id') = w.watch_id)
+      AND json_extract(p.context, '$.source.watch_id') = w.watch_id), address, topic
     FROM workstream_watches w";
 
 fn read_watch(r: &Row<'_>) -> rusqlite::Result<StoredWatch> {
@@ -55,6 +61,8 @@ fn read_watch(r: &Row<'_>) -> rusqlite::Result<StoredWatch> {
             blocked: r.parsed_opt(9, WatchBlock::parse)?,
             posts: r.get(12)?,
             posted_at: r.get(13)?,
+            address: r.get(14)?,
+            topic: r.parsed_opt(15, Topic::parse)?,
             looking: false,
         },
         since: r.get(10)?,
@@ -83,7 +91,9 @@ impl Store {
     pub(crate) fn shown_watches(&self, project: &ThreadId) -> StoreResult<WorkstreamWatches> {
         let watches = self.watches(project)?;
         let muted = self.muted_topics(project)?;
+        let subjects = self.subjects(project)?.unwrap_or_else(Subject::always);
         Ok(WorkstreamWatches {
+            subjects,
             revision: revision(&self.conn.locked(), project)?,
             watches: watches.into_iter().map(|stored| stored.watch).collect(),
             muted,
@@ -94,24 +104,61 @@ impl Store {
         muted_topics(&self.conn.locked(), project)
     }
 
+    pub(crate) fn subjects(&self, project: &ThreadId) -> StoreResult<Option<Vec<Subject>>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT subjects FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.json_opt(0),
+        )?)
+    }
+
+    pub(crate) fn set_subjects(&self, project: &ThreadId, subjects: &[Subject]) -> StoreResult<()> {
+        let conn = self.conn.locked();
+        conn.execute(
+            "UPDATE workstreams SET subjects = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), serde_json::to_string(subjects)?],
+        )?;
+        advance(&conn, project)?;
+        Ok(())
+    }
+
     pub(crate) fn switch_topic(
         &self,
         project: &ThreadId,
         topic: Topic,
         enabled: bool,
-    ) -> StoreResult<()> {
-        let conn = self.conn.locked();
-        let mut muted = muted_topics(&conn, project)?;
+        since: Timestamp,
+    ) -> StoreResult<Vec<WatchId>> {
+        let of_topic: Vec<WatchId> = self
+            .watches(project)?
+            .into_iter()
+            .map(|stored| stored.watch)
+            .filter(|watch| watch.enabled && watch.subject().as_ref() == Some(&topic))
+            .map(|watch| watch.watch_id)
+            .collect();
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let mut muted = muted_topics(&tx, project)?;
+        let resumed = enabled && muted.contains(&topic);
         muted.retain(|other| *other != topic);
         if !enabled {
             muted.push(topic);
         }
-        conn.execute(
+        tx.execute(
             "UPDATE workstreams SET muted_topics = ?2 WHERE thread_id = ?1",
             params![project.as_str(), serde_json::to_string(&muted)?],
         )?;
-        advance(&conn, project)?;
-        Ok(())
+        if resumed {
+            for watch in &of_topic {
+                tx.execute(
+                    "UPDATE workstream_watches SET since = max(since, ?2) WHERE watch_id = ?1",
+                    params![watch.as_str(), since],
+                )?;
+            }
+        }
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(if resumed { of_topic } else { Vec::new() })
     }
 
     pub(crate) fn watch_on(&self, project: &ThreadId, kind: WatchKind) -> StoreResult<bool> {
@@ -133,8 +180,8 @@ impl Store {
         let id = WatchId::new();
         let added = conn.execute(
             "INSERT OR IGNORE INTO workstream_watches(watch_id, workstream_id, kind, origin,
-                enabled, repository, place, waits, since, created_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                enabled, repository, place, waits, since, created_at, address, topic)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 id.as_str(),
                 project.as_str(),
@@ -145,7 +192,9 @@ impl Store {
                 new.place,
                 serde_json::to_string(new.waits)?,
                 new.since,
-                at
+                at,
+                new.address,
+                new.topic.map(Topic::as_str)
             ],
         )?;
         if added == 0 {
@@ -225,13 +274,62 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn outside_posts_on(&self, project: &ThreadId, day: &str) -> StoreResult<u32> {
+    pub(crate) fn unread(
+        &self,
+        project: &ThreadId,
+        keys: &[String],
+    ) -> StoreResult<HashSet<String>> {
+        let fresh: Vec<String> = row::list(
+            &self.conn.locked(),
+            "SELECT value FROM json_each(?2) WHERE value NOT IN (
+                SELECT key FROM workstream_read WHERE workstream_id = ?1)",
+            params![project.as_str(), serde_json::to_string(keys)?],
+            |r| r.get(0),
+        )?;
+        Ok(fresh.into_iter().collect())
+    }
+
+    pub(crate) fn mark_read(
+        &self,
+        project: &ThreadId,
+        keys: &[String],
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        let conn = self.conn.locked();
+        conn.execute(
+            "INSERT OR REPLACE INTO workstream_read(workstream_id, key, at)
+             SELECT ?1, value, ?3 FROM json_each(?2)",
+            params![project.as_str(), serde_json::to_string(keys)?, at],
+        )?;
+        conn.execute(
+            "DELETE FROM workstream_read WHERE workstream_id = ?1 AND at < ?2",
+            params![project.as_str(), at - READ_KEPT],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn may_ask(&self, project: &ThreadId, day: &str, most: u32) -> StoreResult<bool> {
+        Ok(self.conn.locked().execute(
+            "UPDATE workstreams SET asked = iif(asked_on IS ?2, asked, 0) + 1, asked_on = ?2
+             WHERE thread_id = ?1 AND iif(asked_on IS ?2, asked, 0) < ?3",
+            params![project.as_str(), day, most],
+        )? > 0)
+    }
+
+    pub(crate) fn thought_of(&self, project: &ThreadId) -> StoreResult<Option<String>> {
         Ok(self.conn.locked().query_row(
-            "SELECT count(*) FROM workstream_posts WHERE workstream_id = ?1 AND day = ?2
-             AND json_extract(context, '$.source') IS NOT NULL",
-            params![project.as_str(), day],
+            "SELECT thought_of FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
             |r| r.get(0),
         )?)
+    }
+
+    pub(crate) fn set_thought_of(&self, project: &ThreadId, text: &str) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE workstreams SET thought_of = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), text],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn is_told(&self, project: &ThreadId, url: &str) -> StoreResult<bool> {
@@ -271,6 +369,8 @@ mod tests {
             origin: WatchOrigin::Found,
             enabled: false,
             repository: Some(repository),
+            address: None,
+            topic: None,
             place: None,
             waits: &[],
             since: 10,

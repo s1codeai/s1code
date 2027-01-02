@@ -73,6 +73,17 @@ test("a post with three files and a pull request is one card, and the card turns
   await expect(shown).toBeVisible();
 });
 
+test("a post that gets the link of a told pull request joins its post", async ({ page, baseURL }) => {
+  const project = await post(page, baseURL!, "One pull request", [update("The settings are read once", { pullRequest: change }), update("The start takes half as long")]);
+  await expect(titles(page)).toHaveText(["The start takes half as long", "The settings are read once"]);
+  const sent = await call<{ posts: { post_id: string }[] }>(baseURL!, "workstream.feed", { thread_id: project, limit: 10 });
+  const [later, first] = sent.result!.posts.map((entry) => entry.post_id);
+  const text = JSON.stringify([{ action: "edit", id: later, pullRequest: change }]);
+  expect((await call(baseURL!, "message.send", { thread_id: project, client_msg_id: crypto.randomUUID(), text })).ok).toBe(true);
+  await expect(titles(page)).toHaveText(["The start takes half as long"]);
+  await expect(page.getByTestId(`feed-post-${first}`)).toBeVisible();
+});
+
 test("every action of a post sits in one row", async ({ page, baseURL }) => {
   await post(page, baseURL!, "One row", [update("Open the app offline", { kind: "idea", card: { type: "idea", points: ["The list shows without a network", "New messages wait"] } })]);
   const shown = inFeed(page, "Open the app offline");
@@ -145,6 +156,27 @@ test("Following switches a kind of news off and back on, and forgets what it lea
   await expect(following(page)).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toContainText("I want to see more about");
   await expect(page.getByTestId("composer-input").locator("textarea")).toBeFocused();
+});
+
+test("reading the page of a post is noted once", async ({ page, baseURL }) => {
+  const opened: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "workstream.post.edit" && params.edit.action === "opened") opened.push(params.post_id);
+      server.send(data);
+    });
+  });
+  await page.context().route("https://forum.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Slow starts</title>" }));
+  await post(page, baseURL!, "Reading", [outside("A thread about slow starts", "forum")]);
+  const news = inFeed(page, "A thread about slow starts");
+  for (const _ of [1, 2]) {
+    const popup = page.waitForEvent("popup");
+    await news.getByTestId("feed-page").click();
+    await (await popup).close();
+    await expect.poll(() => opened.length).toBe(1);
+  }
 });
 
 test("Activity is one stream: a decision comes first and leaves with its answer, and only Tasks starts a task", async ({ page, baseURL }) => {

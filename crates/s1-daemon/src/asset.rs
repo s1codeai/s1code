@@ -42,7 +42,6 @@ pub(crate) struct Assets {
     port: OnceCell<u16>,
     covers: pictures::Pictures,
     sources: pictures::Pictures,
-    internet: sources::Internet,
 }
 
 impl Default for Assets {
@@ -51,7 +50,6 @@ impl Default for Assets {
             port: OnceCell::default(),
             covers: pictures::Pictures::new("covers", cover::LIMIT_BYTES),
             sources: pictures::Pictures::new("sources", sources::LIMIT_BYTES),
-            internet: sources::Internet::default(),
         }
     }
 }

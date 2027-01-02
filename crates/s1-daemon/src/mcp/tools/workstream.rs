@@ -510,6 +510,15 @@ fn pull_request(url: Option<String>) -> ToolResult<Option<String>> {
     }
 }
 
+fn belongs_to_an_update(url: Option<&String>, kind: PostKind) -> ToolResult<()> {
+    match (url, kind) {
+        (None, _) | (Some(_), PostKind::Update) => Ok(()),
+        (Some(_), PostKind::Ask | PostKind::Idea) => Err(ToolError::invalid(
+            "Only an update takes `pullRequest`, and a pull request has one. Name it in the text instead.",
+        )),
+    }
+}
+
 fn checked_card(card: Option<PostCard>) -> ToolResult<Option<PostCard>> {
     let refused = || {
         ToolError::invalid(format!(
@@ -518,6 +527,23 @@ fn checked_card(card: Option<PostCard>) -> ToolResult<Option<PostCard>> {
     };
     card.map(|card| card.checked().ok_or_else(refused))
         .transpose()
+}
+
+fn topics(cx: &Context<'_>, project: &ThreadId) -> ToolResult<Vec<Topic>> {
+    let subjects = cx.store().shown_watches(project)?.subjects;
+    Ok(subjects.into_iter().map(|subject| subject.topic).collect())
+}
+
+fn known_topic(cx: &Context<'_>, project: &ThreadId, topic: &Topic) -> ToolResult<()> {
+    let topics = topics(cx, project)?;
+    if topics.contains(topic) {
+        return Ok(());
+    }
+    let names: Vec<&str> = topics.iter().map(Topic::as_str).collect();
+    Err(ToolError::invalid(format!(
+        "`topic` is one of {}.",
+        names.join(", ")
+    )))
 }
 
 fn line(cx: &Context<'_>, post: WorkstreamPost) -> PostLine {
@@ -583,6 +609,10 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
                     "The user switched off the Project's own posts. Say it in this chat, only if they need it.",
                 ));
             }
+            belongs_to_an_update(args.pull_request.as_ref(), kind)?;
+            if let Some(topic) = &args.topic {
+                known_topic(cx, &project, topic)?;
+            }
             let draft = Draft {
                 kind,
                 title: required(args.title, "title")?,
@@ -600,6 +630,8 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
         }
         PostAction::Edit => {
             let id = id()?;
+            let before = feed::own(cx.engine, &project, author, &id)?;
+            belongs_to_an_update(args.pull_request.as_ref(), before.post.kind)?;
             let files = match args.files {
                 Some(files) => Some(attached(cx, &project, files).await?),
                 None => None,
@@ -611,9 +643,15 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
                 pull_request: pull_request(args.pull_request)?,
                 card: checked_card(args.card)?,
             };
-            feed::revise(cx.engine, &project, author, &id, &change)?;
+            let kept = feed::revise(cx.engine, &project, author, &id, &change)?;
+            let joined = kept != id;
             Ok(PostView {
-                message: Some("Updated."),
+                id: joined.then(|| kept.into_string()),
+                message: Some(if joined {
+                    "This pull request already had a post. Both are now one, under this `id`."
+                } else {
+                    "Updated."
+                }),
                 ..Default::default()
             })
         }
@@ -747,6 +785,8 @@ pub struct WatchLine {
     enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     repository: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     waits: Vec<UpstreamWait>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -756,6 +796,7 @@ pub struct WatchLine {
 #[derive(Debug, Serialize)]
 pub struct WatchView {
     watches: Vec<WatchLine>,
+    topics: Vec<Topic>,
     #[serde(rename = "offTopics", skip_serializing_if = "Vec::is_empty")]
     muted: Vec<Topic>,
 }
@@ -766,6 +807,7 @@ fn watched(watch: WorkstreamWatch) -> WatchLine {
         kind: watch.kind,
         enabled: watch.enabled,
         repository: watch.repository,
+        address: watch.address,
         waits: watch.waits,
         blocked: watch.blocked,
     }
@@ -782,7 +824,10 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
         WatchAction::Switch => {
             let enabled = required(args.enabled, "enabled")?;
             Some(match args.topic {
-                Some(topic) => WatchEdit::Topic { topic, enabled },
+                Some(topic) => {
+                    known_topic(cx, &project, &topic)?;
+                    WatchEdit::Topic { topic, enabled }
+                }
                 None => WatchEdit::Switch {
                     watch_id: watch_id()?,
                     enabled,
@@ -807,6 +852,11 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
         None => cx.engine.workstream_watches(&project)?,
     };
     Ok(WatchView {
+        topics: shown
+            .subjects
+            .into_iter()
+            .map(|subject| subject.topic)
+            .collect(),
         watches: shown.watches.into_iter().map(watched).collect(),
         muted: shown.muted,
     })

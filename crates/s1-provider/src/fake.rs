@@ -35,7 +35,7 @@ use crate::driver::{
 use crate::events::EventSink;
 use crate::output::from_text;
 use crate::output_pace::Generated;
-use crate::text::{TextError, TextRequest};
+use crate::text::{Searched, TextError, TextRequest};
 
 use context::{FAKE_CONTEXT_WINDOW, context_report, context_tokens, fake_catalog, fake_limits};
 pub use sandbox::marked as is_sandbox;
@@ -124,6 +124,14 @@ impl Provider for FakeProvider {
 
     fn text_model(&self) -> Option<&'static str> {
         Some("fake-text")
+    }
+
+    fn goes_online(&self) -> bool {
+        true
+    }
+
+    fn look_online(&self, request: TextRequest) -> BoxFuture<Result<Searched, TextError>> {
+        Box::pin(async move { Ok(project::online(&request.prompt)) })
     }
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<serde_json::Value, TextError>> {

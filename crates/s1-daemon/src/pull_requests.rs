@@ -269,6 +269,7 @@ impl Engine {
     pub(crate) fn pull_requests_changed(&self, thread: &ThreadSummary) {
         self.hub().thread_upserted(thread);
         crate::workstream::tasks::pull_requests_changed(self, &thread.thread_id);
+        crate::workstream::events::pull_requests_changed(self, thread);
     }
 
     pub(crate) fn reopen_watched_checks(&self, thread: &ThreadId, key: &ThreadPullRequestKey) {

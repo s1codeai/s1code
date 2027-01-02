@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::text::TextRequest;
+use crate::text::{Searched, TextRequest};
 
 const TITLE: usize = 120;
 
@@ -9,6 +9,8 @@ pub(super) fn answer(request: &TextRequest) -> Option<Value> {
     let prompt = &request.prompt;
     Some(match () {
         () if has("notes") => digest(prompt),
+        () if has("fields") => followed(prompt),
+        () if has("findings") => found(prompt),
         () if has("fits") => written(prompt),
         () if has("action") => learned(prompt),
         () if has("same") => json!({ "same": forgotten(prompt), "line": "" }),
@@ -140,7 +142,70 @@ fn chosen(prompt: &str) -> Value {
             json!({ "item": number, "text": format!("Waits for {title}") })
         })
         .collect();
-    json!({ "peers": peers, "waits": waits, "topics": ["coding-agent"] })
+    json!({ "peers": peers, "waits": waits })
+}
+
+const FOLLOW: &str = "Follow: ";
+
+fn followed(prompt: &str) -> Value {
+    let split = |text: &str| -> Vec<String> {
+        text.split(',')
+            .map(|word| word.trim().to_owned())
+            .filter(|word| !word.is_empty())
+            .collect()
+    };
+    let fields: Vec<Value> = prompt
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(FOLLOW))
+        .filter_map(|line| {
+            let mut parts = line.split('|').map(str::trim);
+            let (id, name) = (parts.next()?, parts.next()?);
+            let words = split(parts.next().unwrap_or_default());
+            let sources = split(parts.next().unwrap_or_default());
+            Some(json!({ "id": id, "name": name, "words": words, "sources": sources }))
+        })
+        .collect();
+    json!({ "fields": fields, "kind": ["coding-agent"], "talk": [] })
+}
+
+fn found(prompt: &str) -> Value {
+    let findings: Vec<Value> = numbered(prompt, "Tasks:")
+        .into_iter()
+        .filter(|(_, whole, _)| whole.contains("ready now"))
+        .map(|(number, _, head)| {
+            json!({
+                "kind": "next", "headline": cut(&format!("Time for {head}")), "detail": "",
+                "points": ["Start it"], "stands_on": [number], "numbers": []
+            })
+        })
+        .collect();
+    json!({ "findings": findings })
+}
+
+pub(super) fn online(prompt: &str) -> Searched {
+    let fields: Vec<&str> = section(prompt, "Fields:")
+        .lines()
+        .filter_map(|line| line.strip_prefix("- ")?.split(':').next())
+        .collect();
+    let day = prompt
+        .rsplit_once("\n\nToday: ")
+        .and_then(|(_, rest)| rest.lines().next())
+        .unwrap_or_default();
+    let items: Vec<Value> = fields
+        .iter()
+        .map(|field| {
+            json!({
+                "topic": field, "url": format!("https://{field}.example/{day}"),
+                "title": format!("Useful news about {field}"), "text": "Something new."
+            })
+        })
+        .collect();
+    Searched {
+        value: json!({ "items": items, "sites": [] }),
+        searches: fields.iter().map(|field| format!("{field} news")).collect(),
+        opened: Vec::new(),
+        tokens: 1_000,
+    }
 }
 
 fn screened(prompt: &str) -> Value {
@@ -156,13 +221,18 @@ fn screened(prompt: &str) -> Value {
         .into_iter()
         .filter_map(|(number, _, event)| {
             let (from, title) = event.split_once("] ")?;
+            if title.starts_with("Useful ") {
+                return Some(
+                    json!({ "events": [number], "joins": 0, "act": false, "asked": false }),
+                );
+            }
             let title = words(title);
             let joins = inside
                 .iter()
                 .find(|(_, whole, _)| words(whole).iter().any(|word| title.contains(word)))
                 .map(|(number, ..)| *number)
                 .or_else(|| from.contains("our own repository").then_some(0))?;
-            Some(json!({ "events": [number], "joins": joins, "act": true }))
+            Some(json!({ "events": [number], "joins": joins, "act": true, "asked": false }))
         })
         .collect();
     json!({ "posts": posts })

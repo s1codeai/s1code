@@ -94,6 +94,7 @@ fn described(post: &WorkstreamPost, project: &ThreadId, author: &str) -> String 
         Some(Basis::Memory { text } | Basis::Brief { text } | Basis::Place { text }) => {
             Some(text.as_str())
         }
+        Some(Basis::Topic { topic }) => Some(topic.as_str()),
         Some(Basis::Chat { .. } | Basis::Repository | Basis::LookAround | Basis::Day) | None => {
             None
         }
@@ -158,7 +159,11 @@ pub(crate) fn reconsider(
     Ok(())
 }
 
-fn drop_unsupported(engine: &Engine, project: &ThreadId, lesson: &str) -> Result<(), RpcError> {
+pub(crate) fn drop_unsupported(
+    engine: &Engine,
+    project: &ThreadId,
+    lesson: &str,
+) -> Result<(), RpcError> {
     if engine.store().lesson_posts(project, lesson)? > 0 {
         return Ok(());
     }
@@ -222,7 +227,7 @@ async fn learn(
     .join("\n\n");
     let answer = match ask::<Answer>(engine, prompt, schema()).await {
         Ok(answer) => answer,
-        Err(Silence::NoModel | Silence::Failed) => {
+        Err(Silence::NoModel | Silence::Failed | Silence::Spent) => {
             store.keep_vote_raw(project, id, turn)?;
             return Ok(publish(engine, project)?);
         }

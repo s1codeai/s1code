@@ -4,7 +4,7 @@ import { tn } from "../../i18n/format";
 import { reportAsync } from "../../shared/feedback";
 import { followingOpen, openFollowing } from "../../shared/projectPanel";
 import { isOnline } from "../../store/session";
-import type { MemoryEntryView, ThreadView, Topic } from "../../store/types";
+import type { MemoryEntryView, ThreadView } from "../../store/types";
 import { forgetMemory, supportsPostSources, switchTopic, workstreamBook } from "../../store/workstreams";
 import { ChoicePill } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
@@ -13,17 +13,9 @@ import { Popover } from "../../ui/Popover";
 import { Pressable } from "../../ui/Pressable";
 import { rowShell } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
+import { subjectName } from "./subjects";
 import { startTalk } from "./talk";
-import { blockedText } from "./watch";
-
-const topics: Record<Topic, () => string> = {
-  agents: () => t("topic.agents"),
-  peers: () => t("topic.peers"),
-  tools: () => t("topic.tools"),
-  interface: () => t("topic.interface"),
-  community: () => t("topic.community"),
-};
-const order: Topic[] = ["agents", "peers", "tools", "interface", "community"];
+import { blockedText, outsideBlock } from "./watch";
 
 function Learned(props: { project: ThreadView; entry: MemoryEntryView }) {
   return (
@@ -38,8 +30,7 @@ function Learned(props: { project: ThreadView; entry: MemoryEntryView }) {
 function Panel(props: { project: ThreadView }) {
   const book = workstreamBook(() => props.project);
   const learned = () => book().entries.filter((entry) => entry.by === "votes");
-  const off = (topic: Topic) => book().muted.includes(topic);
-  const blocked = () => book().watches.find((watch) => (watch.kind === "peer" || watch.kind === "upstream") && watch.enabled && watch.blocked)?.blocked;
+  const blocked = () => outsideBlock(book().watches);
   const tell = () => {
     openFollowing(props.project, false);
     startTalk(props.project, "watch");
@@ -49,9 +40,9 @@ function Panel(props: { project: ThreadView }) {
       <If when={supportsPostSources(props.project.envId)}>
         <View class="px-2.5"><Txt weight="semibold">{t("following.outside")}</Txt></View>
         <View class="flex-row flex-wrap gap-1.5 px-2 pb-4 pt-2" role="group" accessibilityLabel={t("following.outside")}>
-          <Each of={order}>
-            {(topic) => <ChoicePill on={!off(topic())} label={topics[topic()]()} disabled={!isOnline(props.project.envId)} testID={`following-topic-${topic()}`}
-              onPress={() => void reportAsync(switchTopic(props.project, topic(), off(topic())))} />}
+          <Each of={book().subjects} key={(subject) => subject.topic}>
+            {(subject) => <ChoicePill on={subject().on} label={subjectName(subject())} disabled={!isOnline(props.project.envId)} testID={`following-topic-${subject().topic}`}
+              onPress={() => void reportAsync(switchTopic(props.project, subject().topic, !subject().on))} />}
           </Each>
           <If when={blocked()}>{(block) => <View class="w-full"><Txt size="small" tone="warning" testID="following-blocked">{blockedText(block())}</Txt></View>}</If>
         </View>

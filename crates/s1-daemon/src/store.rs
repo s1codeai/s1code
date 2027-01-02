@@ -65,7 +65,7 @@ pub use tasks::{DelegatedTask, RemoteChild, TaskUpdate};
 pub use threads::UpdatedAt;
 pub(crate) use threads::{BranchName, Launch, PEER_SESSION, REMOTE_PARENT, ThreadInitialization};
 pub use transfers::ContextTransfer;
-pub(crate) use workstream_feed::{NewPost, PostChange, StoredPost};
+pub(crate) use workstream_feed::{NewPost, Outside, PostChange, PullPost, StoredPost};
 pub(crate) use workstream_folder::{ChangeKind, ChangeRow, NewChange, Writer};
 pub(crate) use workstream_lessons::LessonState;
 pub(crate) use workstream_routines::{DueRoutine, NewRoutine};

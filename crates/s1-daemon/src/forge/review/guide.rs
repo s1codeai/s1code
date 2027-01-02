@@ -15,14 +15,22 @@ use std::sync::Arc;
 
 impl Engine {
     pub(crate) fn background_generator(&self) -> Option<TextGenerator> {
+        self.generator_that(|_| true)
+    }
+
+    pub(crate) fn online_generator(&self) -> Option<TextGenerator> {
+        self.generator_that(TextGenerator::goes_online)
+    }
+
+    fn generator_that(&self, fits: impl Fn(&TextGenerator) -> bool) -> Option<TextGenerator> {
         let settings = self.settings();
         let selected = TextGenerator::resolve(
             self.launcher(),
             settings.text_generation_model_selection.as_ref(),
             None,
         );
-        if selected.is_some() {
-            return selected;
+        if let Some(selected) = selected.filter(&fits) {
+            return Some(selected);
         }
         let mut agents = self.agents();
         let default = settings.defaults.agent_id.as_deref();
@@ -30,7 +38,8 @@ impl Engine {
         agents
             .iter()
             .filter(|agent| agent.enabled && agent.available && agent.text_model.is_some())
-            .find_map(|agent| TextGenerator::for_agent(self.launcher(), &agent.agent_id))
+            .filter_map(|agent| TextGenerator::for_agent(self.launcher(), &agent.agent_id))
+            .find(fits)
     }
 
     async fn guide_head(&self, target: &ForgeListTarget) -> Result<Option<String>, RpcError> {

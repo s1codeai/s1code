@@ -13,13 +13,21 @@ use crate::pull_requests::watch::poll_once;
 use crate::store::{NewMessage, NewThread};
 
 pub(super) async fn watched_engine(temp: &Path, address: SocketAddr, env: &Env) -> Arc<Engine> {
+    let fake = Arc::new(FakeProvider::new(Duration::ZERO));
+    engine_with(temp, address, env, fake).await
+}
+
+pub(super) async fn engine_with(
+    temp: &Path,
+    address: SocketAddr,
+    env: &Env,
+    provider: Arc<dyn s1_provider::Provider>,
+) -> Arc<Engine> {
     let store = Arc::new(Store::open(&temp.join("watch.db")).unwrap());
     let registry =
         AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake"));
-    let launcher = Arc::new(
-        Launcher::new(registry, env.clone())
-            .with_provider(AgentKind::Fake, Arc::new(FakeProvider::new(Duration::ZERO))),
-    );
+    let launcher =
+        Arc::new(Launcher::new(registry, env.clone()).with_provider(AgentKind::Fake, provider));
     let engine = Engine::new(store, launcher, "watch-fixture");
     assert!(
         engine

@@ -45,7 +45,7 @@ use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::{ActionResult, Bridge};
 use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
 use crate::codes::UpdateChannel;
-use crate::codes::{AgentPolicy, PairingScope, PeerAccess, PostVote, RouteNetwork, Topic};
+use crate::codes::{AgentPolicy, PairingScope, PeerAccess, PostVote, RouteNetwork};
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
@@ -1551,6 +1551,11 @@ impl Client {
         actions::done(workstream::edit_post(&env_id, thread_id, post_id, edit).await)
     }
 
+    pub async fn open_post(env_id: String, thread_id: String, post_id: String) -> ActionResult {
+        let edit = PostEdit::Opened;
+        actions::done(workstream::edit_post(&env_id, thread_id, post_id, edit).await)
+    }
+
     pub async fn remove_post(env_id: String, thread_id: String, post_id: String) -> ActionResult {
         let edit = PostEdit::Remove;
         actions::done(workstream::edit_post(&env_id, thread_id, post_id, edit).await)
@@ -1576,14 +1581,10 @@ impl Client {
     pub async fn switch_topic(
         env_id: String,
         thread_id: String,
-        topic: Topic,
+        topic: String,
         enabled: bool,
     ) -> ActionResult {
-        let edit = WatchEdit::Topic {
-            topic: topic.into(),
-            enabled,
-        };
-        actions::done(workstream::edit_watch(&env_id, thread_id, edit).await)
+        actions::done(workstream::switch_topic(&env_id, thread_id, &topic, enabled).await)
     }
 
     pub async fn see_workstream_feed(env_id: String, thread_id: String, at: f64) -> ActionResult {

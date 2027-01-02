@@ -1,5 +1,6 @@
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{ThreadSummary, Timestamp};
+use s1_protocol::workstream::card::{Subject, Topic};
 use s1_protocol::workstream::feed::{
     Basis, LESSON_CHARS, PostContext, PostKind, PostStep, Surroundings,
 };
@@ -8,7 +9,7 @@ use s1_protocol::workstream::watch::{UpstreamWait, WatchBlock, WatchKind, WatchO
 use super::github::{About, GitHub, block};
 use super::judge::{self, Choice, Reference};
 use super::mentions::{self, Mention, Mentions};
-use super::{LOOK_BACK, Place, TRY_AGAIN, on_github, silent, watch};
+use super::{Asking, LOOK_BACK, Place, TRY_AGAIN, on_github, silent, subjects, watch};
 use crate::engine::Engine;
 use crate::forge::Error;
 use crate::store::{Looked, NewWatch, StoreResult};
@@ -24,12 +25,18 @@ const SEARCHED: usize = 30;
 pub(super) async fn look_around(
     engine: &Engine,
     project: &ThreadSummary,
+    muted: &[Topic],
     now: Timestamp,
 ) -> StoreResult<()> {
     let id = &project.thread_id;
     let store = engine.store();
     let waits = |until: &Timestamp| now < *until;
-    if store.looked_around_at(id)?.is_some()
+    let undecided = store.subjects(id)?.is_none();
+    let unknown = store.looked_around_at(id)?.is_none();
+    if !(undecided || unknown)
+        || Subject::always()
+            .iter()
+            .all(|subject| muted.contains(&subject.topic))
         || engine
             .workstream_looks
             .not_before
@@ -40,6 +47,20 @@ pub(super) async fn look_around(
         return Ok(());
     }
     let place = Place::of(engine, id).await?;
+    let later = || {
+        engine
+            .workstream_looks
+            .not_before
+            .locked()
+            .insert(id.clone(), now + TRY_AGAIN);
+    };
+    if undecided && let Err(silence) = subjects::decide(engine, project, &place, now).await {
+        tracing::info!(project = %id, ?silence, "what a project follows is not decided yet");
+        later();
+    }
+    if !unknown {
+        return publish(engine, id);
+    }
     if let Some(own) = place.own_name() {
         let own = NewWatch {
             repository: Some(own),
@@ -52,17 +73,13 @@ pub(super) async fn look_around(
         &watch(WatchKind::Upstream, WatchOrigin::Project, now),
         now,
     )?;
-    match around(engine, project, &place).await {
+    match around(engine, project, &place, now).await {
         Ok(seen) => {
             keep(engine, id, &seen, now)?;
             store.mark_looked_around(id, now)?;
         }
         Err(blocked) => {
-            engine
-                .workstream_looks
-                .not_before
-                .locked()
-                .insert(id.clone(), now + TRY_AGAIN);
+            later();
             mark_blocked(engine, id, blocked, now)?;
         }
     }
@@ -72,7 +89,7 @@ pub(super) async fn look_around(
 fn mark_blocked(
     engine: &Engine,
     project: &ThreadId,
-    blocked: WatchBlock,
+    blocked: Option<WatchBlock>,
     now: Timestamp,
 ) -> StoreResult<()> {
     for stored in engine.store().watches(project)? {
@@ -81,7 +98,7 @@ fn mark_blocked(
             WatchKind::Repository | WatchKind::Upstream
         ) {
             let looked = Looked {
-                blocked: Some(blocked),
+                blocked,
                 held_back: stored.watch.held_back,
                 ..Default::default()
             };
@@ -173,10 +190,17 @@ async fn around(
     engine: &Engine,
     project: &ThreadSummary,
     place: &Place,
-) -> Result<Around, WatchBlock> {
+    now: Timestamp,
+) -> Result<Around, Option<WatchBlock>> {
     if engine.background_generator().is_none() {
-        return Err(WatchBlock::NoModel);
+        return Err(Some(WatchBlock::NoModel));
     }
+    let asking = Asking {
+        engine,
+        project: &project.thread_id,
+        now,
+    };
+    let block = |error| Some(block(error));
     let github = on_github(engine).map_err(block)?;
     github.viewer().await.map_err(block)?;
     let Mentions {
@@ -195,7 +219,7 @@ async fn around(
             .map_err(block)?;
     let described = place.described(&project.title);
     let choice = judge::choose(
-        engine,
+        &asking,
         &described,
         &peers,
         &referred
@@ -215,7 +239,16 @@ async fn around(
         })
         .collect();
     let mut searched: Vec<About> = Vec::new();
-    for topic in &choice.topics {
+    let subjects = engine.store().subjects(&project.thread_id);
+    let topics = subjects
+        .ok()
+        .flatten()
+        .into_iter()
+        .flatten()
+        .find(|subject| subject.topic == Topic::peers())
+        .map(|subject| subject.words)
+        .unwrap_or_default();
+    for topic in &topics {
         searched.extend(github.search(topic).await.map_err(block)?);
     }
     let known = |name: &str| {
@@ -233,7 +266,7 @@ async fn around(
     });
     searched.dedup_by(|a, b| a.full_name == b.full_name);
     searched.truncate(SEARCHED);
-    let alike = judge::alike(engine, &described, &searched)
+    let alike = judge::alike(&asking, &described, &searched)
         .await
         .map_err(silent)?;
     Ok(Around {

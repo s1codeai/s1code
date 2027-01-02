@@ -34,6 +34,15 @@ pub(crate) fn ago(at: Timestamp, now: Timestamp) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
+pub(crate) fn days_between(from: Timestamp, to: Timestamp) -> i32 {
+    let day = |at| local(at, &TimeZone::system()).date();
+    day(from).until(day(to)).map_or(0, |span| span.get_days())
+}
+
+pub(crate) fn passed(at: Timestamp, times: &[(i8, i8)]) -> usize {
+    times.iter().filter(|time| !before(at, **time)).count()
+}
+
 pub(crate) fn hour_of(at: Timestamp) -> i8 {
     local(at, &TimeZone::system()).hour()
 }

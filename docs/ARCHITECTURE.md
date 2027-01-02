@@ -45,13 +45,13 @@ s1-native → s1-client-core → s1-protocol, s1-transport → s1-wire
 s1-daemon → drivers → s1-provider → s1-protocol
 ```
 
-`ALLOWED` in `xtask/src/check_deps.rs` is the full table. NSH generates `app/ext` as its own Cargo workspace, so there are 3 lockfiles. The WebAssembly client must not link `wasm-bindgen`, which is why ID generation in `s1-protocol` sits behind the `ids` feature.
+`ALLOWED` in `xtask/src/check_deps.rs` is the full table. `app/ext` is its own Cargo workspace. The WebAssembly client must not link `wasm-bindgen`, so ID generation in `s1-protocol` sits behind the `ids` feature.
 
 ## Connections
 
 - One machine can be reached in several ways at once, in the order the user set. Every way is probed together and the first gets a short head start. A new route takes over only after it proved the machine's identity and delivered a snapshot, so the old route stays until then and the UI never shows "connecting".
-- Only bytes received from the peer prove that a connection is alive. Local writes do not. A long upload must not look like a dead peer, and a dead peer must not live forever.
-- Large replies are split, compressed and paced so that short control replies can overtake them. A frame being written is always finished. Local sockets do none of this.
+- Only bytes received from the peer prove that a connection is alive. Local writes do not.
+- Large replies are split, compressed and paced so that short control replies can overtake them. Local sockets do none of this.
 - Sends, setting changes and rollbacks for one thread take effect in the order they were sent. Slow background queries have their own queue and cannot block attachments or messages.
 - Attachments upload over HTTP in small resumable blocks. The grant binds device, session, type and size, and the token travels in a header only. The local owner can hand a file over by path. A paired device cannot.
 - Never subtract clocks of two machines. `logs/connections.log` records routes and timings, without content, paths or tokens.
@@ -93,7 +93,7 @@ s1-daemon → drivers → s1-provider → s1-protocol
 
 | Stream | Carries |
 | :--- | :--- |
-| Environment | Projects, thread summaries, approvals, agents, settings. The sidebar needs nothing else |
+| Environment | Projects, thread summaries, approvals, agents, settings. |
 | Thread | Items and git progress for one thread |
 
 - `hello` negotiates the version and lists capabilities. Check the capability, never the version, and say what happens on an older machine.
@@ -104,11 +104,11 @@ s1-daemon → drivers → s1-provider → s1-protocol
 - A send carries the thread's settings revision. A change made on another device in between rejects it. A model sent with a message steers or queues. It never stops the running turn.
 - Stop carries the turn ID, so a late request cannot stop the next turn.
 - Approvals are first come, first served. A later answer gets `already_resolved`.
-- Wire names outlive UI names. The UI says "Done" and the wire still says `settled`, because older machines know only that word.
+- Wire names outlive UI names: "Done" is still `settled` on the wire, for older machines.
 
 ### Local first
 
-The client core shows the result of an action at once and the daemon's receipt confirms it or takes it back. A remote machine takes hundreds of milliseconds, which local tests hide.
+The client core shows the result of an action at once and the daemon's receipt confirms it or takes it back.
 
 - Thread edits go through `Edit::show`. Client and daemon share the code of each rule, as in `Organization::mark_done`.
 - Wait only where the machine decides: marking a running chat as done, creating or deleting a chat, docked approvals, merge, commit, push, worktree removal, pairing.
@@ -204,7 +204,9 @@ A project is a long-lived thread that leads other threads. In code it is a `work
 - What it or its chats ask the user is an `ask` item in its chat that follows its source. Answers go to the source, without a turn.
 - Each wake rereads the chat, so [few things wake it](./ORCHESTRATION.md#waking-a-project).
 - The goal is for the lead alone. Instructions, memory and files live in `<S1_HOME>/workstreams/<thread_id>/`. The agent writes them through `project_*` tools. A file has its own id, so cards survive a new name. A line the user wrote is never rewritten, a removed one is gone.
-- Text from outside (GitHub) is data. The model that filters it has no tools and answers in a fixed format.
+- Activity tells pull requests, failing checks, stuck tasks and new dependency versions without a model.
+- News (`workstream/outside/`): a program reads public sources three times a day, and Claude Code or Codex searches once. Other agents have no background call and cannot.
+- Pages are data. The model that searches gets only public words, the one that knows the project has no tools. Votes and use weigh sources and fields.
 
 ## Data
 

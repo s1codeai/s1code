@@ -3,7 +3,7 @@ import type { PostView, ThreadView, WorkstreamBookView } from "../../store/types
 import { partSuggestions, projectMentions, projectParts, type ProjectMenu } from "./projectMenu";
 
 const post = (postId: string, title: string, threadId: string): PostView =>
-  ({ postId, threadId, kind: "update", title, files: [], options: [], waits: false, answered: false, learning: false, stepped: false, at: 1 });
+  ({ postId, threadId, kind: "update", title, files: [], options: [], waits: false, answered: false, learning: false, opened: false, stepped: false, at: 1 });
 
 const book = {
   tasks: [{ taskId: "t1", title: "Startup reads the cache once", group: "idea" }],

@@ -43,7 +43,7 @@ pub use runtime_info::{RUNTIME_KEY, RuntimeInfo};
 pub use s1_protocol::model::AgentKind;
 pub use shell_env::{Env, expand_home, expand_home_in};
 pub use stdio::{ChildLines, JsonLines, spawn_piped, start_error};
-pub use text::{TextError, TextRequest};
+pub use text::{Searched, TextError, TextRequest};
 pub use version::cli_version;
 
 pub async fn canonicalize_async(

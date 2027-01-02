@@ -1,16 +1,44 @@
 use std::time::Duration;
 
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::Timestamp;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::clock;
 use crate::engine::Engine;
 
 const TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const QUESTIONS_A_DAY: u32 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Silence {
     NoModel,
     Failed,
+    Spent,
+}
+
+pub(crate) async fn ask_for<T: DeserializeOwned>(
+    engine: &Engine,
+    project: &ThreadId,
+    prompt: String,
+    schema: Value,
+    now: Timestamp,
+) -> Result<T, Silence> {
+    if engine.background_generator().is_none() {
+        return Err(Silence::NoModel);
+    }
+    let allowed = engine
+        .store()
+        .may_ask(project, &clock::day_of(now), QUESTIONS_A_DAY)
+        .map_err(|error| {
+            tracing::warn!(%project, %error, "a project's questions were not counted");
+            Silence::Failed
+        })?;
+    if !allowed {
+        return Err(Silence::Spent);
+    }
+    ask(engine, prompt, schema).await
 }
 
 pub(crate) async fn ask<T: DeserializeOwned>(

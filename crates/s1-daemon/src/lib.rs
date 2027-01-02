@@ -14,6 +14,7 @@ pub mod git;
 mod host;
 mod html_render;
 mod http;
+mod internet;
 mod issues;
 pub mod lifetime;
 pub mod mcp;

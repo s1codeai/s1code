@@ -3,7 +3,7 @@ import type { PostView } from "../../store/types";
 import { feedRows, heldPosts, holdPosts, siteOf, spread } from "./feed";
 
 const post = (postId: string, at: number, more: Partial<PostView> = {}): PostView => ({
-  postId, threadId: "chat", kind: "update", title: postId, files: [], options: [], waits: false, answered: false, learning: false, stepped: false, at, ...more,
+  postId, threadId: "chat", kind: "update", title: postId, files: [], options: [], waits: false, answered: false, learning: false, opened: false, stepped: false, at, ...more,
 });
 const keys = (posts: PostView[]) => posts.map((entry) => entry.postId);
 const outside = (postId: string, at: number) => post(postId, at, { publisher: { name: "owner", url: "https://github.com/owner" } });

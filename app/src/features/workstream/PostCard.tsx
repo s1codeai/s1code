@@ -9,10 +9,9 @@ import { ContextMenu } from "../../ui/Menu";
 import { landed, moving, Reveal, Swap } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { plainMarkdown } from "../thread/preview";
 import { pullStep } from "../workbench/pullStep";
 import { linkOwner } from "./actions";
-import { postTitle } from "./items";
+import { shownPost } from "./items";
 import { PostActions, PostMenu, type PostProps } from "./PostActions";
 import { AroundCard, KindCard, MediaCard, PullCard, type Pull } from "./PostCards";
 import { PostFace } from "./PostFace";
@@ -85,6 +84,7 @@ export function PostCard(props: PostProps) {
     const pr = chat.pullRequests.find((link) => link.url === url);
     return pr && { chat, pr };
   };
+  const shown = () => shownPost(props.post, props.feed.stuck);
   let view: ViewRef | undefined;
   const motion = createMotion();
   watch(() => projectAim(props.project) === id(), (aimed) => {
@@ -99,8 +99,8 @@ export function PostCard(props: PostProps) {
     <View ref={(target) => { view = target; }} testID={`feed-post-${id()}`} class={`${shell} pb-1.5`} style={motion.style}>
       <PostFace project={props.project} post={props.post} />
       <View class="min-w-0 flex-1">
-        <Txt size="step" weight="semibold" testID={`feed-post-${id()}-title`}>{postTitle(props.post)}</Txt>
-        <If when={props.post.body}>{(body) => <Clamp limit={BODY_HEIGHT} slack={BODY_SLACK} identity={id()} testID="feed-read-on"><Txt size="step" tone="2">{plainMarkdown(body())}</Txt></Clamp>}</If>
+        <Txt size="step" weight="semibold" testID={`feed-post-${id()}-title`}>{shown().title}</Txt>
+        <If when={shown().body}>{(body) => <Clamp limit={BODY_HEIGHT} slack={BODY_SLACK} identity={id()} testID="feed-read-on"><Txt size="step" tone="2">{body()}</Txt></Clamp>}</If>
         <If when={pull()} else={<Below {...props} />}>{(link) => <WithPull {...props} chat={link().chat} pr={link().pr} />}</If>
       </View>
     </View>

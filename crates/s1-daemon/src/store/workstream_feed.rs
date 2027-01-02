@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
-use s1_protocol::ids::PostId;
-use s1_protocol::workstream::card::PostCard;
+use s1_protocol::ids::{PostId, ProjectTaskId};
+use s1_protocol::workstream::card::{PostCard, Topic};
+use s1_protocol::workstream::event::Event;
 use s1_protocol::workstream::feed::{
     Lesson, PostContext, PostKind, PostOption, Vote, WorkstreamFeed, WorkstreamPost,
 };
@@ -30,6 +31,27 @@ pub(crate) struct PostChange<'a> {
     pub files: Option<&'a [String]>,
     pub pull_request: Option<&'a str>,
     pub card: Option<&'a PostCard>,
+    pub event: Option<&'a Event>,
+}
+
+pub(crate) struct Outside {
+    pub title: String,
+    pub day: String,
+    pub at: Timestamp,
+    pub topic: Option<Topic>,
+    pub site: Option<String>,
+    pub vote: Option<Vote>,
+    pub opened: bool,
+    pub discussed: bool,
+    pub started: bool,
+    pub seen: bool,
+}
+
+pub(crate) struct PullPost {
+    pub post: PostId,
+    pub pull_request: Option<String>,
+    pub context: PostContext,
+    pub at: Timestamp,
 }
 
 pub(crate) struct StoredPost {
@@ -41,7 +63,8 @@ pub(crate) struct StoredPost {
 const POST: &str = "SELECT post_id, thread_id, kind, title, body, files, pull_request, options,
     answered, created_at, at, context, stepped, step_thread_id, vote, lesson, told, lesson_state,
     (SELECT count(*) FROM workstream_posts l
-     WHERE l.workstream_id = p.workstream_id AND l.lesson = p.lesson) FROM workstream_posts p";
+     WHERE l.workstream_id = p.workstream_id AND l.lesson = p.lesson), opened
+    FROM workstream_posts p";
 
 fn read_post(r: &Row<'_>) -> rusqlite::Result<StoredPost> {
     Ok(StoredPost {
@@ -61,6 +84,7 @@ fn read_post(r: &Row<'_>) -> rusqlite::Result<StoredPost> {
             at: r.get(10)?,
             context: r.json(11)?,
             stepped: r.get(12)?,
+            opened: r.get(19)?,
             step_thread: r.id_opt(13)?,
             vote: r.parsed_opt(14, Vote::parse)?,
             lesson: read_lesson(r)?,
@@ -196,6 +220,66 @@ impl Store {
         if changed == 0 {
             return Err(StoreError::NotFound("post"));
         }
+        if change.event.is_some() || change.pull_request.is_some() {
+            tx.execute(
+                "UPDATE workstream_posts SET context = CASE WHEN ?2 IS NULL
+                    THEN json_remove(context, '$.event')
+                    ELSE json_remove(json_set(context, '$.event', json(?2)), '$.topic') END
+                 WHERE post_id = ?1",
+                params![
+                    post.as_str(),
+                    change.event.map(serde_json::to_string).transpose()?
+                ],
+            )?;
+        }
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn join_posts(
+        &self,
+        project: &ThreadId,
+        from: &PostId,
+        into: &PostId,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let ids = params![project.as_str(), from.as_str(), into.as_str()];
+        let joined = tx.execute(
+            "UPDATE workstream_posts AS kept SET
+                title = iif(gone.at >= kept.at, gone.title, kept.title),
+                body = iif(gone.at >= kept.at, gone.body, kept.body),
+                files = iif(kept.files = '[]' OR (gone.at >= kept.at AND gone.files <> '[]'),
+                    gone.files, kept.files),
+                context = CASE WHEN json_type(gone.context, '$.card') IS NULL
+                    OR (gone.at < kept.at AND json_type(kept.context, '$.card') IS NOT NULL)
+                    THEN kept.context
+                    ELSE json_set(kept.context, '$.card', json(gone.context -> '$.card')) END,
+                day = iif(gone.at > kept.at, gone.day, kept.day), at = max(gone.at, kept.at),
+                opened = kept.opened OR gone.opened, stepped = kept.stepped OR gone.stepped,
+                step_thread_id = COALESCE(kept.step_thread_id, gone.step_thread_id),
+                lesson = iif(kept.vote IS NULL, gone.lesson, kept.lesson),
+                told = iif(kept.vote IS NULL, gone.told, kept.told),
+                lesson_state = iif(kept.vote IS NULL,
+                    iif(gone.lesson_state = 'pending', 'raw', gone.lesson_state), kept.lesson_state),
+                vote = COALESCE(kept.vote, gone.vote)
+             FROM workstream_posts AS gone
+             WHERE kept.workstream_id = ?1 AND gone.workstream_id = ?1
+                AND gone.post_id = ?2 AND kept.post_id = ?3",
+            ids,
+        )?;
+        if joined == 0 {
+            return Err(StoreError::NotFound("post"));
+        }
+        tx.execute(
+            "UPDATE workstream_replies SET post_id = ?2 WHERE post_id = ?1",
+            params![from.as_str(), into.as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM workstream_posts WHERE workstream_id = ?1 AND post_id = ?2",
+            params![project.as_str(), from.as_str()],
+        )?;
         advance(&tx, project)?;
         tx.commit()?;
         Ok(())
@@ -244,6 +328,42 @@ impl Store {
         with_words(&conn, found)?
             .pop()
             .ok_or(StoreError::NotFound("post"))
+    }
+
+    pub(crate) fn pull_posts(&self, project: &ThreadId) -> StoreResult<Vec<PullPost>> {
+        row::list(
+            &self.conn.locked(),
+            "SELECT post_id, pull_request, context, at FROM workstream_posts
+             WHERE workstream_id = ?1 AND kind = 'update'
+                AND (pull_request IS NOT NULL OR context LIKE '%/pull/%')
+             ORDER BY created_at, rowid",
+            [project.as_str()],
+            |r| {
+                Ok(PullPost {
+                    post: r.id(0)?,
+                    pull_request: r.get(1)?,
+                    context: r.json(2)?,
+                    at: r.get(3)?,
+                })
+            },
+        )
+    }
+
+    pub(crate) fn stuck_post(
+        &self,
+        project: &ThreadId,
+        task: &ProjectTaskId,
+    ) -> StoreResult<Option<PostId>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT post_id FROM workstream_posts
+                 WHERE workstream_id = ?1 AND json_extract(context, '$.event.task_id') = ?2",
+                params![project.as_str(), task.as_str()],
+                |r| r.id(0),
+            )
+            .optional()?)
     }
 
     pub(crate) fn latest_post_of(&self, thread: &ThreadId) -> StoreResult<Option<StoredPost>> {
@@ -330,6 +450,47 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn open_post(&self, project: &ThreadId, post: &PostId) -> StoreResult<bool> {
+        let conn = self.conn.locked();
+        let opened = conn.execute(
+            "UPDATE workstream_posts SET opened = 1
+             WHERE workstream_id = ?1 AND post_id = ?2 AND NOT opened",
+            params![project.as_str(), post.as_str()],
+        )? > 0;
+        if opened {
+            advance(&conn, project)?;
+        }
+        Ok(opened)
+    }
+
+    pub(crate) fn outside_posts(&self, project: &ThreadId) -> StoreResult<Vec<Outside>> {
+        row::list(
+            &self.conn.locked(),
+            "SELECT title, day, p.at, context, vote, opened, stepped,
+                EXISTS(SELECT 1 FROM workstream_replies r WHERE r.post_id = p.post_id),
+                p.at <= w.seen_at
+             FROM workstream_posts p JOIN workstreams w ON w.thread_id = p.workstream_id
+             WHERE workstream_id = ?1 AND json_extract(context, '$.topic') IS NOT NULL
+             ORDER BY p.at, p.rowid",
+            [project.as_str()],
+            |r| {
+                let context: PostContext = r.json(3)?;
+                Ok(Outside {
+                    title: r.get(0)?,
+                    day: r.get(1)?,
+                    at: r.get(2)?,
+                    site: context.site(),
+                    topic: context.topic,
+                    vote: r.parsed_opt(4, Vote::parse)?,
+                    opened: r.get(5)?,
+                    started: r.get(6)?,
+                    discussed: r.get(7)?,
+                    seen: r.get(8)?,
+                })
+            },
+        )
+    }
+
     pub(crate) fn see_feed(&self, project: &ThreadId, at: Timestamp) -> StoreResult<bool> {
         Ok(self.conn.locked().execute(
             "UPDATE workstreams SET seen_at = ?2 WHERE thread_id = ?1 AND seen_at < ?2",
@@ -393,6 +554,22 @@ impl Store {
             [project.as_str()],
             |r| r.get(0),
         )?)
+    }
+
+    pub(crate) fn tidied_memory(&self, project: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT tidied_memory FROM workstreams WHERE thread_id = ?1",
+            [project.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn set_tidied_memory(&self, project: &ThreadId, text: &str) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE workstreams SET tidied_memory = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), text],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn mark_tidied(&self, project: &ThreadId, day: &str) -> StoreResult<()> {

@@ -32,6 +32,7 @@ use crate::sync::LockExt;
 mod app_fixture;
 mod checkout_fixture;
 mod created_fixture;
+mod day_fixture;
 mod issue_fixture;
 mod listing_fixture;
 mod merge_wait_fixture;

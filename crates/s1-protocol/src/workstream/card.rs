@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 use super::feed::bounded;
 use crate::model::Timestamp;
-use crate::string_enum;
 
 pub const CARD_ROWS: usize = 5;
 pub const URL_CHARS: usize = 500;
@@ -11,13 +10,65 @@ const TEXT_CHARS: usize = 240;
 const WORD_CHARS: usize = 40;
 const GITHUB: &str = "github.com";
 
-string_enum! {
-    pub enum Topic {
-        Agents => "agents",
-        Peers => "peers",
-        Tools => "tools",
-        Interface => "interface",
-        Community => "community",
+pub const TOPIC_CHARS: usize = 24;
+pub const TOPICS: usize = 6;
+pub const TOPIC_WORDS: usize = 3;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Topic(#[serde(deserialize_with = "topic_id")] String);
+
+impl Topic {
+    pub fn parse(text: &str) -> Option<Self> {
+        let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+        ((2..=TOPIC_CHARS).contains(&text.len())
+            && text.bytes().all(plain)
+            && text.starts_with(|c: char| c.is_ascii_lowercase()))
+        .then(|| Self(text.to_owned()))
+    }
+
+    pub fn peers() -> Self {
+        Self("peers".into())
+    }
+
+    pub fn tools() -> Self {
+        Self("tools".into())
+    }
+
+    pub fn community() -> Self {
+        Self("community".into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+fn topic_id<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    let text = String::deserialize(from)?;
+    Topic::parse(&text)
+        .map(|topic| topic.0)
+        .ok_or_else(|| serde::de::Error::custom("a topic is a short lower case word"))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Subject {
+    pub topic: Topic,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+}
+
+impl Subject {
+    pub fn always() -> Vec<Self> {
+        [Topic::peers(), Topic::tools(), Topic::community()]
+            .map(|topic| Self {
+                topic,
+                name: None,
+                words: Vec::new(),
+            })
+            .to_vec()
     }
 }
 
@@ -300,6 +351,23 @@ pub fn publisher(url: &str) -> Option<Publisher> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_topic_is_one_short_word_and_anything_else_is_an_error() {
+        for (text, known) in [
+            ("agents", true),
+            ("user-interface", true),
+            ("x", false),
+            ("Agents", false),
+            ("-agents", false),
+            ("a topic", false),
+            ("a-topic-that-goes-on-and-on", false),
+        ] {
+            assert_eq!(Topic::parse(text).is_some(), known, "{text}");
+            let read = serde_json::from_value::<Topic>(serde_json::json!(text));
+            assert_eq!(read.is_ok(), known, "{text}");
+        }
+    }
 
     #[test]
     fn a_publisher_is_the_owner_on_github_and_the_site_elsewhere() {

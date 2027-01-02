@@ -3,9 +3,10 @@ import { t } from "nsh/i18n";
 import { formatClock } from "../../i18n/format";
 import { confirmAndRun } from "../../shared/confirm";
 import { copyText, reportAsync } from "../../shared/feedback";
+import { openFollowing } from "../../shared/projectPanel";
 import { threadOf } from "../../store/session";
 import type { BasisKind, BasisView, PostStepView, PostView, PostVote, StepKind, ThreadView } from "../../store/types";
-import { removePost, replyToPost, takePostStep, votePost } from "../../store/workstreams";
+import { removePost, replyToPost, subjectsOf, takePostStep, votePost } from "../../store/workstreams";
 import { Button } from "../../ui/Button";
 import { ControlRow } from "../../ui/ControlRow";
 import { IconButton } from "../../ui/IconButton";
@@ -16,11 +17,12 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
 import { rowAge } from "../sidebar/view";
-import { openLink } from "../thread/open";
 import type { PullAction, PullStep } from "../workbench/pullStep";
 import type { FeedState } from "./feedState";
 import { postItem, postText } from "./items";
 import { chatTitle } from "./parts";
+import { openPostLink } from "./postLink";
+import { subjectName } from "./subjects";
 import { talkAbout } from "./talk";
 import { TaskMenuItem } from "./TaskMenuItem";
 import { showProjectChat, showProjectPage } from "./viewer";
@@ -112,6 +114,9 @@ function Vote(props: PostProps & { vote: PostVote }) {
   );
 }
 
+const subjectOf = ({ envId, threadId }: ThreadView, topic: string) =>
+  subjectsOf({ envId, threadId }).find((subject) => subject.topic === topic) ?? { topic };
+
 type Why = { icon: IconName; text: (project: ThreadView, basis: BasisView) => string; open?: (project: ThreadView, basis: BasisView) => void };
 const whys: Record<BasisKind, Why | null> = {
   chat: {
@@ -126,6 +131,11 @@ const whys: Record<BasisKind, Why | null> = {
   brief: { icon: "details", text: (_, basis) => t("feed.basis.brief", { text: basis.text ?? "" }), open: (project) => showProjectPage(project, { kind: "brief" }) },
   place: { icon: "tag", text: (_, basis) => t("feed.basis.place", { text: basis.text ?? "" }) },
   repository: { icon: "branch", text: () => t("feed.basis.repository") },
+  topic: {
+    icon: "tag",
+    text: (project, basis) => t("feed.basis.topic", { topic: subjectName(subjectOf(project, basis.text ?? "")) }),
+    open: (project) => openFollowing(project, true),
+  },
   lookAround: null,
   day: null,
 };
@@ -145,7 +155,7 @@ export function PostMenu(props: { project: ThreadView; post: PostView }) {
   }));
   return (
     <>
-      <If when={url}>{(address) => <MenuItem icon="external" label={t("feed.openOriginal")} testID="feed-menu-original" onSelect={() => openLink(address(), undefined, props.project)} />}</If>
+      <If when={url}>{(address) => <MenuItem icon="external" label={t("feed.openOriginal")} testID="feed-menu-original" onSelect={() => openPostLink(props.project, props.post, address())} />}</If>
       <If when={chat}>{(thread) => <MenuItem icon="chat" label={t("feed.openSourceChat")} testID="feed-menu-open" onSelect={() => showProjectChat(props.project, thread())} />}</If>
       <If when={why?.look}>
         {(look) => <MenuItem icon={look().icon} label={why ? look().text(props.project, why.basis) : ""} disabled={!look().open} testID="feed-menu-why" onSelect={() => why && look().open?.(props.project, why.basis)} />}
