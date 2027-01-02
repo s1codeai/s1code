@@ -5,6 +5,7 @@ use resvg::tiny_skia::{Path, PathSegment, Pixmap, Point, Transform};
 use resvg::usvg::{Group, Node, Options, Tree};
 
 pub const BOUNDS_SCALE: u32 = 64;
+const COVER_SCALE: u32 = 8;
 pub const BOUNDS_TOLERANCE: f32 = 0.02;
 pub const STROKE: f32 = 1.25;
 const CENTER_TOLERANCE: f32 = 0.25;
@@ -264,6 +265,20 @@ pub fn render(source: &str, size: u32, scale: u32) -> Result<Pixmap, String> {
         &mut pixmap.as_mut(),
     );
     Ok(pixmap)
+}
+
+pub fn covers(over: &str, under: &str, grid: Grid) -> Result<bool, String> {
+    let over = render(over, grid.size(), COVER_SCALE)?;
+    let under = render(under, grid.size(), COVER_SCALE)?;
+    let mut pixels = under.pixels().iter().zip(over.pixels());
+    Ok(pixels.all(|(under, over)| under.alpha() < u8::MAX || over.alpha() > u8::MAX / 2))
+}
+
+pub fn uncut(source: &str, grid: Grid) -> Result<bool, String> {
+    let tree = Tree::from_str(source, &Options::default()).map_err(|error| error.to_string())?;
+    let ink = tree.root().abs_stroke_bounding_box();
+    let side = grid.size() as f32;
+    Ok(ink.left() >= 0.0 && ink.top() >= 0.0 && ink.right() <= side && ink.bottom() <= side)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

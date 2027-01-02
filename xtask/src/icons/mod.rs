@@ -275,7 +275,7 @@ impl SetRule {
                 "An on-state is `<base>-on`: the base icon's drawing plus one filled region, so register the base icon too"
             }
             SetRule::Motion => {
-                "A moving icon is cut from its still one; copy the changed marks into the parts that draw them"
+                "The parts of a moving icon together draw its still one, and the 16 grid cuts what lies outside; copy the changed marks into them, and draw a part where it fits and move it"
             }
         }
     }

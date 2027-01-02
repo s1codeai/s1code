@@ -53,23 +53,35 @@ impl Picks {
     }
 
     pub fn stale_motions(&self, icons: &BTreeMap<(Grid, String), String>) -> Vec<String> {
-        let moves = |name: &str| self.motions.contains(&format!("\n  {}: {{\n", key(name)));
         let mut out = Vec::new();
-        for pick in self.entries.iter().filter(|pick| moves(&pick.name)) {
+        for pick in &self.entries {
             let drawing = match &pick.icon {
                 Some(icon) => icons.get(&(Grid::Standard, icon.clone())),
                 None => self.files.get(&pick.name),
             };
-            let marks = drawing.into_iter().flat_map(|svg| {
-                svg.split_inclusive("/>")
-                    .filter_map(|mark| mark.rfind('<').map(|start| &mark[start..]))
-                    .filter(|mark| mark.ends_with("/>"))
-            });
-            if let Some(mark) = marks.into_iter().find(|mark| !self.motions.contains(mark)) {
-                let detail = format!("`{}` moves without its mark `{mark}`", pick.name);
-                let rule = SetRule::Motion;
-                out.push(report(MOTIONS, None, rule.id(), &detail, rule.advice()));
-            }
+            let start = format!("\n  {}: {{\n", key(&pick.name));
+            let parts: String = self
+                .motions
+                .split_once(&start)
+                .and_then(|(_, rest)| rest.split_once("\n  },"))
+                .map_or("", |(entry, _)| entry)
+                .split_inclusive("/>")
+                .filter_map(|mark| mark.rfind('<').map(|from| &mark[from..]))
+                .filter(|mark| mark.ends_with("/>"))
+                .collect();
+            let moving = format!("{}{parts}</svg>", Grid::Standard.header());
+            let whole = drawing
+                .is_none_or(|still| svg::covers(&moving, still, Grid::Standard).unwrap_or(false));
+            let name = &pick.name;
+            let detail = if !whole {
+                format!("the parts of `{name}` miss ink of its still icon")
+            } else if !svg::uncut(&moving, Grid::Standard).unwrap_or(false) {
+                format!("a part of `{name}` is drawn past the edge of the grid")
+            } else {
+                continue;
+            };
+            let rule = SetRule::Motion;
+            out.push(report(MOTIONS, None, rule.id(), &detail, rule.advice()));
         }
         out
     }
@@ -180,9 +192,9 @@ mod tests {
     }
 
     #[test]
-    fn a_moving_pick_keeps_every_mark_of_its_still_icon() {
-        let head = "<path d=\"M3 8.125h10\"/>";
-        let tail = "<circle cx=\"8\" cy=\"8\" r=\"1\"/>";
+    fn the_parts_of_a_moving_pick_cover_its_still_icon() {
+        let head = "<path d=\"M3 8.125H13V12\"/>";
+        let tail = "<circle cx=\"5\" cy=\"11\" r=\"1\"/>";
         let mut set = picks(
             vec![pick("line", None), pick("bolt", Some("zap"))],
             &[("line", &format!("{head}{tail}"))],
@@ -191,12 +203,21 @@ mod tests {
             (Grid::Standard, "zap".to_owned()),
             format!("{}{tail}</svg>", Grid::Standard.header()),
         )]);
-        set.motions = format!("\n  line: {{\n{head}{tail}\n  bolt: {{\n");
+        let bolt = format!("\n  bolt: {{\n{tail}\n  }},");
+        let cut = "<path d=\"M3 8.125H13\"/><path d=\"M13 8.125V12\"/>";
+        set.motions = format!("\n  line: {{\n{cut}{tail}\n  }},{bolt}");
         assert_eq!(set.stale_motions(&icons), Vec::<String>::new());
-        set.motions = format!("\n  line: {{\n{head}\n");
-        let found = set.stale_motions(&icons);
-        assert_eq!(found.len(), 1);
-        assert!(found[0].contains("icon-motion") && found[0].contains("circle"));
+        for stale in [
+            format!("\n  line: {{\n{cut}\n  }},{bolt}"),
+            format!("\n  line: {{\n{tail}\n  }},{bolt}{cut}"),
+            format!("\n  line: {{\n{cut}{tail}<path d=\"M8 8H20\"/>\n  }},{bolt}"),
+            bolt.clone(),
+        ] {
+            set.motions = stale;
+            let found = set.stale_motions(&icons);
+            assert_eq!(found.len(), 1);
+            assert!(found[0].contains("icon-motion") && found[0].contains("`line`"));
+        }
     }
 
     #[test]
