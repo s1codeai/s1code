@@ -1,5 +1,5 @@
 use s1_protocol::context::{ContextRecord, MessageContext, ProjectItemKind};
-use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::ids::{ClientMsgId, PostId, ThreadId};
 use s1_protocol::model::{Actor, ThreadSummary, Timestamp};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ThreadCreateParams, WorkstreamCreate, WorkstreamPostEdit,
@@ -9,10 +9,11 @@ use s1_protocol::pull_request::{
     PullRequestChecksState, ThreadPullRequestLink, ThreadPullRequestSnapshot,
 };
 use s1_protocol::rpc::Op;
+use s1_protocol::workstream::card::PostCard;
 use s1_protocol::workstream::event::{Event, PullPhase};
 use s1_protocol::workstream::feed::{
-    Basis, FEED_MOST, FeedParams, PostContext, PostEdit, PostEditParams, PostKind, PostStep, Vote,
-    WorkstreamFeed, WorkstreamPost,
+    Basis, FEED_MOST, FeedParams, PostContext, PostEdit, PostEditParams, PostKind, PostLink,
+    PostStep, Vote, WorkstreamFeed, WorkstreamPost,
 };
 use s1_protocol::workstream::routine::RoutineSchedule;
 use s1_protocol::workstream::task::TaskStage;
@@ -479,54 +480,95 @@ enum News {
     Phase,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Stored {
+    Field,
+    Card,
+    Link,
+}
+
+fn old_post(o: &Outside, title: &str, url: &str, stored: Stored, at: Timestamp) -> PostId {
+    let (pull_request, context) = match stored {
+        Stored::Field => (Some(url), PostContext::default()),
+        Stored::Card => (
+            None,
+            PostContext {
+                card: Some(PostCard::Page {
+                    url: url.into(),
+                    title: title.into(),
+                }),
+                ..Default::default()
+            },
+        ),
+        Stored::Link => (
+            None,
+            PostContext {
+                link: Some(PostLink {
+                    url: url.into(),
+                    title: title.into(),
+                }),
+                ..Default::default()
+            },
+        ),
+    };
+    let new = NewPost {
+        thread: &o.project,
+        kind: PostKind::Update,
+        title,
+        body: Some(title),
+        files: &[],
+        pull_request,
+        options: &[],
+        context: &context,
+        day: &clock::day_of(at),
+    };
+    o.engine.store().add_post(&o.project, &new, at).unwrap()
+}
+
+fn pull_on(host: &str, number: u32) -> ThreadPullRequestLink {
+    let link = serde_json::to_string(&pull_link(number, "Keep pages open")).unwrap();
+    serde_json::from_str(&link.replace("github.com", host)).unwrap()
+}
+
+const HOSTS: [&str; 3] = ["github.com", "acme.ghe.com", "git.acme.example"];
+
 #[tokio::test]
 async fn posts_an_older_version_left_about_one_pull_request_become_one_when_it_is_told_again() {
-    for news in [News::Post, News::Edit, News::Phase] {
+    let ways = [News::Post, News::Edit, News::Phase];
+    for (host, news) in HOSTS.iter().flat_map(|host| ways.map(|news| (host, news))) {
+        let case = format!("{host} {news:?}");
         let o = Outside::new().await;
         let store = o.engine.store();
         let lead = store.thread(&o.project).unwrap();
         let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
             .unwrap()
             .thread_id;
-        let url = "https://github.com/s1-test/demo/pull/31";
-        let old = |title: &str, url: &str, at: Timestamp| {
-            let new = NewPost {
-                thread: &o.project,
-                kind: PostKind::Update,
-                title,
-                body: Some(title),
-                files: &[],
-                pull_request: Some(url),
-                options: &[],
-                context: &PostContext::default(),
-                day: &clock::day_of(at),
-            };
-            store.add_post(&o.project, &new, at).unwrap()
-        };
-        let first = old("Pages stay open", url, o.now - 3 * HOUR);
-        let newest = old("Pages switch in 22 ms", url, o.now - HOUR);
-        let middle = old("Pages are kept", &format!("{url}/files"), o.now - 2 * HOUR);
-        old(
-            "Covers are drawn once",
-            "https://github.com/s1-test/demo/pull/32",
-            o.now - 4 * HOUR,
-        );
+        let url = format!("https://{host}/s1-test/demo/pull/31");
+        let other = format!("https://{host}/s1-test/demo/pull/32");
+        let (upper, files) = (url.replace("s1-test", "S1-Test"), format!("{url}/files"));
+        let old =
+            |title, url, stored, hours| old_post(&o, title, url, stored, o.now - hours * HOUR);
+        let first = old("Pages stay open", &url, Stored::Card, 4);
+        let newest = old("Pages switch in 22 ms", &url, Stored::Field, 1);
+        let middle = old("Pages are kept", &files, Stored::Link, 2);
+        old("Pages were rebuilt", &upper, Stored::Card, 3);
+        let apart = old("Covers are drawn once", &other, Stored::Card, 5);
         store
             .add_reply(&o.project, &middle, "Also on Linux?", "", o.now)
             .unwrap();
         store
             .cast_vote(&o.project, &newest, Some(Vote::Up), None)
             .unwrap();
-        assert_eq!(o.feed().posts.len(), 4);
+        assert_eq!(o.feed().posts.len(), 5);
 
         let title = match news {
             News::Post => {
                 let draft = Draft {
-                    pull_request: Some(url.into()),
+                    pull_request: Some(url.clone()),
                     ..said("Pages switch in 20 ms")
                 };
                 let told = crate::workstream::feed::add(&o.engine, &o.project, &o.project, &draft);
-                assert_eq!(told.unwrap(), first);
+                assert_eq!(told.unwrap(), first, "{case}");
                 "Pages switch in 20 ms"
             }
             News::Edit => {
@@ -540,41 +582,111 @@ async fn posts_an_older_version_left_about_one_pull_request_become_one_when_it_i
                 let kept = crate::workstream::feed::revise(
                     &o.engine, &o.project, &o.project, &middle, &change,
                 );
-                assert_eq!(kept.unwrap(), first);
+                assert_eq!(kept.unwrap(), first, "{case}");
                 "Pages are kept"
             }
             News::Phase => {
-                let mut pull = pull_link(31, "Keep pages open");
+                let mut pull = pull_on(host, 31);
+                link(&o, &chat, &pull);
                 pull.snapshot.as_mut().unwrap().is_draft = false;
+                link(&o, &chat, &pull);
+                pull.snapshot.as_mut().unwrap().state = PullRequestState::Merged;
                 link(&o, &chat, &pull);
                 "Pages switch in 22 ms"
             }
         };
-        let mut posts = o.feed().posts;
-        posts.retain(|post| {
-            post.pull_request.as_deref() != Some("https://github.com/s1-test/demo/pull/32")
-        });
-        let [post] = &posts[..] else {
-            panic!("{news:?}: one post, got {posts:?}");
-        };
-        assert_eq!(
-            (&post.post_id, post.title.as_str()),
-            (&first, title),
-            "{news:?}"
-        );
-        assert_eq!(post.pull_request.as_deref(), Some(url));
-        assert_eq!(post.vote, Some(Vote::Up), "{news:?}");
-        assert_eq!(
-            store.post(&o.project, &first).unwrap().said,
-            ["Also on Linux?"],
-            "{news:?}"
-        );
-        assert_eq!(
-            o.feed().posts.len(),
-            2,
-            "another pull request keeps its own"
-        );
+        let posts = o.feed().posts;
+        let ids: Vec<_> = posts.iter().map(|post| &post.post_id).collect();
+        assert_eq!(ids, [&first, &apart], "{case}");
+        assert_eq!(posts[0].title, title, "{case}");
+        assert_eq!(posts[0].pull_request.as_ref(), Some(&url), "{case}");
+        assert_eq!(posts[0].vote, Some(Vote::Up), "{case}");
+        let kept = store.post(&o.project, &first).unwrap();
+        assert_eq!(kept.said, ["Also on Linux?"], "{case}");
     }
+}
+
+#[tokio::test]
+async fn one_old_card_about_a_pull_request_becomes_its_post_on_every_host() {
+    for host in HOSTS {
+        let o = Outside::new().await;
+        let lead = o.engine.store().thread(&o.project).unwrap();
+        let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
+            .unwrap()
+            .thread_id;
+        let mut pull = pull_on(host, 31);
+        let url = pull.identity.url.clone();
+        let old = old_post(&o, "Pages stay open", &url, Stored::Card, o.now - HOUR);
+        let steps: [&dyn Fn(&mut ThreadPullRequestSnapshot); 4] = [
+            &|_| (),
+            &|pull| pull.is_draft = false,
+            &|pull| pull.checks_state = Some(PullRequestChecksState::Failing),
+            &|pull| pull.state = PullRequestState::Merged,
+        ];
+        for step in steps {
+            step(pull.snapshot.as_mut().unwrap());
+            link(&o, &chat, &pull);
+            let posts = o.feed().posts;
+            let [post] = &posts[..] else {
+                panic!("{host}: one post, got {posts:?}");
+            };
+            assert_eq!(
+                (&post.post_id, post.pull_request.as_ref()),
+                (&old, Some(&url))
+            );
+            assert_eq!(post.title, "Pages stay open");
+        }
+        let card = Draft {
+            context: PostContext {
+                card: Some(PostCard::Page {
+                    url: format!("{url}/files"),
+                    title: "Keep pages open".into(),
+                }),
+                ..Default::default()
+            },
+            ..said("Pages are merged")
+        };
+        let told = crate::workstream::feed::add(&o.engine, &o.project, &o.project, &card);
+        assert_eq!(told.unwrap(), old, "{host}");
+        assert_eq!(o.feed().posts.len(), 1, "{host}");
+    }
+}
+
+#[tokio::test]
+async fn an_old_idea_that_names_a_pull_request_neither_joins_its_post_nor_shows_it() {
+    let o = Outside::new().await;
+    let lead = o.engine.store().thread(&o.project).unwrap();
+    let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
+        .unwrap()
+        .thread_id;
+    let pull = pull_on("acme.ghe.com", 31);
+    let url = pull.identity.url.as_str();
+    let context = PostContext {
+        card: Some(PostCard::Page {
+            url: url.into(),
+            title: "Keep pages open".into(),
+        }),
+        ..Default::default()
+    };
+    let at = o.now - HOUR;
+    let idea = NewPost {
+        thread: &o.project,
+        kind: PostKind::Idea,
+        title: "Draw covers once",
+        body: None,
+        files: &[],
+        pull_request: Some(url),
+        options: &[],
+        context: &context,
+        day: &clock::day_of(at),
+    };
+    let idea = o.engine.store().add_post(&o.project, &idea, at).unwrap();
+    link(&o, &chat, &pull);
+    let posts = o.feed().posts;
+    let pulls = posts.iter().filter(|post| post.pull_request.is_some());
+    assert_eq!((posts.len(), pulls.count()), (2, 1));
+    let idea = posts.iter().find(|post| post.post_id == idea).unwrap();
+    assert_eq!((idea.kind, &idea.pull_request), (PostKind::Idea, &None));
 }
 
 #[tokio::test]

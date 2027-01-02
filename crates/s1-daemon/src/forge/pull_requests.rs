@@ -164,6 +164,16 @@ fn recognizes_github(host: &GitHubHost) -> bool {
 }
 
 pub(crate) fn parse_identity(value: &str) -> Option<PullRequestIdentity> {
+    let (repo, number) = pull_page(value)?;
+    recognizes_github(&repo.host).then(|| repo.identity(number))
+}
+
+pub(crate) fn identity_on_any_host(value: &str) -> Option<PullRequestIdentity> {
+    let (repo, number) = pull_page(value)?;
+    Some(repo.identity(number))
+}
+
+fn pull_page(value: &str) -> Option<(Repository, NonZeroU32)> {
     let url = Url::parse(value.trim()).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
@@ -179,8 +189,12 @@ pub(crate) fn parse_identity(value: &str) -> Option<PullRequestIdentity> {
         return None;
     }
     let number = segments.next()?.parse().ok()?;
-    let repo = Repository::new(url.host_str()?, &format!("{owner}/{name}"))?;
-    recognizes_github(&repo.host).then_some(repo.identity(number))
+    let host = url.host_str()?;
+    let repo = Repository::new(
+        host.strip_prefix("www.").unwrap_or(host),
+        &format!("{owner}/{name}"),
+    )?;
+    Some((repo, number))
 }
 
 pub(crate) fn custom_identity(
@@ -1161,6 +1175,27 @@ mod tests {
         let tail = diff_page(&text, &next.tag, next.start, DiffFor::Panel).unwrap();
         assert_eq!(tail.patch, "🦀end");
         assert!(!tail.truncated);
+    }
+
+    #[test]
+    fn a_pull_request_has_one_address_however_its_link_is_written() {
+        for host in ["github.com", "acme.ghe.com", "git.acme.example"] {
+            let own = format!("https://{host}/s1-test/demo/pull/31");
+            for link in [
+                own.clone(),
+                format!(" http://www.{host}/s1-test/demo/pull/31/files?w=1#diff-1 "),
+                format!("https://{}/s1-test/demo.git/pull/31/", host.to_uppercase()),
+            ] {
+                let pull = identity_on_any_host(&link).map(|pull| pull.url);
+                assert_eq!(pull.as_ref(), Some(&own), "{link}");
+                let listed = parse_identity(&link).is_some();
+                assert_eq!(listed, host != "git.acme.example", "{link}");
+            }
+            for page in ["issues/31", "pull/new", "pulls"] {
+                let page = format!("https://{host}/s1-test/demo/{page}");
+                assert!(identity_on_any_host(&page).is_none(), "{page}");
+            }
+        }
     }
 
     #[test]

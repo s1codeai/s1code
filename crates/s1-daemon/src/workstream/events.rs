@@ -10,17 +10,37 @@ use super::feed::{self, Draft};
 use super::folder::publish;
 use super::{clock, learn, model::cut};
 use crate::engine::Engine;
-use crate::forge::pull_requests::parse_identity;
-use crate::store::{PostChange, StoreResult, TaskRow};
+use crate::forge::pull_requests::identity_on_any_host;
+use crate::store::{PostChange, PullPost, StoreResult, TaskRow};
 use crate::sync::LockExt;
 
 const RECENT: Timestamp = 24 * 60 * 60 * 1_000;
 
 pub(crate) fn same_pull(one: &str, other: &str) -> bool {
     one == other
-        || parse_identity(one)
-            .zip(parse_identity(other))
+        || identity_on_any_host(one)
+            .zip(identity_on_any_host(other))
             .is_some_and(|(one, other)| one.key.matches(&other.key))
+}
+
+pub(crate) fn pull_shown(named: Option<&str>, context: &PostContext) -> Option<String> {
+    if let Some(url) = named {
+        return Some(url.to_owned());
+    }
+    match context.event {
+        None | Some(Event::Pull { .. }) => Some(identity_on_any_host(context.address()?)?.url),
+        Some(
+            Event::Checks { .. }
+            | Event::Stuck { .. }
+            | Event::Fixed { .. }
+            | Event::Packages { .. },
+        ) => None,
+    }
+}
+
+fn is_about(post: &PullPost, url: &str) -> bool {
+    pull_shown(post.pull_request.as_deref(), &post.context)
+        .is_some_and(|known| same_pull(&known, url))
 }
 
 pub(crate) struct Told {
@@ -36,17 +56,17 @@ pub(crate) fn one_post_of_pull(
 ) -> Result<Option<Told>, RpcError> {
     let store = engine.store();
     let mut posts = store.pull_posts(project)?;
-    posts.retain(|post| same_pull(&post.url, url));
+    posts.retain(|post| is_about(post, url));
     if posts.is_empty() {
         return Ok(None);
     }
     let first = posts.remove(0);
     let mut told = Told {
         post: first.post,
-        event: first.event,
+        event: first.context.event,
         joined: !posts.is_empty(),
     };
-    if !told.joined {
+    if !told.joined && first.pull_request.is_some() {
         return Ok(Some(told));
     }
     posts.sort_by_key(|post| post.at);
@@ -55,14 +75,15 @@ pub(crate) fn one_post_of_pull(
         join(engine, project, &other.post, &told.post)?;
         let (shown, hidden) = if other.at >= at {
             at = other.at;
-            (other.event, told.event)
+            (other.context.event, told.event)
         } else {
-            (told.event, other.event)
+            (told.event, other.context.event)
         };
         told.event = shown.or_else(|| named(hidden));
     }
+    let own = identity_on_any_host(url).map(|identity| identity.url);
     let change = PostChange {
-        pull_request: Some(&first.url),
+        pull_request: Some(own.as_deref().unwrap_or(url)),
         event: told.event.as_ref(),
         ..Default::default()
     };
@@ -111,7 +132,7 @@ pub(crate) fn pull_of_post(
     given: Option<&str>,
     shown: Option<&str>,
 ) -> StoreResult<Option<PullOfPost>> {
-    let known = |url: &str| parse_identity(url).map(|identity| identity.url);
+    let known = |url: &str| identity_on_any_host(url).map(|identity| identity.url);
     let Some(url) = given
         .map(|url| known(url).unwrap_or_else(|| url.to_owned()))
         .or_else(|| known(shown?))
@@ -136,14 +157,8 @@ pub(crate) fn pull_of_post(
     }))
 }
 
-pub(crate) fn is_told(engine: &Engine, project: &ThreadId, url: &str) -> StoreResult<bool> {
-    let store = engine.store();
-    Ok(store.is_told(project, url)?
-        || (parse_identity(url).is_some()
-            && store
-                .pull_posts(project)?
-                .iter()
-                .any(|post| same_pull(&post.url, url))))
+pub(crate) fn has_post(posts: &[PullPost], url: &str) -> bool {
+    posts.iter().any(|post| is_about(post, url))
 }
 
 pub(crate) fn pull_requests_changed(engine: &Engine, chat: &ThreadSummary) {

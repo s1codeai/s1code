@@ -49,8 +49,8 @@ pub(crate) struct Outside {
 
 pub(crate) struct PullPost {
     pub post: PostId,
-    pub url: String,
-    pub event: Option<Event>,
+    pub pull_request: Option<String>,
+    pub context: PostContext,
     pub at: Timestamp,
 }
 
@@ -333,16 +333,16 @@ impl Store {
     pub(crate) fn pull_posts(&self, project: &ThreadId) -> StoreResult<Vec<PullPost>> {
         row::list(
             &self.conn.locked(),
-            "SELECT post_id, pull_request, json_extract(context, '$.event'), at
-             FROM workstream_posts
-             WHERE workstream_id = ?1 AND pull_request IS NOT NULL AND kind = 'update'
+            "SELECT post_id, pull_request, context, at FROM workstream_posts
+             WHERE workstream_id = ?1 AND kind = 'update'
+                AND (pull_request IS NOT NULL OR context LIKE '%/pull/%')
              ORDER BY created_at, rowid",
             [project.as_str()],
             |r| {
                 Ok(PullPost {
                     post: r.id(0)?,
-                    url: r.get(1)?,
-                    event: r.json_opt(2)?,
+                    pull_request: r.get(1)?,
+                    context: r.json(2)?,
                     at: r.get(3)?,
                 })
             },

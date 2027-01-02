@@ -215,11 +215,14 @@ impl Round<'_> {
         let store = self.engine.store();
         let keys: Vec<String> = found.iter().flat_map(|item| item.once.clone()).collect();
         let unread = store.unread(self.id(), &keys)?;
+        let pulls = store.pull_posts(self.id())?;
         let mut kept = Vec::new();
         for item in found {
             let known = item.once.iter().any(|key| !unread.contains(key));
             if item.certain.is_some()
-                || !(known || events::is_told(self.engine, self.id(), &item.news.url)?)
+                || !(known
+                    || events::has_post(&pulls, &item.news.url)
+                    || store.is_told(self.id(), &item.news.url)?)
             {
                 kept.push(item);
             }

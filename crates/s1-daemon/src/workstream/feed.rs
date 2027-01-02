@@ -250,13 +250,21 @@ pub(crate) fn revise(
         files,
         ..
     } = own(engine, project, author, post)?;
-    let known = before.pull_request.as_deref();
-    let given = change.pull_request.as_deref().or(known);
-    let shown = change.card.as_ref().and_then(PostCard::url);
-    let pull = match before.kind {
-        PostKind::Update => events::pull_of_post(engine, author, given, shown)?,
-        PostKind::Ask | PostKind::Idea => None,
+    let given = change
+        .pull_request
+        .as_deref()
+        .or(before.pull_request.as_deref());
+    let (known, pull) = match before.kind {
+        PostKind::Update => {
+            let known = events::pull_shown(before.pull_request.as_deref(), &before.context);
+            let card = change.card.as_ref().and_then(PostCard::url);
+            let shown = card.or(known.as_deref());
+            let pull = events::pull_of_post(engine, author, given, shown)?;
+            (known, pull)
+        }
+        PostKind::Ask | PostKind::Idea => (None, None),
     };
+    let known = known.as_deref();
     let told = match &pull {
         Some(pull) => events::one_post_of_pull(engine, project, &pull.url)?,
         None => None,
@@ -332,6 +340,7 @@ pub(crate) fn own(
 fn shown(folder: &Folder, learned: &[String], stored: StoredPost) -> WorkstreamPost {
     let files = folder.files();
     let mut post = stored.post;
+    post.pull_request.take_if(|_| post.kind != PostKind::Update);
     post.lesson
         .take_if(|lesson| !learned.contains(&lesson.text));
     post.files = stored
