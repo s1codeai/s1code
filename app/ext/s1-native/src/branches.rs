@@ -171,17 +171,22 @@ async fn pick_branch(
     create: bool,
 ) -> Result<(), Failure> {
     let session = rpc::session(env_id)?;
-    let thread = with_store(env_id, |store| store.env().thread(id).cloned())
-        .flatten()
-        .ok_or(FailureCode::UnknownThread)?;
-    if !branch_picker::can_pick(&thread) {
+    let (thread, status) = with_store(env_id, |store| {
+        let thread = store.env().thread(id)?;
+        Some((thread.clone(), store.status(thread)))
+    })
+    .flatten()
+    .ok_or(FailureCode::UnknownThread)?;
+    if !branch_picker::can_pick(&thread, status) {
         return Err(FailureCode::ThreadBusy.into());
     }
     if create {
-        let params = branch_picker::create(&thread, &text).ok_or(FailureCode::InvalidParams)?;
+        let params =
+            branch_picker::create(&thread, status, &text).ok_or(FailureCode::InvalidParams)?;
         session.request::<VcsCreateRef>(&params).await?;
     } else {
-        let params = branch_picker::select(&thread, text).ok_or(FailureCode::InvalidParams)?;
+        let params =
+            branch_picker::select(&thread, status, text).ok_or(FailureCode::InvalidParams)?;
         session.request::<ThreadSelectBranch>(&params).await?;
     }
     Ok(())
