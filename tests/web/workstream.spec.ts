@@ -190,7 +190,7 @@ test("what the panel shows is talked about in the project chat", async ({ page, 
   await expect(page.getByTestId("conversation")).toContainText("Done, the way you asked.");
 
   await tab(page, "files");
-  await expect(post).toHaveCount(0);
+  await expect(post).toBeHidden();
   await sent.click();
   await expect(post).toBeInViewport();
 

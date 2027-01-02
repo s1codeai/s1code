@@ -1,8 +1,17 @@
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::{Value, json};
 
+use super::cdp::Session;
 use super::tab::Tab;
 use crate::sync::LockExt;
+
+pub(super) async fn shot(session: &Session, params: Value) -> Result<String, RpcError> {
+    let mut value = session.call("Page.captureScreenshot", params).await?;
+    match value["data"].take() {
+        Value::String(data) => Ok(data),
+        _other => Err(ErrorCode::BrowserFailed.into()),
+    }
+}
 
 impl Tab {
     pub(super) async fn world(&self, document: u64) -> Result<i64, RpcError> {
@@ -64,11 +73,7 @@ impl Tab {
 
     pub(super) async fn capture(&self, params: Value) -> Result<String, RpcError> {
         let _viewport = self.viewport.lock().await;
-        let mut value = self.session.call("Page.captureScreenshot", params).await?;
-        match value["data"].take() {
-            Value::String(data) => Ok(data),
-            _other => Err(ErrorCode::BrowserFailed.into()),
-        }
+        shot(&self.session, params).await
     }
 
     pub(super) async fn screenshot(&self) -> Result<String, RpcError> {

@@ -15,6 +15,7 @@ import { Clamp } from "../../ui/Clamp";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuSeparator } from "../../ui/Menu";
+import { KeptPage } from "../../ui/KeptPages";
 import { Reveal } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { PanelBar } from "../../ui/PanelBar";
@@ -435,21 +436,21 @@ export function PullRequestDetail(props: DetailProps) {
         text={(legacy() ? actions?.status?.() : undefined) ?? review.status()} tone={(legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone()} />
       <View class="relative min-h-0 min-w-0 flex-1">
         <If when={opened.summary()}>
-          <View class="absolute inset-0" classList={{ invisible: view() !== "summary" }} disabled={view() !== "summary"} accessibilityElementsHidden={view() !== "summary"}>
+          <KeptPage shown={view() === "summary"}>
             <DetailScroll testID="pr-summary" wide={wide()} scrollRef={scroller.set} onScroll={(y) => { scrollY = y; }}
               card={card} header={<PullRequestHeader target={props.target} url={props.url} title={review.field("title") ?? props.title ?? props.target.repository}
                 author={props.author} updatedAt={props.updatedAt} loading={reading()} panel={panel()} snapshot={props.snapshot} review={review}
                 action={tightPrimary() ? primary() : undefined} />}>
               {sections()}
             </DetailScroll>
-          </View>
+          </KeptPage>
         </If>
         <If when={opened.changes()}>
-          <View class="absolute inset-0" classList={{ invisible: view() !== "changes" }} disabled={view() !== "changes"} accessibilityElementsHidden={view() !== "changes"}>
+          <KeptPage shown={view() === "changes"}>
             <PullRequestPatch jump={jump()} envId={props.target.envId} read={props.read} online={online()} head={pinned() ?? undefined} review={review}
               cacheKey={pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null} canResolve={panel()?.permissions?.canResolve}
               active={view() === "changes"} width={width()} onOpen={openFile} subject={localFile} />
-          </View>
+          </KeptPage>
         </If>
       </View>
       <ReviewChat chat={chat} />

@@ -15,7 +15,7 @@ import { Icon } from "../../ui/Icon";
 import { IconButton, MicroButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
-import { Turned } from "../../ui/motion";
+import { PageShown } from "../../ui/KeptPages";
 import { PanelNote } from "../../ui/PanelBar";
 import { PickBadge } from "../../ui/PickIcon";
 import { Pressable } from "../../ui/Pressable";
@@ -77,12 +77,13 @@ export function PaneScroll(props: {
   children: JSX.Element;
 }) {
   const inset = PaneInset();
+  const shown = PageShown();
   const kept = untracked(() => props.place) ? keptScroll(() => props.place ?? "") : undefined;
   const away = signal((kept?.contentOffset?.y ?? 0) > 1);
   let view: ScrollRef | undefined;
   let tops = projectTops(props.project);
   watch(() => projectTops(props.project), (next) => {
-    if (next !== tops) view?.scrollTo({ y: 0, animated: true });
+    if (next !== tops && shown()) view?.scrollTo({ y: 0, animated: true });
     tops = next;
   });
   return (
@@ -102,16 +103,6 @@ export function PaneScroll(props: {
       {props.over}
     </View>
   );
-}
-
-export function Filtered<V extends string>(props: { value: V; order: readonly V[]; class?: string; children: (value: V) => JSX.Element }) {
-  let last = untracked(() => props.value);
-  const from = (next: V) => {
-    const step = props.order.indexOf(next) - props.order.indexOf(last);
-    last = next;
-    return step || undefined;
-  };
-  return <Each of={[props.value]} key={(value) => value}>{(value) => <Turned from={from(untracked(value))} class={props.class}>{props.children(untracked(value))}</Turned>}</Each>;
 }
 
 export function Empty(props: { title: string; text: string; testID: string; children?: JSX.Element }) {

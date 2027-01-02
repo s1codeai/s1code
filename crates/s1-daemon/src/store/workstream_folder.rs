@@ -140,6 +140,10 @@ impl Store {
         revision(&self.conn.locked(), id)
     }
 
+    pub(crate) fn advance_workstream(&self, id: &ThreadId) -> StoreResult<u64> {
+        advance(&self.conn.locked(), id)
+    }
+
     pub(crate) fn record_change(
         &self,
         id: &ThreadId,

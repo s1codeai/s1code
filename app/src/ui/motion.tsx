@@ -711,17 +711,6 @@ export function Presence<T>(props: {
   );
 }
 
-const PAGE_SHIFT = 14;
-const pageTurn = (from: number): MotionSpec => ({
-  duration: 260, easing: "easeOut", keyframes: { opacity: [0, 1], translateX: [Math.sign(from) * PAGE_SHIFT, 0] },
-});
-
-export function Turned(props: { from: number | undefined; class?: string; children: JSX.Element }) {
-  const from = untracked(() => props.from);
-  const motion = createMotion({ enter: from !== undefined && untracked(moving) ? pageTurn(from) : undefined });
-  return <View class={props.class} style={motion.style}>{props.children}</View>;
-}
-
 const layoutSpring = (spring: SpringName) => ({ type: "spring" as const, ...springs[spring] });
 
 type GlideSpec = SpringName | number | "fold";

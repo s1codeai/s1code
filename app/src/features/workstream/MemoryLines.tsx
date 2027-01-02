@@ -15,7 +15,7 @@ import { Txt } from "../../ui/Txt";
 import { sidebarNow } from "../sidebar/view";
 import { memoryItem } from "./items";
 import { memoryLines } from "./memory";
-import { Empty, Filtered, PaneScroll, Waiting } from "./parts";
+import { Empty, PaneScroll, Waiting } from "./parts";
 import { Stage } from "./Stage";
 import { startTalk, talkAbout } from "./talk";
 import type { MemoryShown } from "./viewer";
@@ -94,15 +94,13 @@ export function MemoryLinesPage(props: { project: ThreadView; text?: string; sho
             onChange={(value) => shown.set(value)} />
         </View>
         <Waiting loaded={book().contentsLoaded} error={book().error}>
-          <Filtered value={shown()} order={shownOrder} class="flex-1 pb-6">
-            {(kind) => (
-              <If when={lines().length > 0} else={<Empty title={t("memory.empty")} text={emptyHints[kind]()} testID="memory-empty" />}>
-                <Each of={lines()} key={(entry) => `${entry.topic ?? ""}\n${entry.text}`}>
-                  {(entry) => <Line project={props.project} entry={entry()} open={open() === entry().text} onOpen={() => open.set(open() === entry().text ? null : entry().text)} />}
-                </Each>
-              </If>
-            )}
-          </Filtered>
+          <View class="flex-1 pb-6">
+            <If when={lines().length > 0} else={<Empty title={t("memory.empty")} text={emptyHints[shown()]()} testID="memory-empty" />}>
+              <Each of={lines()} key={(entry) => `${entry.topic ?? ""}\n${entry.text}`}>
+                {(entry) => <Line project={props.project} entry={entry()} open={open() === entry().text} onOpen={() => open.set(open() === entry().text ? null : entry().text)} />}
+              </Each>
+            </If>
+          </View>
         </Waiting>
       </PaneScroll>
     </Stage>

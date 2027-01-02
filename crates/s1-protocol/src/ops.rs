@@ -1039,6 +1039,7 @@ op_table! {
     AttachmentStore = "attachment.store": AttachmentStoreParams => crate::attachment::Attachment;
     AttachmentDiscard = "attachment.discard": AttachmentDiscardParams => Empty;
     AssetUrl = "asset.url": AssetUrlParams => AssetLocation;
+    AssetCover = "asset.cover": AssetUrlParams => AssetLocation;
     AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
     HtmlRenderRead = "html_render.read": HtmlRenderParams => HtmlRenderContent;
     CancelTurn = "turn.cancel": CancelTurnParams => Empty;

@@ -16,6 +16,13 @@ pub(crate) enum ProfileDir {
 }
 
 impl ProfileDir {
+    pub(crate) fn private() -> io::Result<Self> {
+        tempfile::Builder::new()
+            .prefix("s1-browser-")
+            .tempdir()
+            .map(Self::Private)
+    }
+
     fn path(&self) -> &Path {
         match self {
             Self::Private(dir) => dir.path(),

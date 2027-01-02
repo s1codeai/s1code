@@ -1,4 +1,4 @@
-import { computed, platform } from "nsh";
+import { colorScheme, computed, platform } from "nsh";
 import { Client } from "s1-native";
 import { rememberRecent } from "../lib/collections";
 import { watch } from "../lib/reactive";
@@ -6,7 +6,7 @@ import { snapshotResource } from "../lib/snapshot";
 import { pending } from "../lib/timers";
 import { hasPermission, isOnline, LOCAL, rootOf, threadOf } from "./session";
 import { workspaceFileRead } from "./threads";
-import type { ActionResult, AssetAction, AssetInput, AssetView, AttachmentView, PreviewKind } from "./types";
+import type { ActionResult, AssetAction, AssetInput, AssetPurpose, AssetView, AttachmentView, PreviewKind } from "./types";
 import { openedWebAsset, webAsset } from "./webAssets";
 import { isUploading, watchUploads } from "./uploads";
 
@@ -40,7 +40,8 @@ function fileVersion(subject: FileSubject) {
 
 const minted = new Map<string, number>();
 const revisionOf = (subject: FileSubject) => subject.kind === "workspace" ? subject.revision : undefined;
-const outdated = (subject: FileSubject) => revisionOf(subject) !== undefined && minted.get(fileKey(subject)) !== revisionOf(subject);
+const mintedKey = (subject: FileSubject, purpose: AssetPurpose) => `${purpose}\n${fileKey(subject)}`;
+const outdated = (subject: FileSubject, purpose: AssetPurpose) => revisionOf(subject) !== undefined && minted.get(mintedKey(subject, purpose)) !== revisionOf(subject);
 
 function input(subject: FileSubject): AssetInput {
   const { envId, threadId } = subject;
@@ -53,22 +54,27 @@ const previewAllowed = (envId: string) => envId === LOCAL || hasPermission(envId
 
 const throughWorker = (envId: string) => platform.os === "web" && envId !== LOCAL;
 
-async function mint(subject: FileSubject, download: boolean, renew: boolean) {
+async function mint(subject: FileSubject, purpose: AssetPurpose, renew: boolean) {
   if (!previewAllowed(subject.envId)) return null;
-  const asset = await Client.assetUrl(input(subject), download ? "download" : "view", renew);
+  const asset = await Client.assetUrl(input(subject), purpose, renew);
   return asset && throughWorker(subject.envId) ? webAsset(subject.envId, asset) : asset;
 }
 
-function saved(subject: FileSubject) {
+function saved(subject: FileSubject, purpose: AssetPurpose) {
   if (isOnline(subject.envId) && !previewAllowed(subject.envId)) return null;
-  if (outdated(subject)) return null;
-  const recent = Client.recentAsset(input(subject), "view");
+  if (outdated(subject, purpose)) return null;
+  const recent = Client.recentAsset(input(subject), purpose);
   if (!recent || !throughWorker(subject.envId)) return recent;
   const value = openedWebAsset(subject.envId, recent.value);
   return value && { ...recent, value };
 }
 
-export function assetResource(source: () => FileSubject | null) {
+const viewed = (): AssetPurpose => "view";
+const coverLook = (): AssetPurpose => colorScheme() === "dark" ? "darkCover" : "cover";
+
+export const coverResource = (source: () => FileSubject | null) => assetResource(source, coverLook);
+
+export function assetResource(source: () => FileSubject | null, purpose: () => AssetPurpose = viewed) {
   const subject = computed(source);
   const env = computed(() => subject()?.envId);
   const id = computed(() => {
@@ -86,20 +92,21 @@ export function assetResource(source: () => FileSubject | null) {
   });
   const version = computed(() => {
     const current = subject();
-    return current && file() !== null ? fileVersion(current) : null;
+    return current && file() !== null ? `${purpose()}\n${fileVersion(current)}` : null;
   });
   let renew = false;
   const result = snapshotResource<AssetView | null>(version, () => {
     const current = subject();
-    return current && saved(current);
+    return current && saved(current, purpose());
   }, async () => {
     const current = subject();
     if (!current) return null;
-    const renewing = renew || outdated(current);
+    const wanted = purpose();
+    const renewing = renew || outdated(current, wanted);
     renew = false;
-    const asset = await mint(current, false, renewing);
+    const asset = await mint(current, wanted, renewing);
     const revision = revisionOf(current);
-    if (asset && revision !== undefined) rememberRecent(minted, fileKey(current), revision, 500);
+    if (asset && revision !== undefined) rememberRecent(minted, mintedKey(current, wanted), revision, 500);
     return asset;
   }, { scope: () => file() ?? "", online });
   const value = computed(() => result.error() ? null : result());
@@ -127,7 +134,7 @@ export async function fileText(subject: FileSubject): Promise<{ text: string; pa
     if (file.error || file.binary) throw new Error(file.error ?? "Not a text file");
     return { text: file.text, partial: file.truncated };
   }
-  const asset = await mint(subject, false, true);
+  const asset = await mint(subject, "view", true);
   if (!asset) throw new Error("File unavailable");
   if (!asset.sizeBytes) return { text: "", partial: false };
   const reply = await fetch(asset.url, { headers: { Range: `bytes=0-${textLimit - 1}` } });
@@ -148,7 +155,7 @@ declare const parent: {
 
 export async function fileAction(subject: FileSubject, action: AssetAction): Promise<ActionResult> {
   if (platform.os !== "web") return Client.assetAction(input(subject), action);
-  const asset = await mint(subject, true, true);
+  const asset = await mint(subject, "download", true);
   if (!asset) return { ok: false, code: "notFound" };
   const response = await parent.fetch(asset.url, { method: "HEAD" });
   if (!response.ok || Number(response.headers.get("content-length")) !== asset.sizeBytes) return { ok: false, code: "notFound" };

@@ -8,7 +8,7 @@ use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use nsh_core::prelude::*;
 use s1_client_core::net::asset;
 use s1_client_core::read_cache::ReadCache;
-use s1_protocol::asset::{AssetLocation, AssetSubject, AssetUrlParams};
+use s1_protocol::asset::{AssetLocation, AssetPurpose, AssetSubject, AssetUrlParams};
 use s1_protocol::conditional::{Conditional, Params, Reply};
 use s1_protocol::pull_request::panel::PullRequestPanel;
 
@@ -528,7 +528,15 @@ pub async fn asset(env: &str, params: AssetUrlParams, renew: bool) -> Result<Ass
     let fetch = {
         let env = env.clone();
         async move {
-            let location = match rpc::call::<s1_protocol::ops::AssetUrl>(&env, &params).await {
+            let answer = match params.purpose {
+                AssetPurpose::View | AssetPurpose::Download => {
+                    rpc::call::<s1_protocol::ops::AssetUrl>(&env, &params).await
+                }
+                AssetPurpose::Cover | AssetPurpose::DarkCover => {
+                    rpc::call::<s1_protocol::ops::AssetCover>(&env, &params).await
+                }
+            };
+            let location = match answer {
                 Ok(location) => location,
                 Err(failure) => {
                     let unanswered = matches!(

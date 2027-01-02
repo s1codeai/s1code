@@ -23,7 +23,7 @@ export function news(project: ThreadView): string | undefined {
 
 const newest = (posts: PostView[]) => posts.reduce((at, post) => Math.max(at, post.at), 0);
 
-export function createFeed(project: () => ThreadView, book: Accessor<WorkstreamBookView>) {
+export function createFeed(project: () => ThreadView, book: Accessor<WorkstreamBookView>, shown: Accessor<boolean>) {
   const top = signal(true);
   const held = signal<Held | null>(null);
   const since = signal(0);
@@ -43,13 +43,14 @@ export function createFeed(project: () => ThreadView, book: Accessor<WorkstreamB
   });
   const older = task(async () => { await showMorePosts(project()); });
   watch(() => top() && view().hidden > 0, (stale) => { if (stale) release(); });
-  watch(computed(() => book().feedLoaded && windowFocused()), (reading) => {
+  const reads = computed(() => book().feedLoaded && windowFocused() && shown());
+  watch(reads, (reading) => {
     if (!reading) return;
     const { seenAt, posts } = untracked(book);
     since.set(seenAt);
     caughtUp = newest(posts) <= seenAt;
   });
-  watch(() => book().feedLoaded && windowFocused() && top() ? newest(book().posts) : 0, (at) => {
+  watch(() => reads() && top() ? newest(book().posts) : 0, (at) => {
     if (at <= untracked(book).seenAt) return;
     if (caughtUp) since.set(at);
     inBackground("Failed to mark the project feed as seen", seeFeed(untracked(project), at));
