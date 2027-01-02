@@ -26,11 +26,12 @@ test("a moving icon starts and ends where it rests", () => {
   }
 });
 
-test("a page of the book never lies along the spine while it turns", () => {
-  const leaf = pickMotions.book.parts[1]!.move!;
-  for (let step = 0; step <= 1000; step += 1) {
-    const { swing = 0, fade = 1 } = leaf(step / 1000);
-    expect([step, fade === 0 || Math.abs(Math.cos(swing * Math.PI / 180)) > 0.38]).toEqual([step, true]);
+test("the turning page of the book shows at every moment and stays clear of the spine", () => {
+  const faces = pickMotions.book.parts.slice(1).map((part) => part.move!);
+  for (let step = 160; step <= 840; step += 1) {
+    const poses = faces.map((face) => ({ ...rest, ...face(step / 1000) })).filter((pose) => pose.fade > 0);
+    expect([step, Math.max(...poses.map((pose) => pose.fade)) > 0.9]).toEqual([step, true]);
+    expect([step, poses.every((pose) => Math.abs(Math.cos(pose.swing * Math.PI / 180)) > 0.63)]).toEqual([step, true]);
   }
 });
 

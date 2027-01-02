@@ -938,7 +938,7 @@ export function playedCycle(key: () => string, { cycle, rest }: { cycle: number;
       if (from >= span) return settle();
       at.set(from / span);
       playing.set(true);
-      void at.timing(1, { duration: span - from, easing: "linear", frameRate: 60 }).then(() => {
+      void at.timing(1, { duration: span - from, easing: "linear", frameRate: 30 }).then(() => {
         if (live) settle();
       });
     };

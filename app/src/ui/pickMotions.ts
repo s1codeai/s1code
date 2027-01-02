@@ -26,18 +26,12 @@ function flaskLevel(at: number): Pose {
 }
 
 const leafTilt = -29;
-const leafTurn = (at: number) => Math.PI * ramp(at, 0.14, 0.86);
-const leafAcross = (at: number) => 6.25 * Math.cos(leafTurn(at));
-const leafUp = (at: number) => 1.75 - 6.25 * Math.sin(leafTurn(at)) * Math.tan(leafTilt * Math.PI / 180);
-const leafStands = (at: number) => 1 - ramp(Math.abs(leafAcross(at)), 2.6, 3.8);
+const leafTurn = (at: number) => 180 * ramp(at, 0.14, 0.86);
+const leafSwing = (turn: number) => turn < 38 ? turn : 38 + 12.5 * (1 - Math.exp((38 - turn) / 12.5));
+const leafShown = (at: number) => ramp(at, 0, 0.16) * (1 - ramp(at, 0.84, 1));
 
-const leaf = (at: number): Pose => ({
-  swing: leafTurn(at) * 180 / Math.PI,
-  fade: ramp(at, 0, 0.16) * (1 - ramp(at, 0.84, 1)) * (1 - leafStands(at)),
-});
-
-const leafTop = (at: number): Pose => ({ turn: 180 + Math.atan2(leafAcross(at), leafUp(at)) * 180 / Math.PI, fade: leafStands(at) });
-const leafSide = (at: number): Pose => ({ x: leafAcross(at), y: -leafUp(at), fade: leafStands(at) * ramp(Math.abs(leafAcross(at)), 0.7, 1.5) });
+const leafLeaves = (at: number): Pose => ({ swing: leafSwing(leafTurn(at)), fade: leafShown(at) * (1 - ramp(leafTurn(at), 90, 104)) });
+const leafLands = (at: number): Pose => ({ swing: 180 - leafSwing(180 - leafTurn(at)), fade: leafShown(at) * ramp(leafTurn(at), 76, 90) });
 
 const pin = (x: number, y: number): Pose => ({ x, y, fade: ramp(Math.abs(x + y), 0, 0.2) });
 
@@ -311,12 +305,10 @@ export const pickMotions: Record<PickIconName, PickMotion> = {
   book: {
     cycle: 3200,
     rest: 900,
-    clip: [-2, -5, 20, 7],
     parts: [
       { draw: '<path d="M8.125 4.375A1.75 1.75 0 0 0 6.375 2.625H1.875V11.875H6.5A1.625 1.625 0 0 1 8.125 13.5A1.625 1.625 0 0 1 9.75 11.875H14.375V2.625H9.875A1.75 1.75 0 0 0 8.125 4.375Z"/><path d="M8.125 4.375V13.5"/>' },
-      { draw: '<path d="M8.125 13.5A1.625 1.625 0 0 1 9.75 11.875H14.375V2.625H9.875A1.75 1.75 0 0 0 8.125 4.375"/>', about: [8.125, 4.375], tilt: leafTilt, move: leaf },
-      { draw: '<path d="M8.125 4.375V9.55"/>', about: [8.125, 4.375], move: leafTop },
-      { draw: '<path d="M8.125 4.375V11.875"/>', clipped: true, move: leafSide },
+      { draw: '<path d="M8.125 13.5A1.625 1.625 0 0 1 9.75 11.875H14.375V2.625H9.875A1.75 1.75 0 0 0 8.125 4.375"/>', about: [8.125, 4.375], tilt: leafTilt, move: leafLeaves },
+      { draw: '<path d="M8.125 13.5A1.625 1.625 0 0 1 9.75 11.875H14.375V2.625H9.875A1.75 1.75 0 0 0 8.125 4.375"/>', about: [8.125, 4.375], tilt: leafTilt, move: leafLands },
     ],
   },
   cap: {
