@@ -159,7 +159,7 @@ test("a chat of a project opens in the popup from the sidebar, also while anothe
   await expect(page.getByTestId("workbench")).toBeVisible();
 });
 
-test("instructions, memory, watching and routines open in the popup", async ({ page, baseURL }) => {
+test("instructions, memory and routines open in the popup", async ({ page, baseURL }) => {
   await createProject(page, baseURL!, "Links", "Open in under a second");
   const open = async (testID: string, kind: string, title: string) => {
     await page.getByTestId(testID).click();
@@ -168,11 +168,12 @@ test("instructions, memory, watching and routines open in the popup", async ({ p
     await expect(pane.getByTestId("project-viewer-title")).toHaveText(title);
     await expect(page.getByTestId("workbench")).toHaveCount(0);
   };
-  await open("feed-watch", "project-watch", "Watching");
-  await viewer(page).getByTestId(/^routine-.*-open$/).filter({ hasText: "Measure startup" }).click();
+  await page.getByTestId("workstream-pill").click({ button: "right" });
+  await page.getByTestId("workstream-menu-settings").click();
+  await page.getByTestId("project-settings-routines").click();
+  await page.getByTestId("project-routines").getByTestId(/^routine-rtn_/).filter({ hasText: "Measure startup" }).click();
   await expect(viewer(page).getByTestId("routine-detail")).toBeVisible();
-  await viewer(page).getByTestId("project-viewer-back").click();
-  await expect(viewer(page).getByTestId("project-watch")).toBeVisible();
+  await expect(page.getByTestId("project-settings")).toHaveCount(0);
   await close(page);
   await tab(page, "files");
   await open("project-known-brief", "project-brief-page", "Instructions");

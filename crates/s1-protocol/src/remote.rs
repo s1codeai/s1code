@@ -248,6 +248,8 @@ pub struct Capabilities {
     #[serde(default)]
     pub project_opening: bool,
     #[serde(default)]
+    pub post_sources: bool,
+    #[serde(default)]
     pub chat_retention: bool,
 }
 

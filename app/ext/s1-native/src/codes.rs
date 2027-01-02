@@ -1,7 +1,7 @@
 use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
-use s1_protocol::workstream::{feed, folder, routine, task as project_task, watch, weight};
+use s1_protocol::workstream::{card, feed, folder, routine, task as project_task, watch, weight};
 use s1_protocol::{
     acp_registry, asset, attachment, checkpoint, context, git_action, host, item, message, model,
     permission, project_clone, pull_request, settings, source_control, task, workbench, workstream,
@@ -269,9 +269,32 @@ mirror!(
         View,
         Download,
         Cover,
-        DarkCover
+        DarkCover,
+        Logo
     }
 );
+
+mirror!(
+    Topic = card::Topic {
+        Agents,
+        Peers,
+        Tools,
+        Interface,
+        Community
+    }
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum CardKind {
+    Page,
+    Release,
+    Repository,
+    Discussion,
+    Failure,
+    Number,
+    Idea,
+    Day,
+}
 
 mirror!(
     PairingScope = remote::Scope {

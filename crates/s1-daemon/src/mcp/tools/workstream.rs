@@ -5,6 +5,7 @@ use s1_protocol::item::{ActionCode, GOAL_TOOL, ItemBody};
 use s1_protocol::model::Actor;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
+use s1_protocol::workstream::card::{CARD_ROWS, PostCard, Topic};
 use s1_protocol::workstream::feed::{PostContext, PostKind, PostOption, WorkstreamPost};
 use s1_protocol::workstream::folder::{MEMORY_INDEX, NOTE_CHARS, note, topic_name};
 use s1_protocol::workstream::routine::{
@@ -440,6 +441,8 @@ pub struct PostArgs {
     body: Option<String>,
     files: Option<Vec<String>>,
     pull_request: Option<String>,
+    card: Option<PostCard>,
+    topic: Option<Topic>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -505,6 +508,16 @@ fn pull_request(url: Option<String>) -> ToolResult<Option<String>> {
         )),
         None => Ok(None),
     }
+}
+
+fn checked_card(card: Option<PostCard>) -> ToolResult<Option<PostCard>> {
+    let refused = || {
+        ToolError::invalid(format!(
+            "The card is too long or not complete: at most {CARD_ROWS} rows, short words, public https addresses."
+        ))
+    };
+    card.map(|card| card.checked().ok_or_else(refused))
+        .transpose()
 }
 
 fn line(cx: &Context<'_>, post: WorkstreamPost) -> PostLine {
@@ -577,7 +590,11 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
                 files: attached(cx, &project, args.files.unwrap_or_default()).await?,
                 pull_request: pull_request(args.pull_request)?,
                 options: Vec::new(),
-                context: PostContext::default(),
+                context: PostContext {
+                    card: checked_card(args.card)?,
+                    topic: args.topic,
+                    ..Default::default()
+                },
             };
             added(cx, &project, &draft)
         }
@@ -592,6 +609,7 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
                 body: args.body,
                 files,
                 pull_request: pull_request(args.pull_request)?,
+                card: checked_card(args.card)?,
             };
             feed::revise(cx.engine, &project, author, &id, &change)?;
             Ok(PostView {
@@ -718,6 +736,7 @@ pub struct WatchArgs {
     action: WatchAction,
     id: Option<String>,
     repository: Option<String>,
+    topic: Option<Topic>,
     enabled: Option<bool>,
 }
 
@@ -737,6 +756,8 @@ pub struct WatchLine {
 #[derive(Debug, Serialize)]
 pub struct WatchView {
     watches: Vec<WatchLine>,
+    #[serde(rename = "offTopics", skip_serializing_if = "Vec::is_empty")]
+    muted: Vec<Topic>,
 }
 
 fn watched(watch: WorkstreamWatch) -> WatchLine {
@@ -758,10 +779,16 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
         WatchAction::Add => Some(WatchEdit::Add {
             repository: required(args.repository.clone(), "repository")?,
         }),
-        WatchAction::Switch => Some(WatchEdit::Switch {
-            watch_id: watch_id()?,
-            enabled: required(args.enabled, "enabled")?,
-        }),
+        WatchAction::Switch => {
+            let enabled = required(args.enabled, "enabled")?;
+            Some(match args.topic {
+                Some(topic) => WatchEdit::Topic { topic, enabled },
+                None => WatchEdit::Switch {
+                    watch_id: watch_id()?,
+                    enabled,
+                },
+            })
+        }
         WatchAction::Look => Some(WatchEdit::Look {
             watch_id: watch_id()?,
         }),
@@ -781,5 +808,6 @@ pub async fn watches(cx: &Context<'_>, args: WatchArgs) -> ToolResult<WatchView>
     };
     Ok(WatchView {
         watches: shown.watches.into_iter().map(watched).collect(),
+        muted: shown.muted,
     })
 }

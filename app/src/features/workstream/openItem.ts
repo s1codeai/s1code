@@ -1,4 +1,4 @@
-import { showProjectPost } from "../../shared/projectPanel";
+import { showFollowing, showProjectPost } from "../../shared/projectPanel";
 import { threadOf } from "../../store/session";
 import type { ProjectItemKind, SelectionContextView, ThreadView } from "../../store/types";
 import { openTask } from "./taskView";
@@ -7,7 +7,7 @@ import { showProjectFile, showProjectPage } from "./viewer";
 const opens: Record<ProjectItemKind, (project: ThreadView, id: string, record: SelectionContextView) => void> = {
   post: (project, id) => showProjectPost(project, id),
   memory: (project, _, record) => showProjectPage(project, { kind: "memory", text: record.excerpt }),
-  watch: (project, id) => showProjectPage(project, { kind: "watch", watchId: id }),
+  watch: (project) => showFollowing(project),
   routine: (project, id) => showProjectPage(project, { kind: "routine", routineId: id }),
   file: (project, id) => showProjectFile(project, id),
   task: (project, id) => openTask(project, id),

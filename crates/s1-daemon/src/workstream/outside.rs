@@ -13,6 +13,7 @@ use s1_protocol::RpcError;
 use s1_protocol::ids::{ThreadId, WatchId};
 use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::workstream::WorkstreamRefusal;
+use s1_protocol::workstream::card::Topic;
 use s1_protocol::workstream::feed::Basis;
 use s1_protocol::workstream::folder::MEMORY_INDEX;
 use s1_protocol::workstream::watch::{
@@ -213,8 +214,15 @@ fn rests(project: &ThreadSummary, now: Timestamp) -> bool {
     project.archived || project.organization.is_done() || now - project.updated_at > RESTING
 }
 
-fn is_due(stored: &StoredWatch, now: Timestamp) -> bool {
+fn is_due(stored: &StoredWatch, muted: &[Topic], now: Timestamp) -> bool {
     let watch = &stored.watch;
+    if watch
+        .kind
+        .topic()
+        .is_some_and(|topic| muted.contains(&topic))
+    {
+        return false;
+    }
     let every_hour = match watch.kind {
         WatchKind::Findings | WatchKind::Daily => return false,
         WatchKind::Repository => true,
@@ -240,6 +248,7 @@ impl Engine {
             }
             let asked = self.workstream_looks.asked.locked().clone();
             let around = self.store().looked_around_at(&project)?.is_some();
+            let muted = self.store().muted_topics(&project)?;
             let due: Vec<StoredWatch> = self
                 .store()
                 .watches(&project)?
@@ -247,7 +256,7 @@ impl Engine {
                 .filter(|stored| {
                     let ready = around || stored.watch.kind != WatchKind::Upstream;
                     asked.contains(&stored.watch.watch_id)
-                        || (!rests && ready && is_due(stored, now))
+                        || (!rests && ready && is_due(stored, &muted, now))
                 })
                 .collect();
             if due.is_empty() {
@@ -295,6 +304,9 @@ impl Engine {
                 self.workstream_looks.asked.locked().insert(watch_id);
             }
             WatchEdit::Remove { watch_id } => self.store().remove_watch(project, &watch_id)?,
+            WatchEdit::Topic { topic, enabled } => {
+                self.store().switch_topic(project, topic, enabled)?;
+            }
         }
         self.workstream_looks.alarm.notify_one();
         publish(self, project)?;

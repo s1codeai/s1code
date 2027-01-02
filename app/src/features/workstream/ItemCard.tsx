@@ -23,9 +23,9 @@ import { FileMenuItems, FileMore, NameEditor, stamp } from "./FileActions";
 import { pictureKind, type PictureKind } from "./files";
 import { projectFile } from "./viewer";
 
-export type CardSize = "chat" | "pair" | "post" | "shelf";
+export type CardSize = "chat" | "pair" | "shelf";
 
-const heights: Record<CardSize, number> = { chat: 212, pair: 104, post: 178, shelf: 104 };
+const heights: Record<CardSize, number> = { chat: 212, pair: 104, shelf: 104 };
 
 const looks: Record<PictureKind, { cover: boolean; fit: string }> = {
   html: { cover: true, fit: "absolute inset-x-0 top-0 aspect-[3/2]" },
@@ -35,7 +35,7 @@ const looks: Record<PictureKind, { cover: boolean; fit: string }> = {
 
 const nameOf = (subject: FileSubject) => baseName(filePath(subject));
 
-function Shot(props: { subject: FileSubject; shape: PictureKind }) {
+export function Shot(props: { subject: FileSubject; shape: PictureKind; fill?: boolean }) {
   const { shape } = props;
   const { cover, fit } = looks[shape];
   const { near, ref, onLayout } = nearView();
@@ -48,9 +48,9 @@ function Shot(props: { subject: FileSubject; shape: PictureKind }) {
       <If when={picture.value()} else={
         <If when={picture.value() === null} else={<SkeletonBar class="absolute left-3 top-3 h-3 w-24" />}><FileIcon path={nameOf(props.subject)} size={24} /></If>
       }>
-        {(asset) => <Image testID={`item-${shape}`} src={asset().url} placeholder={steady.placeholder()} onLoad={steady.done} accessibilityLabel={nameOf(props.subject)} class={fit} />}
+        {(asset) => <Image testID={`item-${shape}`} src={asset().url} placeholder={steady.placeholder()} onLoad={steady.done} accessibilityLabel={nameOf(props.subject)} class={props.fill ? "h-full w-full object-cover object-top" : fit} />}
       </If>
-      <If when={shape === "video" && picture.value()}><View class="absolute inset-0 items-center justify-center"><PlayMark /></View></If>
+      <If when={shape === "video" && !props.fill && picture.value()}><View class="absolute inset-0 items-center justify-center"><PlayMark /></View></If>
     </View>
   );
 }

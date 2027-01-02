@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use s1_protocol::ids::{ThreadId, WatchId};
 use s1_protocol::model::{ThreadSummary, Timestamp};
+use s1_protocol::workstream::card::{Happened, PostCard, Topic};
 use s1_protocol::workstream::feed::{Basis, PostContext, PostKind, PostLink, PostSource, PostStep};
 use s1_protocol::workstream::watch::{
     OUTSIDE_POSTS_A_DAY, UpstreamWait, WatchBlock, WatchKind, WorkstreamWatch,
@@ -23,6 +24,7 @@ const WAITS: usize = 30;
 
 struct Event {
     watch: WatchId,
+    topic: Option<Topic>,
     source: String,
     from: String,
     certain: Option<Certain>,
@@ -127,6 +129,7 @@ fn source(watch: &WorkstreamWatch) -> String {
 fn event(watch: &WorkstreamWatch, from: String, news: News) -> Event {
     Event {
         watch: watch.watch_id.clone(),
+        topic: watch.kind.topic(),
         source: source(watch),
         from,
         certain: None,
@@ -352,6 +355,7 @@ impl Round<'_> {
             return Ok(false);
         };
         let first = &events[post.events[0]];
+        let card = card(first, written.points);
         let draft = Draft {
             kind: PostKind::Update,
             title: written.headline,
@@ -371,6 +375,8 @@ impl Round<'_> {
                 }),
                 step: post.step.clone(),
                 around: None,
+                topic: first.topic,
+                card,
             },
         };
         if let Err(error) = feed::add(self.engine, project, project, &draft) {
@@ -379,6 +385,39 @@ impl Round<'_> {
         }
         Ok(true)
     }
+}
+
+fn card(event: &Event, points: Vec<String>) -> Option<PostCard> {
+    let news = &event.news;
+    let card = match (&news.version, &event.certain) {
+        (Some(version), _) => PostCard::Release {
+            url: news.url.clone(),
+            name: event.source.clone(),
+            version: version.clone(),
+            at: Some(news.at),
+            packages: Vec::new(),
+            points,
+        },
+        (
+            None,
+            Some(Certain {
+                basis: Basis::Repository,
+                ..
+            }),
+        ) => PostCard::Failure {
+            title: news.title.clone(),
+            steps: points
+                .into_iter()
+                .map(|text| Happened {
+                    at: None,
+                    text,
+                    fixed: false,
+                })
+                .collect(),
+        },
+        (None, _) => return None,
+    };
+    card.checked()
 }
 
 fn shown(event: &Event) -> Seen<'_> {
@@ -476,6 +515,7 @@ async fn shipped(github: &GitHub<'_>, wait: &mut UpstreamWait) -> Result<Option<
         title: format!("{}#{} {}", wait.repository, wait.number, issue.title),
         url: issue.url,
         text: format!("{how}\n\n{}", issue.text),
+        version: None,
         at,
     }))
 }

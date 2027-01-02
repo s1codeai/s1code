@@ -6,7 +6,6 @@ import { dismissResult } from "../../ui/Result";
 
 export type MemoryShown = "all" | "yours" | "learned";
 export type ProjectPage =
-  | { kind: "watch"; watchId?: string }
   | { kind: "routine"; routineId: string }
   | { kind: "memory"; text?: string; shown?: MemoryShown }
   | { kind: "brief" };
@@ -36,7 +35,6 @@ export function viewKey(view: ProjectView): string {
     case "render": return `render\n${view.attachmentId}`;
     case "pull": case "issue": return `${view.kind}\n${view.url}`;
     case "chat": return `chat\n${threadKey(view.chat)}`;
-    case "watch": return `watch\n${view.watchId ?? ""}`;
     case "routine": return `routine\n${view.routineId}`;
     case "memory": return `memory\n${view.shown ?? ""}\n${view.text ?? ""}`;
     case "brief": return view.kind;
@@ -49,7 +47,7 @@ export function makerOf(project: ThreadRef, view: ProjectView | undefined): Thre
     switch (view.kind) {
       case "file": return { envId: project.envId, threadId: view.chatId ?? view.subject.threadId };
       case "render": case "pull": case "issue": return view.chat;
-      case "chat": case "watch": case "routine": case "memory": case "brief": return undefined;
+      case "chat": case "routine": case "memory": case "brief": return undefined;
     }
   };
   const chat = maker();

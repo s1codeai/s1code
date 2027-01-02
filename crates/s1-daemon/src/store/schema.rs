@@ -541,6 +541,12 @@ const MIGRATIONS: &[(i64, Step)] = &[
     (66, Step::Sql("ALTER TABLE workstream_tasks ADD COLUMN passed TEXT;
         ALTER TABLE workstreams ADD COLUMN went_on INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE workstreams ADD COLUMN goal TEXT;")),
+    (67, Step::Sql("ALTER TABLE workstreams ADD COLUMN muted_topics TEXT NOT NULL DEFAULT '[]';
+        UPDATE workstream_posts SET context = json_set(context, '$.topic',
+            CASE watches.kind WHEN 'peer' THEN 'peers' ELSE 'tools' END)
+        FROM workstream_watches watches
+        WHERE watches.watch_id = json_extract(context, '$.source.watch_id')
+          AND watches.kind IN ('peer', 'upstream');")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {
@@ -913,6 +919,40 @@ mod tests {
         };
         assert_eq!(times("ran"), (Some(7), Some(5)));
         assert_eq!(times("new"), (None, None));
+    }
+
+    #[test]
+    fn earlier_news_belongs_to_the_topic_of_its_source() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for (target, step) in MIGRATIONS.iter().filter(|(target, _)| *target < 67) {
+            apply(&mut conn, *target, step).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1);
+             INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
+             VALUES ('t','p','','fake','auto','idle',1,1);
+             INSERT INTO workstreams(thread_id,child_permission,child_limit) VALUES ('t','auto',4);
+             INSERT INTO workstream_watches(watch_id,workstream_id,kind,origin,enabled,repository,since,created_at)
+             VALUES ('peer','t','peer','found',1,'a/b',1,1), ('up','t','upstream','project',1,NULL,1,1), ('own','t','repository','project',1,'e/f',1,1);
+             INSERT INTO workstream_posts(post_id,workstream_id,thread_id,kind,title,files,options,day,created_at,at,context)
+             VALUES ('a','t','t','update','A','[]','[]','2026-12-30',1,1,'{\"source\":{\"watch_id\":\"peer\",\"name\":\"a/b\"}}'),
+                    ('b','t','t','update','B','[]','[]','2026-12-30',2,2,'{\"source\":{\"watch_id\":\"up\",\"name\":\"c/d\"}}'),
+                    ('c','t','t','update','C','[]','[]','2026-12-30',3,3,'{\"source\":{\"watch_id\":\"own\",\"name\":\"e/f\"}}'),
+                    ('d','t','t','update','D','[]','[]','2026-12-30',4,4,'{}');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let topic = |id: &str| -> Option<String> {
+            conn.query_row(
+                "SELECT json_extract(context, '$.topic') FROM workstream_posts WHERE post_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(topic("a").as_deref(), Some("peers"));
+        assert_eq!(topic("b").as_deref(), Some("tools"));
+        assert_eq!((topic("c"), topic("d")), (None, None));
     }
 
     #[test]

@@ -3,13 +3,10 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { keptScroll } from "../../lib/scroll";
 import { failureText } from "../../shared/failures";
-import { agentKind } from "../../shared/models";
 import { threadTitle } from "../../shared/names";
 import { projectTops } from "../../shared/projectPanel";
 import { threadOf } from "../../store/session";
 import type { ActionResult, FailureCode, ThreadRef, ThreadView } from "../../store/types";
-import { AgentLogo, GitHubLogo } from "../../ui/AgentLogo";
-import { corner } from "../../ui/control";
 import { ControlRow } from "../../ui/ControlRow";
 import { Icon } from "../../ui/Icon";
 import { IconButton, MicroButton } from "../../ui/IconButton";
@@ -17,48 +14,18 @@ import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
 import { PageShown } from "../../ui/KeptPages";
 import { PanelNote } from "../../ui/PanelBar";
-import { PickBadge } from "../../ui/PickIcon";
-import { Pressable } from "../../ui/Pressable";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { classes, fieldFocus, sayFrame, searchFrame } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { SkeletonRows } from "../../ui/Skeleton";
 import { EdgeFade } from "../thread/EdgeFade";
-import { showProjectChat } from "./viewer";
-
-export function Face(props: { project: ThreadView; threadId: string }) {
-  const chat = () => props.threadId === props.project.threadId ? undefined : threadOf(props.threadId, props.project.envId);
-  return (
-    <If when={chat()} else={<PickBadge look={props.project.workstream ?? {}} size={32} />}>
-      {(thread) => (
-        <View class="size-8 shrink-0">
-          <Pressable shape="context" label={t("feed.openChat")} testID={`feed-face-${thread().threadId}`} onPress={() => showProjectChat(props.project, thread())}>
-            <View class={`size-8 items-center justify-center bg-surface-2 ${corner.round}`}>
-              <AgentLogo kind={agentKind(thread().agentId, thread().envId)} cloud={thread().cloud} size={18} mono="1" />
-            </View>
-          </Pressable>
-        </View>
-      )}
-    </If>
-  );
-}
-
-export function OutsideFace(props: { label: string; testID: string; onPress: () => void }) {
-  return (
-    <View class="size-8 shrink-0">
-      <Pressable shape="context" label={props.label} testID={props.testID} onPress={props.onPress}>
-        <View class={`size-8 items-center justify-center border border-line-1 bg-raised ${corner.round}`}><GitHubLogo size={18} tone="1" /></View>
-      </Pressable>
-    </View>
-  );
-}
 
 export const PaneInset = context<Accessor<number>>(() => 0);
 
 export function PaneBar(props: { children: JSX.Element; actions?: JSX.Element; testID?: string }) {
   return (
-    <View testID={props.testID} class="shrink-0 flex-row items-center border-b border-line-1 pl-1.5 pr-2" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>
+    <View testID={props.testID} class="shrink-0 flex-row items-center pl-3 pr-3" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>
       <View class="h-full min-w-0 flex-1 flex-row items-center">{props.children}</View>
       <If when={props.actions}><ControlRow height={28}>{props.actions}</ControlRow></If>
     </View>

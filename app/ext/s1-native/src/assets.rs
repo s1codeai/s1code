@@ -19,6 +19,7 @@ pub struct AssetInput {
     pub env_id: String,
     pub thread_id: Option<String>,
     pub path: Option<String>,
+    pub source: Option<String>,
     pub attachment: Option<AttachmentView>,
 }
 
@@ -43,6 +44,12 @@ pub struct AssetView {
 impl AssetInput {
     fn subject(&self) -> Result<AssetSubject, FailureCode> {
         let thread_id = self.thread_id.clone().map(ThreadId::from_raw);
+        if let Some(url) = &self.source {
+            return Ok(AssetSubject::Source {
+                thread_id: thread_id.ok_or(FailureCode::InvalidParams)?,
+                url: url.clone(),
+            });
+        }
         match (&self.path, &self.attachment) {
             (Some(path), None) => Ok(AssetSubject::Workspace {
                 thread_id: thread_id.ok_or(FailureCode::InvalidParams)?,

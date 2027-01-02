@@ -45,11 +45,11 @@ s1-native → s1-client-core → s1-protocol, s1-transport → s1-wire
 s1-daemon → drivers → s1-provider → s1-protocol
 ```
 
-`ALLOWED` in `xtask/src/check_deps.rs` is the full table. `app/ext` is its own Cargo workspace because NSH generates one, so the repository tracks three lockfiles. The WebAssembly client must not link `wasm-bindgen`, which is why ID generation in `s1-protocol` sits behind the `ids` feature.
+`ALLOWED` in `xtask/src/check_deps.rs` is the full table. NSH generates `app/ext` as its own Cargo workspace, so there are 3 lockfiles. The WebAssembly client must not link `wasm-bindgen`, which is why ID generation in `s1-protocol` sits behind the `ids` feature.
 
 ## Connections
 
-- One machine can be reached in several ways at once, in the order the user set. Every way is probed together and the first gets a short head start. A new route takes over only after it proved the machine's identity and delivered a snapshot, so the old route stays until then and the UI never shows "connecting" during a switch.
+- One machine can be reached in several ways at once, in the order the user set. Every way is probed together and the first gets a short head start. A new route takes over only after it proved the machine's identity and delivered a snapshot, so the old route stays until then and the UI never shows "connecting".
 - Only bytes received from the peer prove that a connection is alive. Local writes do not. A long upload must not look like a dead peer, and a dead peer must not live forever.
 - Large replies are split, compressed and paced so that short control replies can overtake them. A frame being written is always finished. Local sockets do none of this.
 - Sends, setting changes and rollbacks for one thread take effect in the order they were sent. Slow background queries have their own queue and cannot block attachments or messages.
@@ -63,7 +63,7 @@ s1-daemon → drivers → s1-provider → s1-protocol
 - A pairing code works once, expires after five minutes and travels in the URL fragment. The user sees the machine's name and address before confirming.
 - Sessions last 30 days and renew directly with the machine, so a relay outage ends nothing. Access tokens last an hour and are bound to the client's key (DPoP). A WebSocket needs a five-minute ticket. Only digests are stored.
 - Every RPC entry checks the session's scopes. A session can only pass on scopes it holds.
-- The machine keeps one standing per device: waiting, allowed, refused or removed. An allowed device is never asked about again. A refused or removed one has to ask and be allowed, also under a new key. Removing a device ends its sessions and its agents' links.
+- The machine keeps one standing per device: waiting, allowed, refused or removed. An allowed device is never asked about again. A refused or removed one has to ask again, also under a new key. Removing a device ends its sessions and its agents' links.
 - Closing the machine to other devices (`sharing_off`) keeps their standing. Closed, waiting, refused and removed are shown as such, never as a lost connection.
 - A standard grant follows the current standard permissions after an upgrade. A grant with chosen limits keeps exactly those limits. No migration may widen one.
 - Using a machine from this app and letting agents on one machine call another are separate grants, each with a direction. For agents the target has one rule: ask, allow or never.
@@ -216,8 +216,8 @@ One SQLite file in WAL mode. Tables and migrations are in `crates/s1-daemon/src/
 - Chats without a workspace belong to the built-in `scratch` project, so sorting, approvals and delegation need no special case.
 - "Done" is the user-facing state. Only the user marks a project done. Done chats are archived after 30 days, and their deletion is off by default. Each write rechecks queue, approvals, turns and delegated work in its transaction. Any new message brings a chat back.
 - Deleting rows does not shrink the file. Rewriting it needs an idle daemon, no local client and room for two copies.
-- The agents' browser draws covers, one per version. `covers/` keeps 64 MB. An open project's files are watched.
-- Token counts and output speed come only from what an agent reports. Unknown stays empty. Never estimate it.
+- The agents' browser draws covers, one per version (`covers/`, 64 MB). Logos and title pictures come from sites that posts name (`sources/`, 32 MB). An open project's files are watched.
+- Token counts and output speed come only from what an agent reports. Unknown stays empty.
 
 ## Recovery
 

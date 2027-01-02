@@ -1,28 +1,27 @@
-import type { FeedFilter } from "../../shared/projectPanel";
 import type { PostView } from "../../store/types";
 
 export type FeedRow = { kind: "post"; key: string; post: PostView } | { kind: "seen"; key: string };
 
-export function sourceOf(post: Pick<PostView, "source" | "basis" | "threadId">, project: string): Exclude<FeedFilter, "all"> {
-  if (post.source || post.basis?.kind === "lookAround") return "outside";
-  return post.threadId === project ? "findings" : "results";
+const TOGETHER = 2;
+
+export function spread(posts: PostView[]): PostView[] {
+  const waiting = [...posts];
+  const rows: PostView[] = [];
+  let together = 0;
+  while (waiting.length) {
+    const own = together < TOGETHER ? 0 : waiting.findIndex((post) => !post.publisher);
+    const [next] = waiting.splice(Math.max(0, own), 1);
+    if (!next) break;
+    together = next.publisher ? together + 1 : 0;
+    rows.push(next);
+  }
+  return rows;
 }
 
-export const filterPosts = (posts: PostView[], filter: FeedFilter, project: string) =>
-  filter === "all" ? posts : posts.filter((post) => sourceOf(post, project) === filter);
-
 export function feedRows(posts: PostView[], seenAt: number): FeedRow[] {
-  const rows: FeedRow[] = [];
-  let fresh = false;
-  let marked = false;
-  for (const post of posts) {
-    if (fresh && !marked && post.at <= seenAt) {
-      rows.push({ kind: "seen", key: "seen" });
-      marked = true;
-    }
-    fresh ||= post.at > seenAt;
-    rows.push({ kind: "post", key: post.postId, post });
-  }
+  const rows: FeedRow[] = posts.map((post) => ({ kind: "post", key: post.postId, post }));
+  const fresh = posts.findLastIndex((post) => post.at > seenAt) + 1;
+  if (fresh > 0 && fresh < posts.length) rows.splice(fresh, 0, { kind: "seen", key: "seen" });
   return rows;
 }
 
@@ -43,11 +42,4 @@ export function heldPosts(posts: PostView[], held: Held | null): { shown: PostVi
   return { shown: [...kept, ...older], hidden: others.length - older.length };
 }
 
-const REPOSITORY = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(?:pull|issues)\/(\d+)/;
-
-export const linkNumber = (url: string): string | undefined => {
-  const number = REPOSITORY.exec(url)?.[1];
-  return number && `#${number}`;
-};
-
-export const shortName = (repository: string) => repository.split("/").at(-1) || repository;
+export const siteOf = (url: string) => /^https:\/\/(?:www\.)?([^/?#]+)/.exec(url)?.[1] ?? url;

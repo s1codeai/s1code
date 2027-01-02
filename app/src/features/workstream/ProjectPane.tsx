@@ -10,11 +10,11 @@ import { isNarrow } from "../../ui/layout";
 import { PageTabs } from "../../ui/PageTabs";
 import { pillBarHeight, TitleBar } from "../../ui/TitleBar";
 import { PaneInset } from "./parts";
+import { FollowingButton } from "./Following";
 import { ProjectChats } from "./ProjectChats";
 import { ProjectFeed } from "./ProjectFeed";
 import { ProjectFiles } from "./ProjectFiles";
 import { ProjectTasks } from "./ProjectTasks";
-import { startTask } from "./taskView";
 import { supportsProjectTasks } from "../../store/workstreams";
 
 const labels: Record<ProjectTab, (tasks: boolean) => string> = {
@@ -58,9 +58,7 @@ export function ProjectSide(props: { project: ThreadView }) {
       <ProjectPane project={props.project} inset={pillBarHeight()} />
       <View class="absolute inset-x-0 top-0 z-20 pointer-events-box-none">
         <TitleBar pill left={isNarrow()} right>
-          <If when={supportsProjectTasks(props.project.envId)}>
-            <FloatingIconButton icon="plus" label={t("task.new")} testID="project-task-new" onPress={() => startTask(props.project)} />
-          </If>
+          <If when={projectTab(props.project) === "feed"}><FollowingButton project={props.project} /></If>
           <View class="flex-1" />
           <FloatingIconButton icon="close" label={t("workbench.hide")} tip={{ shortcut: shortcuts.workbench }} testID="project-side-close" onPress={() => setProjectSide(props.project, false)} />
         </TitleBar>

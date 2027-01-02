@@ -43,11 +43,15 @@ export function toAskOf(project: ThreadRef, chat: ThreadRef) {
   showAsk(project, { from: chat.threadId });
 }
 
+export function toAsk(project: ThreadRef, itemId: string) {
+  uncoverChat(project);
+  showAsk(project, { itemId });
+}
+
 export function toApproval({ requestId, threadId, envId }: ApprovalView) {
   const project = threads().find((thread) => asksInChat(thread) && approvalsFor(thread.threadId, thread.envId).some((approval) => approval.requestId === requestId));
   if (!project) return openThread(threadId, envId);
-  uncoverChat(project);
-  showAsk(project, { itemId: askCard(requestId) });
+  toAsk(project, askCard(requestId));
 }
 
 export function talkAbout(project: ThreadRef, ...records: ProjectItemRecord[]) {

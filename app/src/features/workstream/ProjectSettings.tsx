@@ -12,15 +12,17 @@ import { HeadEnd } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { closeWorkstreamDialog, projectSettingsPage, showProjectSettings, type ProjectSettingsPage } from "./actions";
 import { MemoryPage } from "./MemoryPage";
+import { RoutinesPage } from "./RoutineList";
 import { BriefPage, GeneralPage, RepositoriesPage } from "./SettingsPages";
 
 const pages: Record<ProjectSettingsPage, { icon: IconName; label: () => string; view: (project: () => ThreadView) => JSX.Element }> = {
   general: { icon: "settings", label: () => t("workstream.page.general"), view: (project) => <GeneralPage project={project()} /> },
   brief: { icon: "details", label: () => t("workstream.page.brief"), view: (project) => <BriefPage project={project()} /> },
   memory: { icon: "history", label: () => t("workstream.page.memory"), view: (project) => <MemoryPage project={project()} /> },
+  routines: { icon: "play", label: () => t("workstream.routines"), view: (project) => <RoutinesPage project={project()} /> },
   repositories: { icon: "folder", label: () => t("workstream.page.repositories"), view: (project) => <RepositoriesPage project={project()} /> },
 };
-const order: ProjectSettingsPage[] = ["general", "brief", "memory", "repositories"];
+const order: ProjectSettingsPage[] = ["general", "brief", "memory", "routines", "repositories"];
 
 export function ProjectSettings(props: { project: ThreadView }) {
   return (

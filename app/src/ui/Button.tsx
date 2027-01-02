@@ -12,7 +12,7 @@ import { ClipText, Tip } from "./Tip";
 import { Txt } from "./Txt";
 import { Widest } from "./Widest";
 
-export type ButtonVariant = "solid" | "ghost" | "outline" | "dangerOutline" | "danger" | "update";
+export type ButtonVariant = "solid" | "soft" | "ghost" | "outline" | "dangerOutline" | "danger" | "update";
 
 export type ButtonProps = {
   label: string;
@@ -32,6 +32,7 @@ export type ButtonProps = {
   failed?: string;
   round?: boolean;
   quiet?: "3" | "4";
+  strong?: boolean;
   turned?: boolean;
   opensPopup?: boolean;
   buttonRef?: (button: ViewRef) => void;
@@ -46,6 +47,7 @@ const looks: Record<ButtonVariant, string> = {
   update: "bg-update-fill hover:opacity-90",
   dangerOutline: "border border-destructive/25 bg-raised hover:bg-destructive/10",
   danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95",
+  soft: "bg-surface-2 hover:bg-surface-3",
   ghost: "hover:bg-surface-2 selected:bg-surface-3",
   outline: "border border-line-2 bg-raised hover:bg-surface-2 selected:bg-surface-3",
 };
@@ -69,17 +71,19 @@ export function Button(props: ButtonProps) {
   const tone = (): Tone => {
     if (failed() || variant() === "dangerOutline") return "destructive";
     if (variant() === "update") return "on-material";
+    if (props.strong) return "1";
     return filled() ? "on-ink" : props.quiet ?? "2";
   };
+  const heavy = () => filled() || props.strong === true;
   const pad = () => {
     const spec = control[height()];
     if (icon()) return spec.iconPad;
     return props.trailing ? spec.trailPad : spec.pad;
   };
   const colored = () => filled() || failed() || variant() === "dangerOutline";
-  const iconTone = (): Tone => colored() ? tone() : props.quiet ?? "3";
+  const iconTone = (): Tone => colored() || props.strong ? tone() : props.quiet ?? "3";
   const text = () => {
-    const look = { size: small() ? "small" : "ui", weight: filled() ? "medium" : "normal", tone: tone(), hoverTone: colored() ? undefined : "1" } as const;
+    const look = { size: small() ? "small" : "ui", weight: heavy() ? "medium" : "normal", tone: tone(), hoverTone: colored() ? undefined : "1" } as const;
     return (
       <If when={props.cut} else={<Txt shrink={props.wrap} {...look}>{props.label}</Txt>}>
         <ClipText text={props.label} middle probe={asked()} onClip={clipped.set} {...look} />
@@ -140,7 +144,7 @@ export function Button(props: ButtonProps) {
     >
       <If when={props.labels} else={face()}>
         {(labels) => (
-          <Widest texts={labels()} align="center" lead={icon() ? besideIcon[height()] : undefined} size={small() ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>
+          <Widest texts={labels()} align="center" lead={icon() ? besideIcon[height()] : undefined} size={small() ? "small" : "ui"} weight={heavy() ? "medium" : "normal"}>
             <View class="flex-row items-center justify-center gap-1.5">{face()}</View>
           </Widest>
         )}

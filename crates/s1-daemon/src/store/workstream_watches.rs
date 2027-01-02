@@ -1,4 +1,5 @@
 use s1_protocol::ids::WatchId;
+use s1_protocol::workstream::card::Topic;
 use s1_protocol::workstream::watch::{
     UpstreamWait, WatchBlock, WatchKind, WatchOrigin, WorkstreamWatch, WorkstreamWatches,
 };
@@ -61,6 +62,14 @@ fn read_watch(r: &Row<'_>) -> rusqlite::Result<StoredWatch> {
     })
 }
 
+fn muted_topics(conn: &Connection, project: &ThreadId) -> StoreResult<Vec<Topic>> {
+    Ok(conn.query_row(
+        "SELECT muted_topics FROM workstreams WHERE thread_id = ?1",
+        [project.as_str()],
+        |r| r.json(0),
+    )?)
+}
+
 impl Store {
     pub(crate) fn watches(&self, project: &ThreadId) -> StoreResult<Vec<StoredWatch>> {
         row::list(
@@ -73,10 +82,36 @@ impl Store {
 
     pub(crate) fn shown_watches(&self, project: &ThreadId) -> StoreResult<WorkstreamWatches> {
         let watches = self.watches(project)?;
+        let muted = self.muted_topics(project)?;
         Ok(WorkstreamWatches {
             revision: revision(&self.conn.locked(), project)?,
             watches: watches.into_iter().map(|stored| stored.watch).collect(),
+            muted,
         })
+    }
+
+    pub(crate) fn muted_topics(&self, project: &ThreadId) -> StoreResult<Vec<Topic>> {
+        muted_topics(&self.conn.locked(), project)
+    }
+
+    pub(crate) fn switch_topic(
+        &self,
+        project: &ThreadId,
+        topic: Topic,
+        enabled: bool,
+    ) -> StoreResult<()> {
+        let conn = self.conn.locked();
+        let mut muted = muted_topics(&conn, project)?;
+        muted.retain(|other| *other != topic);
+        if !enabled {
+            muted.push(topic);
+        }
+        conn.execute(
+            "UPDATE workstreams SET muted_topics = ?2 WHERE thread_id = ?1",
+            params![project.as_str(), serde_json::to_string(&muted)?],
+        )?;
+        advance(&conn, project)?;
+        Ok(())
     }
 
     pub(crate) fn watch_on(&self, project: &ThreadId, kind: WatchKind) -> StoreResult<bool> {

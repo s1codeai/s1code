@@ -8,8 +8,8 @@ const fitHover = (size: number, preferred: number) => Math.max(0, Math.min(prefe
 export const hoverWidth = (preferred = 320) => fitHover(windowSize().width, preferred);
 export const hoverHeight = () => fitHover(windowSize().height, 440);
 
-export type PanelSize = "small" | "medium" | "large";
-export const panelWidths: Record<PanelSize, number> = { small: 240, medium: 280, large: 320 };
+export type PanelSize = "small" | "medium" | "large" | "wide";
+export const panelWidths: Record<PanelSize, number> = { small: 240, medium: 280, large: 320, wide: 336 };
 export const panelWidth = (size: PanelSize) => hoverWidth(panelWidths[size]);
 export const menuWidths = { min: 160, max: panelWidths.large };
 

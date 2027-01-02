@@ -229,27 +229,27 @@ test("the plus of a project opens the list its slash opens", async ({ page, base
   await expect(list.getByTestId("mention-shelf:Startup time.html")).toBeVisible();
 });
 
-test("the filters of the feed leave with the posts and come back with the tab", async ({ page, baseURL }) => {
+test("the feed scrolls under the tabs and goes back to its top with a press on its tab", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   await createProject(page, baseURL!, "Scroll", "Open in under a second");
   await expect(inFeed(page, "Opening the app now takes 250 ms")).toBeVisible();
-  const filter = page.getByTestId("feed-filter-all");
+  const first = page.getByTestId(/^feed-ask-pst_/);
   const fade = page.getByTestId("project-feed").getByTestId("pane-fade");
   await expect(askCard(page, "echo fake-inbox")).toBeVisible();
   await expect(fade).toHaveCSS("opacity", "0");
   await page.getByTestId("project-feed").hover();
-  await page.mouse.wheel(0, 160);
-  await expect(filter).not.toBeInViewport();
+  await page.mouse.wheel(0, 320);
+  await expect(first).not.toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "1");
   await expect(async () => {
     await askCard(page, "echo fake-inbox").getByTestId("approval-once").click({ timeout: 1000 }).catch(() => undefined);
     await expect(askLine(page, "echo fake-inbox")).toBeVisible({ timeout: 2000 });
   }).toPass();
-  await expect(filter).not.toBeInViewport();
+  await expect(first).not.toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "1");
   await expect(page.getByTestId("project-tab-feed")).toBeInViewport();
   await tab(page, "feed");
-  await expect(filter).toBeInViewport();
+  await expect(first).toBeInViewport();
   await expect(fade).toHaveCSS("opacity", "0");
 });
 
@@ -431,35 +431,40 @@ test("files, posts and routines of a project offer their list on a right click",
   await page.getByTestId("project-file-more-Startup time.html").click();
   await expect.poll(names).toEqual(asked);
 
-  await tab(page, "feed");
-  await page.getByTestId("feed-watch").click();
-  const routine = page.getByTestId("project-watch").getByTestId(/^routine-.*-open$/).filter({ hasText: "Measure startup" });
+  await page.getByTestId("workstream-pill").click({ button: "right" });
+  await page.getByTestId("workstream-menu-settings").click();
+  await page.getByTestId("project-settings-routines").click();
+  const routine = page.getByTestId("project-routines").getByTestId(/^routine-rtn_/).filter({ hasText: "Measure startup" });
   await routine.click({ button: "right" });
   await page.getByTestId("routine-rename").click();
   const name = page.getByTestId("routine-name-input").locator("input");
   await name.fill("Measure every morning");
   await name.press("Enter");
-  await expect(page.getByTestId("project-watch")).toContainText("Measure every morning");
+  await expect(page.getByTestId("project-routines")).toContainText("Measure every morning");
 });
 
 test("what a project watches, its instructions and memory are kept", async ({ page, baseURL }) => {
   await createProject(page, baseURL!, "Upkeep", "Keep the numbers honest");
-  await page.getByTestId("feed-watch").click();
-  const watching = page.getByTestId("project-watch");
-  const daily = watching.getByRole("switch", { name: "Daily summary" });
+  const settings = async (name: string) => {
+    await page.getByTestId("workstream-pill").click({ button: "right" });
+    await page.getByTestId("workstream-menu-settings").click();
+    await page.getByTestId(`project-settings-${name}`).click();
+  };
+  await settings("routines");
+  const own = page.getByTestId("project-routines");
+  const daily = own.getByRole("switch", { name: "Daily summary" });
   await daily.click();
   await expect(daily).not.toBeChecked();
-  await watching.getByTestId(/^routine-.*-open$/).filter({ hasText: "Measure startup" }).click();
+  await own.getByTestId(/^routine-rtn_/).filter({ hasText: "Measure startup" }).click();
+  await expect(page.getByTestId("project-settings")).toHaveCount(0);
   await page.getByTestId("routine-enabled").click();
   await page.getByTestId("routine-repeat").click();
   await page.getByTestId("routine-repeat-workdays").click();
-  await page.getByTestId("project-viewer-back").click();
-  await expect(watching).toContainText("Weekdays · 09:00 · Off");
-  await expect(daily).not.toBeChecked();
   await page.getByTestId("project-viewer-close").click();
+  await settings("routines");
+  await expect(own).toContainText("Weekdays · 09:00 · Off");
+  await expect(daily).not.toBeChecked();
 
-  await page.getByTestId("workstream-pill").click({ button: "right" });
-  await page.getByTestId("workstream-menu-settings").click();
   await page.getByTestId("project-settings-brief").click();
   const brief = page.getByTestId("project-brief").locator("textarea");
   await expect(brief).toHaveValue("");

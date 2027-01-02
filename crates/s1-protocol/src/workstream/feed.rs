@@ -5,6 +5,8 @@ use crate::item::{Item, SystemCode};
 use crate::model::Timestamp;
 use crate::string_enum;
 
+use super::card::{PostCard, Topic};
+
 pub const TITLE_CHARS: usize = 120;
 pub const BODY_CHARS: usize = 600;
 pub const POST_FILES: usize = 4;
@@ -81,7 +83,7 @@ pub struct Surroundings {
     pub waits: u32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PostContext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basis: Option<Basis>,
@@ -93,6 +95,31 @@ pub struct PostContext {
     pub step: Option<PostStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub around: Option<Surroundings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<Topic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<PostCard>,
+}
+
+impl PostContext {
+    pub fn shown_card(&self) -> Option<PostCard> {
+        let linked = || {
+            Some(PostCard::of_link(
+                &self.link.as_ref()?.url,
+                &self.link.as_ref()?.title,
+            ))
+        };
+        self.card.clone().or_else(linked)
+    }
+
+    pub fn address(&self) -> Option<&str> {
+        let linked = || self.link.as_ref().map(|link| link.url.as_str());
+        self.card.as_ref().and_then(PostCard::url).or_else(linked)
+    }
+
+    pub fn is_outside(&self) -> bool {
+        self.topic.is_some() || (self.source.is_none() && self.address().is_some())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,7 +138,7 @@ pub struct PostOption {
     pub detail: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkstreamPost {
     pub post_id: PostId,
     pub thread_id: ThreadId,

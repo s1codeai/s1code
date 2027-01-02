@@ -140,6 +140,10 @@ pub enum AssetSubject {
         thread_id: ThreadId,
         path: String,
     },
+    Source {
+        thread_id: ThreadId,
+        url: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -149,6 +153,7 @@ pub enum AssetPurpose {
     Download,
     Cover,
     DarkCover,
+    Logo,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

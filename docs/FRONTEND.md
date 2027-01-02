@@ -52,14 +52,15 @@ What the interface should do and why. Values are in code and mechanical rules in
 The main chat of a project is drawn by `app/src/features/workstream/chat/`. The ordinary chat never asks about projects: its caller passes a `Display`.
 
 - One rule (`messages.ts`) says what is a message, during and after a turn. In doubt, show it.
-- Believe the phase an agent reports. Until it is known, the status says a reply is being written.
-- The status line names the kind of step, never a command, file, count or time. The answer takes its place.
-- One message is one box (`projectBubble`), the project left, the user right, all with one radius. The time stands above the user's words and after a pause.
+- Believe the phase an agent reports. Until then the status says it writes a reply.
+- The status line names the kind of step, never a command, file, count or time.
+- One message is one box (`projectBubble`), the project left, the user right. The time stands above the user's words and after a pause.
 - Controls sit beside it. Sent messages are not edited.
 - A mention is one tag. The chats a message comes from are its last words.
 - Above the composer: only what waits for the user.
 - No workbench. Three lists beside it, everything opens in one popup (`showInProject`), tasks over the chat.
-- A file is one `ItemCard` in chat, Activity and library. A newer version folds the older card. It shows a cover, not a live page or player.
+- A file is one `ItemCard` in chat and library, with a cover, not a live page or player. A newer version folds the older card.
+- Activity is one stream: open questions, then posts by time. A post has one card and one row of actions.
 - What it or its chats ask is a card where it came up. The answer folds it into a line.
 - Only words under its quote answer a card.
 - Number keys reach the newest card in view, a chip the rest.
@@ -139,7 +140,7 @@ Height decides radius, padding and icon together (`control` in `app/src/ui/contr
 - Controls in one row have one height, given by `ControlRow`. Neighbouring icons are 28 apart.
 - Nested corners: inner radius = outer radius − gap. If it does not fit, change the gap.
 - Capsules are for shapes without text and for the composer.
-- Icons line up by their center, text by its edge. The hover fill follows from that. Icons on the right edge of the sidebar, panels and title bars sit 22 px from the edge.
+- Icons line up by their center, text by its edge. Icons on the right edge of the sidebar, panels and title bars sit 22 px from the edge.
 - The whole hover fill is pressable. A row with its own buttons fills only the pressable part.
 
 ### Text

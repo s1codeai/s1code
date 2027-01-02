@@ -4,6 +4,8 @@ use crate::ids::{ThreadId, WatchId};
 use crate::model::Timestamp;
 use crate::string_enum;
 
+use super::card::Topic;
+
 pub const WATCHES: usize = 40;
 pub const OUTSIDE_POSTS_A_DAY: u32 = 3;
 pub const DAILY_LOOK: (i8, i8) = (9, 0);
@@ -17,6 +19,16 @@ string_enum! {
         Repository => "repository",
         Upstream => "upstream",
         Peer => "peer",
+    }
+}
+
+impl WatchKind {
+    pub fn topic(self) -> Option<Topic> {
+        match self {
+            Self::Peer => Some(Topic::Peers),
+            Self::Upstream => Some(Topic::Tools),
+            Self::Findings | Self::Daily | Self::Repository => None,
+        }
     }
 }
 
@@ -77,6 +89,8 @@ pub struct WorkstreamWatch {
 pub struct WorkstreamWatches {
     pub revision: u64,
     pub watches: Vec<WorkstreamWatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub muted: Vec<Topic>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +100,7 @@ pub enum WatchEdit {
     Add { repository: String },
     Look { watch_id: WatchId },
     Remove { watch_id: WatchId },
+    Topic { topic: Topic, enabled: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

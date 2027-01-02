@@ -7,12 +7,11 @@ import { splitFits } from "./layout";
 import { retiredWorkbenches } from "./panes";
 
 export type ProjectTab = "feed" | "files" | "chats";
-export type FeedFilter = "all" | "results" | "findings" | "outside";
 export type ShelfFilter = "all" | "known" | "made" | "reference";
 export type ChatFilter = "open" | "done";
-type Filters = { feed: FeedFilter; files: ShelfFilter; chats: ChatFilter };
+type Filters = { files: ShelfFilter; chats: ChatFilter };
 
-const start: Filters = { feed: "all", files: "all", chats: "open" };
+const start: Filters = { files: "all", chats: "open" };
 
 const tabs = signal<Readonly<Record<string, ProjectTab>>>({});
 const filters = signal<Readonly<Record<string, Filters>>>({});
@@ -49,8 +48,8 @@ export function showProjectTab(project: ThreadRef, tab: ProjectTab) {
   tabs.update((all) => ({ ...all, [threadKey(project)]: tab }));
 }
 
-export const projectFilter = <T extends ProjectTab>(project: ThreadRef, tab: T): Filters[T] => (filters()[threadKey(project)] ?? start)[tab];
-export const chooseFilter = <T extends ProjectTab>(project: ThreadRef, tab: T, filter: Filters[T]) =>
+export const projectFilter = <T extends keyof Filters>(project: ThreadRef, tab: T): Filters[T] => (filters()[threadKey(project)] ?? start)[tab];
+export const chooseFilter = <T extends keyof Filters>(project: ThreadRef, tab: T, filter: Filters[T]) =>
   filters.update((all) => ({ ...all, [threadKey(project)]: { ...(all[threadKey(project)] ?? start), [tab]: filter } }));
 
 export type TaskSection = TaskGroup | "chats";
@@ -69,9 +68,17 @@ export const projectAim = (project: ThreadRef): string | undefined => (aim()?.ow
 export const reachedProjectAim = () => aim.set(null);
 export function showProjectPost(project: ThreadRef, postId: string) {
   showProjectTab(project, "feed");
-  chooseFilter(project, "feed", "all");
   aim.set({ owner: threadKey(project), postId });
   setProjectSide(project, true);
+}
+
+const following = signal<string | null>(null);
+export const followingOpen = (project: ThreadRef): boolean => following() === threadKey(project);
+export const openFollowing = (project: ThreadRef, open: boolean) => following.set(open ? threadKey(project) : null);
+export function showFollowing(project: ThreadRef) {
+  showProjectTab(project, "feed");
+  setProjectSide(project, true);
+  openFollowing(project, true);
 }
 
 export type Summons = { from?: string; itemId?: string; at: number };

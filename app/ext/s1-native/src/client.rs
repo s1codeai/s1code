@@ -45,7 +45,7 @@ use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::{ActionResult, Bridge};
 use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
 use crate::codes::UpdateChannel;
-use crate::codes::{AgentPolicy, PairingScope, PeerAccess, PostVote, RouteNetwork};
+use crate::codes::{AgentPolicy, PairingScope, PeerAccess, PostVote, RouteNetwork, Topic};
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
@@ -1573,20 +1573,15 @@ impl Client {
         actions::done(workstream::edit_watch(&env_id, thread_id, edit).await)
     }
 
-    pub async fn look_at_watch(
+    pub async fn switch_topic(
         env_id: String,
         thread_id: String,
-        watch_id: String,
+        topic: Topic,
+        enabled: bool,
     ) -> ActionResult {
-        let edit = WatchEdit::Look {
-            watch_id: watch_id.into(),
-        };
-        actions::done(workstream::edit_watch(&env_id, thread_id, edit).await)
-    }
-
-    pub async fn remove_watch(env_id: String, thread_id: String, watch_id: String) -> ActionResult {
-        let edit = WatchEdit::Remove {
-            watch_id: watch_id.into(),
+        let edit = WatchEdit::Topic {
+            topic: topic.into(),
+            enabled,
         };
         actions::done(workstream::edit_watch(&env_id, thread_id, edit).await)
     }
@@ -1720,6 +1715,10 @@ impl Client {
 
     pub fn supports_project_tasks(env_id: String) -> bool {
         actions::capabilities(&env_id).project_tasks
+    }
+
+    pub fn supports_post_sources(env_id: String) -> bool {
+        actions::capabilities(&env_id).post_sources
     }
 
     pub fn supports_project_opening(env_id: String) -> bool {

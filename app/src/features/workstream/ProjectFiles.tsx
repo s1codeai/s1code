@@ -86,7 +86,7 @@ function UploadRow(props: { upload: WorkstreamUploadView }) {
 }
 
 const filterLabels: Record<ShelfFilter, () => string> = {
-  all: () => t("feed.filter.all"),
+  all: () => t("files.project.all"),
   known: () => t("files.project.known"),
   made: () => t("files.project.made"),
   reference: () => t("files.project.reference"),
@@ -249,7 +249,7 @@ function ShelfBar(props: { project: ThreadView; state: ShelfState }) {
       </PaneBar>
     }>
       <PaneBar actions={tools()}>
-        <PageTabs variant="bar" label={t("workstream.tab.files")} value={projectFilter(props.project, "files")} options={filters.map((value) => ({ value, label: filterLabels[value](), testID: `project-files-${value}` }))}
+        <PageTabs variant="filter" label={t("workstream.tab.files")} value={projectFilter(props.project, "files")} options={filters.map((value) => ({ value, label: filterLabels[value](), testID: `project-files-${value}` }))}
           onChange={(next) => {
             state.enter("");
             chooseFilter(props.project, "files", next);
