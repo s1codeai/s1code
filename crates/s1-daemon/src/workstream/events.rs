@@ -1,3 +1,4 @@
+use s1_protocol::RpcError;
 use s1_protocol::ids::{PostId, ThreadId};
 use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::pull_request::{ThreadPullRequestLink, visible_pull_requests};
@@ -7,7 +8,7 @@ use s1_protocol::workstream::task::TaskStuck;
 
 use super::feed::{self, Draft};
 use super::folder::publish;
-use super::{clock, model::cut};
+use super::{clock, learn, model::cut};
 use crate::engine::Engine;
 use crate::forge::pull_requests::parse_identity;
 use crate::store::{PostChange, StoreResult, TaskRow};
@@ -22,17 +23,67 @@ pub(crate) fn same_pull(one: &str, other: &str) -> bool {
             .is_some_and(|(one, other)| one.key.matches(&other.key))
 }
 
-pub(crate) fn post_of_pull(
+pub(crate) struct Told {
+    pub post: PostId,
+    pub event: Option<Event>,
+    pub joined: bool,
+}
+
+pub(crate) fn one_post_of_pull(
     engine: &Engine,
     project: &ThreadId,
     url: &str,
-) -> StoreResult<Option<(PostId, Option<Event>)>> {
-    Ok(engine
-        .store()
-        .pull_posts(project)?
-        .into_iter()
-        .find(|(_, known, _)| same_pull(known, url))
-        .map(|(post, _, event)| (post, event)))
+) -> Result<Option<Told>, RpcError> {
+    let store = engine.store();
+    let mut posts = store.pull_posts(project)?;
+    posts.retain(|post| same_pull(&post.url, url));
+    if posts.is_empty() {
+        return Ok(None);
+    }
+    let first = posts.remove(0);
+    let mut told = Told {
+        post: first.post,
+        event: first.event,
+        joined: !posts.is_empty(),
+    };
+    if !told.joined {
+        return Ok(Some(told));
+    }
+    posts.sort_by_key(|post| post.at);
+    let mut at = first.at;
+    for other in posts {
+        join(engine, project, &other.post, &told.post)?;
+        let (shown, hidden) = if other.at >= at {
+            at = other.at;
+            (other.event, told.event)
+        } else {
+            (told.event, other.event)
+        };
+        told.event = shown.or_else(|| named(hidden));
+    }
+    let change = PostChange {
+        pull_request: Some(&first.url),
+        event: told.event.as_ref(),
+        ..Default::default()
+    };
+    store.change_post(project, &told.post, &change, None)?;
+    Ok(Some(told))
+}
+
+pub(crate) fn join(
+    engine: &Engine,
+    project: &ThreadId,
+    from: &PostId,
+    into: &PostId,
+) -> Result<(), RpcError> {
+    let store = engine.store();
+    let voted = store.post(project, into)?.post.vote.is_some();
+    let lesson = store.post(project, from)?.post.lesson;
+    store.join_posts(project, from, into)?;
+    match lesson {
+        Some(lesson) if voted => learn::drop_unsupported(engine, project, &lesson.text),
+        Some(_) | None => Ok(()),
+    }
 }
 
 pub(crate) fn named(before: Option<Event>) -> Option<Event> {
@@ -86,12 +137,17 @@ pub(crate) fn pull_of_post(
 }
 
 pub(crate) fn is_told(engine: &Engine, project: &ThreadId, url: &str) -> StoreResult<bool> {
-    Ok(engine.store().is_told(project, url)?
-        || (parse_identity(url).is_some() && post_of_pull(engine, project, url)?.is_some()))
+    let store = engine.store();
+    Ok(store.is_told(project, url)?
+        || (parse_identity(url).is_some()
+            && store
+                .pull_posts(project)?
+                .iter()
+                .any(|post| same_pull(&post.url, url))))
 }
 
 pub(crate) fn pull_requests_changed(engine: &Engine, chat: &ThreadSummary) {
-    let told = || -> StoreResult<()> {
+    let told = || -> Result<(), RpcError> {
         let store = engine.store();
         let Some(project) = store.workstream_root(&chat.thread_id)? else {
             return Ok(());
@@ -112,7 +168,7 @@ pub(crate) fn pull_requests_changed(engine: &Engine, chat: &ThreadSummary) {
         Ok(())
     };
     if let Err(error) = told() {
-        tracing::warn!(thread = %chat.thread_id, %error, "a pull request was not told");
+        tracing::warn!(thread = %chat.thread_id, ?error, "a pull request was not told");
     }
 }
 
@@ -132,14 +188,14 @@ fn tell_pull(
     project: &ThreadId,
     chat: &ThreadId,
     link: &ThreadPullRequestLink,
-) -> StoreResult<bool> {
+) -> Result<bool, RpcError> {
     let Some(snapshot) = &link.snapshot else {
         return Ok(false);
     };
     let phase = PullPhase::of(snapshot);
     let number = link.identity.key.number.get();
     let _one = engine.workstream_posting.locked();
-    let Some((post, before)) = post_of_pull(engine, project, &link.identity.url)? else {
+    let Some(told) = one_post_of_pull(engine, project, &link.identity.url)? else {
         if ended_long_ago(engine, link) {
             return Ok(false);
         }
@@ -155,7 +211,7 @@ fn tell_pull(
         feed::write(engine, project, chat, &draft, engine.clock().now_ms())?;
         return Ok(true);
     };
-    let (known, named) = match before {
+    let (known, named) = match told.event {
         Some(Event::Pull { phase, named, .. }) => (Some(phase), named),
         Some(
             Event::Checks { .. }
@@ -166,7 +222,7 @@ fn tell_pull(
         | None => (None, true),
     };
     if known == Some(phase) {
-        return Ok(false);
+        return Ok(told.joined);
     }
     let event = Event::Pull {
         number,
@@ -185,7 +241,7 @@ fn tell_pull(
     };
     engine
         .store()
-        .change_post(project, &post, &change, news.then_some((&day, at)))?;
+        .change_post(project, &told.post, &change, news.then_some((&day, at)))?;
     Ok(true)
 }
 

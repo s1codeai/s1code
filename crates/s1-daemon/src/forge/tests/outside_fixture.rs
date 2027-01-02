@@ -1,6 +1,6 @@
 use s1_protocol::context::{ContextRecord, MessageContext, ProjectItemKind};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
-use s1_protocol::model::{ThreadSummary, Timestamp};
+use s1_protocol::model::{Actor, ThreadSummary, Timestamp};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ThreadCreateParams, WorkstreamCreate, WorkstreamPostEdit,
     WorkstreamWatchEdit,
@@ -25,7 +25,7 @@ use s1_protocol::{ErrorCode, RpcError};
 
 use super::watch_fixture::engine_with;
 use super::*;
-use crate::store::Writer;
+use crate::store::{NewPost, Writer};
 use crate::workstream::clock;
 use crate::workstream::feed::Draft;
 use crate::workstream::folder::Book;
@@ -442,6 +442,17 @@ async fn two_posts_about_one_pull_request_become_one_and_keep_what_the_user_did(
     };
     assert_eq!(phase(one), Some((31, PullPhase::Draft, true)));
 
+    let plain = add("An older note");
+    link(&o, &chat, &pull_link(33, "Write the note"));
+    let its_own = o.feed().posts.remove(0);
+    assert_ne!(plain.post_id, its_own.post_id);
+    assert_eq!(revise(&plain, None, Some(33)), its_own.post_id);
+    let note = store.post(&o.project, &its_own.post_id).unwrap().post;
+    assert_eq!(note.title, "An older note");
+    store
+        .remove_post(&o.project, &its_own.post_id, Actor::User, o.now)
+        .unwrap();
+
     pull.snapshot.as_mut().unwrap().state = PullRequestState::Merged;
     link(&o, &chat, &pull);
     let feed = o.feed();
@@ -459,6 +470,111 @@ async fn two_posts_about_one_pull_request_become_one_and_keep_what_the_user_did(
     revise(&plain, None, Some(40));
     let moved = o.feed().posts.remove(0);
     assert_eq!((&moved.post_id, phase(&moved)), (&plain.post_id, None));
+}
+
+#[derive(Clone, Copy, Debug)]
+enum News {
+    Post,
+    Edit,
+    Phase,
+}
+
+#[tokio::test]
+async fn posts_an_older_version_left_about_one_pull_request_become_one_when_it_is_told_again() {
+    for news in [News::Post, News::Edit, News::Phase] {
+        let o = Outside::new().await;
+        let store = o.engine.store();
+        let lead = store.thread(&o.project).unwrap();
+        let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
+            .unwrap()
+            .thread_id;
+        let url = "https://github.com/s1-test/demo/pull/31";
+        let old = |title: &str, url: &str, at: Timestamp| {
+            let new = NewPost {
+                thread: &o.project,
+                kind: PostKind::Update,
+                title,
+                body: Some(title),
+                files: &[],
+                pull_request: Some(url),
+                options: &[],
+                context: &PostContext::default(),
+                day: &clock::day_of(at),
+            };
+            store.add_post(&o.project, &new, at).unwrap()
+        };
+        let first = old("Pages stay open", url, o.now - 3 * HOUR);
+        let newest = old("Pages switch in 22 ms", url, o.now - HOUR);
+        let middle = old("Pages are kept", &format!("{url}/files"), o.now - 2 * HOUR);
+        old(
+            "Covers are drawn once",
+            "https://github.com/s1-test/demo/pull/32",
+            o.now - 4 * HOUR,
+        );
+        store
+            .add_reply(&o.project, &middle, "Also on Linux?", "", o.now)
+            .unwrap();
+        store
+            .cast_vote(&o.project, &newest, Some(Vote::Up), None)
+            .unwrap();
+        assert_eq!(o.feed().posts.len(), 4);
+
+        let title = match news {
+            News::Post => {
+                let draft = Draft {
+                    pull_request: Some(url.into()),
+                    ..said("Pages switch in 20 ms")
+                };
+                let told = crate::workstream::feed::add(&o.engine, &o.project, &o.project, &draft);
+                assert_eq!(told.unwrap(), first);
+                "Pages switch in 20 ms"
+            }
+            News::Edit => {
+                let change = crate::workstream::feed::Revision {
+                    title: None,
+                    body: Some("Measured ten times".into()),
+                    files: None,
+                    pull_request: None,
+                    card: None,
+                };
+                let kept = crate::workstream::feed::revise(
+                    &o.engine, &o.project, &o.project, &middle, &change,
+                );
+                assert_eq!(kept.unwrap(), first);
+                "Pages are kept"
+            }
+            News::Phase => {
+                let mut pull = pull_link(31, "Keep pages open");
+                pull.snapshot.as_mut().unwrap().is_draft = false;
+                link(&o, &chat, &pull);
+                "Pages switch in 22 ms"
+            }
+        };
+        let mut posts = o.feed().posts;
+        posts.retain(|post| {
+            post.pull_request.as_deref() != Some("https://github.com/s1-test/demo/pull/32")
+        });
+        let [post] = &posts[..] else {
+            panic!("{news:?}: one post, got {posts:?}");
+        };
+        assert_eq!(
+            (&post.post_id, post.title.as_str()),
+            (&first, title),
+            "{news:?}"
+        );
+        assert_eq!(post.pull_request.as_deref(), Some(url));
+        assert_eq!(post.vote, Some(Vote::Up), "{news:?}");
+        assert_eq!(
+            store.post(&o.project, &first).unwrap().said,
+            ["Also on Linux?"],
+            "{news:?}"
+        );
+        assert_eq!(
+            o.feed().posts.len(),
+            2,
+            "another pull request keeps its own"
+        );
+    }
 }
 
 #[tokio::test]

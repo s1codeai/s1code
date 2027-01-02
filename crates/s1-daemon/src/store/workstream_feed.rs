@@ -47,6 +47,13 @@ pub(crate) struct Outside {
     pub seen: bool,
 }
 
+pub(crate) struct PullPost {
+    pub post: PostId,
+    pub url: String,
+    pub event: Option<Event>,
+    pub at: Timestamp,
+}
+
 pub(crate) struct StoredPost {
     pub post: WorkstreamPost,
     pub files: Vec<String>,
@@ -240,16 +247,22 @@ impl Store {
         let tx = conn.transaction()?;
         let ids = params![project.as_str(), from.as_str(), into.as_str()];
         let joined = tx.execute(
-            "UPDATE workstream_posts AS kept SET title = gone.title, body = gone.body,
-                files = iif(gone.files = '[]', kept.files, gone.files),
-                context = CASE WHEN json_type(gone.context, '$.card') IS NULL THEN kept.context
+            "UPDATE workstream_posts AS kept SET
+                title = iif(gone.at >= kept.at, gone.title, kept.title),
+                body = iif(gone.at >= kept.at, gone.body, kept.body),
+                files = iif(kept.files = '[]' OR (gone.at >= kept.at AND gone.files <> '[]'),
+                    gone.files, kept.files),
+                context = CASE WHEN json_type(gone.context, '$.card') IS NULL
+                    OR (gone.at < kept.at AND json_type(kept.context, '$.card') IS NOT NULL)
+                    THEN kept.context
                     ELSE json_set(kept.context, '$.card', json(gone.context -> '$.card')) END,
                 day = iif(gone.at > kept.at, gone.day, kept.day), at = max(gone.at, kept.at),
                 opened = kept.opened OR gone.opened, stepped = kept.stepped OR gone.stepped,
                 step_thread_id = COALESCE(kept.step_thread_id, gone.step_thread_id),
                 lesson = iif(kept.vote IS NULL, gone.lesson, kept.lesson),
                 told = iif(kept.vote IS NULL, gone.told, kept.told),
-                lesson_state = iif(kept.vote IS NULL, gone.lesson_state, kept.lesson_state),
+                lesson_state = iif(kept.vote IS NULL,
+                    iif(gone.lesson_state = 'pending', 'raw', gone.lesson_state), kept.lesson_state),
                 vote = COALESCE(kept.vote, gone.vote)
              FROM workstream_posts AS gone
              WHERE kept.workstream_id = ?1 AND gone.workstream_id = ?1
@@ -317,17 +330,22 @@ impl Store {
             .ok_or(StoreError::NotFound("post"))
     }
 
-    pub(crate) fn pull_posts(
-        &self,
-        project: &ThreadId,
-    ) -> StoreResult<Vec<(PostId, String, Option<Event>)>> {
+    pub(crate) fn pull_posts(&self, project: &ThreadId) -> StoreResult<Vec<PullPost>> {
         row::list(
             &self.conn.locked(),
-            "SELECT post_id, pull_request, json_extract(context, '$.event') FROM workstream_posts
+            "SELECT post_id, pull_request, json_extract(context, '$.event'), at
+             FROM workstream_posts
              WHERE workstream_id = ?1 AND pull_request IS NOT NULL AND kind = 'update'
-             ORDER BY at DESC, rowid DESC",
+             ORDER BY created_at, rowid",
             [project.as_str()],
-            |r| Ok((r.id(0)?, r.get(1)?, r.json_opt(2)?)),
+            |r| {
+                Ok(PullPost {
+                    post: r.id(0)?,
+                    url: r.get(1)?,
+                    event: r.json_opt(2)?,
+                    at: r.get(3)?,
+                })
+            },
         )
     }
 

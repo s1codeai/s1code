@@ -18,6 +18,7 @@ use s1_protocol::workstream::feed::{
 use s1_protocol::workstream::folder::MEMORY_INDEX;
 use s1_protocol::{ErrorCode, RpcError};
 
+use super::events::PullOfPost;
 use super::folder::{Folder, publish, refused};
 use super::{asks, clock, events, learn, memory, outside};
 use crate::engine::Engine;
@@ -144,14 +145,15 @@ fn continued(
     author: &ThreadId,
     draft: &Draft,
     at: Timestamp,
-) -> StoreResult<Option<PostId>> {
+) -> Result<Option<PostId>, RpcError> {
     if draft.kind != PostKind::Update {
         return Ok(None);
     }
     let same = match &draft.pull_request {
-        Some(url) => events::post_of_pull(engine, project, url)?,
+        Some(url) => events::one_post_of_pull(engine, project, url)?,
         None => None,
-    };
+    }
+    .map(|told| (told.post, told.event));
     let last = || -> StoreResult<Option<(PostId, Option<Event>)>> {
         if author == project {
             return Ok(None);
@@ -223,24 +225,6 @@ pub(crate) struct Revision {
     pub card: Option<PostCard>,
 }
 
-fn join(
-    engine: &Arc<Engine>,
-    project: &ThreadId,
-    from: &WorkstreamPost,
-    into: &PostId,
-) -> Result<(), RpcError> {
-    let store = engine.store();
-    let voted = store.post(project, into)?.post.vote.is_some();
-    store.join_posts(project, &from.post_id, into)?;
-    if from.learning && !voted {
-        learn::reconsider(engine, project, into)?;
-    }
-    match &from.lesson {
-        Some(lesson) if voted => learn::drop_unsupported(engine, project, &lesson.text),
-        Some(_) | None => Ok(()),
-    }
-}
-
 pub(crate) fn revise(
     engine: &Arc<Engine>,
     project: &ThreadId,
@@ -261,54 +245,71 @@ pub(crate) fn revise(
         return Err(refused(WorkstreamRefusal::PostFiles));
     }
     let posting = engine.workstream_posting.locked();
-    let before = own(engine, project, author, post)?;
+    let StoredPost {
+        post: before,
+        files,
+        ..
+    } = own(engine, project, author, post)?;
     let known = before.pull_request.as_deref();
-    let shown = change.card.as_ref().filter(|_| known.is_none());
+    let given = change.pull_request.as_deref().or(known);
+    let shown = change.card.as_ref().and_then(PostCard::url);
     let pull = match before.kind {
-        PostKind::Update => events::pull_of_post(
-            engine,
-            author,
-            change.pull_request.as_deref(),
-            shown.and_then(PostCard::url),
-        )?,
+        PostKind::Update => events::pull_of_post(engine, author, given, shown)?,
         PostKind::Ask | PostKind::Idea => None,
-    }
-    .filter(|pull| known.is_none_or(|known| !events::same_pull(known, &pull.url)));
-    let other = match &pull {
-        Some(pull) => events::post_of_pull(engine, project, &pull.url)?,
+    };
+    let told = match &pull {
+        Some(pull) => events::one_post_of_pull(engine, project, &pull.url)?,
         None => None,
     };
-    let mut kept = post.clone();
-    let mut url = None;
-    let event = match (other, pull) {
-        (Some((other, told)), pull) => {
-            join(engine, project, &before, &other)?;
-            kept = other;
-            events::named(told).or_else(|| pull?.event)
+    let moves = |pull: &PullOfPost| known.is_none_or(|known| !events::same_pull(known, &pull.url));
+    let (kept, joined) = match (&told, pull.as_ref().filter(|pull| moves(pull))) {
+        (Some(told), Some(_)) => {
+            events::join(engine, project, post, &told.post)?;
+            (told.post.clone(), true)
         }
+        (Some(told), None) => (told.post.clone(), told.joined),
         (None, Some(pull)) => {
-            url = Some(pull.url);
-            pull.event
+            let linked = PostChange {
+                pull_request: Some(&pull.url),
+                event: pull.event.as_ref(),
+                ..Default::default()
+            };
+            engine.store().change_post(project, post, &linked, None)?;
+            (post.clone(), false)
         }
-        (None, None) if title.is_some() => events::named(before.context.event),
-        (None, None) => None,
+        (None, None) => (post.clone(), false),
     };
+    let own_words = || joined.then_some(&before);
+    let said_by_app = matches!(before.context.event, Some(Event::Pull { named: false, .. }));
+    let event = (title.is_some() || (joined && !said_by_app))
+        .then(|| events::named(told?.event).or(pull?.event))
+        .flatten();
+    let body = match &change.body {
+        Some(_) => Some(text.as_deref().unwrap_or_default()),
+        None => own_words().map(|post| post.body.as_deref().unwrap_or_default()),
+    };
+    let files = (joined && !files.is_empty()).then_some(files);
     engine.store().change_post(
         project,
         &kept,
         &PostChange {
-            title: title.as_deref(),
-            body: change
-                .body
+            title: title
+                .as_deref()
+                .or_else(|| own_words().map(|post| post.title.as_str())),
+            body,
+            files: change.files.as_deref().or(files.as_deref()),
+            pull_request: None,
+            card: change
+                .card
                 .as_ref()
-                .map(|_| text.as_deref().unwrap_or_default()),
-            files: change.files.as_deref(),
-            pull_request: url.as_deref(),
-            card: change.card.as_ref(),
+                .or_else(|| own_words()?.context.card.as_ref()),
             event: event.as_ref(),
         },
         None,
     )?;
+    if joined && before.learning && engine.store().post(project, &kept)?.post.lesson.is_none() {
+        learn::reconsider(engine, project, &kept)?;
+    }
     drop(posting);
     changed(engine, project)?;
     Ok(kept)
@@ -319,9 +320,9 @@ pub(crate) fn own(
     project: &ThreadId,
     author: &ThreadId,
     post: &PostId,
-) -> Result<WorkstreamPost, RpcError> {
-    let found = engine.store().post(project, post)?.post;
-    if found.thread_id == *author || author == project {
+) -> Result<StoredPost, RpcError> {
+    let found = engine.store().post(project, post)?;
+    if found.post.thread_id == *author || author == project {
         Ok(found)
     } else {
         Err(refused(WorkstreamRefusal::PostOwner))

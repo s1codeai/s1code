@@ -553,6 +553,11 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE workstreams ADD COLUMN asked_on TEXT;
         ALTER TABLE workstreams ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE workstream_posts ADD COLUMN opened INTEGER NOT NULL DEFAULT 0;
+        UPDATE workstream_posts SET pull_request =
+            coalesce(json_extract(context, '$.card.url'), json_extract(context, '$.link.url'))
+        WHERE kind = 'update' AND pull_request IS NULL
+          AND coalesce(json_extract(context, '$.card.url'), json_extract(context, '$.link.url'))
+            GLOB 'https://github.com/*/*/pull/[0-9]*';
         CREATE INDEX workstream_posts_by_pull ON workstream_posts(workstream_id)
         WHERE pull_request IS NOT NULL;
         ALTER TABLE workstream_watches ADD COLUMN address TEXT;
@@ -970,6 +975,42 @@ mod tests {
         assert_eq!(topic("a").as_deref(), Some("peers"));
         assert_eq!(topic("b").as_deref(), Some("tools"));
         assert_eq!((topic("c"), topic("d")), (None, None));
+    }
+
+    #[test]
+    fn earlier_posts_that_show_a_pull_request_are_about_it() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for (target, step) in MIGRATIONS.iter().filter(|(target, _)| *target < 68) {
+            apply(&mut conn, *target, step).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1);
+             INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
+             VALUES ('t','p','','fake','auto','idle',1,1);
+             INSERT INTO workstreams(thread_id,child_permission,child_limit) VALUES ('t','auto',4);
+             INSERT INTO workstream_posts(post_id,workstream_id,thread_id,kind,title,pull_request,files,options,day,created_at,at,context)
+             VALUES ('link','t','t','update','A',NULL,'[]','[]','2026-12-30',1,1,'{\"link\":{\"url\":\"https://github.com/a/b/pull/7\",\"title\":\"x\"}}'),
+                    ('card','t','t','update','B',NULL,'[]','[]','2026-12-30',2,2,'{\"card\":{\"type\":\"page\",\"url\":\"https://github.com/a/b/pull/8\",\"title\":\"x\"}}'),
+                    ('issue','t','t','update','C',NULL,'[]','[]','2026-12-30',3,3,'{\"link\":{\"url\":\"https://github.com/a/b/issues/9\",\"title\":\"x\"}}'),
+                    ('idea','t','t','idea','D',NULL,'[]','[]','2026-12-30',4,4,'{\"link\":{\"url\":\"https://github.com/a/b/pull/7\",\"title\":\"x\"}}'),
+                    ('own','t','t','update','E','https://github.com/a/b/pull/1','[]','[]','2026-12-30',5,5,'{}');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let about = |id: &str| -> Option<String> {
+            conn.query_row(
+                "SELECT pull_request FROM workstream_posts WHERE post_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let pull = |number: u32| Some(format!("https://github.com/a/b/pull/{number}"));
+        assert_eq!(
+            (about("link"), about("card"), about("own")),
+            (pull(7), pull(8), pull(1))
+        );
+        assert_eq!((about("issue"), about("idea")), (None, None));
     }
 
     #[test]

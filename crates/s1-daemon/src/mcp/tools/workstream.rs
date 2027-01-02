@@ -631,7 +631,7 @@ pub async fn post(cx: &Context<'_>, args: PostArgs) -> ToolResult<PostView> {
         PostAction::Edit => {
             let id = id()?;
             let before = feed::own(cx.engine, &project, author, &id)?;
-            belongs_to_an_update(args.pull_request.as_ref(), before.kind)?;
+            belongs_to_an_update(args.pull_request.as_ref(), before.post.kind)?;
             let files = match args.files {
                 Some(files) => Some(attached(cx, &project, files).await?),
                 None => None,
