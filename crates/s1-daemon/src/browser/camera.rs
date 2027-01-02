@@ -32,10 +32,10 @@ impl Camera {
         self.uses.fetch_add(1, Ordering::Relaxed);
         let mut held = self.browser.lock().await;
         if let Some(browser) = held.as_ref().filter(|browser| browser.live()) {
-            return browser.new_page().await;
+            return browser.new_window().await;
         }
         let browser = held.insert(runtime::camera(settings, home).await?);
-        browser.new_page().await
+        browser.new_window().await
     }
 
     async fn take(

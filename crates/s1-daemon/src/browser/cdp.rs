@@ -236,12 +236,17 @@ impl Browser {
     }
 
     pub async fn new_page(&self) -> Result<Session, RpcError> {
-        let page = self
-            .call(
-                "Target.createTarget",
-                json!({"url":"about:blank","background":self.external.is_some()}),
-            )
-            .await?;
+        self.open(json!({"url":"about:blank","background":self.external.is_some()}))
+            .await
+    }
+
+    pub async fn new_window(&self) -> Result<Session, RpcError> {
+        self.open(json!({"url":"about:blank","newWindow":true}))
+            .await
+    }
+
+    async fn open(&self, target: Value) -> Result<Session, RpcError> {
+        let page = self.call("Target.createTarget", target).await?;
         let target = page["targetId"].as_str().ok_or(ErrorCode::BrowserFailed)?;
         let mut opened = self.router.opened.subscribe();
         let attached = async {
@@ -418,6 +423,25 @@ mod tests {
         browser.shutdown().await;
         assert!(!browser.live());
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an installed Chromium browser"]
+    async fn pages_that_are_photographed_at_once_do_not_share_a_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = candidates().into_iter().next().unwrap();
+        let browser = Browser::launch(ProfileDir::Private(dir), &binary)
+            .await
+            .unwrap();
+        let mut windows = std::collections::HashSet::new();
+        for _ in 0..3 {
+            let session = browser.new_window().await.unwrap();
+            let params = json!({"targetId":session.target()});
+            let window = browser.call("Browser.getWindowForTarget", params).await;
+            windows.insert(window.unwrap()["windowId"].as_i64().unwrap());
+        }
+        assert_eq!(windows.len(), 3);
+        browser.shutdown().await;
     }
 
     #[tokio::test]
