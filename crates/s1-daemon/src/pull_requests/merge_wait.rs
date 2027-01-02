@@ -70,7 +70,7 @@ impl Sweep for MergeSweep {
                 Err(error) => {
                     tracing::debug!(thread_id = %target.thread, reason = %error.reason(), "a waiting merge could not be checked");
                     match self.cooldowns.failed(engine, key, error) {
-                        Failed::Retry => {}
+                        Failed::Retry(_) => {}
                         Failed::GiveUp(_) => {
                             stop(engine, target, None, PullRequestMergeStop::Rejected);
                         }

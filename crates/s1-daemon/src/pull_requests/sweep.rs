@@ -91,7 +91,7 @@ pub(super) struct Cooldowns {
 }
 
 pub(super) enum Failed {
-    Retry,
+    Retry(u8),
     GiveUp(u8),
 }
 
@@ -155,7 +155,7 @@ impl Cooldowns {
                 retry_at: Instant::now() + delay,
             },
         );
-        Failed::Retry
+        Failed::Retry(retries)
     }
 }
 

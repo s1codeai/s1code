@@ -19,6 +19,7 @@ import { scopedTestId, ThreadScopeContext } from "../../thread/scope";
 import { projectOfThread } from "../openItem";
 import { TaskMenuItem } from "../TaskMenuItem";
 import { Beside, besideRoom, touch } from "./Beside";
+import { spokenText } from "./news";
 import type { Steps } from "./rows";
 import { chatLink, withSources } from "./sources";
 import { dateAndTime } from "./TimeMark";
@@ -43,7 +44,7 @@ const stepsLabel = (steps: Steps) => (steps.open ? t("workstream.lead.hideSteps"
 export function Said(props: { itemId: string; from: string[]; steps?: Steps; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
-  const text = () => value()?.text ?? "";
+  const text = () => spokenText(value());
   const id = (name: string) => scopedTestId(scope, `said-${name}`);
   const reply = replyTo(() => props.itemId, text);
   const toggle = (steps: Steps) => toggleExpanded(scope.threadId(), turnKey(steps.turnId));
@@ -54,7 +55,7 @@ export function Said(props: { itemId: string; from: string[]; steps?: Steps; bou
   const box = () => (
     <View class={projectBubble.agent} testID={scopedTestId(scope, `box-${props.itemId}`)} focusable={false} onPress={touch(props.itemId)}>
       <MentionTags.Provider value>
-        <AgentText itemId={props.itemId} bound={props.bound} finish={(words) => withSources(words, sources())} />
+        <AgentText itemId={props.itemId} bound={props.bound} finish={(words) => withSources(value()?.taskNews.length ? text() : words, sources())} />
       </MentionTags.Provider>
       <If when={value() && value()?.status !== "running"}>
         <Beside side="end" itemId={props.itemId} held={props.steps?.open} testID={scopedTestId(scope, `tools-${props.itemId}`)}>

@@ -677,8 +677,7 @@ pub const SCENARIOS: &[Scenario] = &[
         judge: |f| {
             let mut marks = asks_well(f.at(0));
             marks.push(("the answer is the goal", f.goal.is_some()));
-            marks.push(("the first steps are ideas", !f.at(1).tasks.is_empty()));
-            marks.push(("nothing started", started(f.at(1)) == 0));
+            marks.push(("nothing on the list yet", f.at(1).tasks.is_empty()));
             marks
         },
     },

@@ -9,6 +9,7 @@ use crate::forge::pull_requests::{WatchObservation, WatchRemark, timestamp};
 
 const REMARK_WAKE_LIMIT: u32 = 10;
 const NO_CHECKS_MS: Timestamp = 15 * 60 * 1000;
+const NO_CHECKS_OF_A_TASK_MS: Timestamp = 60 * 1000;
 
 #[derive(Default)]
 pub(super) struct Changes {
@@ -202,8 +203,12 @@ fn check_changes(
         let awaited = watch
             .checks_awaited_since
             .get_or_insert_with(|| Some(timestamp(now)));
+        let patience = match watch.repairs {
+            Some(_) => NO_CHECKS_OF_A_TASK_MS,
+            None => NO_CHECKS_MS,
+        };
         if let Some(since) = awaited.as_deref().and_then(millis)
-            && now.saturating_sub(since) >= NO_CHECKS_MS
+            && now.saturating_sub(since) >= patience
         {
             lines.push("- No checks have reported after 15 minutes.".into());
             *awaited = None;

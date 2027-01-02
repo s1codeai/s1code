@@ -19,6 +19,7 @@ export function changesLayout(previous: ItemLayout, next: ItemLayout): boolean {
     case "sentMessage":
     case "ask":
     case "projectFile":
+    case "taskNews":
       return false;
     case "execCommand":
       return previous.exitCode !== next.exitCode;

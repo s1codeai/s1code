@@ -1,12 +1,15 @@
 use nsh_core::prelude::*;
+use s1_protocol::asset::embedded;
 use s1_protocol::ids::{ProjectTaskId, ThreadId};
 use s1_protocol::model::Actor;
 use s1_protocol::workstream::task::{
-    self, CheckState, ProjectTask, TaskEdit, TaskEditParams, TaskStuck,
+    self, CheckState, ProjectTask, TaskCheck, TaskEdit, TaskEditParams, TaskNews, TaskStuck,
 };
 
 use super::{PostOptionView, edit, option};
-use crate::codes::{CheckState as CheckCode, TaskEventKind, TaskGroup, TaskStage, TaskTrouble};
+use crate::codes::{
+    CheckState as CheckCode, TaskEventKind, TaskGroup, TaskNewsKind, TaskStage, TaskTrouble,
+};
 use crate::rpc::Failure;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -50,6 +53,19 @@ pub struct TaskQuestionView {
     pub title: String,
     pub detail: Option<String>,
     pub options: Vec<PostOptionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TaskNewsView {
+    pub task_id: String,
+    pub title: String,
+    pub kind: TaskNewsKind,
+    pub summary: Option<String>,
+    pub stuck: Option<TaskStuckView>,
+    pub yours: Vec<TaskCheckView>,
+    pub files: Vec<String>,
+    pub pull_requests: Vec<String>,
+    pub merges: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -107,6 +123,29 @@ fn stuck(stuck: TaskStuck) -> TaskStuckView {
     }
 }
 
+fn check(check: TaskCheck) -> TaskCheckView {
+    TaskCheckView {
+        text: check.text,
+        yours: check.yours,
+        state: check.state.into(),
+        proof: check.proof,
+    }
+}
+
+pub(crate) fn news(news: TaskNews) -> TaskNewsView {
+    TaskNewsView {
+        task_id: news.task_id.into_string(),
+        title: news.title,
+        kind: news.kind.into(),
+        summary: news.summary,
+        stuck: news.stuck.map(stuck),
+        yours: news.yours.into_iter().map(check).collect(),
+        files: news.files.iter().map(|path| embedded(path)).collect(),
+        pull_requests: news.pull_requests,
+        merges: news.merges,
+    }
+}
+
 pub(super) fn row(task: ProjectTask) -> TaskRowView {
     let group = task.group();
     let met = task
@@ -156,16 +195,7 @@ pub fn page(env_id: &str, id: &ThreadId, task: &ProjectTaskId) -> Option<TaskPag
         prose: task::prose(&found.body),
         body: found.body,
         said: found.said,
-        checks: found
-            .checks
-            .into_iter()
-            .map(|check| TaskCheckView {
-                text: check.text,
-                yours: check.yours,
-                state: check.state.into(),
-                proof: check.proof,
-            })
-            .collect(),
+        checks: found.checks.into_iter().map(check).collect(),
         question: found.question.map(|asked| TaskQuestionView {
             title: asked.title,
             detail: asked.detail,

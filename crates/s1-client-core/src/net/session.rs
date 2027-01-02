@@ -1057,6 +1057,7 @@ fn subscription(
         lead_outline: true,
         project_asks: true,
         project_cards: true,
+        project_news: true,
     }
 }
 

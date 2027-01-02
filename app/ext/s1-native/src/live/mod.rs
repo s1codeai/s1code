@@ -231,6 +231,7 @@ pub async fn load_turn(env_id: &str, thread_id: String, turn_id: String) -> Acti
         turn_id: s1_protocol::ids::TurnId::from_raw(turn_id),
         project_asks: true,
         project_cards: true,
+        project_news: true,
     };
     match session.request::<ThreadTurn>(&params).await {
         Ok(_) if with_live(env_id, |live| live.generation) != generation => {
@@ -280,6 +281,7 @@ pub async fn load_older(env_id: &str, thread_id: String) -> ActionResult {
         lead_outline: true,
         project_asks: true,
         project_cards: true,
+        project_news: true,
     };
     match session.request::<Timeline<ThreadHistory>>(&params).await {
         Ok(page) => {

@@ -388,7 +388,9 @@ const TRUNCATED_NOTE: &str = "Some items are cut off (`textTruncated`). For the 
 fn item_type(body: &ItemBody) -> &'static str {
     match body {
         ItemBody::UserMsg { .. } => "user_message",
-        ItemBody::AgentMsg { .. } | ItemBody::SentMessage { .. } => "assistant_message",
+        ItemBody::AgentMsg { .. } | ItemBody::SentMessage { .. } | ItemBody::TaskNews { .. } => {
+            "assistant_message"
+        }
         ItemBody::Thought { .. } => "reasoning",
         ItemBody::Plan { .. } => "todo_list",
         ItemBody::ProposedPlan { .. } => "proposed_plan",
@@ -456,6 +458,13 @@ fn item_text(body: &ItemBody) -> Option<String> {
         } => Some(format!("{label} ({secret_status})")),
         ItemBody::HtmlRender { title, .. } => Some(title.clone()),
         ItemBody::ProjectFile { path, .. } => Some(path.clone()),
+        ItemBody::TaskNews { news } => {
+            let lines: Vec<String> = news
+                .iter()
+                .map(|news| format!("{} ({})", news.title, news.kind))
+                .collect();
+            Some(lines.join("\n"))
+        }
         ItemBody::Ask { ask } => match &ask.about {
             AskAbout::Input { item } => item_text(&item.body),
             AskAbout::Approval { permission, .. } => permission
@@ -522,7 +531,8 @@ fn timeline_item(
         | ItemBody::HtmlRender { .. }
         | ItemBody::SentMessage { .. }
         | ItemBody::Ask { .. }
-        | ItemBody::ProjectFile { .. } => (None, None),
+        | ItemBody::ProjectFile { .. }
+        | ItemBody::TaskNews { .. } => (None, None),
     };
     TimelineItem {
         position,

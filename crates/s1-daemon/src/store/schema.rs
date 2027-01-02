@@ -547,6 +547,10 @@ const MIGRATIONS: &[(i64, Step)] = &[
         FROM workstream_watches watches
         WHERE watches.watch_id = json_extract(context, '$.source.watch_id')
           AND watches.kind IN ('peer', 'upstream');")),
+    (68, Step::Sql("ALTER TABLE workstream_tasks ADD COLUMN found TEXT NOT NULL DEFAULT '[]';
+        UPDATE workstream_tasks SET passed = 'said' WHERE passed = 'told' AND NOT EXISTS (
+            SELECT 1 FROM thread_queue q WHERE q.thread_id = workstream_id
+              AND instr(q.client_msg_id, task_id) > 0);")),
 ];
 
 fn rename_done_columns(tx: &Transaction) -> rusqlite::Result<()> {
@@ -1173,6 +1177,31 @@ mod tests {
         )?;
         let store = Store::open(&path)?;
         assert!(store.task(&TaskId::from_raw("task")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn news_the_lead_had_heard_is_not_told_again_after_the_update() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("fixture.sqlite3");
+        std::fs::write(
+            &path,
+            include_bytes!("../../tests/fixtures/schema-v67.sqlite3"),
+        )?;
+        drop(crate::store::Store::open(&path)?);
+        let db = Connection::open(&path)?;
+        let tasks = db
+            .prepare("SELECT task_id, passed, found FROM workstream_tasks ORDER BY task_id")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<(String, Option<String>, String)>>>()?;
+        let expected = [
+            ("task-at-work", None),
+            ("task-heard", Some("said")),
+            ("task-queued", Some("told")),
+            ("task-unheard", Some("untold")),
+        ]
+        .map(|(id, passed)| (id.into(), passed.map(String::from), "[]".into()));
+        assert_eq!(tasks, expected);
         Ok(())
     }
 

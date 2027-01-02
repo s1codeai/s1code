@@ -1,11 +1,17 @@
 use std::fmt::Write;
 
-use s1_protocol::model::ThreadSummary;
-use s1_protocol::workstream::task::{CheckState, TaskCheck, TaskStage, conditions};
+use s1_protocol::asset::embedded;
+use s1_protocol::model::{ThreadSummary, Timestamp};
+use s1_protocol::pull_request::PullRequestState;
+use s1_protocol::workstream::task::{
+    CheckState, TaskCheck, TaskNewsKind, TaskStuck, TaskTrouble, conditions,
+};
 
+use super::merges_here;
 use crate::store::{TaskRow, TaskRun};
 
 const FILES: usize = 20;
+const NOTES: usize = 8;
 
 pub(super) fn page(row: &TaskRow) -> String {
     let mut text = format!("# {}", row.title);
@@ -46,40 +52,145 @@ pub(super) fn review(row: &TaskRow, pulls: &[String], result: Option<&str>) -> S
         }
         text.push(']');
     }
+    text.push_str(&noted(row));
     text
 }
 
-pub(super) fn done(row: &TaskRow, worker: Option<&ThreadSummary>, checked: bool) -> String {
+fn noted(row: &TaskRow) -> String {
+    if row.found.is_empty() {
+        return String::new();
+    }
+    let notes: Vec<String> = row
+        .found
+        .iter()
+        .map(|found| format!("- {}", found.text))
+        .collect();
+    format!(
+        "\n\n[s1code: already noted, do not hand it in as `found` again:]\n{}",
+        notes.join("\n")
+    )
+}
+
+pub(super) const SAY_IT: &str = "\n\n[s1code: the user hears this from you, in this turn. One message for all of it, never `NO_REPLY`.]";
+
+pub(super) fn pulls(worker: Option<&ThreadSummary>) -> Vec<String> {
+    worker
+        .iter()
+        .flat_map(|worker| &worker.pull_requests)
+        .map(|link| link.identity.url.clone())
+        .collect()
+}
+
+pub(super) fn pulls_in(worker: Option<&ThreadSummary>, state: PullRequestState) -> Vec<String> {
+    worker
+        .iter()
+        .flat_map(|worker| &worker.pull_requests)
+        .filter(|link| {
+            link.snapshot
+                .as_ref()
+                .is_none_or(|snapshot| snapshot.state == state)
+        })
+        .map(|link| link.identity.url.clone())
+        .collect()
+}
+
+pub(super) fn done(
+    row: &TaskRow,
+    worker: Option<&ThreadSummary>,
+    checked: bool,
+    news: Option<TaskNewsKind>,
+    pictures: &[String],
+) -> String {
     let who = if checked {
         "Another model checked it."
     } else {
         "Nobody else checked it."
     };
-    let waits = match (row.stage, row.reads) {
-        (TaskStage::Ready, true) => " The user still has to judge what only they can.",
-        (TaskStage::Ready, false) => " Its change waits for the user to merge it.",
-        (
-            TaskStage::Idea
-            | TaskStage::Queue
-            | TaskStage::Work
-            | TaskStage::Review
-            | TaskStage::Done,
-            _,
-        ) => "",
+    let merges = worker.is_some_and(|worker| {
+        merges_here(row, worker) || !pulls_in(Some(worker), PullRequestState::Open).is_empty()
+    });
+    let waits = match (news, merges) {
+        (Some(TaskNewsKind::Yours), false) => " The user still has to look at it and accept it.",
+        (Some(TaskNewsKind::Yours), true) => " Its change waits for the user to merge it.",
+        (Some(TaskNewsKind::Merged), _) => " Its change is merged.",
+        (Some(TaskNewsKind::Stuck) | None, _) => "",
     };
     let mut text = format!(
         "[s1code: task {} “{}” is done. {who}{waits}]",
         row.id, row.title
     );
     if let Some(worker) = worker.filter(|_| !row.reads) {
-        let pulls = worker
-            .pull_requests
+        let places: Vec<String> = worker
+            .branch
             .iter()
-            .map(|link| link.identity.url.as_str());
-        let places: Vec<&str> = worker.branch.as_deref().into_iter().chain(pulls).collect();
+            .cloned()
+            .chain(pulls(Some(worker)))
+            .collect();
         if !places.is_empty() {
             let _ = write!(text, "\nThe change: {}", places.join(", "));
         }
+    }
+    if !pictures.is_empty() {
+        let pictures: Vec<String> = pictures.iter().map(|path| embedded(path)).collect();
+        let _ = write!(
+            text,
+            "\nFor the user to look at, copy it into your message: {}",
+            pictures.join(" ")
+        );
+    }
+    text.push_str("\n\n");
+    text
+}
+
+pub(super) fn stuck(row: &TaskRow, stuck: &TaskStuck) -> (String, String, String) {
+    let why = match (&stuck.text, stuck.trouble) {
+        (Some(text), _) => text.clone(),
+        (None, TaskTrouble::Closed) => "Its pull request was closed without a merge.".into(),
+        (
+            None,
+            TaskTrouble::Needs
+            | TaskTrouble::Silent
+            | TaskTrouble::Failed
+            | TaskTrouble::SentBack
+            | TaskTrouble::NotStarted,
+        ) => stuck.trouble.to_string(),
+    };
+    (
+        format!("Task {} “{}” is stuck ({}):\n", row.id, row.title, stuck.trouble),
+        why,
+        "\n\nChange its page, split it or drop it with `project_tasks`, then `start` it again. Leave it when only the user can help. Tell them the reason and the next step either way.".into(),
+    )
+}
+
+pub(super) fn merged(row: &TaskRow, worker: Option<&ThreadSummary>) -> (String, String, String) {
+    (
+        format!(
+            "[s1code: the change of task {} “{}” is merged.]\n{}\n\n",
+            row.id,
+            row.title,
+            pulls_in(worker, PullRequestState::Merged).join(", ")
+        ),
+        row.summary.clone().unwrap_or_default(),
+        String::new(),
+    )
+}
+
+pub(super) fn found(row: &TaskRow, heard_until: Option<Timestamp>) -> String {
+    let new: Vec<&str> = row
+        .found
+        .iter()
+        .filter(|found| heard_until.is_none_or(|until| found.at > until))
+        .map(|found| found.text.as_str())
+        .collect();
+    if new.is_empty() {
+        return String::new();
+    }
+    let mut text = "\n\nSeen beside it, not part of the change:".to_owned();
+    for found in new.iter().take(NOTES) {
+        let _ = write!(text, "\n- {}", found.replace('\n', "\n  "));
+    }
+    if new.len() > NOTES {
+        let _ = write!(text, "\n- and {} more on the page", new.len() - NOTES);
     }
     text
 }
@@ -107,27 +218,35 @@ pub(super) fn handed_in(row: &TaskRow, checks: &[TaskCheck]) -> String {
     text
 }
 
-pub(super) const REVIEW_AGAIN: &str =
-    "The author changed it. Check every condition again and hand in once.";
+pub(super) fn review_again(row: &TaskRow) -> String {
+    format!(
+        "The author changed it. Check every condition again and hand in once.\n\n{}{}",
+        page(row),
+        noted(row)
+    )
+}
 
 fn unmet(run: &TaskRun) -> impl Iterator<Item = String> {
-    run.report
-        .checks
-        .iter()
-        .filter(|checked| !checked.met)
-        .map(|checked| {
-            format!(
-                "- {}\n  {}",
-                checked.text,
-                checked.proof.replace('\n', "\n  ")
-            )
-        })
+    let report = &run.report;
+    let checks = report.checks.iter().filter(|checked| !checked.met);
+    let checks = checks.map(|checked| {
+        format!(
+            "- {}\n  {}",
+            checked.text,
+            checked.proof.replace('\n', "\n  ")
+        )
+    });
+    let caused = report.caused.iter();
+    checks.chain(caused.map(|text| {
+        let text = text.replace('\n', "\n  ");
+        format!("- Your change caused this: {text}")
+    }))
 }
 
 pub(super) fn sent_back(run: &TaskRun) -> String {
     let lines: Vec<String> = unmet(run).collect();
     format!(
-        "Another model checked your work. Not met yet:\n{}\n\nCorrect it, check it yourself and hand in again, at the end with `outcome`.",
+        "Another model checked your work. Not right yet:\n{}\n\nCorrect it, check it yourself and hand in again, at the end with `outcome`.",
         lines.join("\n")
     )
 }
@@ -139,6 +258,7 @@ pub(super) fn reasons(run: &TaskRun) -> String {
         .iter()
         .filter(|checked| !checked.met)
         .map(|checked| checked.proof.clone())
+        .chain(run.report.caused.iter().cloned())
         .collect();
     lines.join("\n")
 }

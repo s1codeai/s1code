@@ -467,6 +467,36 @@ fn is_attached_mark(c: char) -> bool {
     matches!(c, '\u{0300}'..='\u{036F}' | '\u{200D}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{FE0F}')
 }
 
+fn searched(body: &ItemBody) -> Option<(Source, Cow<'_, str>)> {
+    match body {
+        ItemBody::UserMsg { text, .. } if body.is_user_authored() => {
+            Some((Source::User, plain_context_text(text)))
+        }
+        ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
+            Some((Source::Assistant, Cow::Borrowed(text.as_str())))
+        }
+        ItemBody::UserMsg { .. }
+        | ItemBody::Thought { .. }
+        | ItemBody::Plan { .. }
+        | ItemBody::ProposedPlan { .. }
+        | ItemBody::Question { .. }
+        | ItemBody::ReadSearch { .. }
+        | ItemBody::EditDiff { .. }
+        | ItemBody::ExecCommand { .. }
+        | ItemBody::Delegation { .. }
+        | ItemBody::Generic { .. }
+        | ItemBody::ContextReset { .. }
+        | ItemBody::System { .. }
+        | ItemBody::HandoffRequest { .. }
+        | ItemBody::LinkRequest { .. }
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. }
+        | ItemBody::Ask { .. }
+        | ItemBody::ProjectFile { .. }
+        | ItemBody::TaskNews { .. } => None,
+    }
+}
+
 fn message_hits<'a>(
     cx: &Context<'_>,
     threads: &[&'a ThreadSummary],
@@ -485,31 +515,8 @@ fn message_hits<'a>(
         let mut best: Option<MessageHit> = None;
         let mut count = 0;
         for item in cx.store().message_items(&thread.thread_id)? {
-            let (source, text) = match &item.body {
-                ItemBody::UserMsg { text, .. } if item.body.is_user_authored() => {
-                    (Source::User, plain_context_text(text))
-                }
-                ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
-                    (Source::Assistant, Cow::Borrowed(text.as_str()))
-                }
-                ItemBody::UserMsg { .. }
-                | ItemBody::Thought { .. }
-                | ItemBody::Plan { .. }
-                | ItemBody::ProposedPlan { .. }
-                | ItemBody::Question { .. }
-                | ItemBody::ReadSearch { .. }
-                | ItemBody::EditDiff { .. }
-                | ItemBody::ExecCommand { .. }
-                | ItemBody::Delegation { .. }
-                | ItemBody::Generic { .. }
-                | ItemBody::ContextReset { .. }
-                | ItemBody::System { .. }
-                | ItemBody::HandoffRequest { .. }
-                | ItemBody::LinkRequest { .. }
-                | ItemBody::SecretRequest { .. }
-                | ItemBody::HtmlRender { .. }
-                | ItemBody::Ask { .. }
-                | ItemBody::ProjectFile { .. } => continue,
+            let Some((source, text)) = searched(&item.body) else {
+                continue;
             };
             let folded = fold(&text);
             let Some((quality, offset)) = message_quality(&folded, query, exact, &long) else {

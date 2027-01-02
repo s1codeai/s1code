@@ -270,6 +270,9 @@ pub enum ItemBody {
         file_id: String,
         path: String,
     },
+    TaskNews {
+        news: Vec<crate::workstream::task::TaskNews>,
+    },
 }
 
 string_enum! {
@@ -342,6 +345,13 @@ impl ItemBody {
             if !client_msg_id.as_ref().is_some_and(ClientMsgId::is_wake))
     }
 
+    pub fn said(&self) -> Option<&str> {
+        match self {
+            Self::AgentMsg { text } | Self::SentMessage { text } => Some(text),
+            _ => None,
+        }
+    }
+
     pub fn answered_by_message(&self) -> bool {
         matches!(
             self,
@@ -386,6 +396,7 @@ impl ItemBody {
             Self::SentMessage { .. } => "sent_message",
             Self::Ask { .. } => "ask",
             Self::ProjectFile { .. } => "project_file",
+            Self::TaskNews { .. } => "task_news",
         }
     }
 

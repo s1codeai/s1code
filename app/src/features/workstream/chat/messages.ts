@@ -22,6 +22,7 @@ const isWork: Record<ItemKind, boolean> = {
   sentMessage: false,
   ask: false,
   projectFile: false,
+  taskNews: false,
 };
 
 export type Place = "message" | "process" | "undecided";

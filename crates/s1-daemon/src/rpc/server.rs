@@ -1682,6 +1682,7 @@ mod admission_tests {
                 lead_outline: false,
                 project_asks: false,
                 project_cards: false,
+                project_news: false,
             };
             let (reply, follow) = open_thread(&engine, params).unwrap();
             let mut state = s1_client_core::ThreadState::new(id.clone());
@@ -1742,7 +1743,7 @@ mod admission_tests {
                     .map(|item| item["item_id"].as_str().unwrap().to_owned())
                     .collect()
             };
-            let params = json!({"thread_id":id,"compact_commands":true,"project_asks":reads,"project_cards":reads,"limit":50});
+            let params = json!({"thread_id":id,"compact_commands":true,"project_asks":reads,"project_cards":reads,"project_news":reads,"limit":50});
             let with = |more: serde_json::Value| {
                 let mut params = params.clone();
                 params

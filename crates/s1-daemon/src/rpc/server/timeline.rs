@@ -18,6 +18,7 @@ type Replay = Vec<(u64, ThreadEvent)>;
 pub(crate) struct Reads {
     pub asks: bool,
     pub cards: bool,
+    pub news: bool,
 }
 
 impl<P> From<&TimelineParams<P>> for Reads {
@@ -25,6 +26,7 @@ impl<P> From<&TimelineParams<P>> for Reads {
         Self {
             asks: params.project_asks,
             cards: params.project_cards,
+            news: params.project_news,
         }
     }
 }
@@ -33,11 +35,14 @@ impl Reads {
     fn item(self, item: &Item) -> bool {
         (self.asks || !matches!(item.body, ItemBody::Ask { .. }))
             && (self.cards || !matches!(item.body, ItemBody::ProjectFile { .. }))
+            && (self.news || !matches!(item.body, ItemBody::TaskNews { .. }))
     }
 
     fn frame(self, frame: &EventFrame) -> bool {
         let kind = &frame.event["item"]["kind"];
-        (self.asks || kind != "ask") && (self.cards || kind != "project_file")
+        (self.asks || kind != "ask")
+            && (self.cards || kind != "project_file")
+            && (self.news || kind != "task_news")
     }
 
     pub(crate) fn only(self, mut items: Vec<Item>) -> Vec<Item> {
@@ -446,6 +451,7 @@ mod tests {
             lead_outline: true,
             project_asks: true,
             project_cards: true,
+            project_news: true,
         };
         let store = Arc::new(Store::open_in_memory().unwrap());
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
@@ -527,6 +533,7 @@ mod tests {
             lead_outline: true,
             project_asks: true,
             project_cards: true,
+            project_news: true,
         };
         let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
         let forwarding = tokio::spawn(forward_thread(

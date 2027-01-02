@@ -81,6 +81,7 @@ fn current(engine: &Engine, thread: &ThreadId, after_seq: Option<u64>) -> Result
             lead_outline: false,
             project_asks: false,
             project_cards: false,
+            project_news: false,
         },
     )
     .map_err(page_failure)?;
@@ -117,6 +118,7 @@ fn page(engine: &Engine, request: ThreadRead) -> Result<ThreadPage, Failure> {
                     lead_outline: false,
                     project_asks: false,
                     project_cards: false,
+                    project_news: false,
                 },
             )
             .map_err(page_failure)?,

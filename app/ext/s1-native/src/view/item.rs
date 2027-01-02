@@ -16,6 +16,7 @@ use crate::codes::{
     ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, MessagePhase,
     PlanEntryStatus, ProjectItemKind, ResultFormat, SecretStatus, SystemCode, ToolPartKind,
 };
+use crate::workstream::tasks::{TaskNewsView, news as task_news};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct LocationView {
@@ -406,6 +407,7 @@ pub struct ItemView {
     pub link_request: Option<crate::peers::LinkRequestView>,
     pub html_render: Option<HtmlRenderView>,
     pub saved_file: Option<SavedFileView>,
+    pub task_news: Vec<TaskNewsView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -594,6 +596,9 @@ pub fn item(env_id: &str, i: &Item) -> ItemView {
                 height: *height,
             });
         }
+        ItemBody::TaskNews { news } => {
+            view.task_news = news.iter().cloned().map(task_news).collect();
+        }
         ItemBody::Ask { .. } | ItemBody::ProjectFile { .. } => {}
     }
     view
@@ -714,7 +719,8 @@ fn shared_fields(i: &Item) -> ItemView {
         | ItemBody::Question { .. }
         | ItemBody::HandoffRequest { .. }
         | ItemBody::LinkRequest { .. }
-        | ItemBody::SecretRequest { .. } => {}
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::TaskNews { .. } => {}
         ItemBody::ExecCommand { exit_code, .. } => view.exit_code = *exit_code,
         ItemBody::ReadSearch { target, .. } => view.target.clone_from(target),
         ItemBody::EditDiff { path, new_path, .. } => {
