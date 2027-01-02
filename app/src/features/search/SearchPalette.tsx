@@ -40,7 +40,7 @@ import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
 import { failureText } from "../../shared/failures";
 import { report } from "../../shared/feedback";
-import { doneListing, threadFailure } from "../sidebar/view";
+import { finishedChats, threadFailure } from "../sidebar/view";
 import { agentName, environmentName, machineName, threadTitle, workspaceName } from "../../shared/names";
 import { machineKeywords } from "../../shared/machineSearch";
 import { checkoutTargets } from "../newthread/ProjectMachines";
@@ -404,8 +404,8 @@ export function SearchPalette() {
   const done = computed(() => {
     const open = cache();
     if (!open) return [];
-    const { roots, archived } = doneListing();
-    return [...chatCommands(open, roots, t("sidebar.done")), ...chatCommands(open, archived, t("sidebar.archived"))];
+    const finished = finishedChats();
+    return [...chatCommands(open, finished.done, t("sidebar.done")), ...chatCommands(open, finished.archived, t("sidebar.archived"))];
   });
   const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats(), done()) : []);
   const byId = computed(() => new Map(commands().map((command) => [command.id, command])));

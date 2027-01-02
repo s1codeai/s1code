@@ -416,7 +416,17 @@ export function passesFilter(thread: ThreadView): boolean {
 
 export const archivedAt = (thread: ThreadView) => thread.archivedAt ?? thread.updatedAt;
 
-export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; archived: ThreadView[]; kin: ThreadView[] } {
+const newest = (at: (thread: ThreadView) => number) => (a: ThreadView, b: ThreadView) =>
+  at(b) - at(a) || threadKey(a).localeCompare(threadKey(b));
+
+function splitArchived(finished: ThreadView[]) {
+  return {
+    done: finished.filter((thread) => !thread.archived).sort(newest((thread) => thread.updatedAt)),
+    archived: finished.filter((thread) => thread.archived).sort(newest(archivedAt)),
+  };
+}
+
+export function doneThreads(all: ThreadView[]) {
   const byKey = indexThreads(all);
   const listedParent = (thread: ThreadView) => {
     const parent = parentOf(thread);
@@ -432,16 +442,28 @@ export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; archived:
     under.set(thread, result);
     return result;
   };
-  const newest = (at: (thread: ThreadView) => number) => (a: ThreadView, b: ThreadView) =>
-    at(b) - at(a) || threadKey(a).localeCompare(threadKey(b));
+  const inOpenProject = (thread: ThreadView): boolean => {
+    const passed = new Set<ThreadView>();
+    for (let at = thread; at.parentThreadId && at.creationSource !== "sideChat" && !passed.has(at);) {
+      passed.add(at);
+      const parent = listedParent(at);
+      if (!parent) return false;
+      if (parent.workstream) return !movedCopy(parent);
+      at = parent;
+    }
+    return false;
+  };
   const heads = all.filter((thread) => isDone(thread) && !movedCopy(thread) && thread.creationSource !== "sideChat" && !underDone(thread));
-  const roots = heads.filter((thread) => !thread.archived).sort(newest((thread) => thread.updatedAt));
-  const archived = heads.filter((thread) => thread.archived).sort(newest(archivedAt));
-  const kin = all.filter(underDone);
-  return { roots, archived, kin };
+  const own = groupBy(heads, inOpenProject);
+  const { done: roots, archived } = splitArchived(own.get(false) ?? []);
+  return { roots, archived, inProjects: own.get(true) ?? [], kin: all.filter(underDone) };
 }
 
 export const doneListing = computed(() => doneThreads(allThreads()));
+export const finishedChats = computed(() => {
+  const { roots, archived, inProjects } = doneListing();
+  return splitArchived([...roots, ...archived, ...inProjects]);
+});
 
 const shown = (thread: ThreadView) => !thread.pinned && passesFilter(thread) && !isUnclaimed(thread);
 const delegatedElsewhere = (thread: ThreadView) => !!thread.remoteParent && !!parentOf(thread);

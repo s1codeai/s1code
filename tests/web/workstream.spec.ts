@@ -518,3 +518,40 @@ test("a project keeps its own model for a kind of work and goes back to the defa
   await expect(row).toContainText("Another vendor’s model, High");
   await expect.poll(review).toBe(undefined);
 });
+
+test("finished chats of an open project are found in the project, in search and in the archive, not under Done", async ({ page, baseURL }) => {
+  const project = await createProject(page, baseURL!, "Launch", "Open in under a second");
+  await tab(page, "chats");
+  const chat = async (title: string) => {
+    await expect(page.getByTestId(/^project-chat-thr_/).filter({ hasText: title })).toBeVisible({ timeout: 20000 });
+    return (await page.getByTestId(/^project-chat-thr_/).filter({ hasText: title }).getAttribute("data-testid"))!.slice("project-chat-".length);
+  };
+  const note = await chat("Write the release note");
+  const tidy = await chat("Tidy the build output");
+  await page.getByTestId(`project-chat-${note}`).hover();
+  await page.getByTestId(`project-chat-done-${note}`).click();
+  const row = async (id: string) => (await threadsOf(baseURL!)).find((thread) => thread.thread_id === id);
+  await expect.poll(() => row(tidy), { timeout: 20000 }).toMatchObject({ status: "completed" });
+  expect((await call(baseURL!, "thread.update", { thread_id: tidy, settled: true, archived: true })).ok).toBe(true);
+  await expect(page.getByTestId(`project-chat-${tidy}`)).toHaveCount(0);
+  await expect.poll(() => row(note)).toMatchObject({ parent_thread_id: project, organization: { settled_override: "settled" } });
+
+  const toggle = page.getByTestId("done-toggle");
+  if (await toggle.count() > 0 && await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await expect(page.getByTestId("sidebar").getByTestId(`thread-${note}`)).toHaveCount(0);
+
+  const close = page.getByTestId("project-viewer-close");
+  await page.getByTestId(`project-chat-${note}`).click();
+  await close.click();
+  for (const title of ["Write the release note", "Tidy the build output"]) {
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByTestId("search-dialog");
+    await palette.locator("input").fill(title);
+    await palette.getByText(title).first().click();
+    await close.click();
+  }
+
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-archive").click();
+  await expect(page.getByTestId(`archived-${tidy}`)).toBeVisible();
+});

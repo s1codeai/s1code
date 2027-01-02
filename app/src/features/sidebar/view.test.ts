@@ -143,6 +143,40 @@ test("done chats list newest first, keep their subagents nested and never show a
   expect(rowState(thread({ done: true, status: "failed" }))).toBe("done");
 });
 
+const project = (extra: Partial<ThreadView>) => thread({ workstream: { paused: false } as ThreadView["workstream"], ...extra });
+
+test("finished chats of an open project stay out of the done and archived lists", () => {
+  const open = project({ threadId: "project" });
+  const finished = thread({ threadId: "finished", done: true, updatedAt: 3, parentThreadId: "project" });
+  const shelved = thread({ threadId: "shelved", archived: true, archivedAt: 2, parentThreadId: "project" });
+  const working = thread({ threadId: "working", status: "running", parentThreadId: "project" });
+  const below = thread({ threadId: "below", done: true, updatedAt: 1, parentThreadId: "working" });
+  const alone = thread({ threadId: "alone", done: true });
+  const all = [open, finished, shelved, working, below, alone];
+  const split = doneThreads(all);
+  expect(split.roots).toEqual([alone]);
+  expect(split.archived).toEqual([]);
+  expect(split.inProjects).toEqual([finished, shelved, below]);
+  const closed = { ...open, done: true, updatedAt: 9 };
+  const whole = doneThreads([closed, ...all.slice(1)]);
+  expect([whole.roots, whole.archived, whole.inProjects]).toEqual([[closed, alone], [], []]);
+});
+
+test("finished chats stay listed when their project is missing or their parent is a plain chat", () => {
+  const lost = thread({ threadId: "lost", done: true, updatedAt: 4, parentThreadId: "gone" });
+  const lostShelved = thread({ threadId: "lost-shelved", archived: true, parentThreadId: "gone" });
+  const elsewhere = thread({ threadId: "elsewhere", done: true, updatedAt: 3, remoteParent: { environmentId: "unknown", threadId: "project" } as ThreadView["remoteParent"] });
+  const plain = thread({ threadId: "plain" });
+  const child = thread({ threadId: "child", done: true, updatedAt: 2, parentThreadId: "plain" });
+  const childShelved = thread({ threadId: "child-shelved", archived: true, archivedAt: -1, parentThreadId: "plain" });
+  const aside = thread({ threadId: "aside", creationSource: "sideChat", parentThreadId: "project" });
+  const underAside = thread({ threadId: "under-aside", done: true, updatedAt: 1, parentThreadId: "aside" });
+  const split = doneThreads([project({ threadId: "project" }), lost, lostShelved, elsewhere, plain, child, childShelved, aside, underAside]);
+  expect(split.roots).toEqual([lost, elsewhere, child, underAside]);
+  expect(split.archived).toEqual([lostShelved, childShelved]);
+  expect(split.inProjects).toEqual([]);
+});
+
 const list = (count: number) => Array.from({ length: count }, (_, index) => thread({ threadId: `t${index}` }));
 const none = () => undefined;
 
