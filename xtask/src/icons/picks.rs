@@ -11,6 +11,7 @@ use super::{DIR, SetRule, camel, judge, kebab, key, report};
 const FOLDER: &str = "picks";
 const REGISTRY: &str = "app/assets/icons/picks/picks.toml";
 pub const MODULE: &str = "app/src/ui/pickIcons.ts";
+const MOTIONS: &str = "app/src/ui/pickMotions.ts";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +35,7 @@ struct Registry {
 pub struct Picks {
     pub entries: Vec<Pick>,
     pub files: BTreeMap<String, String>,
+    motions: String,
 }
 
 impl Picks {
@@ -45,7 +47,43 @@ impl Picks {
         Ok(Self {
             entries: parsed.picks,
             files: super::read_dir(&root.join(DIR).join(FOLDER))?,
+            motions: fs::read_to_string(root.join(MOTIONS))
+                .with_context(|| format!("reading {MOTIONS}"))?,
         })
+    }
+
+    pub fn stale_motions(&self, icons: &BTreeMap<(Grid, String), String>) -> Vec<String> {
+        let mut out = Vec::new();
+        for pick in &self.entries {
+            let drawing = match &pick.icon {
+                Some(icon) => icons.get(&(Grid::Standard, icon.clone())),
+                None => self.files.get(&pick.name),
+            };
+            let start = format!("\n  {}: {{\n", key(&pick.name));
+            let parts: String = self
+                .motions
+                .split_once(&start)
+                .and_then(|(_, rest)| rest.split_once("\n  },"))
+                .map_or("", |(entry, _)| entry)
+                .split_inclusive("/>")
+                .filter_map(|mark| mark.rfind('<').map(|from| &mark[from..]))
+                .filter(|mark| mark.ends_with("/>"))
+                .collect();
+            let moving = format!("{}{parts}</svg>", Grid::Standard.header());
+            let whole = drawing
+                .is_none_or(|still| svg::covers(&moving, still, Grid::Standard).unwrap_or(false));
+            let name = &pick.name;
+            let detail = if !whole {
+                format!("the parts of `{name}` miss ink of its still icon")
+            } else if !svg::uncut(&moving, Grid::Standard).unwrap_or(false) {
+                format!("a part of `{name}` is drawn past the edge of the grid")
+            } else {
+                continue;
+            };
+            let rule = SetRule::Motion;
+            out.push(report(MOTIONS, None, rule.id(), &detail, rule.advice()));
+        }
+        out
     }
 
     pub fn problems(&self, icons: &BTreeSet<&str>) -> Vec<String> {
@@ -149,6 +187,36 @@ mod tests {
                     ((*name).to_owned(), source)
                 })
                 .collect(),
+            motions: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_parts_of_a_moving_pick_cover_its_still_icon() {
+        let head = "<path d=\"M3 8.125H13V12\"/>";
+        let tail = "<circle cx=\"5\" cy=\"11\" r=\"1\"/>";
+        let mut set = picks(
+            vec![pick("line", None), pick("bolt", Some("zap"))],
+            &[("line", &format!("{head}{tail}"))],
+        );
+        let icons = BTreeMap::from([(
+            (Grid::Standard, "zap".to_owned()),
+            format!("{}{tail}</svg>", Grid::Standard.header()),
+        )]);
+        let bolt = format!("\n  bolt: {{\n{tail}\n  }},");
+        let cut = "<path d=\"M3 8.125H13\"/><path d=\"M13 8.125V12\"/>";
+        set.motions = format!("\n  line: {{\n{cut}{tail}\n  }},{bolt}");
+        assert_eq!(set.stale_motions(&icons), Vec::<String>::new());
+        for stale in [
+            format!("\n  line: {{\n{cut}\n  }},{bolt}"),
+            format!("\n  line: {{\n{tail}\n  }},{bolt}{cut}"),
+            format!("\n  line: {{\n{cut}{tail}<path d=\"M8 8H20\"/>\n  }},{bolt}"),
+            bolt.clone(),
+        ] {
+            set.motions = stale;
+            let found = set.stale_motions(&icons);
+            assert_eq!(found.len(), 1);
+            assert!(found[0].contains("icon-motion") && found[0].contains("`line`"));
         }
     }
 

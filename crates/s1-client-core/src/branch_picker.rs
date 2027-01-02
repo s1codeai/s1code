@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use s1_protocol::ids::ProjectId;
-use s1_protocol::model::ThreadSummary;
+use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use s1_protocol::workbench::{
     GitRef, ProjectWorktreeRefs, ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams,
     VcsListRefsResult, VcsRef, VcsSwitchRefParams, WorkspaceSearchRoot, fold_ref,
@@ -26,8 +26,8 @@ pub fn available(thread: &ThreadSummary) -> bool {
         && (thread.git_status.is_some() || thread.branch.is_some())
 }
 
-pub fn can_pick(thread: &ThreadSummary) -> bool {
-    available(thread) && !thread.status.is_busy()
+pub fn can_pick(thread: &ThreadSummary, status: ThreadStatus) -> bool {
+    available(thread) && !status.is_busy()
 }
 
 pub fn local_checkout_drift(thread: &ThreadSummary) -> Option<(&str, &str)> {
@@ -75,15 +75,23 @@ fn valid_new_ref(name: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
-pub fn select(thread: &ThreadSummary, ref_name: String) -> Option<ThreadSelectBranchParams> {
-    can_pick(thread).then(|| ThreadSelectBranchParams {
+pub fn select(
+    thread: &ThreadSummary,
+    status: ThreadStatus,
+    ref_name: String,
+) -> Option<ThreadSelectBranchParams> {
+    can_pick(thread, status).then(|| ThreadSelectBranchParams {
         thread_id: thread.thread_id.clone(),
         ref_name,
     })
 }
 
-pub fn create(thread: &ThreadSummary, query: &str) -> Option<VcsCreateRefParams> {
-    can_pick(thread)
+pub fn create(
+    thread: &ThreadSummary,
+    status: ThreadStatus,
+    query: &str,
+) -> Option<VcsCreateRefParams> {
+    can_pick(thread, status)
         .then(|| {
             create_in(
                 WorkspaceSearchRoot::ThreadId(thread.thread_id.clone()),
@@ -364,12 +372,14 @@ mod tests {
 
     #[test]
     fn ref_selection_is_id_addressed_and_disabled_for_running_threads() {
-        let mut thread = thread();
-        let select = select(&thread, "feature/on-worktree".into()).unwrap();
+        let thread = thread();
+        let select = select(&thread, ThreadStatus::Idle, "feature/on-worktree".into()).unwrap();
         assert_eq!(select.thread_id, thread.thread_id);
         assert_eq!(select.ref_name, "feature/on-worktree");
         assert_eq!(
-            create(&thread, "  feature  one\t two ").unwrap().ref_name,
+            create(&thread, ThreadStatus::Idle, "  feature  one\t two ")
+                .unwrap()
+                .ref_name,
             "feature-one-two"
         );
         for invalid in [
@@ -382,13 +392,15 @@ mod tests {
             "foo@{1}",
             "foo*",
         ] {
-            assert!(create(&thread, invalid).is_none(), "{invalid}");
+            assert!(
+                create(&thread, ThreadStatus::Idle, invalid).is_none(),
+                "{invalid}"
+            );
         }
-        assert!(create(&thread, "foo@").is_some());
+        assert!(create(&thread, ThreadStatus::Idle, "foo@").is_some());
         assert_eq!(sanitize_new_ref("topic\u{a0}one"), "topic\u{a0}one");
-        thread.status = s1_protocol::model::ThreadStatus::Running;
-        assert!(super::select(&thread, "main".into()).is_none());
-        assert!(create(&thread, "new").is_none());
+        assert!(super::select(&thread, ThreadStatus::Running, "main".into()).is_none());
+        assert!(create(&thread, ThreadStatus::Running, "new").is_none());
     }
 
     #[test]

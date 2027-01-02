@@ -496,7 +496,7 @@ pub fn thread(
         worktree_recovery: s1_client_core::workspace::worktree_recovery(t).bridge(),
         branch: t.branch.clone(),
         branch_picker_available: s1_client_core::branch_picker::available(t),
-        branch_picker_enabled: s1_client_core::branch_picker::can_pick(t),
+        branch_picker_enabled: s1_client_core::branch_picker::can_pick(t, status),
         branch_picker_name: s1_client_core::branch_picker::displayed_branch(t).map(str::to_owned),
         branch_drift: s1_client_core::branch_picker::local_checkout_drift(t).map(
             |(previous, current)| BranchDriftView {
@@ -573,5 +573,21 @@ mod tests {
         let view = BackgroundWorkView::from(work);
         assert_eq!(view.task_id, "shell-1");
         assert_eq!(view.item_id.as_deref(), Some("item-2"));
+    }
+
+    #[test]
+    fn the_branch_can_be_changed_as_soon_as_the_chat_shows_its_turn_as_over() {
+        use s1_protocol::model::ThreadStatus::{Completed, Running};
+        let summary = serde_json::from_value::<ThreadSummary>(serde_json::json!({
+            "thread_id":"thr_1", "project_id":"prj_1", "title":"Parser", "agent_id":"fake",
+            "permission_mode":"approval-required", "status":"running", "last_seq":3,
+            "branch":"main", "created_at":1, "updated_at":1
+        }))
+        .unwrap();
+        for (shown, can_change) in [(Running, false), (Completed, true)] {
+            let view = thread("local", &summary, shown, 0);
+            assert_eq!(view.busy, !can_change);
+            assert_eq!(view.branch_picker_enabled, can_change);
+        }
     }
 }
