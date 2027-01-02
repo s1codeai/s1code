@@ -50,7 +50,8 @@ test("a replaced page folds its older card, and files saved together share a row
   await expect(messages(page).filter({ hasText: "from one machine only" })).toBeVisible();
   const whole = await box(card(page, report));
   const table = (shown: Locator) => shown.frameLocator("iframe").getByText("Read the settings");
-  await expect(table(card(page, report))).toBeVisible();
+  const cover = (shown: Locator) => shown.getByTestId("item-html");
+  await expect(cover(card(page, report))).toBeVisible({ timeout: 20000 });
   await expect(older(page, report)).toHaveCount(0);
 
   await page.getByTestId("composer-input").locator("textarea").fill("Now on all three");
@@ -59,7 +60,7 @@ test("a replaced page folds its older card, and files saved together share a row
   await expect(older(page, report)).toContainText("Updated later");
   await expect(card(page, report)).toHaveCount(1);
   await expect.poll(async () => (await box(older(page, report))).height).toBeLessThan(whole.height / 4);
-  await expect(table(card(page, report))).toBeVisible();
+  await expect(cover(card(page, report))).toBeVisible();
   await older(page, report).click();
   await expect(title(page)).toHaveText(report);
   await expect(table(page.getByTestId("project-viewer"))).toBeVisible();

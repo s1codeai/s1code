@@ -31,7 +31,7 @@ import { plainMarkdown } from "../thread/preview";
 import { crumbs, freeName, parentOf, shelfOf, shelvesOf, type Shelf, type ShelfPart } from "./files";
 import { latestLine } from "./memory";
 import { NearContext, nearScroll } from "../../lib/near";
-import { Empty, Filtered, PaneBar, PaneScroll, Search, Waiting } from "./parts";
+import { Empty, PaneBar, PaneScroll, Search, Waiting } from "./parts";
 import { ItemCard } from "./ItemCard";
 import { FileMenuItems, FileMore, NameEditor, stamp } from "./FileActions";
 import { showProjectFile, showProjectPage } from "./viewer";
@@ -302,7 +302,7 @@ export function ProjectFiles(props: { project: ThreadView }) {
       <View class="min-h-0 flex-1" testID="project-files" onFileDrop={(event) => { if (isOnline(props.project.envId)) void state.take(event); }}>
         <PaneScroll project={props.project} class="px-2.5 pb-6 pt-3" head={head()} onScroll={({ offset }) => near.scrolled(offset.y)}>
           <Waiting loaded={state.book().contentsLoaded} error={state.book().error}>
-            <Filtered value={filter()} order={filters} class="flex-1">{(shown) => <ShelfView project={props.project} state={state} filter={shown} />}</Filtered>
+            <View class="flex-1"><ShelfView project={props.project} state={state} filter={filter()} /></View>
           </Waiting>
         </PaneScroll>
       </View>

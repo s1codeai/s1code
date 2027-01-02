@@ -121,6 +121,16 @@ pub(super) async fn start(
     }
 }
 
+pub(super) async fn camera(settings: &BrowserSettings, home: &Path) -> Result<Browser, RpcError> {
+    let candidates = cdp::candidates();
+    let binary = select(settings, home, &candidates)
+        .map_err(unavailable)?
+        .or_else(|| candidates.into_iter().next())
+        .ok_or_else(|| unavailable(BrowserIssue::NotInstalled))?;
+    let dir = cdp::ProfileDir::private().map_err(RpcError::internal)?;
+    Browser::launch(dir, &binary).await
+}
+
 #[cfg(target_os = "linux")]
 async fn missing_libraries(path: &Path) -> Vec<String> {
     let mut command = tokio::process::Command::new("/usr/bin/ldd");

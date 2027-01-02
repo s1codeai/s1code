@@ -264,7 +264,14 @@ mirror!(
         Expired
     }
 );
-mirror!(AssetPurpose = asset::AssetPurpose { View, Download });
+mirror!(
+    AssetPurpose = asset::AssetPurpose {
+        View,
+        Download,
+        Cover,
+        DarkCover
+    }
+);
 
 mirror!(
     PairingScope = remote::Scope {

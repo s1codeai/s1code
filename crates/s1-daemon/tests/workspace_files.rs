@@ -704,3 +704,55 @@ async fn files_other_chats_made_open_while_daemon_state_stays_refused() {
         assert_eq!(refused.code, ErrorCode::InvalidParams, "{path}");
     }
 }
+
+#[tokio::test]
+#[ignore = "requires an installed Chromium browser"]
+async fn a_cover_is_kept_for_one_version_of_a_page_and_follows_the_file() {
+    use s1_protocol::asset::{AssetPurpose, AssetSubject, AssetUrlParams, PreviewKind};
+    use s1_protocol::ops::AssetCover;
+    let home = tempfile::tempdir().unwrap();
+    let h = setup_in(
+        tempfile::tempdir().unwrap(),
+        DaemonPaths {
+            home: home.path().into(),
+            ..DaemonPaths::default()
+        },
+    )
+    .await;
+    let thread = create_thread(&h).await.thread_id;
+    let path = h.project_dir.path().join("page.html");
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let cover = async |purpose| {
+        let location = h
+            .client
+            .request::<AssetCover>(&AssetUrlParams {
+                subject: AssetSubject::Workspace {
+                    thread_id: thread.clone(),
+                    path: "page.html".into(),
+                },
+                purpose,
+            })
+            .await
+            .unwrap();
+        assert_eq!(location.kind, PreviewKind::Image);
+        let picture = http.get(&location.url).send().await.unwrap();
+        assert_eq!(picture.headers()["content-type"], "image/jpeg");
+        (location.revision, picture.bytes().await.unwrap())
+    };
+    let kept = || {
+        std::fs::read_dir(home.path().join("covers"))
+            .unwrap()
+            .count()
+    };
+    let page = |color: &str| format!("<body style='background:{color}'>");
+    std::fs::write(&path, page("light-dark(white,black)")).unwrap();
+    let first = cover(AssetPurpose::Cover).await;
+    assert!(first.1.starts_with(&[0xFF, 0xD8]));
+    assert_eq!(cover(AssetPurpose::Cover).await, first);
+    assert_eq!(kept(), 1);
+    std::fs::write(&path, page("rgb(200,30,30)")).unwrap();
+    let second = cover(AssetPurpose::Cover).await;
+    assert_ne!(second.0, first.0);
+    assert_ne!(second.1, first.1);
+    assert_eq!(kept(), 2);
+}

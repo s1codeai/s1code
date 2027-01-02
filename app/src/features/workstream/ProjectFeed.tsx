@@ -14,7 +14,8 @@ import { Skeleton, SkeletonBar } from "../../ui/Skeleton";
 import type { FeedRow } from "./feed";
 import { createFeed, type FeedState } from "./feedState";
 import { NearContext, nearScroll } from "../../lib/near";
-import { Empty, Filtered, PaneBar, PaneInset, PaneScroll, Waiting } from "./parts";
+import { PageShown } from "../../ui/KeptPages";
+import { Empty, PaneBar, PaneInset, PaneScroll, Waiting } from "./parts";
 import { PostCard } from "./PostCard";
 import { showProjectPage } from "./viewer";
 
@@ -76,7 +77,7 @@ function NewPosts(props: { feed: FeedState }) {
 
 export function ProjectFeed(props: { project: ThreadView }) {
   const book = workstreamBook(() => props.project);
-  const feed = createFeed(() => props.project, book);
+  const feed = createFeed(() => props.project, book, PageShown());
   const near = nearScroll();
   const filter = () => projectFilter(props.project, "feed");
   const head = () => (
@@ -90,16 +91,14 @@ export function ProjectFeed(props: { project: ThreadView }) {
       <PaneScroll project={props.project} testID="project-feed" scrollRef={feed.ref} head={head()} over={<NewPosts feed={feed} />}
         onScroll={(event) => { feed.scrolled(event); near.scrolled(event.offset.y); }}>
         <Waiting loaded={book().feedLoaded} error={book().error} skeleton={() => <PostSkeletons count={4} testID="feed-loading" />}>
-          <Filtered value={filter()} order={filters} class="flex-1 pb-12">
-            {(shown) => (
-              <If when={feed.rows().length > 0} else={<Empty title={emptyTexts[shown].title()} text={emptyTexts[shown].text()} testID="feed-empty" />}>
-                <Each of={feed.rows()} key={(row) => row.key}>
-                  {(row) => <If when={postOf(row())} else={<Seen />}>{(post) => <PostCard project={props.project} feed={feed} post={post()} />}</If>}
-                </Each>
-                <If when={feed.readingOlder()}><PostSkeletons count={2} testID="feed-older-loading" /></If>
-              </If>
-            )}
-          </Filtered>
+          <View class="flex-1 pb-12">
+            <If when={feed.rows().length > 0} else={<Empty title={emptyTexts[filter()].title()} text={emptyTexts[filter()].text()} testID="feed-empty" />}>
+              <Each of={feed.rows()} key={(row) => row.key}>
+                {(row) => <If when={postOf(row())} else={<Seen />}>{(post) => <PostCard project={props.project} feed={feed} post={post()} />}</If>}
+              </Each>
+              <If when={feed.readingOlder()}><PostSkeletons count={2} testID="feed-older-loading" /></If>
+            </If>
+          </View>
         </Waiting>
       </PaneScroll>
     </NearContext.Provider>

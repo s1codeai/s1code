@@ -1,3 +1,5 @@
+mod cover;
+
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::net::Ipv4Addr;
@@ -37,6 +39,7 @@ type Body = BoxBody<Bytes, io::Error>;
 #[derive(Default)]
 pub(crate) struct Assets {
     port: OnceCell<u16>,
+    covers: cover::Covers,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -48,6 +51,13 @@ struct Grant {
     mime: String,
     download: bool,
     dependencies: bool,
+}
+
+struct Granted {
+    grant: Grant,
+    kind: PreviewKind,
+    size_bytes: u64,
+    revision: String,
 }
 
 struct Opened {
@@ -117,11 +127,30 @@ impl Engine {
         self: &Arc<Self>,
         params: AssetUrlParams,
     ) -> Result<AssetLocation, RpcError> {
+        if matches!(
+            params.purpose,
+            AssetPurpose::Cover | AssetPurpose::DarkCover
+        ) {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let granted = self.granted(params).await?;
+        self.asset_location(granted).await
+    }
+
+    async fn granted(self: &Arc<Self>, params: AssetUrlParams) -> Result<Granted, RpcError> {
         let session = self.caller()?.session;
-        let local = session.is_none();
         let engine = self.clone();
-        let (grant, kind, size_bytes, revision) =
-            blocking(move || engine.asset_grant(params, session.as_deref())).await??;
+        blocking(move || engine.asset_grant(params, session.as_deref())).await?
+    }
+
+    async fn asset_location(self: &Arc<Self>, granted: Granted) -> Result<AssetLocation, RpcError> {
+        let Granted {
+            grant,
+            kind,
+            size_bytes,
+            revision,
+        } = granted;
+        let local = self.caller()?.session.is_none();
         let payload =
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&grant).map_err(RpcError::internal)?);
         let signature = self.mcp().attachments.sign(SIGNING_DOMAIN, &payload);
@@ -153,7 +182,7 @@ impl Engine {
         &self,
         params: AssetUrlParams,
         session: Option<&str>,
-    ) -> Result<(Grant, PreviewKind, u64, String), RpcError> {
+    ) -> Result<Granted, RpcError> {
         let workspace = matches!(params.subject, AssetSubject::Workspace { .. });
         let (path, name, hint) = match params.subject {
             AssetSubject::Workspace { thread_id, path } => {
@@ -212,7 +241,12 @@ impl Engine {
             download,
             dependencies: workspace && kind == PreviewKind::Html && !download,
         };
-        Ok((grant, kind, file.metadata.len(), revision))
+        Ok(Granted {
+            grant,
+            kind,
+            size_bytes: file.metadata.len(),
+            revision,
+        })
     }
 
     fn open_asset(&self, target: &str) -> Option<(Grant, Opened)> {

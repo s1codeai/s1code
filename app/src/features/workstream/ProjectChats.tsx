@@ -31,7 +31,7 @@ import type { CrewMember } from "../workbench/crew";
 import { memberLine } from "./chatLine";
 import { ChatMenu } from "./ChatMenu";
 import { chatRows, openPullRequestOf, type ChatGroup } from "./groups";
-import { Empty, Filtered, PaneBar, PaneScroll } from "./parts";
+import { Empty, PaneBar, PaneScroll } from "./parts";
 import { startTalk } from "./talk";
 import { showProjectChat } from "./viewer";
 
@@ -105,15 +105,13 @@ export function ProjectChats(props: { project: ThreadView }) {
   );
   return (
     <PaneScroll project={props.project} testID="project-chats" head={head()} class="p-2 pb-6" place={`project-chats:${threadKey(props.project)}`}>
-      <Filtered value={filter()} order={filters} class="flex-1">
-        {(shown) => (
-          <If when={rows().length > 0} else={<Empty title={shown === "done" ? t("workstream.noneDone") : t("workstream.empty")} text={shown === "done" ? t("workstream.noneDoneHint") : t("workstream.emptyHint")} testID="project-chats-empty" />}>
-            <Each of={rows()} key={(row) => threadKey(row.member.thread)}>
-              {(row) => <ChatRow project={props.project} member={row().member} group={row().group} stopped={stopped(row().member.thread)} />}
-            </Each>
-          </If>
-        )}
-      </Filtered>
+      <View class="flex-1">
+        <If when={rows().length > 0} else={<Empty title={filter() === "done" ? t("workstream.noneDone") : t("workstream.empty")} text={filter() === "done" ? t("workstream.noneDoneHint") : t("workstream.emptyHint")} testID="project-chats-empty" />}>
+          <Each of={rows()} key={(row) => threadKey(row.member.thread)}>
+            {(row) => <ChatRow project={props.project} member={row().member} group={row().group} stopped={stopped(row().member.thread)} />}
+          </Each>
+        </If>
+      </View>
     </PaneScroll>
   );
 }

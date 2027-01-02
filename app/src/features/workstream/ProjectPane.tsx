@@ -1,12 +1,12 @@
-import { untracked, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { pressProjectTab, projectTab, setProjectSide, type ProjectTab } from "../../shared/projectPanel";
 import { threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { shortcuts } from "../../shared/shortcuts";
 import { FloatingIconButton } from "../../ui/IconButton";
+import { KeptPages } from "../../ui/KeptPages";
 import { isNarrow } from "../../ui/layout";
-import { Turned } from "../../ui/motion";
 import { PageTabs } from "../../ui/PageTabs";
 import { pillBarHeight, TitleBar } from "../../ui/TitleBar";
 import { PaneInset } from "./parts";
@@ -29,7 +29,7 @@ function Tab(props: { project: ThreadView; tab: ProjectTab }) {
   switch (tab) {
     case "feed": return <ProjectFeed project={props.project} />;
     case "files": return <ProjectFiles project={props.project} />;
-    case "chats": return supportsProjectTasks(props.project.envId) ? <ProjectTasks project={props.project} /> : <ProjectChats project={props.project} />;
+    case "chats": return <If when={supportsProjectTasks(props.project.envId)} else={<ProjectChats project={props.project} />}><ProjectTasks project={props.project} /></If>;
   }
 }
 
@@ -40,27 +40,12 @@ export function ProjectTabs(props: { project: ThreadView }) {
   );
 }
 
-type Spot = { owner: string; tab: ProjectTab };
-
-function turned(before: Spot, now: Spot): number | undefined {
-  if (before.owner !== now.owner) return undefined;
-  return order.indexOf(now.tab) - order.indexOf(before.tab) || undefined;
-}
-
 export function ProjectPane(props: { project: ThreadView; inset: number }) {
-  const spot = (): Spot => ({ owner: threadKey(props.project), tab: projectTab(props.project) });
-  let last = untracked(spot);
-  const from = () => {
-    const now = spot();
-    const step = turned(last, now);
-    last = now;
-    return step;
-  };
   return (
     <PaneInset.Provider value={() => props.inset}>
       <View class="min-h-0 flex-1" testID="project-pane">
-        <Each of={[spot()]} key={({ owner, tab }) => `${owner}\n${tab}`}>
-          {(at) => <Turned from={untracked(from)} class="min-h-0 flex-1"><Tab project={props.project} tab={at().tab} /></Turned>}
+        <Each of={[threadKey(props.project)]} key={(owner) => owner}>
+          {() => <KeptPages value={projectTab(props.project)}>{(tab) => <Tab project={props.project} tab={tab} />}</KeptPages>}
         </Each>
       </View>
     </PaneInset.Provider>

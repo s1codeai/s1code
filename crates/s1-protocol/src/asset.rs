@@ -147,6 +147,8 @@ pub enum AssetSubject {
 pub enum AssetPurpose {
     View,
     Download,
+    Cover,
+    DarkCover,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

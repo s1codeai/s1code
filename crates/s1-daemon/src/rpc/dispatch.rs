@@ -9,28 +9,29 @@ use std::sync::Arc;
 use s1_protocol::conditional;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
-    AssetUrl, AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentStore,
-    AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen,
-    Empty, FilesystemBrowse, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList,
-    GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh,
-    GitSummaryGet, Hello, HostLoadGet, HtmlRenderRead, MessageSend, PermissionResolve,
-    ProjectAddCheckout, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectCreate,
-    ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
-    ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond, ProviderAuthStart,
-    ProviderAuthState, ProviderInstallCancel, ProviderInstallStart, ProviderInstallState,
-    ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer, QuestionDismiss,
-    QueueUpdate, RunCancel, SecretAnswer, SettingsGet, SettingsUpdate, TerminalClose, TerminalList,
-    TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete,
-    ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch, ThreadUpdate,
-    ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef,
-    ViewedImageRead, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery, WorkstreamBriefWrite, WorkstreamChat, WorkstreamContentsGet,
-    WorkstreamCreate, WorkstreamFeedGet, WorkstreamFeedSeen, WorkstreamFileAdd, WorkstreamFileEdit,
-    WorkstreamMemoryEdit, WorkstreamMemoryRead, WorkstreamPostEdit, WorkstreamRoutineEdit,
-    WorkstreamRoutinesGet, WorkstreamTaskEdit, WorkstreamTasksGet, WorkstreamUpdate,
-    WorkstreamWatchEdit, WorkstreamWatchesGet, WorktreeBulkPreview, WorktreeBulkRemove,
-    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    AssetCover, AssetUrl, AttachmentDiscard, AttachmentImageRead, AttachmentPrepare,
+    AttachmentStore, AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart,
+    EditorList, EditorOpen, Empty, FilesystemBrowse, GitActionInfoGet, GitCommitMessageGenerate,
+    GitCommitsList, GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction,
+    GitStatusRefresh, GitSummaryGet, Hello, HostLoadGet, HtmlRenderRead, MessageSend,
+    PermissionResolve, ProjectAddCheckout, ProjectCloneCancel, ProjectCloneRetry,
+    ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove,
+    ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
+    ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
+    ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
+    ProviderSetupTerminal, QuestionAnswer, QuestionDismiss, QueueUpdate, RunCancel, SecretAnswer,
+    SettingsGet, SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize,
+    TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
+    ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
+    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, ViewedImageRead, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery, WorkstreamBriefWrite,
+    WorkstreamChat, WorkstreamContentsGet, WorkstreamCreate, WorkstreamFeedGet, WorkstreamFeedSeen,
+    WorkstreamFileAdd, WorkstreamFileEdit, WorkstreamMemoryEdit, WorkstreamMemoryRead,
+    WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamTaskEdit,
+    WorkstreamTasksGet, WorkstreamUpdate, WorkstreamWatchEdit, WorkstreamWatchesGet,
+    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
+    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
@@ -193,6 +194,7 @@ routes! {
             done(e.resolve_permission(p.request_id, p.decision, None).await)
         },
         AssetUrl => |e, p| e.asset_url(p),
+        AssetCover => |e, p| e.asset_cover(p),
         WorkspaceEntriesList => |e, p| e.workspace_entries(p),
         WorkspaceSearchQuery => |e, p| e.search_workspace(p),
         EditorList => |e, _| ready(Ok(e.editors())),
@@ -431,7 +433,7 @@ pub(crate) fn interactive(op: &str) -> bool {
 }
 
 pub(crate) fn is_detached(op: &str) -> bool {
-    DETACHED.contains(&op) || slow_read(op)
+    DETACHED.contains(&op) || slow_read(op) || op == AssetCover::NAME
 }
 
 #[cfg(test)]

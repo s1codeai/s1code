@@ -16,9 +16,9 @@ use crate::sync::LockExt;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
-    Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory, ThreadSubscribe,
-    ThreadUnsubscribe,
+    AssetCover, DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty,
+    EnvSubscribe, Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory,
+    ThreadSubscribe, ThreadUnsubscribe,
 };
 use s1_protocol::ops::{EditReceipt, EnvEdit, EnvSync, ProjectUpdate, SettingsUpdate, Timeline};
 use s1_protocol::ops::{
@@ -44,6 +44,7 @@ const CLIENT_BACKLOG: usize = 256;
 static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
 static OPENINGS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
 static HISTORY: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
+static COVERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
 static INTERACTIVE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(64);
 
 #[derive(Default)]
@@ -352,6 +353,8 @@ fn start_client(
         reads: Arc::new(tokio::sync::Semaphore::new(4)),
         read_backlog: Arc::new(tokio::sync::Semaphore::new(CLIENT_BACKLOG)),
         openings: Arc::new(tokio::sync::Semaphore::new(2)),
+        covers: Arc::new(tokio::sync::Semaphore::new(3)),
+        cover_backlog: Arc::new(tokio::sync::Semaphore::new(CLIENT_BACKLOG)),
         history: Arc::new(tokio::sync::Semaphore::new(2)),
         history_backlog: Arc::new(tokio::sync::Semaphore::new(CLIENT_BACKLOG)),
         interactive: Arc::new(tokio::sync::Semaphore::new(8)),
@@ -383,6 +386,8 @@ struct Client {
     reads: Arc<tokio::sync::Semaphore>,
     read_backlog: Arc<tokio::sync::Semaphore>,
     openings: Arc<tokio::sync::Semaphore>,
+    covers: Arc<tokio::sync::Semaphore>,
+    cover_backlog: Arc<tokio::sync::Semaphore>,
     history: Arc<tokio::sync::Semaphore>,
     history_backlog: Arc<tokio::sync::Semaphore>,
     interactive: Arc<tokio::sync::Semaphore>,
@@ -770,6 +775,8 @@ impl Client {
         let interactive = crate::rpc::dispatch::interactive(&request.op);
         let (backlog, operations, global) = if history {
             (&self.history_backlog, &self.history, &HISTORY)
+        } else if request.op == AssetCover::NAME {
+            (&self.cover_backlog, &self.covers, &COVERS)
         } else if crate::rpc::dispatch::slow_read(&request.op) {
             (&self.read_backlog, &self.reads, &READS)
         } else if interactive {

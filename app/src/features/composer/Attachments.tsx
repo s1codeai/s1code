@@ -22,6 +22,7 @@ import { CornerBadge, MicroButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
+import { PlayMark } from "../../ui/PlayMark";
 import { VideoStill } from "../../ui/VideoStill";
 
 const UPLOAD_DELAY_MS = 150;
@@ -254,9 +255,7 @@ function VideoTile(props: { place: string; url: string; onError: () => void }) {
       <VideoStill place={props.place} src={props.url} onError={props.onError}>
         {(duration) => (
           <View class="absolute inset-0 items-center justify-center">
-            <View class={`items-center justify-center bg-black/50 pl-0.5 ${control[36].square} ${corner.round}`}>
-              <Icon name="play" size={18} tone="on-material" />
-            </View>
+            <PlayMark />
             <If when={duration() !== undefined}>
               <View class={`absolute bottom-1.5 right-1.5 justify-center bg-black/55 px-1.5 ${control[20].height} ${control[20].corner}`}>
                 <Txt size="kbd" tone="on-material" tabular>{mediaTime(duration() ?? 0)}</Txt>

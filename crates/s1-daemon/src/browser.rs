@@ -1,5 +1,6 @@
 mod actions;
 pub(crate) mod automation;
+mod camera;
 mod cdp;
 mod events;
 mod inspect;
@@ -17,6 +18,7 @@ use s1_protocol::ids::BrowserId;
 use s1_protocol::{ErrorCode, ProjectId, RpcError, ThreadId};
 use tokio::sync::broadcast;
 
+pub(crate) use self::camera::Scene;
 use self::cdp::{Browser, ProfileDir};
 pub(crate) use self::tab::Tab;
 use crate::engine::Engine;
@@ -57,11 +59,7 @@ impl ProfileKey {
 
     fn dir(&self, home: &Path) -> Result<ProfileDir, RpcError> {
         if self.private.is_some() || home.as_os_str().is_empty() {
-            return tempfile::Builder::new()
-                .prefix("s1-browser-")
-                .tempdir()
-                .map(ProfileDir::Private)
-                .map_err(RpcError::internal);
+            return ProfileDir::private().map_err(RpcError::internal);
         }
         let dir = profile_root(home, &self.profile).join(s1_protocol::remote::token_digest(
             self.project.as_str().as_bytes(),
@@ -84,6 +82,7 @@ impl ProfileKey {
 pub(crate) struct Browsers {
     runtime: tokio::sync::Mutex<()>,
     processes: tokio::sync::Mutex<HashMap<ProfileKey, Browser>>,
+    camera: camera::Camera,
     tabs: Mutex<BTreeMap<BrowserId, Arc<Tab>>>,
     watchers: Mutex<HashMap<ThreadId, broadcast::Sender<PreviewNotice>>>,
 }
@@ -212,6 +211,7 @@ impl Browsers {
         for browser in processes.into_values() {
             browser.shutdown().await;
         }
+        self.camera.close().await;
     }
 }
 
