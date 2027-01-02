@@ -15,7 +15,7 @@ use crate::sync::LockExt;
 
 const RECENT: Timestamp = 24 * 60 * 60 * 1_000;
 
-fn same_pull(one: &str, other: &str) -> bool {
+pub(crate) fn same_pull(one: &str, other: &str) -> bool {
     one == other
         || parse_identity(one)
             .zip(parse_identity(other))
@@ -35,32 +35,59 @@ pub(crate) fn post_of_pull(
         .map(|(post, _, event)| (post, event)))
 }
 
-pub(crate) fn named(
-    engine: &Engine,
-    author: &ThreadId,
-    url: Option<&str>,
-    before: Option<Event>,
-) -> StoreResult<Option<Event>> {
-    if let Some(Event::Pull { number, phase, .. }) = before {
-        return Ok(Some(Event::Pull {
+pub(crate) fn named(before: Option<Event>) -> Option<Event> {
+    match before? {
+        Event::Pull { number, phase, .. } => Some(Event::Pull {
             number,
             phase,
             named: true,
-        }));
+        }),
+        Event::Checks { .. }
+        | Event::Stuck { .. }
+        | Event::Fixed { .. }
+        | Event::Packages { .. } => None,
     }
-    let Some(url) = url else {
+}
+
+pub(crate) struct PullOfPost {
+    pub url: String,
+    pub event: Option<Event>,
+}
+
+pub(crate) fn pull_of_post(
+    engine: &Engine,
+    author: &ThreadId,
+    given: Option<&str>,
+    shown: Option<&str>,
+) -> StoreResult<Option<PullOfPost>> {
+    let known = |url: &str| parse_identity(url).map(|identity| identity.url);
+    let Some(url) = given
+        .map(|url| known(url).unwrap_or_else(|| url.to_owned()))
+        .or_else(|| known(shown?))
+    else {
         return Ok(None);
     };
     let links = visible_pull_requests(&engine.store().thread(author)?);
-    let link = links
-        .iter()
-        .find(|link| same_pull(&link.identity.url, url))
-        .and_then(|link| Some((link.identity.key.number, link.snapshot.as_ref()?)));
-    Ok(link.map(|(number, snapshot)| Event::Pull {
-        number: number.get(),
+    let Some(link) = links
+        .into_iter()
+        .find(|link| same_pull(&link.identity.url, &url))
+    else {
+        return Ok(Some(PullOfPost { url, event: None }));
+    };
+    let event = link.snapshot.as_ref().map(|snapshot| Event::Pull {
+        number: link.identity.key.number.get(),
         phase: PullPhase::of(snapshot),
         named: true,
+    });
+    Ok(Some(PullOfPost {
+        url: link.identity.url,
+        event,
     }))
+}
+
+pub(crate) fn is_told(engine: &Engine, project: &ThreadId, url: &str) -> StoreResult<bool> {
+    Ok(engine.store().is_told(project, url)?
+        || (parse_identity(url).is_some() && post_of_pull(engine, project, url)?.is_some()))
 }
 
 pub(crate) fn pull_requests_changed(engine: &Engine, chat: &ThreadSummary) {
@@ -152,6 +179,7 @@ fn tell_pull(
     let news = known.is_some() || phase == PullPhase::Failing || phase.has_ended();
     let change = PostChange {
         title: (!named).then(|| cut(&title, TITLE_CHARS)),
+        pull_request: Some(&link.identity.url),
         event: Some(&event),
         ..Default::default()
     };

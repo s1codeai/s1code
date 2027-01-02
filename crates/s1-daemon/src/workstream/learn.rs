@@ -159,7 +159,11 @@ pub(crate) fn reconsider(
     Ok(())
 }
 
-fn drop_unsupported(engine: &Engine, project: &ThreadId, lesson: &str) -> Result<(), RpcError> {
+pub(crate) fn drop_unsupported(
+    engine: &Engine,
+    project: &ThreadId,
+    lesson: &str,
+) -> Result<(), RpcError> {
     if engine.store().lesson_posts(project, lesson)? > 0 {
         return Ok(());
     }

@@ -363,6 +363,147 @@ async fn one_pull_request_is_one_post_from_its_draft_to_its_merge() {
     assert_eq!(again.at, merged.at, "what ended long ago is not told");
 }
 
+fn said(title: &str) -> Draft {
+    Draft {
+        kind: PostKind::Update,
+        title: title.into(),
+        body: None,
+        files: Vec::new(),
+        pull_request: None,
+        options: Vec::new(),
+        context: PostContext::default(),
+    }
+}
+
+fn link(o: &Outside, chat: &ThreadId, pull: &ThreadPullRequestLink) {
+    let updated = o
+        .engine
+        .store()
+        .update_pull_requests(chat, |row| row.pull_requests = vec![pull.clone()]);
+    o.engine.pull_requests_changed(&updated.unwrap().1.unwrap());
+}
+
+#[tokio::test]
+async fn two_posts_about_one_pull_request_become_one_and_keep_what_the_user_did() {
+    let o = Outside::new().await;
+    let lead = o.engine.store().thread(&o.project).unwrap();
+    let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
+        .unwrap()
+        .thread_id;
+    let mut pull = pull_link(31, "Keep pages open");
+    link(&o, &chat, &pull);
+    let first = o.feed().posts.remove(0);
+    let add = |title: &str| {
+        crate::workstream::feed::add(&o.engine, &o.project, &o.project, &said(title)).unwrap();
+        o.feed().posts.remove(0)
+    };
+    let revise = |post: &WorkstreamPost, title: Option<&str>, number: Option<u32>| {
+        let change = crate::workstream::feed::Revision {
+            title: title.map(str::to_owned),
+            body: None,
+            files: None,
+            pull_request: number
+                .map(|number| format!("https://github.com/s1-test/demo/pull/{number}")),
+            card: None,
+        };
+        crate::workstream::feed::revise(&o.engine, &o.project, &o.project, &post.post_id, &change)
+            .unwrap()
+    };
+    let second = add("Pages switch in 22 ms");
+    let vote = PostEdit::Vote {
+        vote: Some(Vote::Up),
+    };
+    o.edit_post(&second, vote).await;
+    o.edit_post(&second, PostEdit::Opened).await;
+    let store = o.engine.store();
+    store
+        .add_reply(&o.project, &second.post_id, "Also on Linux?", "", o.now)
+        .unwrap();
+
+    assert_eq!(revise(&second, None, Some(31)), first.post_id);
+    let feed = o.feed();
+    let [one] = &feed.posts[..] else {
+        panic!("one post, got {:?}", feed.posts);
+    };
+    assert_eq!(
+        (&one.post_id, one.title.as_str(), one.at),
+        (&first.post_id, "Pages switch in 22 ms", second.at)
+    );
+    assert_eq!((one.vote, one.opened), (Some(Vote::Up), true));
+    let kept = store.post(&o.project, &first.post_id).unwrap();
+    assert_eq!(kept.said, ["Also on Linux?"]);
+    let phase = |post: &WorkstreamPost| match &post.context.event {
+        Some(Event::Pull {
+            number,
+            phase,
+            named,
+        }) => Some((*number, *phase, *named)),
+        _ => None,
+    };
+    assert_eq!(phase(one), Some((31, PullPhase::Draft, true)));
+
+    pull.snapshot.as_mut().unwrap().state = PullRequestState::Merged;
+    link(&o, &chat, &pull);
+    let feed = o.feed();
+    assert_eq!(feed.posts.len(), 1);
+    assert_eq!(feed.posts[0].title, "Pages switch in 22 ms");
+    assert_eq!(phase(&feed.posts[0]), Some((31, PullPhase::Merged, true)));
+
+    link(&o, &chat, &pull_link(32, "Draw covers"));
+    let plain = o.feed().posts.remove(0);
+    assert_eq!(phase(&plain), Some((32, PullPhase::Draft, false)));
+    revise(&plain, Some("Covers are drawn once"), None);
+    let feed = o.feed();
+    assert_eq!(feed.posts[0].title, "Covers are drawn once");
+    assert_eq!(phase(&feed.posts[0]), Some((32, PullPhase::Draft, true)));
+    revise(&plain, None, Some(40));
+    let moved = o.feed().posts.remove(0);
+    assert_eq!((&moved.post_id, phase(&moved)), (&plain.post_id, None));
+}
+
+#[tokio::test]
+async fn a_pull_request_told_as_news_keeps_its_post_when_a_chat_takes_it_over() {
+    let o = Outside::new().await;
+    o.look(o.now).await;
+    let stranger = |number: u32, title: &str| {
+        json!({ "title": title, "html_url": format!("https://github.com/s1-test/demo/pull/{number}"),
+            "created_at": iso(o.now + 60_000), "user": { "login": "stranger", "type": "User" } })
+    };
+    let lead = o.engine.store().thread(&o.project).unwrap();
+    let chat = crate::workstream::open_chat(&o.engine, &lead, "Work")
+        .unwrap()
+        .thread_id;
+    link(&o, &chat, &pull_link(12, "Crash on a full disk"));
+    o.answers(json!({ "GET /repos/s1-test/demo/issues": { "body": [
+        stranger(11, "Crash on an empty file is fixed"),
+        stranger(12, "Crash on a full disk is fixed"),
+    ] } }));
+    o.look(o.now + HOUR).await;
+    let about = |number: u32| -> Vec<WorkstreamPost> {
+        let url = format!("https://github.com/s1-test/demo/pull/{number}");
+        let mut posts = o.feed().posts;
+        posts.retain(|post| {
+            post.pull_request.as_ref() == Some(&url) || post.context.address() == Some(&url)
+        });
+        posts
+    };
+    let told = about(11);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].context.source.is_some());
+    let known = about(12);
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert!(known[0].context.source.is_none());
+
+    link(&o, &chat, &pull_link(11, "Crash on an empty file is fixed"));
+    let taken = about(11);
+    assert_eq!(taken.len(), 1, "{taken:?}");
+    assert_eq!(taken[0].post_id, told[0].post_id);
+    assert!(matches!(
+        taken[0].context.event,
+        Some(Event::Pull { number: 11, .. })
+    ));
+}
+
 #[tokio::test]
 async fn a_new_project_looks_around_once_and_asks_before_following_strangers() {
     let o = Outside::new().await;

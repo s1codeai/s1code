@@ -218,7 +218,9 @@ impl Round<'_> {
         let mut kept = Vec::new();
         for item in found {
             let known = item.once.iter().any(|key| !unread.contains(key));
-            if item.certain.is_some() || !(known || store.is_told(self.id(), &item.news.url)?) {
+            if item.certain.is_some()
+                || !(known || events::is_told(self.engine, self.id(), &item.news.url)?)
+            {
                 kept.push(item);
             }
         }

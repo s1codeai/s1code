@@ -213,13 +213,60 @@ impl Store {
         if changed == 0 {
             return Err(StoreError::NotFound("post"));
         }
-        if let Some(event) = change.event {
+        if change.event.is_some() || change.pull_request.is_some() {
             tx.execute(
-                "UPDATE workstream_posts SET context = json_set(context, '$.event', json(?2))
+                "UPDATE workstream_posts SET context = CASE WHEN ?2 IS NULL
+                    THEN json_remove(context, '$.event')
+                    ELSE json_remove(json_set(context, '$.event', json(?2)), '$.topic') END
                  WHERE post_id = ?1",
-                params![post.as_str(), serde_json::to_string(event)?],
+                params![
+                    post.as_str(),
+                    change.event.map(serde_json::to_string).transpose()?
+                ],
             )?;
         }
+        advance(&tx, project)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn join_posts(
+        &self,
+        project: &ThreadId,
+        from: &PostId,
+        into: &PostId,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let ids = params![project.as_str(), from.as_str(), into.as_str()];
+        let joined = tx.execute(
+            "UPDATE workstream_posts AS kept SET title = gone.title, body = gone.body,
+                files = iif(gone.files = '[]', kept.files, gone.files),
+                context = CASE WHEN json_type(gone.context, '$.card') IS NULL THEN kept.context
+                    ELSE json_set(kept.context, '$.card', json(gone.context -> '$.card')) END,
+                day = iif(gone.at > kept.at, gone.day, kept.day), at = max(gone.at, kept.at),
+                opened = kept.opened OR gone.opened, stepped = kept.stepped OR gone.stepped,
+                step_thread_id = COALESCE(kept.step_thread_id, gone.step_thread_id),
+                lesson = iif(kept.vote IS NULL, gone.lesson, kept.lesson),
+                told = iif(kept.vote IS NULL, gone.told, kept.told),
+                lesson_state = iif(kept.vote IS NULL, gone.lesson_state, kept.lesson_state),
+                vote = COALESCE(kept.vote, gone.vote)
+             FROM workstream_posts AS gone
+             WHERE kept.workstream_id = ?1 AND gone.workstream_id = ?1
+                AND gone.post_id = ?2 AND kept.post_id = ?3",
+            ids,
+        )?;
+        if joined == 0 {
+            return Err(StoreError::NotFound("post"));
+        }
+        tx.execute(
+            "UPDATE workstream_replies SET post_id = ?2 WHERE post_id = ?1",
+            params![from.as_str(), into.as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM workstream_posts WHERE workstream_id = ?1 AND post_id = ?2",
+            params![project.as_str(), from.as_str()],
+        )?;
         advance(&tx, project)?;
         tx.commit()?;
         Ok(())

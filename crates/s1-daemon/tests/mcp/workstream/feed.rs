@@ -154,6 +154,62 @@ async fn updates_of_one_chat_become_one_post_until_someone_replies() {
 }
 
 #[tokio::test]
+async fn a_pull_request_has_one_post_however_its_link_arrives() {
+    let p = Project::new(PermissionMode::FullAccess).await;
+    let url = "https://github.com/example/repo/pull/7";
+    let send = async |args: Value| call(&p.h, &p.token, "project_post", args).await;
+    let id = |sent: &Value| sent["id"].as_str().unwrap().to_owned();
+    let titles = async || -> Vec<String> {
+        let posts = p.feed().await.posts.into_iter();
+        posts.map(|post| post.title).collect()
+    };
+    let first =
+        send(json!({ "action": "post", "title": "Settings are read once", "pullRequest": url }))
+            .await;
+    let first = id(&first);
+    let second = send(json!({ "action": "post", "title": "The start takes half as long", "body": "Measured ten times" })).await;
+    let second = id(&second);
+    assert_ne!(first, second);
+    let linked =
+        send(json!({ "action": "edit", "id": second, "pullRequest": format!("{url}/files") }))
+            .await;
+    assert_eq!(id(&linked), first, "{linked}");
+    let feed = p.feed().await;
+    let [post] = &feed.posts[..] else {
+        panic!("one post, got {:?}", feed.posts);
+    };
+    assert_eq!(post.post_id.as_str(), first);
+    assert_eq!(post.title, "The start takes half as long");
+    assert_eq!(post.body.as_deref(), Some("Measured ten times"));
+    assert_eq!(post.pull_request.as_deref(), Some(url));
+
+    let page = json!({ "type": "page", "url": url, "title": "Read the settings once" });
+    let again =
+        send(json!({ "action": "post", "title": "The settings change is ready", "card": page }))
+            .await;
+    assert_eq!(id(&again), first, "{again}");
+    let third = send(json!({ "action": "post", "title": "The build is smaller" })).await;
+    let carded = send(json!({ "action": "edit", "id": id(&third), "card": page })).await;
+    assert_eq!(id(&carded), first, "{carded}");
+    assert_eq!(titles().await, ["The build is smaller"]);
+
+    let idea = json!({ "action": "post", "kind": "idea", "title": "Read them lazily", "pullRequest": url });
+    let refused = send(idea).await;
+    assert!(refused.to_string().contains("pullRequest"), "{refused}");
+    let idea = send(json!({ "action": "post", "kind": "idea", "title": "Read them lazily" })).await;
+    let refused = send(json!({ "action": "edit", "id": id(&idea), "pullRequest": url })).await;
+    assert!(refused.to_string().contains("pullRequest"), "{refused}");
+    assert_eq!(titles().await, ["Read them lazily", "The build is smaller"]);
+
+    let kept = send(json!({ "action": "edit", "id": first, "title": "The build is 2 MB smaller", "pullRequest": url })).await;
+    assert!(kept.get("id").is_none(), "{kept}");
+    assert_eq!(
+        titles().await,
+        ["Read them lazily", "The build is 2 MB smaller"]
+    );
+}
+
+#[tokio::test]
 async fn the_project_changes_what_it_watches_when_the_user_says_so() {
     let p = Project::new(PermissionMode::FullAccess).await;
     let watch = async |token: &str, args: Value| call(&p.h, token, "project_watch", args).await;
