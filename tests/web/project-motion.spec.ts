@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { changesTo } from "./changes";
 import { afterFirstRun } from "./checkout";
+import { firstTurnEnded } from "./daemon";
+import { daemonToUpdate } from "./outage";
 import { createProject, removeProjects } from "./projects";
 
 test.use({ reducedMotion: "no-preference" });
@@ -74,4 +77,31 @@ test("a pointed tab of a project keeps its distance from the chosen one", async 
   const chosen = (await page.getByTestId("project-tab-feed").boundingBox())!;
   const next = (await page.getByTestId("project-tab-files").boundingBox())!;
   expect(next.x - chosen.x - chosen.width).toBe(3);
+});
+
+const middles = (ids: Record<string, string>) => Object.fromEntries(Object.entries(ids).map(([name, id]) => {
+  const box = [...document.querySelectorAll(`[data-testid="${id}"]`)].find((node) => node.getClientRects().length > 0)?.getBoundingClientRect();
+  return [name, box && box.top + box.height / 2];
+}));
+
+test("an update leaves the message box of a project and the foot of the sidebar where they are", async ({ page, baseURL }) => {
+  const daemon = await daemonToUpdate(page);
+  await firstTurnEnded(baseURL!, await createProject(page, baseURL!, "Steady"));
+  const update = page.getByTestId("sidebar-updates");
+  const labelled = (label: string) => expect(update).toHaveAccessibleName(label);
+  await labelled("Update all");
+  const seen = await changesTo(page, middles, { message: "composer-bar", settings: "nav-settings" });
+  await update.click();
+  await labelled("Downloading…");
+  daemon.fail();
+  await labelled("Retry");
+  await update.click();
+  await labelled("Downloading…");
+  daemon.finish();
+  await labelled("Restart and update");
+  await update.click();
+  await labelled("Restarting…");
+  await daemon.restart();
+  await expect(page.getByTestId("updates-updated")).toBeVisible();
+  await expect.poll(seen).toHaveLength(1);
 });

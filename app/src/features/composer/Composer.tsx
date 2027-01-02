@@ -474,7 +474,7 @@ export function Composer(props: { floating?: boolean }) {
               {background?.details()}
             </>
           }
-          controlsBelow={!plain() || status() !== undefined}
+          controlsBelow={!plain() || placed()}
           controlsTestID={id("composer-controls")}
         />
       </View>
