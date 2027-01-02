@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use s1_protocol::asset::embedded;
-use s1_protocol::model::ThreadSummary;
+use s1_protocol::model::{ThreadSummary, Timestamp};
 use s1_protocol::pull_request::PullRequestState;
 use s1_protocol::workstream::task::{
     CheckState, TaskCheck, TaskNewsKind, TaskStuck, TaskTrouble, conditions,
@@ -175,11 +175,11 @@ pub(super) fn merged(row: &TaskRow, worker: Option<&ThreadSummary>) -> (String, 
     )
 }
 
-pub(super) fn found(row: &TaskRow) -> String {
+pub(super) fn found(row: &TaskRow, heard_until: Option<Timestamp>) -> String {
     let new: Vec<&str> = row
         .found
         .iter()
-        .filter(|found| !found.told)
+        .filter(|found| heard_until.is_none_or(|until| found.at > until))
         .map(|found| found.text.as_str())
         .collect();
     if new.is_empty() {

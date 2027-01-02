@@ -54,6 +54,28 @@ pub fn embedded(path: &str) -> String {
     format!("{mark}[{name}]({})", link_target(path))
 }
 
+pub struct LinkTarget {
+    pub image: bool,
+    pub target: String,
+}
+
+pub fn link_targets(text: &str) -> Vec<LinkTarget> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    Parser::new(text)
+        .filter_map(|event| {
+            let (image, target) = match event {
+                Event::Start(Tag::Image { dest_url, .. }) => (true, dest_url),
+                Event::Start(Tag::Link { dest_url, .. }) => (false, dest_url),
+                _ => return None,
+            };
+            Some(LinkTarget {
+                image,
+                target: target.into_string(),
+            })
+        })
+        .collect()
+}
+
 pub fn preview_type(name: &str, mime: &str) -> (PreviewKind, String) {
     use PreviewKind::*;
     let mime = mime

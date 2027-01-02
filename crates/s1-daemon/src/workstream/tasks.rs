@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use s1_protocol::ids::{ClientMsgId, PostId, ProjectTaskId, ThreadId, WAKE_CLIENT_PREFIX};
 use s1_protocol::model::{ThreadSummary, now_ms};
-use s1_protocol::pull_request::{PullRequestChecksState, PullRequestState};
+use s1_protocol::pull_request::{PullRequestChecksState, PullRequestState, visible_pull_requests};
 use s1_protocol::workstream::WorkstreamRefusal;
 use s1_protocol::workstream::task::{
     ProjectTask, ProjectTasks, TASK_BODY_CHARS, TASK_CONDITIONS, TASK_SAY_CHARS, TASK_TITLE_CHARS,
@@ -26,7 +26,7 @@ use crate::engine::Engine;
 use crate::store::{NewEvent, Note, QueueMutation, Store, StoreResult, TaskRow, TaskRun};
 
 pub(crate) use run::{accept, advance, merged_by, page_changed, pick_up, reopen, turn_ended};
-pub(crate) use tell::{lead_has_news, tells_of, tells_of_done_work};
+pub(crate) use tell::{lead_has_news, result_told_at, tells_of, tells_of_done_work};
 
 const NOTE_WAKE: &str = "note:";
 
@@ -41,14 +41,21 @@ fn merges_here(row: &TaskRow, chat: &ThreadSummary) -> bool {
 }
 
 pub(super) fn checks_hold(chat: &ThreadSummary) -> bool {
-    chat.pull_requests.iter().any(|link| {
-        link.snapshot.as_ref().is_some_and(|snapshot| {
-            snapshot.state == PullRequestState::Open
-                && matches!(
-                    snapshot.checks_state,
-                    Some(PullRequestChecksState::Pending | PullRequestChecksState::Failing)
-                )
-        })
+    visible_pull_requests(chat).iter().any(|link| {
+        let awaited = link
+            .watch
+            .as_ref()
+            .is_some_and(|watch| watch.checks_pending != Some(false));
+        let Some(snapshot) = &link.snapshot else {
+            return awaited;
+        };
+        snapshot.state == PullRequestState::Open
+            && match snapshot.checks_state {
+                Some(PullRequestChecksState::Failing) => true,
+                Some(PullRequestChecksState::Pending) => link.watch.is_some(),
+                Some(PullRequestChecksState::Passing) => false,
+                None => awaited,
+            }
     })
 }
 
@@ -370,7 +377,7 @@ pub(crate) fn started(
         } else {
             return Err(refused(WorkstreamRefusal::TaskStage));
         }
-        row.starts_over();
+        row.passed = None;
         changes.push((row, vec![event(TaskEventKind::Started)]));
     }
     Ok(changes)

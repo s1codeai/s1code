@@ -17,6 +17,7 @@ use crate::workstream::folder::Folder;
 
 const DONE_WAKE: &str = "done:";
 const STUCK_WAKE: &str = "stuck:";
+const NO_RESULT: char = '!';
 const SEPARATOR: &str = "\n\n---\n\n";
 const LEAST_BODY_CHARS: usize = 120;
 
@@ -27,7 +28,8 @@ fn told_by(id: &ClientMsgId, kind: &str) -> Option<Vec<ProjectTaskId>> {
         .strip_prefix(kind)?
         .split_once(':')?
         .1;
-    Some(ids.split(',').map(ProjectTaskId::from_raw).collect())
+    let names = ids.split(',').map(|id| id.trim_start_matches(NO_RESULT));
+    Some(names.map(ProjectTaskId::from_raw).collect())
 }
 
 pub(crate) fn tells_of(id: &ClientMsgId) -> Option<Vec<ProjectTaskId>> {
@@ -36,6 +38,13 @@ pub(crate) fn tells_of(id: &ClientMsgId) -> Option<Vec<ProjectTaskId>> {
 
 pub(crate) fn tells_of_done_work(id: &ClientMsgId) -> bool {
     told_by(id, DONE_WAKE).is_some()
+}
+
+pub(crate) fn result_told_at(id: &ClientMsgId, task: &ProjectTaskId) -> Option<Timestamp> {
+    let told = id.as_str().strip_prefix(WAKE_CLIENT_PREFIX)?;
+    let (at, names) = told.strip_prefix(DONE_WAKE)?.split_once(':')?;
+    let with_result = names.split(',').any(|name| name == task.as_str());
+    at.parse().ok().filter(|_| with_result)
 }
 
 fn unread(store: &Store, project: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
@@ -180,7 +189,7 @@ impl HandedIn {
             (
                 words::done(row, worker, checked, subject.news, &pictures),
                 words::handed_in(row, &subject.checks(store)?),
-                words::found(row),
+                words::found(row, store.notes_heard_until(project, &row.id)?),
             ),
         ))
     }
@@ -426,7 +435,13 @@ async fn tell(
     let wakes = batches(engine, project, &subjects)?
         .iter()
         .map(|batch| {
-            let names: Vec<&str> = batch.iter().map(|result| result.id.as_str()).collect();
+            let names: Vec<String> = batch
+                .iter()
+                .map(|result| match result.done {
+                    true => result.id.to_string(),
+                    false => format!("{NO_RESULT}{}", result.id),
+                })
+                .collect();
             let names = names.join(",");
             let kind = if batch.iter().any(|result| result.done) {
                 DONE_WAKE

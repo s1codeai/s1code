@@ -4,11 +4,11 @@ use std::time::Duration;
 use s1_protocol::event::DeltaChannel;
 use s1_protocol::model::{AgentKind, Capabilities};
 use s1_protocol::ops::MessageSendParams;
-use s1_protocol::pull_request::PullRequestIdentity;
 use s1_protocol::pull_request::panel::PullRequestPanelActionResult;
+use s1_protocol::pull_request::{PullRequestIdentity, ThreadPullRequestLink};
 use s1_protocol::settings::Settings;
 use s1_protocol::task::BackgroundKind;
-use s1_protocol::workstream::task::{TaskNews, TaskNewsKind};
+use s1_protocol::workstream::task::{TaskNews, TaskNewsKind, TaskStuck, TaskTrouble};
 use s1_provider::{
     AgentSpec, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle, LaunchCommand,
     Provider, ProviderStatus, SessionConfig, StartError,
@@ -307,6 +307,16 @@ impl Desk {
         self.engine.pull_requests_changed(&thread.unwrap());
     }
 
+    fn link(&self, task: &ProjectTaskId, change: impl Fn(&mut ThreadPullRequestLink)) {
+        let chat = self.chat_of(task, false);
+        let changed = self.store.update_pull_requests(&chat, |thread| {
+            thread.pull_requests.iter_mut().for_each(change);
+        });
+        if let Some(thread) = changed.unwrap().1 {
+            self.engine.pull_requests_changed(&thread);
+        }
+    }
+
     fn told(&self) -> Vec<Told> {
         let items = self.store.timeline(&self.lead).unwrap();
         items
@@ -429,19 +439,92 @@ async fn the_user_hears_once_what_waits_for_them_also_when_the_model_stays_silen
 }
 
 #[tokio::test]
-async fn a_message_that_shows_the_picture_stays_as_it_is() {
+async fn a_picture_is_added_only_to_a_message_that_does_not_show_it() {
+    for (mark, added) in [("!", false), ("", true)] {
+        let mut desk = Desk::new().await;
+        let picture = desk.root.path().join("page.png");
+        std::fs::write(&picture, "png").unwrap();
+        let picture = picture.to_string_lossy().into_owned();
+        let task = desk.put("Turn the page", TWO);
+        desk.works_on(&task, "page.png").await;
+        desk.pull(&task, 5, "open", "pending");
+        desk.passes(&task).await;
+        desk.pull(&task, 5, "open", "passing");
+        let mut lead = desk.session().await;
+        lead.prompted().await;
+        let reply = format!("Review {mark}[page]({picture}) then merge.");
+        lead.ends(Some(&reply));
+        desk.settles().await;
+        let shown = s1_protocol::asset::embedded(&picture);
+        let whole = if added {
+            format!("{reply}\n\n{shown}")
+        } else {
+            reply
+        };
+        assert_eq!(desk.told(), [Told::Words(whole)]);
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_said_before_the_checks_of_a_pull_request_are_known() {
     let mut desk = Desk::new().await;
-    let picture = desk.root.path().join("page.png");
-    std::fs::write(&picture, "png").unwrap();
     let task = desk.put("Turn the page", TWO);
-    desk.works_on(&task, "page.png").await;
+    desk.works_on(&task, "look at it").await;
+    let chat = desk.chat_of(&task, false);
+    desk.engine
+        .repair_failed_checks(&chat, identity(5))
+        .unwrap();
     desk.passes(&task).await;
+    let quiet = async |desk: &Desk, when: &str| {
+        advance(&desk.engine, &desk.lead).await.unwrap();
+        let list = list(&desk.store, &desk.lead).unwrap();
+        assert!(list.tasks[0].waits_for_checks, "{when}");
+        assert_eq!((desk.turns(), desk.told()), (0, Vec::new()), "{when}");
+    };
+    quiet(&desk, "before the first read").await;
+    desk.pull(&task, 5, "open", "pending");
+    desk.link(&task, |link| {
+        link.snapshot.as_mut().unwrap().checks_state = None;
+        link.watch.as_mut().unwrap().checks_pending = Some(true);
+    });
+    quiet(&desk, "before the checks are registered").await;
+    desk.pull(&task, 5, "open", "pending");
+    quiet(&desk, "while they run").await;
+    desk.pull(&task, 5, "open", "passing");
     let mut lead = desk.session().await;
     lead.prompted().await;
-    let reply = format!("Look: ![page]({})", picture.display());
-    lead.ends(Some(&reply));
+    lead.ends(Some("NO_REPLY"));
     desk.settles().await;
-    assert_eq!(desk.told(), [Told::Words(reply)]);
+    let told = desk.told();
+    assert_eq!((told.len(), desk.turns()), (1, 1), "{told:?}");
+    assert_eq!(told[0].card()[0].pull_requests, [PULL]);
+}
+
+#[tokio::test]
+async fn a_pull_request_nobody_can_read_does_not_keep_its_task_quiet() {
+    for (failing, kind) in [(false, TaskNewsKind::Yours), (true, TaskNewsKind::Stuck)] {
+        let mut desk = Desk::new().await;
+        let task = desk.put("Turn the page", TWO);
+        desk.works_on(&task, "look at it").await;
+        let chat = desk.chat_of(&task, false);
+        desk.engine
+            .repair_failed_checks(&chat, identity(5))
+            .unwrap();
+        if failing {
+            desk.pull(&task, 5, "open", "failing");
+        }
+        desk.passes(&task).await;
+        advance(&desk.engine, &desk.lead).await.unwrap();
+        assert_eq!(desk.turns(), 0);
+        desk.link(&task, |link| link.ended_watch = link.watch.take());
+        let mut lead = desk.session().await;
+        lead.prompted().await;
+        lead.ends(None);
+        desk.settles().await;
+        let told = desk.told();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].card()[0].kind, kind);
+    }
 }
 
 #[tokio::test]
@@ -607,4 +690,108 @@ async fn news_the_lead_was_reading_when_the_daemon_stopped_still_reaches_the_use
         }
         assert_eq!(desk.told().len(), 1);
     }
+}
+
+impl Desk {
+    fn sets(&self, task: &ProjectTaskId, change: impl FnOnce(&mut TaskRow)) {
+        let mut row = self.store.task_row(&self.lead, task).unwrap().unwrap();
+        change(&mut row);
+        self.store
+            .save_tasks(&self.lead, &[(row, Vec::new())], now_ms())
+            .unwrap();
+    }
+
+    fn passed(&self, task: &ProjectTaskId) {
+        self.sets(task, |row| {
+            row.stage = TaskStage::Ready;
+            row.stuck = None;
+            row.passed = Some(Passed::Untold);
+        });
+    }
+
+    fn waiting(&self) -> String {
+        let queued = self.store.queued(&self.lead).unwrap();
+        let texts: Vec<String> = queued.into_iter().map(|entry| entry.text).collect();
+        texts.join("\n")
+    }
+}
+
+const SLOW: &str = "The settings page is slow.";
+
+#[tokio::test]
+async fn a_note_the_lead_never_read_comes_with_the_next_result() {
+    let mut desk = Desk::new().await;
+    desk.says("Wait a moment").await;
+    let mut lead = desk.session().await;
+    lead.prompted().await;
+    let first = desk.put("Turn the page", TWO);
+    let second = desk.put("Ring the bell", TWO);
+    desk.sets(&first, |row| row.note_found(SLOW, now_ms()));
+    desk.passed(&first);
+    tell::news(&desk.engine, &desk.lead).await.unwrap();
+    assert!(desk.waiting().contains(SLOW));
+
+    desk.sets(&first, |row| {
+        row.stage = TaskStage::Work;
+        row.passed = None;
+    });
+    desk.passed(&second);
+    tell::news(&desk.engine, &desk.lead).await.unwrap();
+    assert!(!desk.waiting().contains(SLOW));
+
+    desk.passed(&first);
+    tell::news(&desk.engine, &desk.lead).await.unwrap();
+    lead.ends(Some("Yes?"));
+    let told = lead.prompted().await;
+    assert_eq!(told.matches(SLOW).count(), 1, "{told}");
+}
+
+#[tokio::test]
+async fn a_note_of_stuck_work_is_kept_when_other_work_is_done_in_the_same_news() {
+    let mut desk = Desk::new().await;
+    let first = desk.put("Turn the page", TWO);
+    let second = desk.put("Ring the bell", TWO);
+    desk.sets(&first, |row| {
+        row.note_found(SLOW, now_ms());
+        row.stage = TaskStage::Review;
+        row.stuck = Some(TaskStuck {
+            trouble: TaskTrouble::Needs,
+            text: Some("a phone".into()),
+        });
+        row.passed = Some(Passed::Untold);
+    });
+    desk.passed(&second);
+    tell::news(&desk.engine, &desk.lead).await.unwrap();
+    let mut lead = desk.session().await;
+    let told = lead.prompted().await;
+    assert!(
+        told.contains("a phone") && told.contains("Ring the bell") && !told.contains(SLOW),
+        "{told}"
+    );
+    lead.ends(Some("One is stuck, one is ready."));
+    desk.settles().await;
+    assert_eq!(desk.told().len(), 1);
+    for expected in [1, 0] {
+        desk.passed(&first);
+        tell::news(&desk.engine, &desk.lead).await.unwrap();
+        let told = lead.prompted().await;
+        assert_eq!(told.matches(SLOW).count(), expected, "{told}");
+        lead.ends(Some("Ready."));
+        desk.settles().await;
+    }
+}
+
+#[tokio::test]
+async fn a_project_without_checks_is_not_kept_waiting() {
+    let mut desk = Desk::new().await;
+    let task = desk.ready("Turn the page", 5).await;
+    desk.link(&task, |link| {
+        link.snapshot.as_mut().unwrap().checks_state = None;
+        link.watch.as_mut().unwrap().checks_pending = Some(false);
+    });
+    let mut lead = desk.session().await;
+    lead.prompted().await;
+    lead.ends(None);
+    desk.settles().await;
+    assert_eq!(desk.told().len(), 1);
 }

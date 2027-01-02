@@ -34,8 +34,7 @@ s1_protocol::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Found {
     pub text: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub told: bool,
+    pub at: Timestamp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,7 +70,7 @@ fn in_few_marks(text: &str) -> String {
 }
 
 impl TaskRow {
-    pub(crate) fn note_found(&mut self, text: &str) {
+    pub(crate) fn note_found(&mut self, text: &str, at: Timestamp) {
         let new = in_few_marks(text);
         let known = |found: &Found| {
             let known = in_few_marks(&found.text);
@@ -80,21 +79,9 @@ impl TaskRow {
         if !new.is_empty() && !self.found.iter().any(known) {
             self.found.push(Found {
                 text: text.to_owned(),
-                told: false,
+                at,
             });
         }
-    }
-
-    pub(crate) fn starts_over(&mut self) {
-        if matches!(
-            self.passed,
-            Some(Passed::Told | Passed::Merged | Passed::Said)
-        ) {
-            for found in &mut self.found {
-                found.told = true;
-            }
-        }
-        self.passed = None;
     }
 }
 
@@ -380,28 +367,46 @@ fn names(entry: Option<&ClientMsgId>, task: &ProjectTaskId) -> bool {
         .is_some_and(|told| told.contains(task))
 }
 
+struct HeardWake {
+    turn: i64,
+    seq: i64,
+    id: ClientMsgId,
+}
+
+fn wakes_naming(
+    conn: &Connection,
+    project: &ThreadId,
+    task: &ProjectTaskId,
+) -> StoreResult<Vec<HeardWake>> {
+    let mut wakes: Vec<HeardWake> = row::list(
+        conn,
+        "SELECT t.rowid, i.first_seq, json_extract(i.payload_json, '$.client_msg_id')
+         FROM thread_items i JOIN turns t USING(turn_id)
+         WHERE i.thread_id = ?1 AND i.kind = 'user_msg' AND t.rolled_back_at IS NULL
+           AND instr(json_extract(i.payload_json, '$.client_msg_id'), ?2) > 0
+         ORDER BY i.first_seq DESC",
+        params![project.as_str(), task.as_str()],
+        |r| {
+            Ok(HeardWake {
+                turn: r.get(0)?,
+                seq: r.get(1)?,
+                id: r.id(2)?,
+            })
+        },
+    )?;
+    wakes.retain(|wake| names(Some(&wake.id), task));
+    Ok(wakes)
+}
+
 fn heard_at(
     conn: &Connection,
     project: &ThreadId,
     since: &Since<'_>,
 ) -> StoreResult<Option<(i64, i64)>> {
     match since {
-        Since::Wake(task) => {
-            let wakes: Vec<(i64, i64, ClientMsgId)> = row::list(
-                conn,
-                "SELECT t.rowid, i.first_seq, json_extract(i.payload_json, '$.client_msg_id')
-                 FROM thread_items i JOIN turns t USING(turn_id)
-                 WHERE i.thread_id = ?1 AND i.kind = 'user_msg' AND t.rolled_back_at IS NULL
-                   AND instr(json_extract(i.payload_json, '$.client_msg_id'), ?2) > 0
-                 ORDER BY i.first_seq DESC",
-                params![project.as_str(), task.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.id(2)?)),
-            )?;
-            Ok(wakes
-                .into_iter()
-                .find(|(_, _, id)| names(Some(id), task))
-                .map(|(turn, seq, _)| (turn, seq)))
-        }
+        Since::Wake(task) => Ok(wakes_naming(conn, project, task)?
+            .first()
+            .map(|wake| (wake.turn, wake.seq))),
         Since::At(at) => Ok(conn
             .query_row(
                 "SELECT rowid FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL
@@ -752,6 +757,18 @@ impl Store {
         } else {
             Reply::Silent
         })
+    }
+
+    pub(crate) fn notes_heard_until(
+        &self,
+        project: &ThreadId,
+        task: &ProjectTaskId,
+    ) -> StoreResult<Option<Timestamp>> {
+        let wakes = wakes_naming(&self.conn.locked(), project, task)?;
+        Ok(wakes
+            .iter()
+            .filter_map(|wake| crate::workstream::tasks::result_told_at(&wake.id, task))
+            .max())
     }
 
     pub(crate) fn user_knows(

@@ -107,7 +107,7 @@ fn back_to_work(row: &mut TaskRow) {
     row.stage = TaskStage::Work;
     row.stuck = None;
     row.rounds = 0;
-    row.starts_over();
+    row.passed = None;
 }
 
 pub(crate) fn reopen(engine: &Engine, row: &mut TaskRow) -> StoreResult<bool> {
@@ -252,6 +252,7 @@ async fn settle(
     }
     if !run.review {
         checks::watch(engine, chat);
+        engine.pr_watches.refresh();
         row.summary.clone_from(&run.report.summary);
         if row.reads && left_unchanged(engine, thread).await? {
             return passed(engine, project, run, row, None);
@@ -435,7 +436,6 @@ fn stuck(
     let at = now_ms();
     let mut event = NewEvent::agent(TaskEventKind::Stuck, Some(thread));
     event.text.clone_from(&text);
-    row.starts_over();
     row.stuck = Some(TaskStuck { trouble, text });
     row.passed = Some(Passed::Untold);
     engine
@@ -617,11 +617,8 @@ fn given_up(chat: &ThreadSummary) -> Option<String> {
         let last = link.ended_watch.as_ref()?;
         let fails = snapshot.checks_state == Some(PullRequestChecksState::Failing)
             || snapshot.mergeability == Some(PullRequestMergeability::Conflicting);
-        let over = last
-            .repairs
-            .is_some_and(|repairs| repairs >= checks::REPAIRS);
-        (snapshot.state == PullRequestState::Open && link.watch.is_none() && over && fails)
-            .then_some((link, last))
+        let repaired = link.watch.is_some() || last.repairs.is_none();
+        (snapshot.state == PullRequestState::Open && fails && !repaired).then_some((link, last))
     });
     broken.map(|(link, last)| {
         format!("{}\n{}", link.identity.url, last.failed_checks.join(", "))
@@ -782,7 +779,7 @@ async fn send_back(
     let at = now_ms();
     row.stage = TaskStage::Work;
     row.rounds = 0;
-    row.starts_over();
+    row.passed = None;
     store.open_task_run(&row.id, chat, false, None, at)?;
     let key = format!("{}:{at}", row.id);
     let event = NewEvent::agent(TaskEventKind::SentBack, Some(chat)).with(files.join("\n"));

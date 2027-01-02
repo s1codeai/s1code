@@ -305,6 +305,43 @@ async fn what_was_seen_beside_the_work_is_one_note_of_the_task_and_reaches_the_l
 }
 
 #[tokio::test]
+async fn a_note_waits_for_the_result_when_the_task_was_stuck_before() {
+    let mut p = Led::new().await;
+    p.add(json!([search()])).await;
+    p.settles().await;
+    let mut worker = p.next_chat().await;
+    let chat = p.task("Search drops a letter").await.chat.unwrap();
+    let slow = "The settings page is slow.";
+    let with = |mut report: Value| {
+        report["found"] = json!([slow]);
+        report
+    };
+    finish(&p, &worker, &chat, with(done())).await;
+    let mut reviewer = p.next_chat().await;
+    let checker = p.task("Search drops a letter").await.reviewer.unwrap();
+    let stuck = json!({
+        "outcome": "stuck", "needs": "a phone", "checks": all([true, false])
+    });
+    finish(&p, &reviewer, &checker, with(stuck)).await;
+    let told = p.lead.prompted().await;
+    assert!(told.contains("a phone") && !told.contains(slow), "{told}");
+    p.settles().await;
+    let task = p.task("Search drops a letter").await;
+    p.tasks(json!({ "action": "start", "ids": [task.task_id] }))
+        .await;
+    p.settles().await;
+    worker.prompted().await;
+    finish(&p, &worker, &chat, with(done())).await;
+    reviewer.prompted().await;
+    finish(&p, &reviewer, &checker, with(passes())).await;
+    let told = p.lead.prompted().await;
+    assert_eq!(told.matches(slow).count(), 1, "{told}");
+    let list = p.list().await;
+    assert_eq!(list.tasks.len(), 1, "{list:?}");
+    assert_eq!(list.tasks[0].found, [slow]);
+}
+
+#[tokio::test]
 async fn a_problem_the_change_brought_sends_it_back_although_every_condition_is_met() {
     let mut p = Led::new().await;
     p.add(json!([search()])).await;
@@ -448,6 +485,18 @@ async fn words_nobody_said_and_pages_without_a_condition_are_refused() {
             "Post your own idea with `project_post`",
         ),
         (
+            json!({ "title": "a", "idea": true, "said": [""] }),
+            "Post your own idea with `project_post`",
+        ),
+        (
+            json!({ "title": "a", "idea": true, "said": [" \n ", "  "] }),
+            "Post your own idea with `project_post`",
+        ),
+        (
+            json!({ "title": "a", "idea": true, "said": ["."] }),
+            "Post your own idea with `project_post`",
+        ),
+        (
             json!({ "title": "a", "said": ["launch speed"], "idea": true, "after": ["nope"] }),
             "nope",
         ),
@@ -552,6 +601,32 @@ async fn a_note_is_shown_at_once_completed_by_the_lead_and_started_by_the_user()
     p.change_task(TaskEdit::Drop { task_id: note })
         .await
         .unwrap();
+    assert!(p.list().await.tasks.is_empty());
+}
+
+#[tokio::test]
+async fn words_of_another_agent_are_not_words_of_the_user() {
+    let mut p = Led::new().await;
+    let other = create(&p.h, PermissionMode::Auto, "two").await.unwrap();
+    ask::<MessageSend>(&p.h.engine, &message(&other.thread_id, "Look around"))
+        .await
+        .unwrap();
+    let _busy = p.next_chat().await;
+    let purple = "Paint the sidebar purple";
+    let send = json!({ "threadId": p.project(), "message": purple });
+    let sent = call(&p.h, &token_for(&p.h, &other), "s1_thread_send", send).await;
+    assert!(sent["threadId"].is_string(), "{sent}");
+    p.lead.end(StopReason::EndTurn, None);
+    let heard = p.lead.prompted().await;
+    assert!(heard.contains(purple), "{heard}");
+    let idea = json!([{ "title": "Purple", "said": [purple], "idea": true }]);
+    let refused = p.tasks(json!({ "action": "add", "tasks": idea })).await;
+    assert!(
+        refused
+            .to_string()
+            .contains("is not in the user's messages"),
+        "{refused}"
+    );
     assert!(p.list().await.tasks.is_empty());
 }
 

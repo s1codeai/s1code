@@ -165,6 +165,7 @@ fn user_words(cx: &Context<'_>, project: &ThreadId) -> ToolResult<String> {
             ItemBody::UserMsg {
                 text,
                 client_msg_id,
+                delegated_from: None,
                 ..
             } if client_msg_id.as_ref().is_none_or(|id| !id.is_wake()) => Some(flat(&text)),
             _ => None,
@@ -202,8 +203,12 @@ fn add(
     cx: &Context<'_>,
     project: &ThreadId,
     from: Option<ProjectTaskId>,
-    new: Vec<NewTask>,
+    mut new: Vec<NewTask>,
 ) -> ToolResult<Vec<ProjectTaskId>> {
+    for task in &mut new {
+        task.said
+            .retain(|said| said.chars().any(char::is_alphanumeric));
+    }
     if new.is_empty() || new.len() > TASKS_AT_ONCE {
         return Err(ToolError::invalid("Pass 1 to 30 `tasks`."));
     }
@@ -596,7 +601,7 @@ pub async fn report(cx: &Context<'_>, args: ReportArgs) -> ToolResult<Handed> {
     run.report = merged;
     let mut noted = row.clone();
     for text in texts(&args.found, FOUND_CHARS) {
-        noted.note_found(&text);
+        noted.note_found(&text, now_ms());
     }
     if noted != row {
         store.settle_task(&project, Some(&run), (noted, Vec::new()), now_ms())?;

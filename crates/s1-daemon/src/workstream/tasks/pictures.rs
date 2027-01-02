@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use s1_protocol::asset::{PreviewKind, embedded, link_target, workspace_preview};
+use percent_encoding::percent_decode_str;
+use s1_protocol::asset::{LinkTarget, PreviewKind, embedded, link_targets, workspace_preview};
 
 const MOST: usize = 4;
 
@@ -70,15 +71,18 @@ pub(super) fn named_in<'a>(
     files
 }
 
+fn shown(link: &LinkTarget, file: &str) -> bool {
+    let target = link.target.as_str();
+    let path = target.strip_prefix("file://").unwrap_or(target);
+    (path == file || percent_decode_str(path).decode_utf8_lossy() == file)
+        && (link.image || workspace_preview(file).0 != PreviewKind::Image)
+}
+
 pub(super) fn missing_in(text: &str, files: &[String]) -> Vec<String> {
+    let targets = link_targets(text);
     files
         .iter()
-        .filter(|file| {
-            let target = link_target(file);
-            ![target.as_str(), file.as_str()].iter().any(|target| {
-                text.contains(&format!("]({target}")) || text.contains(&format!("](<{target}"))
-            })
-        })
+        .filter(|file| !targets.iter().any(|target| shown(target, file)))
         .map(|file| embedded(file))
         .collect()
 }
@@ -128,7 +132,18 @@ mod tests {
             missing_in("Done, look at /a/b c.png", &files),
             ["![b c.png](/a/b%20c.png)", "[run.mp4](/a/run.mp4)"]
         );
-        let shown = "![x](</a/b c.png>) [film](/a/run.mp4)";
-        assert!(missing_in(shown, &files).is_empty());
+        for shown in [
+            "![x](</a/b c.png>) [film](/a/run.mp4)",
+            "[![x](/a/b%20c.png \"b\")](/a/b%20c.png) and <x> [film](file:///a/run.mp4)",
+        ] {
+            assert!(missing_in(shown, &files).is_empty(), "{shown}");
+        }
+        for hidden in [
+            "[x](/a/b%20c.png) [film](/a/run.mp4)",
+            "`![x](/a/b%20c.png)` [film](/a/run.mp4)",
+            "![x](/a/b%20c.png.zip) [film](/a/run.mp4)",
+        ] {
+            assert_eq!(missing_in(hidden, &files), ["![b c.png](/a/b%20c.png)"]);
+        }
     }
 }
