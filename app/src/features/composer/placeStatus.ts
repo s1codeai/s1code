@@ -85,6 +85,6 @@ export function placeStatus(envId: () => string | undefined, identity: () => unk
     if (finished) return finished;
     if (step() !== "failed" || !updateCard) return undefined;
     const retryRun = visibleUpdateRun()?.failed && !isNarrow() ? updateAction().press : undefined;
-    return { state: "failed", text: progressText("failed"), updateCard, onPress: retryRun };
+    return { state: "failed", text: progressText("failed"), update: true, updateCard, onPress: retryRun };
   };
 }
