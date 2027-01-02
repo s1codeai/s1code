@@ -25,7 +25,7 @@ import { revealThread } from "../../shell/navigation";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { CopyTitleItem, DeleteItem } from "../../sidebar/threadItems";
 import { RemoteMark } from "../../sidebar/ThreadRow";
-import { archivedAt, doneListing, isBeingRemoved } from "../../sidebar/view";
+import { archivedAt, finishedChats, isBeingRemoved } from "../../sidebar/view";
 import { DaysRow, settingText, Target } from "../rows";
 
 const rows = {
@@ -40,7 +40,7 @@ const DAY = 86_400_000;
 const limits = ruleForEveryMachine(supportsChatRetention);
 const archiveAfter = computed(() => limits.value((settings) => settings.archiveAfterDays));
 const deleteAfter = computed(() => limits.value((settings) => settings.deleteAfterDays));
-const archived = computed(() => doneListing().archived);
+const archived = computed(() => finishedChats().archived);
 
 function placeOf(thread: ThreadView): string | undefined {
   const project = projectOf(thread);
