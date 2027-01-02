@@ -15,7 +15,7 @@ use s1_protocol::ops::{
     WorkstreamPostEdit, WorkstreamRoutineEdit, WorkstreamRoutinesGet, WorkstreamTaskEdit,
     WorkstreamTasksGet, WorkstreamUpdate, WorkstreamWatchEdit, WorkstreamWatchesGet,
 };
-use s1_protocol::workstream::card::{Measure, PostCard, publisher};
+use s1_protocol::workstream::card::{Happened, Measure, Package, PostCard, publisher};
 use s1_protocol::workstream::feed::{
     self, Basis, FeedParams, FeedSeenParams, NeedKind, PostContext, PostEdit, PostEditParams,
     PostStep, WorkstreamPost,
@@ -644,6 +644,27 @@ fn measured(rows: Vec<Measure>) -> Vec<CardRowView> {
         .collect()
 }
 
+fn packed(packages: Vec<Package>) -> impl Iterator<Item = CardRowView> {
+    packages.into_iter().map(|package| CardRowView {
+        label: package.name,
+        value: Some(package.version),
+        amount: None,
+        good: false,
+    })
+}
+
+fn happened(steps: Vec<Happened>) -> Vec<CardRowView> {
+    steps
+        .into_iter()
+        .map(|step| CardRowView {
+            label: step.text,
+            value: step.at,
+            amount: None,
+            good: step.fixed,
+        })
+        .collect()
+}
+
 fn card(card: PostCard) -> CardView {
     let blank = |kind| CardView {
         kind,
@@ -676,16 +697,7 @@ fn card(card: PostCard) -> CardView {
             title: Some(name),
             value: Some(version),
             at: at.map(|at| at as f64),
-            rows: packages
-                .into_iter()
-                .map(|package| CardRowView {
-                    label: package.name,
-                    value: Some(package.version),
-                    amount: None,
-                    good: false,
-                })
-                .chain(words(points))
-                .collect(),
+            rows: packed(packages).chain(words(points)).collect(),
             ..blank(CardKind::Release)
         },
         PostCard::Repository {
@@ -718,15 +730,7 @@ fn card(card: PostCard) -> CardView {
         },
         PostCard::Failure { title, steps } => CardView {
             title: Some(title),
-            rows: steps
-                .into_iter()
-                .map(|step| CardRowView {
-                    label: step.text,
-                    value: step.at,
-                    amount: None,
-                    good: step.fixed,
-                })
-                .collect(),
+            rows: happened(steps),
             ..blank(CardKind::Failure)
         },
         PostCard::Number { value, text, rows } => CardView {
